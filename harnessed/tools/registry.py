@@ -147,7 +147,12 @@ type ErrorFormatter = Callable[[ToolCall, Exception], str]
 def format_tool_error(
     call: ToolCall, error: Exception, formatter: ErrorFormatter | None = None
 ) -> str:
-    logger.error("Tool %s failed", call.name, exc_info=error)
+    if isinstance(error, (ToolError, DisabledToolParameterError)):
+        logger.info("Tool %s rejected the call: %s", call.name, error)
+    elif isinstance(error, TimeoutError):
+        logger.warning("Tool %s timed out", call.name)
+    else:
+        logger.error("Tool %s failed", call.name, exc_info=error)
     if formatter is not None:
         return formatter(call, error)
     if isinstance(error, (ToolError, DisabledToolParameterError)):
