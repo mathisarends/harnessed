@@ -4,6 +4,11 @@ Harnessed 0.x is alpha software. The [changelog](../CHANGELOG.md) records the
 version history and upgrade instructions. Published artifacts are listed in
 [GitHub releases](https://github.com/mathisarends/harnessed/releases).
 
+## 0.34.1 (Unreleased)
+
+Expected tool rejections log at `INFO` and timeouts at `WARNING` without
+tracebacks. Unexpected tool exceptions still log at `ERROR` with a traceback.
+
 ## 0.34.0 (2026-12-05)
 
 `ReActLoop` replaces `AgentLoop` and makes step limits opt-in through

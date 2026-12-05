@@ -5,6 +5,15 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## 0.34.1 (Unreleased)
+
+### Fixed
+
+- Expected tool rejections now log at `INFO` and timeouts at `WARNING`, both
+  without tracebacks. Unexpected exceptions still log at `ERROR` with a
+  traceback. Tool results stay the same. See
+  [#248](https://github.com/mathisarends/harnessed/issues/248).
+
 ## 0.34.0 (2026-12-05)
 
 ### Added
