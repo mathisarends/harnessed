@@ -32,8 +32,10 @@ from .conversion import (
     request_parameters,
     text_part_ref,
 )
+from .decisions import writes_text
 
 if TYPE_CHECKING:
+    from pydantic_ai import ModelMessage as NativeMessage
     from pydantic_ai import ModelSettings as NativeSettings
     from pydantic_ai import PartDeltaEvent, PartStartEvent
     from pydantic_ai.models import Model as NativeModel
@@ -54,6 +56,10 @@ class PydanticAIModel:
     ``WebSearchTool`` or ``CodeExecutionTool``, with every request. The provider
     runs them inside one response; their calls and results stay in the provider
     state for replay and never become harnessed tool calls.
+
+    A model whose profile reports no text output, such as a decision model,
+    answers every step with a tool call or the turn's output type. It receives
+    the system prompt as instructions and needs an output type to end a turn.
     """
 
     def __init__(
@@ -70,6 +76,7 @@ class PydanticAIModel:
         self._generation_settings = _generation_settings(self._native, settings)
         self._info = _model_info(self._native, context_window=context_window)
         self._responses_api = _uses_openai_responses(self._native)
+        self._writes_text = writes_text(self._native)
 
     async def __aenter__(self) -> Self:
         await self._native.__aenter__()
@@ -98,7 +105,7 @@ class PydanticAIModel:
             async with self:
                 native = await model_request(
                     self._native,
-                    history(request, self.info, responses_api=self._responses_api),
+                    self._history(request),
                     model_settings=self._settings(request),
                     model_request_parameters=self._parameters(request),
                     instrument=False,
@@ -119,11 +126,20 @@ class PydanticAIModel:
             settings["temperature"] = effective.temperature
         return settings
 
+    def _history(self, request: ModelRequest) -> list[NativeMessage]:
+        return history(
+            request,
+            self.info,
+            responses_api=self._responses_api,
+            instructions_apart=not self._writes_text,
+        )
+
     def _parameters(self, request: ModelRequest) -> ModelRequestParameters:
         return request_parameters(
             request,
             native_output=self.info.supports_structured_output,
             native_tools=self.native_tools,
+            text_output=self._writes_text,
         )
 
     @asynccontextmanager
@@ -135,7 +151,7 @@ class PydanticAIModel:
                 self,
                 model_request_stream(
                     self._native,
-                    history(request, self.info, responses_api=self._responses_api),
+                    self._history(request),
                     model_settings=self._settings(request),
                     model_request_parameters=self._parameters(request),
                     instrument=False,
@@ -229,6 +245,8 @@ def _extra(model: object) -> str:
         return "anthropic"
     if provider in ("google", "google-gla", "google-vertex"):
         return "google"
+    if provider == "typesafe":
+        return "typesafe"
     return "openai"
 
 

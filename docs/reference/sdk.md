@@ -492,6 +492,12 @@ or adapter options; wrap a native
 PydanticAI model when configuring its provider or client. See
 [model configuration](../guides/models.md#choose-a-model).
 
+A [decision model](../guides/models.md#decision-models), such as
+`"typesafe:jev-latest"`, fills the same slot. It picks a tool with closed
+arguments or the turn's output type instead of writing text, so each of its
+turns needs `output=`. A step it leaves to another model raises `HandOffError`
+from `harnessed.errors`.
+
 Model generation defaults live on `model.settings: GenerationSettings`, exported
 from `harnessed.models`. Configure `PydanticAIModel(..., settings=GenerationSettings(...))`
 and optionally override concrete values with `session.run(..., settings=...)`.

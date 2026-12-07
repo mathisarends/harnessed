@@ -107,6 +107,20 @@ Tool visibility and tool execution stay hooks (`PrepareRequest`, `ExecuteTool`),
 because replacing the executor would also replace approval checks and tool
 records.
 
+## Decision model follow-ups
+
+A decision model fills the model slot and answers a step by picking a tool or
+the output type. Candidates:
+
+- A model behind a decision model. A step that raises `HandOffError` ends the
+  turn today. A model slot that lists several models could give the step to the
+  next one and record which model answered and why the first one left it.
+- Closed choices for a tool argument that depend on the current state, such as
+  the elements of a page. The call would be checked against the offered values.
+  Today a `PrepareRequest` hook can narrow a tool schema by hand.
+- A turn without an output type. The model would need a way to end the turn
+  without text, such as an option that declines every tool.
+
 ## Application-level scope
 
 UI applications, RAG and evaluation systems are not part of the initial SDK scope.

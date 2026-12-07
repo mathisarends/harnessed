@@ -5,6 +5,23 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## 0.35.0 (Unreleased)
+
+### Added
+
+- A decision model fills the model slot. `Agent(model="typesafe:jev-latest")`
+  and any PydanticAI `DecisionModel` answer a step by picking a tool with
+  closed arguments or the turn's output type. The model receives the system
+  prompt as instructions. Install the new `harnessed[typesafe]` extra for
+  TypeSafe models. See [decision models](docs/guides/models.md#decision-models).
+- `HandOffError` reports a step that a decision model left to another model,
+  with the picked `route` and its `probability`.
+
+### Changed
+
+- A model that writes no text raises `ConfigError` for a request without an
+  output type, before the request is sent.
+
 ## 0.34.1 (2026-12-05)
 
 ### Fixed
