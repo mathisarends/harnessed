@@ -6,7 +6,6 @@ from harnessed.children.reports import ChildReports
 from harnessed.errors import ConfigError, SessionFormatError
 from harnessed.events import TurnStartedEvent
 from harnessed.kernel import PluginSpec, Scope
-from harnessed.models import Model
 from harnessed.models.assets import AssetStore, MemoryAssets
 from harnessed.output.contracts import OutputTypes
 from harnessed.sessions import SessionContext, SessionRecovery, SessionState, SessionStore
@@ -71,8 +70,6 @@ async def open_session(
     if recovery is not None:
         await log.restore(recovery)
         _restore_output_schemas(scope[OutputTypes], log)
-    # Require a model before opening the runtime, without caching its metadata.
-    scope[Model]
     runtime = Session(scope, log)
     try:
         await scope.install(

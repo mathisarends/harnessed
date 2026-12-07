@@ -5,6 +5,24 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## 0.35.0 (Unreleased)
+
+### Added
+
+- A loop can compose a step from `turn.open_step()`, `turn.respond()` or
+  `turn.record()`, `turn.call_tools()` and `turn.close_step()`. `turn.step()`
+  runs the same operations and writes the same records as before. `record()`
+  takes a reply the loop obtained itself, so a rule, a classifier or another
+  model can answer a step while tool policy, approvals and tool records stay
+  those of the engine. `respond(request, model=...)` asks another model for
+  one step. See [composing a step](docs/guides/plugins.md#compose-a-step-yourself).
+
+### Changed
+
+- A session opens without a model. A step that asks a model in such a session
+  raises `ConfigError`; opening used to fail with `MissingService`. Loops that
+  answer every step with `turn.record()` no longer need a placeholder model.
+
 ## 0.34.1 (2026-12-05)
 
 ### Fixed

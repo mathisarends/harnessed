@@ -152,6 +152,99 @@ reads the loop at the start of each turn, so `session.mount(SingleStep())`
 drives the following turns until it is unmounted. `Agent(loop=SingleStep())`
 places a loop like `Harness` does.
 
+### Compose a step yourself
+
+`turn.step()` is four operations in a row. A loop calls them itself when
+something other than the session's model answers a step, or when it decides
+between the reply and the tools:
+
+```python
+request = await turn.open_step()  # admit input, start the step
+reply = await turn.respond(request)  # ask the model, record the reply
+results = await turn.call_tools(reply.tool_calls)  # policy, approvals, execution, review
+await turn.close_step()
+```
+
+`open_step()` returns the `ModelRequest` prepared for the step: the history
+and the visible tools after `PreStep` and `PrepareRequest`. It returns `None`
+when a limit, a policy or rejected input ended the turn. `respond(request)`
+sends the request as given, so a loop may change it first, and
+`respond(request, model=other)` asks another model for this step. It returns
+`None` after a context overflow that the context strategy recovered from; that
+step is closed, and the next `open_step()` retries.
+
+`record(request, reply, model=ModelInfo(...))` takes the place of `respond()`
+when the loop obtained the reply itself, for example from a rule table, a
+classifier or a connection that pushes replies. The step then reads in the log
+like one a model answered, with the request, the name of what answered and
+optional `usage`. Tools stay the vocabulary of every such loop: it reads
+`request.tools`, replies with `ToolCall` values and runs them with
+`call_tools()`, so the `@tool` methods, approvals and tool records are the
+same as under `ReActLoop`.
+
+```python
+from harnessed import ActiveTurn, Harness, Loop
+from harnessed.models import AssistantMessage, ModelInfo, ToolCall
+
+RULES = ModelInfo("room-rules")
+
+
+class RuleLoop(Loop):
+    """Answer a step with the tool call a rule names."""
+
+    async def run_turn(self, turn: ActiveTurn) -> None:
+        await turn.start()
+        request = await turn.open_step()
+        if request is None:
+            return
+        room = named_room(request.messages[-1].text)
+        if room is None:
+            return  # No rule fits: the step stays open for another loop.
+        reply = AssistantMessage(tool_calls=(ToolCall("turn_on", {"room": room}),))
+        await turn.record(request, reply, model=RULES)
+        await turn.call_tools(reply.tool_calls)
+        await turn.close_step()
+        await turn.end()
+
+
+harness = Harness(RuleLoop(), Lights())
+```
+
+A session lists a model only when a step asks one. `Harness(RuleLoop(),
+Lights())` opens without a model, and a `respond()` in such a session raises
+`ConfigError`. Without a model the prepared request carries no output contract
+and passes no context strategy.
+
+A step takes one reply, and every tool call of that reply runs before the step
+closes. `call_tools()` rejects a call the reply did not make, and
+`close_step()` raises while calls are outstanding. While a step is open and
+unanswered, `open_step()` returns its request again. A loop can therefore
+leave a step or a whole turn to another loop:
+
+```python
+class HandOver(Loop):
+    def __init__(self, first: Loop, backup: Loop) -> None:
+        super().__init__()
+        self.first = first
+        self.backup = backup
+
+    @property
+    def step_settings(self) -> StepSettings:
+        return self.backup.step_settings
+
+    async def run_turn(self, turn: ActiveTurn) -> None:
+        await self.first.run_turn(turn)
+        if not turn.ended:
+            await self.backup.run_turn(turn)
+
+
+harness = Harness(model, HandOver(RuleLoop(), ReActLoop()), Lights())
+```
+
+Only the loop in the `loop` slot is mounted. The loops it holds are ordinary
+objects: their `run_turn` runs, and hooks or services they declare do not.
+See `examples.plugin_authoring.19_step_operations` for a runnable version.
+
 ## Per-mount state and cleanup
 
 The configuration object is a reusable recipe. Declare mutable runtime state with

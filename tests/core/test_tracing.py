@@ -5,7 +5,7 @@ from typing import Self
 
 import pytest
 
-from harnessed import Agent, Approvals, Compaction, Context, Plugin, tool
+from harnessed import ActiveTurn, Agent, Approvals, Compaction, Context, Harness, Loop, Plugin, tool
 from harnessed.context import every_turns
 from harnessed.context.compaction import Summary
 from harnessed.hooks import PreStep, SessionClosing, StepDecision
@@ -41,6 +41,23 @@ class Recorder(Plugin, slot="tracer"):
 
     def set_attribute(self, name, value):
         pass
+
+
+class _FailsInsideAStep(Loop):
+    async def run_turn(self, turn: ActiveTurn) -> None:
+        await turn.start()
+        await turn.open_step()
+        raise RuntimeError("the loop failed inside its step")
+
+
+async def test_step_span_closes_when_a_loop_fails_inside_its_step() -> None:
+    trace = Recorder()
+    async with Harness(_FailsInsideAStep(), trace).session() as session:
+        with pytest.raises(RuntimeError, match="failed inside its step"):
+            await session.run("Go")
+    names = [name for name, _ in trace.finished]
+    assert names[-2:] == ["harnessed.step", "harnessed.turn"]
+    assert trace.active == []
 
 
 async def test_tool_span_starts_after_approval_wait_and_all_spans_close():

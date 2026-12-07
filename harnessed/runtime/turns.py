@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from contextlib import ExitStack
 from uuid import uuid4
 
 from harnessed.kernel import Scope
@@ -43,12 +44,14 @@ class TurnRunner:
         turn_id = previous.id if previous is not None else uuid4().hex
         # Read for every turn, so a loop mounted in between drives the next one.
         loop = self.scope[Loop]
+        step_spans = ExitStack()
         turn = ActiveTurn(
             self.scope,
             self.log,
             self.control,
             steps=self._steps(loop.step_settings),
             context=self.context,
+            spans=step_spans,
             id=turn_id,
         )
         with span(
@@ -56,7 +59,9 @@ class TurnRunner:
         ) as current:
             self._trace = (turn_id, current)
             try:
-                await loop.run_turn(turn)
+                # Closes the span of a step that a failing loop left open.
+                with step_spans:
+                    await loop.run_turn(turn)
                 if not turn.ended:
                     # An open turn would be handed to the loop again without end.
                     raise RuntimeError(

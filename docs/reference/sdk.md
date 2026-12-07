@@ -410,7 +410,7 @@ from `harnessed`.
 
 | Slot | Plugin | Without it |
 | --- | --- | --- |
-| model | A `Model`, or `Service(Model, model)` | The session does not open |
+| model | A `Model`, or `Service(Model, model)` | The session opens. A step that asks a model raises `ConfigError`; a loop that answers its steps with `turn.record()` needs none |
 | loop | A `Loop`, such as `ReActLoop(...)` | `ConfigError` when the harness is built |
 | prompt | A `SystemPrompt`; the prompt renderer mounts at its position | The renderer mounts first and renders the plugins' instructions and skills alone |
 | approvals | `Approvals(...)` | Every tool runs |
@@ -451,11 +451,21 @@ See [writing a loop](../guides/plugins.md#write-your-own-loop).
 | `turn.id` | The turn's identifier |
 | `await turn.start()` | Record and return the `TurnStartedEvent` of the queued turn. A continued turn keeps its recorded start. A step limit submitted with the input takes precedence |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
+| `await turn.open_step()` | Admit pending input through `PreStep`, start the next step and return its prepared `ModelRequest`, or `None` when the turn ended instead. While a step is open and unanswered, return its request again |
+| `await turn.respond(request, model=None)` | Send the request to the session's model, or to `model`, and return the recorded reply. `None` after a recovered context overflow, which closes the step |
+| `await turn.record(request, reply, model=..., usage=None)` | Record a reply the loop obtained itself. `model` is the `ModelInfo` of what answered |
+| `await turn.call_tools(calls)` | Run tool calls of the step's reply through tool policy, approvals, `ExecuteTool` and `ReviewToolResult`, and return their `ToolResult` values in order. Raises `ValueError` for a call the reply did not make or one that already ran |
+| `await turn.close_step()` | Record the end of the answered step and return it. Raises `RuntimeError` without a reply or with outstanding tool calls, and `OutputValidationError` once output retries are used up |
 | `turn.steps` | The steps recorded so far, including those from before an interruption |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
 | `await turn.may_stop()` | `False` while steered input waits or a `TurnStopping` hook continues the turn |
 | `await turn.end(outcome=TurnOutcome.COMPLETED)` | Record the end of the turn. `REJECTED` also removes this turn's input if it is still queued, in the same commit |
 | `turn.ended` | Whether the end is recorded |
+
+`turn.step()` runs `open_step()`, `respond()`, `call_tools()` and `close_step()`
+in that order. A step takes exactly one reply, from `respond()` or `record()`,
+so a completed step holds one `ModelRequestedEvent` under every loop. See
+[composing a step](../guides/plugins.md#compose-a-step-yourself).
 
 `StepSettings(tool_timeout_seconds=..., max_parallel_tools=..., on_max_tokens=...,
 output_retries=..., error_formatter=...)` is keyword-only and immutable.

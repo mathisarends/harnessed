@@ -1,5 +1,5 @@
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Generator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 
 from pydantic import BaseModel
@@ -7,7 +7,16 @@ from pydantic import BaseModel
 from harnessed.events import TurnEndedEvent, TurnOutcome, TurnStartedEvent
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.kernel import Scope
-from harnessed.models import GenerationSettings
+from harnessed.models import (
+    AssistantMessage,
+    GenerationSettings,
+    Model,
+    ModelInfo,
+    ModelRequest,
+    ModelUsage,
+    ToolCall,
+    ToolResult,
+)
 from harnessed.sessions import SessionContext
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.turns import Step, recorded_usage
@@ -26,6 +35,10 @@ class ActiveTurn:
 
     Every record of the turn is written by these operations, so a turn that was
     interrupted under one loop can be repaired and continued by another.
+
+    ``step()`` runs a whole step. A loop that answers a step itself composes it
+    from ``open_step()``, one of ``respond()`` or ``record()``, ``call_tools()``
+    and ``close_step()``.
     """
 
     def __init__(
@@ -36,6 +49,7 @@ class ActiveTurn:
         *,
         steps: StepRunner,
         context: SessionContext,
+        spans: ExitStack,
         id: str,
     ) -> None:
         self.id = id
@@ -44,8 +58,12 @@ class ActiveTurn:
         self._control = control
         self._steps = steps
         self._context = context
+        # Owned by the turn's runner, which closes a step span the loop left open.
+        self._spans = spans
         self._start: TurnStartedEvent | None = None
         self._next_step = 1
+        self._open_budget: StepBudget | None = None
+        self._stepping = False
         self._ended = False
 
     @property
@@ -88,9 +106,34 @@ class ActiveTurn:
 
     async def step(self) -> Step | None:
         """Run one model step with its tools, or return None when the turn ends."""
+        request = await self.open_step()
+        if request is None:
+            return None
+        reply = await self.respond(request)
+        if reply is not None:
+            await self.call_tools(reply.tool_calls)
+            await self.close_step()
+        if self._ended:
+            return None
+        return self.steps[-1]
+
+    async def open_step(self) -> ModelRequest | None:
+        """Start the next step and return the request prepared for it.
+
+        Pending input passes ``PreStep`` and is recorded. The request holds the
+        history and visible tools after ``PrepareRequest``, fitted to the
+        session's model by the output contract and context strategy when there
+        is one. Returns None when a limit, a policy or rejected input ended the
+        turn instead.
+
+        While a step is open and unanswered, this returns its request again, so
+        a loop that could not answer can leave the step to another loop.
+        """
         start = self._start
         if start is None:
             raise RuntimeError("Start the turn before running a step")
+        if self._stepping:
+            return self._steps.pending_request()
         if self._ended:
             return None
         step = self._next_step
@@ -101,17 +144,64 @@ class ActiveTurn:
         if outcome is not None:
             await self.end(outcome)
             return None
-        with self._step_span(step):
-            ran = await self._steps.run(start, step, budget=budget)
-        if not ran:
+        self._spans.enter_context(self._step_span(step))
+        request = await self._steps.open(start, step, budget=budget)
+        if request is None:
+            self._spans.close()
             self._ended = True
             return None
-        self._next_step += 1
-        await self._control.checkpoint()
-        if budget is not None and budget.is_final_step:
-            await self.end(TurnOutcome.MAX_STEPS)
-            return None
-        return self.steps[-1]
+        self._open_budget = budget
+        self._stepping = True
+        return request
+
+    async def respond(
+        self, request: ModelRequest, *, model: Model | None = None
+    ) -> AssistantMessage | None:
+        """Send the request to the session's model, or to ``model``, and record the reply.
+
+        The request is sent as given, so a loop may change the prepared one.
+        Returns None when the context strategy shortened the history after an
+        overflow: that step is closed, and the next ``open_step()`` retries.
+        """
+        reply = await self._steps.respond(request, model=model)
+        if reply is None:
+            await self._leave_step()
+        return reply
+
+    async def record(
+        self,
+        request: ModelRequest,
+        reply: AssistantMessage,
+        *,
+        model: ModelInfo,
+        usage: ModelUsage | None = None,
+    ) -> None:
+        """Record a reply the loop obtained itself, in place of ``respond()``.
+
+        ``request`` is what the reply answers and ``model`` names what produced
+        it, so the step reads in the log like one a model answered.
+        """
+        await self._steps.record(request, reply, model=model, usage=usage)
+
+    async def call_tools(self, calls: Sequence[ToolCall]) -> tuple[ToolResult, ...]:
+        """Run tool calls of the step's reply and return their results in order.
+
+        Each call passes tool policy, approvals, ``ExecuteTool`` and
+        ``ReviewToolResult`` and is recorded. A call the reply did not make is
+        rejected, as is one that already ran.
+        """
+        return await self._steps.call_tools(calls)
+
+    async def close_step(self) -> Step:
+        """Record the end of the answered step and return it.
+
+        Every tool call of the reply must have run. Raises
+        ``OutputValidationError`` once the turn's output retries are used up.
+        """
+        await self._steps.close()
+        step = self.steps[-1]
+        await self._leave_step()
+        return step
 
     async def may_stop(self) -> bool:
         """Ask whether the turn may end here.
@@ -128,6 +218,16 @@ class ActiveTurn:
         """Record the outcome and remove the turn's queued input if it was rejected."""
         await self._log.append(TurnEndedEvent(self.id, outcome))
         self._ended = True
+
+    async def _leave_step(self) -> None:
+        """Advance past a closed step and end the turn after its reserved summary."""
+        budget = self._open_budget
+        self._spans.close()
+        self._stepping = False
+        self._next_step += 1
+        await self._control.checkpoint()
+        if budget is not None and budget.is_final_step:
+            await self.end(TurnOutcome.MAX_STEPS)
 
     async def _step_outcome(
         self, start: TurnStartedEvent, step: int, *, budget: StepBudget | None

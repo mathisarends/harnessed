@@ -93,15 +93,26 @@ Candidates:
 
 `Harness` takes an explicit plugin list, and `Agent` is a shorthand over it. The
 model, system prompt, approvals, context strategy and loop fill slots. A `Loop`
-decides the steps of a turn through `ActiveTurn`, and the step itself stays
-with the engine. A `ContextStrategy` shapes requests and answers overflows.
+decides the steps of a turn through `ActiveTurn`. It runs a whole step, or
+composes one from `open_step()`, `respond()` or `record()`, `call_tools()` and
+`close_step()`, which lets a rule, a classifier or another model answer a step.
+A `ContextStrategy` shapes requests and answers overflows.
 Candidates:
 
 - Recording a summary from a custom context strategy. Only `Context` writes
   `CompactionAppliedEvent` records today, through a compaction engine that is
   not a public building block.
-- Loops that replace the step, for example to call several models in one step.
-  Today a loop chooses the steps and the engine runs each one.
+- Several model requests in one step. A step takes exactly one reply, and the
+  session format requires one `ModelRequestedEvent` per completed step.
+- Turns that the other side starts, as with a speech-to-speech connection. The
+  driver wakes for queued input only, so such a loop cannot open a turn or
+  record what the user said by itself.
+- Closing a step as interrupted from the loop, for a reply the user spoke over.
+- Running a tool call from inside a tool with the same policy and records.
+  `call_tools()` belongs to the loop of a turn.
+- A structured output contract in a session without a model. The output mode
+  is chosen from the model's capabilities today.
+- Mounting the loops a composite loop holds, so their hooks and services apply.
 
 Tool visibility and tool execution stay hooks (`PrepareRequest`, `ExecuteTool`),
 because replacing the executor would also replace approval checks and tool

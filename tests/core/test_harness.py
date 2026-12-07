@@ -185,10 +185,10 @@ async def test_a_model_plugin_fills_the_model_slot_without_the_model_argument():
     assert (await agent.run("hello")).text == "listed"
 
 
-async def test_a_session_without_a_model_plugin_does_not_open():
-    with pytest.raises(LookupError, match="Model"):
-        async with Harness(ReActLoop()).session():
-            pytest.fail("A session without a model must not open")
+async def test_a_session_without_a_model_fails_the_step_that_asks_one():
+    async with Harness(ReActLoop()).session() as session:
+        with pytest.raises(ConfigError, match="the session lists none: add a Model"):
+            await session.run("hello")
 
 
 async def test_a_harness_needs_a_summarization_model_instead_of_its_name():
