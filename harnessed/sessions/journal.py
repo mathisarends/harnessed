@@ -151,7 +151,7 @@ class SessionSnapshot:
     seed: tuple[SnapshotSeed, ...] = ()
     assets: tuple[AssetValue, ...] = ()
     files: tuple[TextValue, ...] = ()
-    version: Annotated[Literal[1], integer_version] = 1
+    version: Annotated[Literal[2], integer_version] = 2
 
     def __post_init__(self) -> None:
         if not self.session_id.strip():
@@ -198,7 +198,7 @@ class JournalEntry:
     record: JournalRecord
     assets: tuple[AssetValue, ...] = ()
     files: tuple[TextValue, ...] = ()
-    version: Annotated[Literal[1], integer_version] = 1
+    version: Annotated[Literal[2], integer_version] = 2
 
     def __post_init__(self) -> None:
         match self.record:

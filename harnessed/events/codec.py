@@ -5,7 +5,7 @@ from dataclasses import fields, is_dataclass
 from functools import cache, reduce
 from operator import or_
 from types import MappingProxyType
-from typing import Annotated, Any, Protocol, cast, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, cast, runtime_checkable
 
 from pydantic import (
     BaseModel,
@@ -23,7 +23,8 @@ from harnessed.models.values import VALUE_CONFIG, to_dict
 
 from .unions import SESSION_EVENT_TYPES
 
-CURRENT_VERSION = 9
+CURRENT_VERSION: Literal[10] = 10
+_PREVIOUS_VERSION = 9
 
 
 class SessionRecord(BaseModel):
@@ -71,7 +72,8 @@ class SessionCodec:
             envelope = SessionRecord.model_validate(record)
         except ValidationError as error:
             raise SessionFormatError("Invalid session record envelope") from error
-        if envelope.version != CURRENT_VERSION:
+        # Version 9 has the same envelope and defaults the new usage fields on validation.
+        if envelope.version not in (_PREVIOUS_VERSION, CURRENT_VERSION):
             raise SessionFormatError("Unsupported session record version")
         if envelope.type not in self._kinds:
             raise SessionFormatError(f"Unknown session event type: {envelope.type}")
