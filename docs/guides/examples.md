@@ -68,6 +68,7 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 22 | [Reviewing approvals](#reviewing-approvals) | Review shell calls with a separate model and pass uncertain decisions to a UI responder |
 | 23 | [Journal commits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_journal_commits.py) | Append journal entries per commit and replace the snapshot once per turn |
 | 24 | [Extensions](https://github.com/mathisarends/harnessed/blob/main/examples/applications/24_extensions.py) | An agent that writes, loads, replaces and unloads its own plugin |
+| 25 | [Decision model](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_decision_model.py) | A model that answers typed questions picks closed tool calls and a typed result |
 
 ### UI streaming
 

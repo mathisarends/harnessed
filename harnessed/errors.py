@@ -146,6 +146,19 @@ class ProviderUnavailable(ProviderError):
     pass
 
 
+class HandOffError(ProviderError):
+    """A model left a step to another model instead of answering it.
+
+    A decision model raises this for a pick it is not sure of, and for a pick
+    whose arguments it cannot fill. ``route`` is the tool or output it picked.
+    """
+
+    def __init__(self, message: str, *, route: str, probability: float) -> None:
+        super().__init__(message)
+        self.route = route
+        self.probability = probability
+
+
 __all__ = [
     "ApprovalUnavailable",
     "AuthError",
@@ -153,6 +166,7 @@ __all__ = [
     "ConfigError",
     "ContextBudgetExceeded",
     "ContextLengthExceeded",
+    "HandOffError",
     "HarnessedError",
     "HostClosed",
     "InvalidRequest",
