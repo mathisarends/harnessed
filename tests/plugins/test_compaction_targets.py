@@ -36,6 +36,10 @@ from harnessed.models import (
 from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit
+from tests._skills import SKILL_TOOLS
+
+# Characters counts each tool schema as 13 tokens; the skill tools are in every request.
+_SKILL_SCHEMAS = 13 * len(SKILL_TOOLS)
 
 
 class Characters:
@@ -171,7 +175,7 @@ async def test_notes_are_omitted_when_the_measured_request_misses_the_target():
         assert len(summary.requests) == 1
 
 
-@pytest.mark.parametrize("target", [{"target_tokens": 180}, {"target_ratio": 0.18}, {}])
+@pytest.mark.parametrize("target", [{"target_tokens": 206}, {"target_ratio": 0.206}, {}])
 async def test_targets_measure_complete_request_and_capture_reserve(target):
     summaries = RecordingSummary("done")
     model = ScriptedModel(["old", "answer"], info=ModelInfo("test", context_window=1000))
@@ -197,14 +201,14 @@ async def test_targets_measure_complete_request_and_capture_reserve(target):
         session.scope.on(CompactionFinishedEvent, notices.append)
         applied = await session.compact()
         assert applied is not None
-        expected_before = 7 + sum(10 + len(m.text) for m in original)
-        expected_after = 7 + sum(10 + len(m.text) for m in session.messages)
+        expected_before = 7 + _SKILL_SCHEMAS + sum(10 + len(m.text) for m in original)
+        expected_after = 7 + _SKILL_SCHEMAS + sum(10 + len(m.text) for m in session.messages)
         assert (applied.before_tokens, applied.after_tokens) == (expected_before, expected_after)
         assert applied.before_ratio == expected_before / 1000
         assert applied.after_ratio == expected_after / 1000
         assert applied.freed_tokens == expected_before - expected_after
         assert applied.reserve_tokens == 100
-        assert applied.target_tokens == (180 if target else None)
+        assert applied.target_tokens == (206 if target else None)
         assert applied.target_reached is (True if target else None)
         assert len(notices) == 2
         assert notices[0].before_tokens == expected_before
@@ -234,7 +238,7 @@ async def test_target_retry_is_bounded_and_keeps_best_complete_candidate(texts, 
         plugins=[Service(TokenCounter, Characters())],
         context=Context(
             compaction=Compaction(
-                trigger=lambda _: False, summarizer=summaries, keep_last_steps=1, target_tokens=76
+                trigger=lambda _: False, summarizer=summaries, keep_last_steps=1, target_tokens=102
             )
         ),
     ).session() as session:
@@ -425,7 +429,8 @@ async def test_calibration_and_request_snapshot_survive_start_observer_changes()
         applied = await session.compact()
         assert applied is not None
         assert applied.before_tokens == summaries.requests[0].context.state.input_tokens
-        assert applied.after_tokens < 100
+        # Measured with the snapshot's ratio of 1.0; the changed ratio would quadruple it.
+        assert applied.after_tokens < 400
         assert counter.ratio == 4.0
 
 
@@ -452,7 +457,8 @@ async def test_context_arriving_at_start_is_outside_the_attempt_snapshot():
         context = summaries.requests[0].context
         assert late not in (*context.history_to_compact, *context.retained_context)
         projected = tuple(message for message in session.messages if message is not late)
-        assert applied.after_tokens == Characters().count_request(ModelRequest(projected))
+        expected = Characters().count_request(ModelRequest(projected)) + _SKILL_SCHEMAS
+        assert applied.after_tokens == expected
 
 
 async def test_model_output_is_recounted_with_the_session_tokenizer():

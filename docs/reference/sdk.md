@@ -124,7 +124,7 @@ HTTP through FastMCP. `auth` accepts a bearer-token string, `"oauth"` or an
 `httpx.Auth` instance. `MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)`
 connects to an installed stdio MCP server, managing its subprocess for the client.
 Both accept `include_tools=None`, `readonly_tools=()`,
-`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`, `enabled=True`
+`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`
 and `deferred=False`; `deferred=True` holds back every schema of the server until
 [tool search](../guides/tool-search.md) reveals it.
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
@@ -723,9 +723,9 @@ Each name has one import home:
 | --- | --- |
 | Plugin / @tool | Class-based reusable capability |
 | @tool(description="...") | Explicit model-facing description; None falls back to the docstring |
-| @tool(enabled=True \| False \| predicate) | Per-tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
+| @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |
-| Annotated[T, ToolParameter(enabled=True \| False \| predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
+| Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
 | Annotated[str, ToolParameter(choices=values \| method)] | Closes a string parameter to a set of values, optionally described; a method is read for every request and again before a call runs. See [parameter choices](../guides/tools.md#parameter-choices) |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |

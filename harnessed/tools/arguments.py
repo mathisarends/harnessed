@@ -16,8 +16,8 @@ from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 
 from .choices import ParameterChoices, accepts_null
+from .conditions import evaluate_condition
 from .context import ToolContext
-from .enabled import bind_enabled
 from .parameters import (
     DisabledToolParameterError,
     ToolParameter,
@@ -122,8 +122,7 @@ class ToolArguments:
         """Freeze parameter availability against this registration's mounted scope."""
         disabled: set[str] = set()
         for parameter in self.conditions:
-            check = bind_enabled(parameter.condition.enabled, callback, owner)
-            if not check(scope):
+            if not evaluate_condition(parameter.condition.when, callback, owner, scope=scope):
                 disabled.add(parameter.name)
         # A parameter disabled for this activation is never offered, so its choices are not read.
         choices = tuple(
@@ -208,7 +207,7 @@ def tool_result_content(value: Any) -> str:
 
 def _is_conditional(condition: ToolParameter) -> bool:
     """Whether a marker can hide its parameter; one that only closes the values cannot."""
-    return condition.enabled is not True or condition.choices is None
+    return condition.when is not None or condition.choices is None
 
 
 def _unwrap(annotation: Any) -> Any:

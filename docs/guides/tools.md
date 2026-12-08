@@ -49,7 +49,7 @@ execution pipeline as Python tools; it has no MCP or JSON Schema dependency.
 ## Tool display and integration metadata
 
 The native decorator accepts display options inspired by FastMCP without requiring
-the MCP extra. The `name`, `description`, `enabled` and `timeout_seconds` options keep
+the MCP extra. The `name`, `description`, `when` and `timeout_seconds` options keep
 their normal execution behavior.
 
 ```python
@@ -149,18 +149,56 @@ agent_with_drag = Agent(plugins=[PointerControls(), PointerDrag()])
 
 Here `PointerControls` declares click and move, and `PointerDrag` declares drag.
 Both plugins can use the same pointer service. A plugin author can also expose a
-configuration option that the tool's `enabled` predicate reads.
+configuration option that the tool's `when` condition reads.
 
 ## Conditional tools
 
-`@tool(enabled=False)` hides a tool from model requests and prevents its execution.
-For conditions that change during a session, pass a synchronous predicate returning
-a bool. An unbound instance method is bound to the same mounted plugin as the tool:
+`@tool(when=...)` takes a synchronous predicate that decides whether this
+activation offers the tool. It runs once, after plugin setup and service
+binding. A false result keeps the tool out of model requests and `session.tools`,
+and a call to it returns `ToolResult.unavailable(...)` before policy and approval.
+A method whose first parameter is `self` binds to the mounted plugin, so it can
+read the plugin's configuration. The method may be private:
+
+```python
+from harnessed import Plugin, PluginConfig, tool
+
+
+class FilesConfig(PluginConfig):
+    readonly: bool = False
+
+
+class Files(Plugin[FilesConfig]):
+    def _writable(self) -> bool:
+        return not self.config.readonly
+
+    @tool(when=_writable)
+    async def write_file(self, path: str, text: str) -> str: ...
+```
+
+A plain function can also serve as the condition. Its parameters must use
+`Inject[T]` and never reach the model's tool schema. A required service missing
+from the plugin's scope makes the condition false; an optional injection receives
+None. Declare `needs` or `observes` for a service the condition reads: a restart
+of the plugin evaluates the condition again, while mutating a service's data does
+not. Conditions cannot depend on model arguments or per-call `ToolContext`. Async
+predicates are rejected, and a non-bool result or an exception fails the
+activation. Without `when`, the tool is always offered.
+
+The tool keeps its name while disabled, so another registration still needs
+`override=True`. A disabled override does not expose an older tool with the same
+name. Prepared calls keep their original binding and never follow a restarted or
+replaced registration.
+
+Because the condition holds for the whole activation, the tool catalog stays
+stable between steps and the request's cached prefix survives. For state that
+changes during a session, keep the tool declared and refuse the call with a
+`ToolError` that tells the model what to do first:
 
 ```python
 from dataclasses import dataclass
 
-from harnessed import Inject, Plugin, tool
+from harnessed import Plugin, ToolError, needs, tool
 
 
 @dataclass
@@ -168,50 +206,28 @@ class PointerState:
     has_snapshot: bool = False
 
 
-class PointerTools(Plugin, needs=(PointerState,)):
-    def can_click(self, *, state: Inject[PointerState]) -> bool:
-        return state.has_snapshot
+class PointerTools(Plugin):
+    state = needs(PointerState)
 
-    @tool(enabled=can_click)
-    async def click_at(
-        self, x: float, y: float
-    ) -> str: ...  # Dispatch through the application's browser backend.
+    @tool
+    async def click_at(self, x: float, y: float) -> str:
+        if not self.state.has_snapshot:
+            raise ToolError("Call observe first; there is no snapshot to click on.")
+        ...  # Dispatch through the application's browser backend.
 ```
 
-Provide `PointerState` with `Service(PointerState, state)`. A plain function can
-also serve as the predicate. Its parameters must use `Inject[T]`; required
-predicate services missing from the current scope disable only that tool, and
-optional services receive None. Injection resolves current services on every
-check and never adds predicate parameters to the model's tool schema. `needs`
-continues to control the whole plugin's lifetime independently.
-
-Conditions are evaluated when building model requests, before policy/approval,
-and again immediately before invoking the tool after approval and scheduling
-waits. A disabled call returns `ToolResult.unavailable(...)`, including when a
-model calls a tool omitted from its request. Disabling an overriding registration
-does not expose an older tool with the same name. Prepared calls retain their
-original binding and never follow replacement registrations.
-
-Keep predicates fast and free of side effects: they may run multiple times per
-step. They cannot depend on model arguments or per-call `ToolContext`, and async
-predicates are rejected. Non-boolean results and predicate exceptions fail closed:
-request construction raises, while an invocation returns a tool error. Refresh
-expensive external state before the request, for example in `PreStep`. Browser
-backends must still validate their own invariants if state changes during an
-asynchronous action.
-
-`PrepareRequest` can separately filter model-facing tools; that alone does not
-prevent execution. `ToolPolicy` remains the authorization/approval mechanism.
-Both change the request's `tools` and therefore its cached prefix. To keep a
-schema out of the context until the model needs it, declare the tool with
+`PrepareRequest` can still filter model-facing tools per step; that alone does
+not prevent execution, and it changes the request's `tools` and therefore its
+cached prefix. `ToolPolicy` remains the authorization and approval mechanism. To
+keep a schema out of the context until the model needs it, declare the tool with
 `deferred=True` and use [tool search](tool-search.md).
 See the [offline conditional tools example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py).
 
 ## Conditional parameters
 
 Attach `ToolParameter` to an individual signature parameter with `Annotated`.
-No policy service is required: a bool or a synchronous instance method can read
-the plugin's own configuration.
+No policy service is required: a synchronous instance method can read the
+plugin's own configuration.
 
 ```python
 from typing import Annotated
@@ -238,7 +254,7 @@ class Search(Plugin[SearchConfig]):
         include_archived: Annotated[
             bool,
             Field(description="Include archived records."),
-            ToolParameter(enabled=supports_archives),
+            ToolParameter(when=supports_archives),
         ] = False,
     ) -> str:
         return f"Results for {query}; include_archived={include_archived}"
@@ -261,16 +277,16 @@ For a capability shared by several plugins, predicates can use `Inject[T]` to
 read an existing application service. A dedicated policy class is optional.
 Harnessed does not discover other plugin classes or add implicit lifetime
 dependencies. Declare `needs`/`observes` explicitly to rebuild the activation
-when the service changes. As with whole-tool `enabled`, missing required predicate
+when the service changes. As with `@tool(when=...)`, missing required predicate
 services produce false; optional injections receive None. Invalid signatures,
 async predicates/results, exceptions and non-bool returns fail activation.
 
-Parameter conditions are evaluated **once per registration**, after plugin setup
-and service binding. Dependency restarts evaluate them again with fresh mounted
-state. Mutating a service's data or entering a child call scope does not alter an
-existing parameter contract. Whole-tool `enabled` keeps its existing per-check
-semantics and composes independently. Prepared calls retain their registration
-and never follow replacements. Predicate bodies should be fast and side-effect-free.
+Parameter conditions follow the same timing as whole-tool conditions: they are
+evaluated **once per registration**, after plugin setup and service binding.
+Dependency restarts evaluate them again with fresh mounted state. Mutating a
+service's data or entering a child call scope does not alter an existing
+parameter contract. Prepared calls retain their registration and never follow
+replacements. Predicate bodies should be fast and side-effect-free.
 
 Disabled argument names remain reserved against tool and registry-wide envelope
 fields, including aliases: an envelope cannot consume or reintroduce a disabled
@@ -335,7 +351,7 @@ class Inbox(Plugin):
 | Mapping from value to description | `{"m1": "Invoice for March"}` | Each value with its description |
 | Plugin method returning either | `choices=archivable` | The set the method returns for this request |
 
-A method follows the rules of an `enabled` predicate: it is synchronous, an
+A method follows the rules of a `when` condition: it is synchronous, an
 unbound instance method is bound to the tool's plugin, and its other parameters
 use `Inject[T]`. It cannot depend on the per-call `ToolContext`. A tool whose
 choices method misses a required service is unavailable, as a tool with a
@@ -360,12 +376,12 @@ One with a default leaves the schema, and the tool is called without it.
 
 The parameter is annotated `str`, or `str | None` with a default so the model
 can leave it out. Other types fail registration. A marker with only `choices`
-needs no default. Combined with `enabled`, the parameter needs one as before,
-and a disabled parameter's choices are not read. Like `enabled`, `choices`
+needs no default. Combined with `when`, the parameter needs one as before,
+and a disabled parameter's choices are not read. Like `when`, `choices`
 supports signature-derived arguments and not `params=Model`.
 
 A set that changes between steps changes the request's `tools` and therefore
-its cached prefix, as a conditional tool does. A
+its cached prefix, unlike a `when` condition, which holds for the activation. A
 [decision model](models.md#decision-models) asks such a parameter as a pick-one
 question, which lets it use tools whose arguments depend on the current state.
 See the [offline parameter choices example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/19_parameter_choices.py).
@@ -405,17 +421,17 @@ override reports `NOT_REGISTERED`. Looking up the wire name reports the current
 override.
 
 `ToolAvailability` distinguishes `AVAILABLE`, `MISSING_SERVICES`, `DISABLED` and
-`NOT_REGISTERED`. Missing required tool and enabled-predicate services are reported
-by their original class or named key, without evaluating the predicate until all
-are present. Optional injections do not block availability. Session-provided
-`Inject[ToolContext]` is available without a plugin lifetime requirement.
+`NOT_REGISTERED`. Missing services the tool itself injects are reported by their
+original class or named key. Optional injections do not block availability.
+Session-provided `Inject[ToolContext]` is available without a plugin lifetime
+requirement. A tool whose `when` condition was false for its activation, or whose
+external source such as an MCP connection has closed, reports `DISABLED`.
 
 Explanations inspect the current overriding registration and never fall back to an
-older enabled tool. A waiting plugin has not registered its tools, so its tool
+older tool. A waiting plugin has not registered its tools, so its tool
 names report `NOT_REGISTERED`; use startup dependency errors for that composition.
-Snapshots retain their values as providers change. Predicate exceptions propagate
-as during request construction, and an available tool still needs normal policy
-and approval checks to execute.
+Snapshots retain their values as providers change. An available tool still needs
+normal policy and approval checks to execute.
 
 ## Ask for approval inside a tool
 

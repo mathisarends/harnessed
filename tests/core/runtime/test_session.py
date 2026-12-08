@@ -48,6 +48,7 @@ from harnessed.sessions import SessionContext
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
+from tests._skills import own_tools
 
 
 async def test_streaming_tool_loop_and_exact_recorded_requests():
@@ -293,9 +294,12 @@ async def test_explicit_and_live_registration():
         agent.scope.on(ToolCallFinishedEvent, lambda event: seen.append(event.result.content))
         await agent.run("echo")
         assert seen == ["hello\n\nok"]
-        assert {d.name for d in model.requests[0].tools} == {"echo", "alias", "live"}
+        assert {d.name for d in own_tools(model.requests[0].tools)} == {"echo", "alias", "live"}
         await handle.aclose()
-        assert {d.name for d in agent.scope[ToolRegistry].definitions} == {"echo", "alias"}
+        assert {d.name for d in own_tools(agent.scope[ToolRegistry].definitions)} == {
+            "echo",
+            "alias",
+        }
 
 
 async def test_pre_step_rejection_consumes_input_permanently():

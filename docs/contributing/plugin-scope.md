@@ -68,7 +68,7 @@ also establish lifetime relationships; lookup alone does not do that.
 Owned integrations accept either a kernel `Scope` or a `PluginScope` as their
 registration owner. `RegistrationState.active` controls visibility and
 `RegistrationState.activate()` invokes callbacks in that owner's ambient scope.
-Tool execution and enabled predicates retain the originating registration's
+Tool execution and `when` conditions retain the originating registration's
 ownership without exposing the full scope through the plugin view.
 
 ## Resource syntax and lifecycle guarantees

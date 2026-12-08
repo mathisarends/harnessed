@@ -36,10 +36,10 @@ class Inbox(Plugin):
 
 def offered(model: ScriptedModel, request: int) -> str:
     """The message IDs one request let the model choose from."""
-    tools = model.requests[request].tools
-    if not tools:
+    archive = next((tool for tool in model.requests[request].tools if tool.name == "archive"), None)
+    if archive is None:
         return "archive is not offered"
-    options = tools[0].parameters["properties"]["message"]["anyOf"]
+    options = archive.parameters["properties"]["message"]["anyOf"]
     return ", ".join(f"{option['const']} ({option['description']})" for option in options)
 
 

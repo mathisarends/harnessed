@@ -32,9 +32,10 @@ next step on it can call those tools.
 
 `tools` is the first section of a model request, so changing it in the middle of
 a conversation invalidates the cached prefix for everything after it. Hiding a
-tool with `@tool(enabled=...)` or filtering `ModelRequest.tools` in a
-`PrepareRequest` hook does exactly that. `enabled` also answers a different
-question: whether a tool may run at all.
+tool by filtering `ModelRequest.tools` in a `PrepareRequest` hook does exactly
+that. A [`when` condition](tools.md#conditional-tools) holds for the whole
+activation, so it keeps the catalog stable; it answers a different question:
+whether this activation offers the tool at all.
 
 Tool search instead keeps the declaration of the tools fixed and records each
 discovery in the history:
@@ -61,7 +62,7 @@ same until the next one.
 catalogs.
 
 `deferred` only decides whether the schema is shown up front. It does not change
-whether the tool may run: `enabled`, approvals and hooks apply as before. A model
+whether the tool may run: `when`, approvals and hooks apply as before. A model
 that calls a deferred tool it has not searched for runs it normally.
 
 Without `ToolSearch` in the session, deferred tools are sent in full like any

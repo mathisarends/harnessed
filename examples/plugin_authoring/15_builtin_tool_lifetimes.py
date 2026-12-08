@@ -38,18 +38,18 @@ async def main():
     outputs = []
     async with agent.session() as session:
         tools = session.tools
-        assert tools.names == frozenset()
+        assert "run_command" not in tools
         print("Before a backend: no shell tools")
         first = await session.mount(WorkspaceBackends(shell=DemoShell("local")))
-        assert list(tools) == ["run_command"]
+        assert "run_command" in tools
         first_result = await session.run("Say hello using the shell.")
         print(first_result.text)
         outputs.extend(result.content for _, result in first_result.tool_calls)
         await first.aclose()
-        assert tools.names == frozenset()
+        assert "run_command" not in tools
         print("Backend removed: no shell tools")
         await session.mount(WorkspaceBackends(shell=DemoShell("remote")))
-        assert list(tools) == ["run_command"]
+        assert "run_command" in tools
         second_result = await session.run("Run another command.")
         print(second_result.text)
         outputs.extend(result.content for _, result in second_result.tool_calls)

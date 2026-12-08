@@ -10,6 +10,7 @@ from harnessed.kernel import Inject, Scope
 from harnessed.models import ToolCall, ToolStatus
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolAvailability, ToolParameter, ToolRegistry
+from tests._skills import SKILL_TOOLS, own_tools
 
 SEARCH = "The search button below the form."
 RESET = "Clears every field of the form."
@@ -46,7 +47,7 @@ async def test_request_offers_the_current_choices_with_their_descriptions() -> N
         offered = session.tools["press"]
         result = await session.run("Search")
 
-    assert model.requests[0].tools == (offered,)
+    assert own_tools(model.requests[0].tools) == (offered,)
     assert offered.parameters["required"] == ("control",)
     assert offered.parameters["properties"]["control"] == {
         "type": "string",
@@ -119,8 +120,8 @@ async def test_required_parameter_without_choices_takes_the_tool_out_of_the_requ
         resolved = session.tools.resolve(Form.press)
         names = session.tools.names
 
-    assert model.requests[1].tools == ()
-    assert names == frozenset()
+    assert own_tools(model.requests[1].tools) == ()
+    assert names == SKILL_TOOLS
     assert resolved is None
     assert explanation.availability is ToolAvailability.DISABLED
 
@@ -241,7 +242,7 @@ async def test_tool_whose_choices_miss_their_service_is_unavailable() -> None:
         explanation = session.tools.explain(Orders.reserve)
         names = session.tools.names
 
-    assert names == frozenset()
+    assert names == SKILL_TOOLS
     assert explanation.availability is ToolAvailability.MISSING_SERVICES
     assert explanation.missing_services == (Stock,)
 
@@ -255,7 +256,7 @@ async def test_parameter_disabled_for_the_activation_never_reads_its_choices() -
 
         @registry.tool
         def browse(
-            section: Annotated[str, ToolParameter(enabled=False, choices=unreadable)] = "all",
+            section: Annotated[str, ToolParameter(when=lambda: False, choices=unreadable)] = "all",
         ) -> str:
             return section
 
@@ -328,13 +329,13 @@ def test_choices_alone_need_no_default_but_a_condition_still_does() -> None:
     def required(value: Annotated[str, ToolParameter(choices=["a"])]) -> str:
         return value
 
-    def conditional(value: Annotated[str, ToolParameter(enabled=True, choices=["a"])]) -> str:
+    def conditional(value: Annotated[str, ToolParameter(when=lambda: True, choices=["a"])]) -> str:
         return value
 
     registry = ToolRegistry(Scope())
     registry.register(required)
-    registry.register(conditional)
     assert [definition.parameters["required"] for definition in registry.definitions] == [
         ("value",),
-        ("value",),
     ]
+    with pytest.raises(TypeError, match=r"value.*requires a default"):
+        registry.register(conditional)

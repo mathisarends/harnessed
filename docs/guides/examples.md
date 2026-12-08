@@ -132,7 +132,7 @@ The proposed calls and command execution remain simulated in both modes.
 | 01 | [Explicit composition](#explicit-composition) | Sharing plugin lists through functions, and slots |
 | 02 | [Tool context](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/02_tool_context.py) | `needs()` for a backend and progress through `Inject[ToolContext]` |
 | 03 | [Validated forms](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/03_validated_forms.py) | Pydantic tool arguments and validation feedback |
-| 04 | [Conditional tools](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py) | Tools enabled by session state |
+| 04 | [Conditional tools](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py) | Tools offered by plugin configuration, refused by session state |
 | 05 | [Conditional parameters](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/05_conditional_parameters.py) | Parameters enabled by plugin configuration |
 | 06 | [System prompts](#system-prompt-composition) | Configuration-dependent prompt blocks and formats |
 | 07 | [Class plugins](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/07_class_plugins.py) | A plugin owning its tools, services and hooks |

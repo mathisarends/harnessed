@@ -93,7 +93,7 @@ class CountingTools(Plugin, needs=(str,)):
         return bool(injected)
 
     @tool(
-        enabled=can_count,
+        when=can_count,
         readonly=True,
         output_limit=None,
         description="Count a value for the selected service.",
@@ -117,18 +117,18 @@ def invalid_tool_description() -> None:
     tool(description=42)  # ty: ignore[invalid-argument-type]
 
 
-def tool_enabled_signatures() -> None:
+def tool_condition_signatures() -> None:
     def ready(*, service: Inject[str]) -> bool:
         return bool(service)
 
     async def async_ready() -> bool:
         return True
 
-    tool(enabled=True)
-    tool(enabled=False)
-    tool(enabled=ready)
-    tool(enabled="yes")  # ty: ignore[invalid-argument-type]
-    tool(enabled=async_ready)  # ty: ignore[invalid-argument-type]
+    tool(when=ready)
+    tool(when=None)
+    tool(when=True)  # ty: ignore[invalid-argument-type]
+    tool(when="yes")  # ty: ignore[invalid-argument-type]
+    tool(when=async_ready)  # ty: ignore[invalid-argument-type]
 
 
 class Triage(BaseModel):

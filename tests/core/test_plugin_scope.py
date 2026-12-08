@@ -259,7 +259,7 @@ async def test_tool_callbacks_keep_ambient_registration_ownership_with_a_plugin_
                 self.install_converter()
             return True
 
-        @tool(readonly=True, enabled=allowed)
+        @tool(readonly=True, when=allowed)
         def convert(self) -> str:
             if phase == "tool":
                 self.install_converter()

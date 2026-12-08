@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 from harnessed.errors import ConfigError
 from harnessed.events import ToolCallFinishedEvent, ToolCallRequestedEvent
-from harnessed.kernel import Inject, Next, PluginScope, hook, needs
+from harnessed.kernel import Next, PluginScope, hook, needs
 from harnessed.models import (
     AssistantMessage,
     ModelRequest,
@@ -27,10 +27,6 @@ from .registry import SKILL_TOOLS, SkillCatalog
 from .values import LoadedSkill, SkillEntry, SkillName
 
 
-def _has_skills(catalog: Inject[SkillCatalog]) -> bool:
-    return bool(catalog.entries)
-
-
 class _Loaded(BaseModel):
     model_config = ConfigDict(strict=True)
     name: SkillName
@@ -40,8 +36,9 @@ class _Loaded(BaseModel):
 class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
     """Let the model load the instructions and resources of the session's skills.
 
-    ``Agent`` lists it. A harness lists it next to the plugins that bring skills;
-    its tools stay hidden while the catalog is empty.
+    ``Agent`` lists it. A harness lists it next to the plugins that bring skills.
+    Its tools stay declared while the catalog is empty, so runtime mounts can add
+    skills without changing the tool catalog; until then they refuse each call.
     """
 
     _catalog = needs(SkillCatalog)
@@ -91,7 +88,7 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
             request, messages=(*messages[:prefix_end], *retained, *messages[prefix_end:])
         )
 
-    @tool(readonly=True, enabled=_has_skills, output_limit=None)
+    @tool(readonly=True, output_limit=None)
     async def load_skill(self, name: SkillName) -> LoadedSkill:
         """Load a skill's complete instructions, directory and resource file names."""
         entry = self._entry(name)
@@ -108,7 +105,7 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
         except (ConfigError, OSError, ValueError) as error:
             raise ToolError(str(error)) from error
 
-    @tool(readonly=True, enabled=_has_skills, output_limit=None)
+    @tool(readonly=True, output_limit=None)
     async def read_skill_file(self, name: SkillName, path: str) -> str:
         """Read a complete UTF-8 resource inside the named skill; never execute it."""
         entry = self._entry(name)
@@ -139,7 +136,10 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
         self._loaded[loaded.name] = loaded.instructions
 
     def _entry(self, name: str) -> SkillEntry:
-        for entry in self._catalog.entries:
+        entries = self._catalog.entries
+        if not entries:
+            raise ToolError("No skills are available in this session")
+        for entry in entries:
             if entry.info.name == name:
                 return entry
         raise ToolError(f"Unknown skill: {name}")

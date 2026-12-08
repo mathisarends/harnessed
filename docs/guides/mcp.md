@@ -133,10 +133,7 @@ sets its policy on the agent. Bind a remote name at the client boundary with
 `Approvals(ask=[DocumentAction.SEARCH])`. An omitted policy permits remote tools.
 See [approvals](approvals.md).
 
-`enabled=` accepts the same bool or synchronous injectable predicate as
-[`@tool(enabled=...)`](tools.md#conditional-tools). It controls all selected
-tools, and is checked before approval and execution. `parallel=False` is the
-default; enable parallel execution explicitly when the server supports it.
+`parallel=False` is the default; enable parallel execution explicitly when the server supports it.
 `deferred=True` declares every tool of the server without its schema until
 [tool search](tool-search.md) reveals it, which keeps large catalogs out of the
 context.

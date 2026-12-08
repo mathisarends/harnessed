@@ -33,6 +33,7 @@ from harnessed.output.contracts import OutputTypes
 from harnessed.runtime.hooks import PrepareRequest, ToolPolicy
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
+from tests._skills import own_tools
 
 
 class Triage(BaseModel):
@@ -133,7 +134,7 @@ async def test_fallback_answer_is_validated_without_policies_or_application_tool
         assert policies == []
         request = model.requests[0]
         assert request.output_schema.mode == OutputMode.TOOL
-        assert [tool.name for tool in request.tools] == ["final_answer"]
+        assert [tool.name for tool in own_tools(request.tools)] == ["final_answer"]
         assert [
             builtin_codec().decode(builtin_codec().encode(e)) for e in session_audit.events
         ] == list(session_audit.events)
@@ -148,7 +149,7 @@ async def test_native_json_retries_once_and_preserves_the_accepted_raw_input():
         session_audit = Audit(session)
         result = await session.run("Triage", output=Triage)
         assert result.output.owner == "sdk" and len(model.requests) == 2
-        assert model.requests[0].tools == ()
+        assert own_tools(model.requests[0].tools) == ()
         assert model.requests[0].output_schema.mode == OutputMode.NATIVE
         failures = [e for e in session_audit.events if isinstance(e, OutputValidationFailedEvent)]
         assert len(failures) == 1 and "severity" in failures[0].message

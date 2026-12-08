@@ -10,6 +10,7 @@ from harnessed.sessions import SessionContext
 from harnessed.testing import InMemoryFS, ScriptedModel
 from harnessed.tools import ToolRegistry
 from harnessed.tools.workspace import ShellBackend
+from tests._skills import SKILL_TOOLS
 
 
 @pytest.mark.parametrize("shell", [False, True])
@@ -92,7 +93,7 @@ async def test_local_file_and_shell_tools_share_one_workspace(tmp_path):
 async def test_workspace_exposes_only_supplied_backends_and_requested_tools():
     provider = WorkspaceBackends(filesystem=InMemoryFS())
     async with Agent(model=ScriptedModel([]), plugins=[provider]).session() as session:
-        assert not session.tools and ShellBackend not in session.scope
+        assert session.tools.names == SKILL_TOOLS and ShellBackend not in session.scope
     with pytest.raises(PluginDependencyError, match="ShellBackend"):
         async with Agent(model=ScriptedModel([]), plugins=[provider, Shell()]).session():
             pytest.fail("Shell requires an explicit backend")

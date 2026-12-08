@@ -26,7 +26,7 @@ class Search(Plugin[SearchConfig]):
         include_archived: Annotated[
             bool,
             Field(description="Include archived records."),
-            ToolParameter(enabled=supports_archives),
+            ToolParameter(when=supports_archives),
         ] = False,
     ) -> str:
         return f"Results for {query}; include_archived={include_archived}"
@@ -47,7 +47,7 @@ async def demonstrate(*, archives: bool) -> None:
         definition = session.tools["search"]
         assert ("include_archived" in definition.parameters["properties"]) is archives
         result = await session.run("Search notes")
-        assert model.requests[0].tools == (definition,)
+        assert definition in model.requests[0].tools
         assert result.tool_calls[0][1].text.endswith(f"include_archived={archives}")
         assert result.tool_calls[1][1].is_error is not archives
         print(f"archives={archives}: {dict(definition.parameters['properties'])}")

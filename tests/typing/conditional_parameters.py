@@ -14,7 +14,7 @@ def supports_archives(options: Inject[SearchOptions]) -> bool:
     return options.archives
 
 
-type IncludeArchived = Annotated[bool, ToolParameter(enabled=supports_archives)]
+type IncludeArchived = Annotated[bool, ToolParameter(when=supports_archives)]
 
 
 def open_sections(options: Inject[SearchOptions]) -> Sequence[str]:
@@ -34,7 +34,7 @@ class Search(Plugin[SearchOptions]):
         self,
         query: str,
         *,
-        include_archived: Annotated[bool, ToolParameter(enabled=can_search_archives)] = False,
+        include_archived: Annotated[bool, ToolParameter(when=can_search_archives)] = False,
     ) -> str:
         assert_type(include_archived, bool)
         return query
@@ -52,8 +52,9 @@ class Search(Plugin[SearchOptions]):
 
 def check_parameter_metadata(search: Search) -> None:
     assert_type(search.search("notes", include_archived=True), str)
-    assert_type(ToolParameter(enabled=False), ToolParameter)
-    assert_type(ToolParameter(enabled=supports_archives), ToolParameter)
+    assert_type(ToolParameter(), ToolParameter)
+    ToolParameter(when=False)  # ty: ignore[invalid-argument-type]
+    assert_type(ToolParameter(when=supports_archives), ToolParameter)
     assert_type(ToolParameter(choices=["current", "archive"]), ToolParameter)
     assert_type(ToolParameter(choices={"current": "Records still in use."}), ToolParameter)
     assert_type(ToolParameter(choices=open_sections), ToolParameter)

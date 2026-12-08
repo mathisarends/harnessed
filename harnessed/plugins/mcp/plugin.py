@@ -45,7 +45,6 @@ from harnessed.tools import (
     ToolRegistry,
     ToolSpec,
 )
-from harnessed.tools.enabled import BoundToolEnabled, ToolEnabled, bind_enabled
 
 from .transport import HTTP, Connection, MCPTransport, Stdio
 
@@ -83,7 +82,6 @@ class MCP(Plugin[MCPConfig]):
         startup_timeout_seconds: float = 10.0,
         call_timeout_seconds: float = 60.0,
         parallel: bool = False,
-        enabled: ToolEnabled = True,
         deferred: bool = False,
     ) -> None:
         super().__init__(
@@ -98,10 +96,8 @@ class MCP(Plugin[MCPConfig]):
                 deferred=deferred,
             ),
         )
-        ToolSpec(enabled=enabled)
         self.actions = dict(actions) if actions is not None else {}
         self.transport = transport
-        self.enabled = enabled
 
     @classmethod
     def stdio(
@@ -118,7 +114,6 @@ class MCP(Plugin[MCPConfig]):
         startup_timeout_seconds: float = 10.0,
         call_timeout_seconds: float = 60.0,
         parallel: bool = False,
-        enabled: ToolEnabled = True,
         deferred: bool = False,
     ) -> Self:
         """Consume an installed stdio server through a client-owned subprocess."""
@@ -139,7 +134,6 @@ class MCP(Plugin[MCPConfig]):
             startup_timeout_seconds=startup_timeout_seconds,
             call_timeout_seconds=call_timeout_seconds,
             parallel=parallel,
-            enabled=enabled,
             deferred=deferred,
         )
 
@@ -157,7 +151,6 @@ class MCP(Plugin[MCPConfig]):
         startup_timeout_seconds: float = 10.0,
         call_timeout_seconds: float = 60.0,
         parallel: bool = False,
-        enabled: ToolEnabled = True,
         deferred: bool = False,
     ) -> Self:
         """Connect over HTTP with FastMCP bearer, OAuth or custom httpx2 authentication."""
@@ -173,7 +166,6 @@ class MCP(Plugin[MCPConfig]):
             startup_timeout_seconds=startup_timeout_seconds,
             call_timeout_seconds=call_timeout_seconds,
             parallel=parallel,
-            enabled=enabled,
             deferred=deferred,
         )
 
@@ -183,11 +175,8 @@ class MCP(Plugin[MCPConfig]):
     async def register_mcp_tools(self, scope: PluginScope, registry: ToolRegistry) -> None:
         """Open an independent connection whose tools share the contributing plugin's lifetime."""
         connection = Connection(self.transport, self.config.server_name)
-        check_enabled: BoundToolEnabled
 
-        def install(registration: RegistrationState) -> Callable[[], Awaitable[None]]:
-            nonlocal check_enabled
-            check_enabled = bind_enabled(self.enabled, self.setup, registration)
+        def install(_registration: RegistrationState) -> Callable[[], Awaitable[None]]:
             return connection.aclose
 
         scope.register(install)
@@ -230,12 +219,12 @@ class MCP(Plugin[MCPConfig]):
                 ),
                 remote.invoke,
                 owner=scope,
+                reachable=lambda: connection.active,
                 spec=ToolSpec(
                     timeout_seconds=self.config.call_timeout_seconds,
                     parallel=self.config.parallel,
                     readonly=name in self.config.readonly_tools,
                     action=self.actions.get(name),
-                    enabled=lambda: connection.active and check_enabled(scope),
                     presentation=_presentation(tool),
                     deferred=self.config.deferred,
                 ),

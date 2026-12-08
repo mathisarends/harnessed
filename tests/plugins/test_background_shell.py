@@ -12,6 +12,7 @@ from harnessed.plugins.shell import LocalShell, ProcessState, ProcResult, ShellB
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
+from tests._skills import own_tools
 
 
 async def execute(session, name, **arguments):
@@ -60,7 +61,9 @@ async def test_background_tools_require_explicit_opt_in(tmp_path, shell_enabled)
         plugins=[LocalWorkspace(root=tmp_path), Shell()] if shell_enabled else [],
     )
     async with app.session() as session:
-        definitions = {tool.name: tool for tool in session.scope[ToolRegistry].definitions}
+        definitions = {
+            tool.name: tool for tool in own_tools(session.scope[ToolRegistry].definitions)
+        }
         assert (
             not {
                 "start_command",
@@ -83,7 +86,7 @@ async def test_background_plugin_can_use_an_explicit_backend_without_foreground_
     )
     async with app.session() as session:
         await session.pause()
-        assert {tool.name for tool in session.scope[ToolRegistry].definitions} == {
+        assert {tool.name for tool in own_tools(session.scope[ToolRegistry].definitions)} == {
             "start_command",
             "read_command",
             "write_command",

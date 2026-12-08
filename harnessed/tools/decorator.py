@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from harnessed.kernel import PluginBase, registration
 
-from .enabled import ToolEnabled
+from .conditions import ToolCondition
 from .info import ToolChain, ToolPresentation
 from .policy import OutputLimit, OutputLimitSetting
 from .registry import ParameterFields, ToolSpec, ToolTimeout
@@ -25,7 +25,7 @@ def tool[F: Callable[..., Any]](
     name: str | None = None,
     description: str | None = None,
     presentation: ToolPresentation | None = None,
-    enabled: ToolEnabled = True,
+    when: ToolCondition | None = None,
     timeout_seconds: ToolTimeout = None,
     parallel: bool = False,
     resources: ResourceSpec = (),
@@ -49,7 +49,7 @@ def tool(
     name: str | None = None,
     description: str | None = None,
     presentation: ToolPresentation | None = None,
-    enabled: ToolEnabled = True,
+    when: ToolCondition | None = None,
     timeout_seconds: ToolTimeout = None,
     parallel: bool = False,
     resources: ResourceSpec = (),
@@ -66,6 +66,9 @@ def tool(
 ):
     """Declare a tool, optionally binding its arguments to a Pydantic params model.
 
+    ``when`` is a synchronous predicate evaluated once per activation, after
+    setup; a false result keeps the tool out of model requests and rejects calls.
+
     ``envelope`` adds call-level Pydantic models whose fields the model supplies
     alongside the tool's arguments; the method never receives them. ``deferred``
     keeps the tool's schema from the model until a tool search reveals it.
@@ -76,7 +79,7 @@ def tool(
         name=name,
         description=description,
         presentation=presentation if presentation is not None else ToolPresentation(),
-        enabled=enabled,
+        when=when,
         timeout_seconds=timeout_seconds,
         parallel=parallel,
         resources=resources,

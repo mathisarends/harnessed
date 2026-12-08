@@ -34,6 +34,7 @@ from harnessed.plugins.mcp import MCP
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolAnnotations as LocalToolAnnotations
 from harnessed.tools import ToolRegistry
+from tests._skills import own_tools
 
 
 @pytest.fixture(autouse=True)
@@ -321,7 +322,7 @@ async def test_http_protocol_failure_disables_tools_without_retry(serve_http):
         fail = True
         result = await registry.execute(ToolCall("web__echo", {"query": "once"}))
         assert result.status is ToolStatus.ERROR
-        assert registry.definitions == ()
+        assert own_tools(registry.definitions) == ()
         assert (await registry.execute(ToolCall("web__echo", {"query": "again"}))).is_error
     assert calls == [] and failures == ["POST"]
 
@@ -369,7 +370,7 @@ async def test_malformed_http_response_fails_without_waiting_for_call_timeout(se
         async with asyncio.timeout(0.5):
             result = await registry.execute(ToolCall("web__echo", {"query": "x"}))
         assert result.status is ToolStatus.ERROR
-        assert registry.definitions == ()
+        assert own_tools(registry.definitions) == ()
 
 
 async def test_http_startup_timeout_cleans_up_pending_request(serve_http):
@@ -555,7 +556,7 @@ async def test_http_timeout_abort_and_unmount_wake_shared_connection_waiters(ser
                 if action == "timeout"
                 else {ToolStatus.ERROR}
             )
-            assert registry.definitions == ()
+            assert own_tools(registry.definitions) == ()
         finally:
             release.set()
             await asyncio.gather(first, second, return_exceptions=True)

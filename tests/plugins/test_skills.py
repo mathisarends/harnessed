@@ -11,6 +11,7 @@ from harnessed.plugins import Rules, Skills, Spill, when
 from harnessed.skills import SkillCatalog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from harnessed.tools import ToolRegistry
+from tests._skills import own_tools
 
 LOADED_SKILLS = "harnessed.skills.loaded"
 
@@ -404,7 +405,7 @@ async def test_runtime_mount_adds_the_catalog_to_the_system_prompt_until_unmount
             assert prompt.startswith("Fixed rules.\n\n") and "Write notes." in prompt
             (entry,) = session.scope[SkillCatalog].entries
             assert entry.info.name == "notes"
-        assert session.scope[ToolRegistry].definitions == ()
+        assert own_tools(session.scope[ToolRegistry].definitions) == ()
         assert session.scope[SkillCatalog].entries == ()
         assert await session.prompt.render() == "Fixed rules."
         assert not session.state().plugin_values

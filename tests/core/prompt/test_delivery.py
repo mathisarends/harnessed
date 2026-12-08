@@ -9,6 +9,7 @@ from harnessed.prompts import Instructions, PromptFormat
 from harnessed.runtime.mounts import SessionMounts
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
+from tests._skills import own_tools
 
 
 class Feature(Plugin):
@@ -48,13 +49,13 @@ async def test_mounted_instructions_join_the_system_prompt_until_unmount():
         first = model.requests[-1]
         assert first.messages[0].text == "Fixed.\n\nRuntime guidance."
         assert all("Runtime guidance." not in m.text for m in first.messages[1:])
-        assert [definition.name for definition in first.tools] == ["inspect"]
+        assert [definition.name for definition in own_tools(first.tools)] == ["inspect"]
         await handle.aclose()
         assert session.state().plugin_values == {}
         await session.run("After unmount")
         assert model.requests[-1].messages[0].text == "Fixed."
         assert all("Runtime guidance." not in m.text for m in model.requests[-1].messages)
-        assert model.requests[-1].tools == ()
+        assert own_tools(model.requests[-1].tools) == ()
         assert await session.prompt.render() == "Fixed."
         recorded = [e.content for e in session_audit.events if isinstance(e, SystemMessageEvent)]
         assert recorded == ["Fixed.\n\nRuntime guidance.", "Fixed."]
@@ -164,7 +165,7 @@ async def test_delivery_failures_roll_back_tools_context_and_owned_effects(failu
         if failure in ("factory", "file", "cancel"):
             assert "factory cleaned" in effects
         await session.run("No leaked capability")
-        assert model.requests[-1].tools == ()
+        assert own_tools(model.requests[-1].tools) == ()
         assert all("rules." not in m.text for m in model.requests[-1].messages)
 
 
@@ -258,7 +259,7 @@ async def test_named_mounts_are_owned_by_the_session_and_reject_duplicates():
         mounts = session.scope[SessionMounts]
         assert list(mounts) == ["feature"] and "feature" in mounts
         # The step after the mount sees the new tool and its instructions.
-        assert [definition.name for definition in model.requests[1].tools] == [
+        assert [definition.name for definition in own_tools(model.requests[1].tools)] == [
             "extend",
             "shrink",
             "inspect",
