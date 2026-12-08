@@ -259,6 +259,7 @@ calls for. The fields of the picked route are asked beside it.
 | Output type passed as `output=` | One question per field: a `bool` is a yes/no, a `Literal` or `Enum` of strings a pick-one. The field description is the question. |
 | Output type docstring | What picking the output means. Without one, the instructions say it. |
 | Tool | One option of the pick, described by its description. Its arguments are filled like output fields. |
+| Tool argument with [`ToolParameter(choices=...)`](tools.md#parameter-choices) | A pick-one among the values the plugin offers at this step, each with its description. |
 | System prompt | Instructions that frame every question. It is not part of the judged text. |
 | Latest user message | The text to judge. Earlier messages and the calls made since go along beside it. |
 
@@ -269,7 +270,11 @@ to a text model, for example with `Compaction(llm=...)`.
 
 The model can only fill closed arguments. When it picks a tool with a free-form
 argument such as `str`, the step raises `HandOffError` with the picked `route`
-and its `probability`. Set
+and its `probability`. To let the model fill a string that is known only while
+the turn runs, such as the ID of a record, close the argument with
+[`ToolParameter(choices=...)`](tools.md#parameter-choices). A set with more
+values than the model accepts in one question cannot be filled either, so keep
+a large set short in the method that returns it. Set
 `GenerationSettings(provider_options={"decision_route_threshold": 0.8})` to
 raise the same error for a pick below that probability. The error ends the turn
 like other [provider failures](#provider-failures-and-retries).

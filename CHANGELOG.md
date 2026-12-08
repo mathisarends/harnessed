@@ -16,6 +16,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   TypeSafe models. See [decision models](docs/guides/models.md#decision-models).
 - `HandOffError` reports a step that a decision model left to another model,
   with the picked `route` and its `probability`.
+- `ToolParameter(choices=...)` closes a `str` tool parameter to a set of values.
+  It takes a sequence of values, a mapping from each value to its description,
+  or a plugin method that returns either from the current state. Each model
+  request carries the current set, and a call with another value is refused
+  before the approval policy and before the tool runs. A decision model can fill
+  such a parameter. See [parameter choices](docs/guides/tools.md#parameter-choices).
 - `ToolRegistry.register_external(reachable=...)` lets an integration hide its
   tools while their source is gone. MCP uses it for a closed connection.
 
@@ -32,7 +38,6 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   [conditional tools](docs/guides/tools.md#conditional-tools).
 - **Breaking:** `MCP`, `MCP.stdio()` and `MCP.http()` no longer accept
   `enabled=`. Tools of a closed MCP connection are still hidden.
-- **Breaking:** `ToolRegistry.check_enabled()` takes only the prepared call.
 - `load_skill` and `read_skill_file` are offered in every request of a session
   with `SkillTools`, including every `Agent`, even while no plugin brings
   skills. A runtime mount that adds skills no longer changes the tool catalog.

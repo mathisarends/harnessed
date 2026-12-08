@@ -28,6 +28,7 @@ from harnessed.models import ToolCall, ToolDefinition, ToolKind, ToolResult, Too
 
 from .arguments import ToolArguments, tool_result_content
 from .availability import ToolAvailability, ToolExplanation
+from .choices import offered_definition, refused_choice
 from .conditions import ToolCondition, evaluate_condition, validate_condition
 from .context import ToolContext, ToolContexts
 from .envelope import (
@@ -639,15 +640,17 @@ class ToolRegistry:
             return ToolExplanation(
                 definition.name, ToolAvailability.MISSING_SERVICES, definition, missing
             )
-        availability = ToolAvailability.AVAILABLE if tool.serves() else ToolAvailability.DISABLED
-        return ToolExplanation(definition.name, availability, definition)
+        offered = self._offered(tool, scope) if tool.serves() else None
+        if offered is None:
+            return ToolExplanation(definition.name, ToolAvailability.DISABLED, definition)
+        return ToolExplanation(definition.name, ToolAvailability.AVAILABLE, offered)
 
     def resolve(self, selector: ToolSelector, *, scope: Scope | PluginScope) -> ToolInfo | None:
         """Describe the registration visible to the model that a selector names, if any."""
         selected = tool_selector(selector)
         for entries in self._tools.values():
             tool = self._visible(entries)
-            if tool is None or not tool.serves() or not self._available(tool, scope):
+            if tool is None or self._offered_now(tool, scope) is None:
                 continue
             info = _tool_info(tool.spec, self._layout(tool), callback=tool.callback)
             if info.matches(selected):
@@ -675,6 +678,7 @@ class ToolRegistry:
                 for dependency in tool.plan.dependencies.values()
                 if not dependency.optional
             )
+            required.extend(tool.arguments.required_services)
         missing.extend(
             key
             for key in dict.fromkeys(required)
@@ -686,14 +690,30 @@ class ToolRegistry:
         definitions: list[ToolDefinition] = []
         for entries in self._tools.values():
             tool = self._visible(entries)
-            if tool is not None and tool.serves() and self._available(tool, scope):
-                definitions.append(self._layout(tool).definition)
+            offered = self._offered_now(tool, scope) if tool is not None else None
+            if offered is not None:
+                definitions.append(offered)
         return tuple(definitions)
+
+    def _offered_now(self, tool: _Tool, scope: Scope | PluginScope) -> ToolDefinition | None:
+        """The definition a model request carries for the tool, or None when it carries none."""
+        if not tool.serves() or not self._available(tool, scope):
+            return None
+        return self._offered(tool, scope)
+
+    def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> ToolDefinition | None:
+        """The enabled tool's definition narrowed to its parameters' current choices."""
+        definition = self._layout(tool).definition
+        if isinstance(tool, _ExternalTool):
+            return definition
+        return offered_definition(definition, tool.arguments.choices, scope)
 
     def _visible(self, entries: list[_Tool]) -> _Tool | None:
         return next((tool for tool in reversed(entries) if tool.registration.active), None)
 
-    def check_enabled(self, plan: PreparedToolCall) -> ToolResult | None:
+    def check_enabled(
+        self, plan: PreparedToolCall, *, scope: Scope | PluginScope
+    ) -> ToolResult | None:
         """Reject disabled calls before policy/approval without following a replaced binding."""
         tool = self._visible(self._tools.get(plan.call.name, []))
         bound = plan.binding.tool if isinstance(plan.binding, _Binding) else plan.binding
@@ -703,7 +723,14 @@ class ToolRegistry:
             )
         if tool is None:
             return None
-        return tool.unavailable(plan.call.name)
+        unavailable = tool.unavailable(plan.call.name)
+        if unavailable is not None:
+            return unavailable
+        if isinstance(tool, _PythonTool):
+            refused = refused_choice(plan.call.arguments, tool.arguments.choices, scope)
+            if refused is not None:
+                return ToolResult.error(refused)
+        return None
 
     def plan(self, call: ToolCall) -> PreparedToolCall:
         if call.malformed is not None:
@@ -835,6 +862,10 @@ class ToolRegistry:
                         raise TypeError("External tools require a ToolContext")
                     return await tool.handler(own_arguments, call_context)
                 arguments = tool.arguments.parse(own_arguments)
+                # The state may have changed since the request that offered the value.
+                refused = refused_choice(own_arguments, tool.arguments.choices, scope)
+                if refused is not None:
+                    raise ToolError(refused)
                 extra: dict[type, Any] = (
                     {ToolContext: call_context} if call_context is not None else {}
                 )

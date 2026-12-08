@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from harnessed.kernel import Inject, InjectMarker
 
+from .choices import ToolChoices, checked_choices
 from .conditions import ToolCondition, validate_condition
 
 
@@ -14,17 +15,25 @@ class DisabledToolParameterError(ValueError):
 
 @dataclass(frozen=True, kw_only=True)
 class ToolParameter:
-    """Configure a signature parameter's availability for one tool activation.
+    """Configure what a signature parameter accepts.
 
     ``when`` follows the whole-tool ``@tool(when=...)`` conventions and is
     evaluated once per activation, after setup. Conditional parameters require a
     default even while their condition holds.
+
+    ``choices`` closes a ``str`` parameter to a set of values: a sequence of them,
+    a mapping from each value to its description, or a plugin method returning
+    either. A method is read for every model request and again before a call
+    runs, so the set follows the plugin's current state.
     """
 
     when: ToolCondition | None = None
+    choices: ToolChoices | None = None
 
     def __post_init__(self) -> None:
         validate_condition(self.when)
+        if self.choices is not None:
+            object.__setattr__(self, "choices", checked_choices(self.choices))
 
 
 def parameter_condition(annotation: Any) -> ToolParameter | None:

@@ -305,6 +305,87 @@ the supplied wire arguments, including omitted defaults; the active registry
 enforces availability.
 See the [offline conditional parameters example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/05_conditional_parameters.py).
 
+## Parameter choices
+
+`ToolParameter(choices=...)` closes a `str` parameter to a set of values. Use it
+for values that are known only while the session runs, such as the records a
+search returned or the controls a page shows. For a set you know when you write
+the code, a `Literal` or an `Enum` gives you static checking as well.
+
+```python
+from collections.abc import Mapping
+from typing import Annotated
+
+from pydantic import Field
+
+from harnessed import Plugin, tool
+from harnessed.tools import ToolParameter
+
+
+class Inbox(Plugin):
+    def __init__(self, unread: dict[str, str]) -> None:
+        super().__init__()
+        self.unread = unread
+
+    def archivable(self) -> Mapping[str, str]:
+        """Each unread message by its ID, described by its subject."""
+        return self.unread
+
+    @tool
+    def archive(
+        self,
+        message: Annotated[
+            str, Field(description="The message to archive."), ToolParameter(choices=archivable)
+        ],
+    ) -> str:
+        """Archive one unread message."""
+        subject = self.unread.pop(message)
+        return f"Archived {subject!r}."
+```
+
+`choices` takes one of three forms:
+
+| Form | Example | The model sees |
+| --- | --- | --- |
+| Sequence of values | `["north", "south"]` | An enumeration of the values |
+| Mapping from value to description | `{"m1": "Invoice for March"}` | Each value with its description |
+| Plugin method returning either | `choices=archivable` | The set the method returns for this request |
+
+A method follows the rules of a `when` condition: it is synchronous, an
+unbound instance method is bound to the tool's plugin, and its other parameters
+use `Inject[T]`. It cannot depend on the per-call `ToolContext`. A tool whose
+choices method misses a required service is unavailable, as a tool with a
+missing injected service is.
+
+Harnessed reads the method at three points:
+
+1. **For every model request.** The request's schema lists the current values,
+   so `session.tools` and the model see the same set.
+2. **Before the approval policy.** A call with another value returns an error
+   result, and no approval is requested for it.
+3. **Before the tool runs.** A value that was offered can have left the set
+   since, for example after an earlier call of the same response.
+
+The tool never receives a value outside the current set. Keep the method fast
+and free of side effects, and return a snapshot the plugin already holds. A
+return value of another shape raises `TypeError` while the request is built.
+
+A parameter without values has nothing to offer. A required one takes the whole
+tool out of the request, and `session.tools.explain()` reports it as disabled.
+One with a default leaves the schema, and the tool is called without it.
+
+The parameter is annotated `str`, or `str | None` with a default so the model
+can leave it out. Other types fail registration. A marker with only `choices`
+needs no default. Combined with `when`, the parameter needs one as before,
+and a disabled parameter's choices are not read. Like `when`, `choices`
+supports signature-derived arguments and not `params=Model`.
+
+A set that changes between steps changes the request's `tools` and therefore
+its cached prefix, unlike a `when` condition, which holds for the activation. A
+[decision model](models.md#decision-models) asks such a parameter as a pick-one
+question, which lets it use tools whose arguments depend on the current state.
+See the [offline parameter choices example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/19_parameter_choices.py).
+
 ## Per-call state
 
 ```python

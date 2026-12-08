@@ -75,7 +75,7 @@ async def test_a_dependency_restart_evaluates_the_condition_again():
         await session.scope.settle()
         click = session.tools["click_at"]
         assert set(click.parameters["properties"]) == {"x", "y"}
-        rejected = registry.check_enabled(planned)
+        rejected = registry.check_enabled(planned, scope=session.scope)
         assert rejected is not None and "registration changed" in rejected.text
         result = await registry.execute(ToolCall("click_at", {"x": 1.0, "y": 2.0}))
         assert result.text == "clicked 1.0, 2.0"
@@ -175,9 +175,9 @@ async def test_disabled_override_never_falls_back_and_stale_plan_never_follows_r
         disabled = registry.plan(ToolCall("click"))
         assert own_tools(registry.definitions) == ()
         assert (await registry.execute(ToolCall("click"))).status == "unavailable"
-        assert "registration changed" in registry.check_enabled(original).text
+        assert "registration changed" in registry.check_enabled(original, scope=scope).text
         await remove()
-        assert "registration changed" in registry.check_enabled(disabled).text
+        assert "registration changed" in registry.check_enabled(disabled, scope=scope).text
         assert (await registry.execute(ToolCall("click"))).text == "original"
 
 

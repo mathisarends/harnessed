@@ -1,10 +1,8 @@
-import inspect
 from collections.abc import Callable
-from types import MethodType
 
-from harnessed.kernel import BindingPlan, PluginScope, RegistrationState, Scope, binding_plan
+from harnessed.kernel import PluginScope, RegistrationState, Scope
 
-from .context import ToolContext
+from .binding import bind_reader, is_asynchronous
 
 type ToolCondition = Callable[..., bool]
 
@@ -15,11 +13,7 @@ def validate_condition(condition: Callable[..., object] | None) -> None:
         return
     if not callable(condition):
         raise TypeError("Tool conditions must be a synchronous predicate returning a bool")
-    if (
-        inspect.iscoroutinefunction(condition)
-        or inspect.isgeneratorfunction(condition)
-        or inspect.isasyncgenfunction(condition)
-    ):
+    if is_asynchronous(condition):
         raise TypeError("Tool conditions must be synchronous and return a bool")
 
 
@@ -38,43 +32,11 @@ def evaluate_condition(
     """
     if condition is None:
         return True
-    predicate, plan = _predicate_plan(condition, callback)
-    if any(
-        not dependency.optional and dependency.key not in scope
-        for dependency in plan.dependencies.values()
-    ):
+    validate_condition(condition)
+    reader = bind_reader(condition, callback, owner, subject="Tool condition", expects="a bool")
+    if not reader.ready(scope):
         return False
-    bound = plan.bind(scope)
-    with owner.activate():
-        result = predicate(*bound.args, **bound.kwargs)
-    if inspect.isawaitable(result):
-        if inspect.iscoroutine(result):
-            result.close()
-        raise TypeError("Tool conditions must be synchronous and return a bool")
+    result = reader.read(scope)
     if not isinstance(result, bool):
         raise TypeError("Tool conditions must return a bool")
     return result
-
-
-def _predicate_plan(
-    condition: ToolCondition, callback: Callable[..., object]
-) -> tuple[Callable[..., object], BindingPlan]:
-    validate_condition(condition)
-    predicate: Callable[..., object] = condition
-    parameters = tuple(inspect.signature(predicate).parameters.values())
-    if (
-        inspect.isfunction(predicate)
-        and parameters
-        and parameters[0].name == "self"
-        and isinstance(callback, MethodType)
-    ):
-        predicate = MethodType(predicate, callback.__self__)
-    if not inspect.isroutine(predicate):
-        predicate = predicate.__call__
-    validate_condition(predicate)
-    plan = binding_plan(predicate)
-    if any(name not in plan.dependencies for name in plan.signature.parameters):
-        raise TypeError("Tool condition parameters must use Inject")
-    if any(dependency.key is ToolContext for dependency in plan.dependencies.values()):
-        raise TypeError("Tool conditions cannot depend on per-call ToolContext")
-    return predicate, plan

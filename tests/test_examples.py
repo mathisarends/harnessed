@@ -71,6 +71,7 @@ _OFFLINE_EXAMPLES = (
     "examples.plugin_authoring.16_temporal_needs",
     "examples.plugin_authoring.17_layered_sdk",
     "examples.plugin_authoring.18_models",
+    "examples.plugin_authoring.19_parameter_choices",
 )
 
 

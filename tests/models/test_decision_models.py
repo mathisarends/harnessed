@@ -1,6 +1,6 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Literal
+from typing import Annotated, Literal
 
 import pytest
 from pydantic import BaseModel, Field
@@ -25,6 +25,7 @@ from harnessed.events import AssistantMessageEvent, ModelRequestedEvent
 from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import GenerationSettings, ToolCall, UserMessage
 from harnessed.models.pydantic_ai import PydanticAIModel
+from harnessed.tools import ToolParameter
 from tests._skills import SKILL_TOOLS
 
 INSTRUCTIONS = "Bring the page to the state the user describes, one move at a time."
@@ -147,6 +148,23 @@ class Pager(Plugin):
         return replace(decision, messages=(*decision.messages, page))
 
 
+class Form(Plugin):
+    """A form whose controls are known only while the turn runs."""
+
+    def __init__(self, controls: dict[str, str]) -> None:
+        super().__init__()
+        self.controls = controls
+
+    def pressable(self) -> Mapping[str, str]:
+        return self.controls
+
+    @tool
+    def press(self, control: Annotated[str, ToolParameter(choices=pressable)]) -> str:
+        """Press a control of the form."""
+        self.controls.pop(control)
+        return f"pressed {control}"
+
+
 def _toward_results(state: dict[str, str]) -> Callable[[], Sequence[str]]:
     def wanted() -> Sequence[str]:
         if "city" not in state:
@@ -194,6 +212,26 @@ async def test_decision_model_reaches_a_typed_result_through_closed_tools() -> N
     requested = [event for event in result.events if isinstance(event, ModelRequestedEvent)]
     assert [event.model.name for event in requested] == ["scripted-decisions"] * 3
     assert result.usage.input_tokens == 33
+
+
+async def test_decision_model_picks_among_the_choices_a_plugin_offers_right_now() -> None:
+    controls = {"e7": "The search button below the form.", "e9": "Clears every field of the form."}
+    offered = dict(controls)
+    decisions = ScriptedDecisions(
+        lambda: ("press", "e9") if "e9" in controls else ("final_answer", "reached")
+    )
+    agent = Agent(model=PydanticAIModel(decisions), plugins=[Form(controls)])
+
+    async with agent.session() as session:
+        result = await session.run("The form is empty", output=Arrival)
+
+    question = decisions.requests[0].questions["press.control"]
+    assert isinstance(question, ChoiceQuestion)
+    assert question.criteria == offered
+    first = _calls(result)[0]
+    assert (first.name, dict(first.arguments)) == ("press", {"control": "e9"})
+    assert controls == {"e7": "The search button below the form."}
+    assert result.output == Arrival(reason="reached")
 
 
 async def test_system_prompt_frames_the_questions_as_instructions() -> None:
