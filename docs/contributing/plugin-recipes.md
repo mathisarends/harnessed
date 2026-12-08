@@ -151,7 +151,8 @@ their services belong in fields. Kernel `PluginBase` and function plugins retain
 lifecycle injection. Tool and hook `Inject[T]` remains call-scoped and never adds
 lifetime requirements. Tool contexts require the explicit `Inject[ToolContext]`
 marker, including keyword-only parameters. Tool availability explanations include
-both callback and predicate requirements without inspecting dormant plugins.
+callback requirements without inspecting dormant plugins; `when` conditions are
+evaluated once per activation and report `DISABLED`.
 
 ## Instruction declaration and placement
 

@@ -300,7 +300,7 @@ async def test_budget_overflow_forces_compaction_even_when_the_trigger_is_not_du
     async with Agent(
         model=model,
         context=Context(
-            max_tokens=500,
+            max_tokens=720,
             compaction=Compaction(trigger=lambda state: False, summarizer=brief, keep_last_steps=1),
         ),
     ).session() as session:

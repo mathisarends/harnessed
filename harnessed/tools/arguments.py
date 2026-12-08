@@ -15,8 +15,8 @@ from harnessed.kernel import Dependency, PluginScope, RegistrationState, Scope
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 
+from .conditions import evaluate_condition
 from .context import ToolContext
-from .enabled import bind_enabled
 from .parameters import (
     DisabledToolParameterError,
     ToolParameter,
@@ -104,8 +104,7 @@ class ToolArguments:
         """Freeze parameter availability against this registration's mounted scope."""
         disabled: set[str] = set()
         for parameter in self.conditions:
-            check = bind_enabled(parameter.condition.enabled, callback, owner)
-            if not check(scope):
+            if not evaluate_condition(parameter.condition.when, callback, owner, scope=scope):
                 disabled.add(parameter.name)
         return replace(self, disabled=frozenset(disabled))
 

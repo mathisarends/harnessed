@@ -25,6 +25,7 @@ from harnessed.events import AssistantMessageEvent, ModelRequestedEvent
 from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import GenerationSettings, ToolCall, UserMessage
 from harnessed.models.pydantic_ai import PydanticAIModel
+from tests._skills import SKILL_TOOLS
 
 INSTRUCTIONS = "Bring the page to the state the user describes, one move at a time."
 
@@ -76,10 +77,10 @@ class ScriptedDecisions(DecisionModel):
         return ChoiceAnswer(choice=choice, confidence=self._confidence, probabilities=probabilities)
 
     def routes(self, request: int) -> list[str]:
-        """The routes one request offered, in the order the route question lists them."""
+        """The routes one request offered besides the skill tools, in the question's order."""
         question = self.requests[request].questions["route"]
         assert isinstance(question, ChoiceQuestion)
-        return list(question.criteria)
+        return [route for route in question.criteria if route not in SKILL_TOOLS]
 
 
 class Arrival(BaseModel):
@@ -222,7 +223,8 @@ async def test_output_docstring_describes_the_output_route() -> None:
 
     route = backend.requests[0].questions["route"]
     assert isinstance(route, ChoiceQuestion)
-    assert route.criteria == {
+    criteria = {name: text for name, text in route.criteria.items() if name not in SKILL_TOOLS}
+    assert criteria == {
         "final_answer": "How the attempt to reach the goal ended.",
         "click": "Click a control of the page.",
         "choose_city": "Enter the destination city.",

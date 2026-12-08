@@ -28,13 +28,8 @@ from harnessed.models import ToolCall, ToolDefinition, ToolKind, ToolResult, Too
 
 from .arguments import ToolArguments, tool_result_content
 from .availability import ToolAvailability, ToolExplanation
+from .conditions import ToolCondition, evaluate_condition, validate_condition
 from .context import ToolContext, ToolContexts
-from .enabled import (
-    BoundToolEnabled,
-    ToolEnabled,
-    bind_enabled,
-    validate_enabled,
-)
 from .envelope import (
     EnvelopeLayout,
     EnvelopePart,
@@ -86,7 +81,7 @@ class ToolSpec:
 
     name: str | None = None
     description: str | None = None
-    enabled: ToolEnabled = True
+    when: ToolCondition | None = None
     timeout_seconds: ToolTimeout = None
     parallel: bool = False
     resources: ResourceSpec = ()
@@ -131,7 +126,7 @@ class ToolSpec:
                     "params cannot be combined with parameter_fields; use model fields"
                 )
         validate_output_limit(self.output_limit)
-        validate_enabled(self.enabled)
+        validate_condition(self.when)
 
     @property
     def needs(self) -> tuple[type, ...]:
@@ -186,10 +181,24 @@ class _RegisteredTool:
     registration: RegistrationState
     spec: ToolSpec
     timeout_seconds: float | None
-    enabled: BoundToolEnabled
+    # Frozen once per activation; a restart of the owner evaluates `when` again.
+    enabled: bool
     declared: EnvelopeLayout = field(kw_only=True)
     grant_key: str = field(default_factory=lambda: uuid4().hex, init=False)
     cached: _CachedLayout | None = field(default=None, kw_only=True)
+    reachable: Callable[[], bool] | None = field(default=None, kw_only=True)
+
+    def serves(self) -> bool:
+        """Whether this activation enabled the tool and its source still serves it."""
+        return self.enabled and (self.reachable is None or self.reachable())
+
+    def unavailable(self, name: str) -> ToolResult | None:
+        """Reject a call to a tool disabled for this activation or whose source is gone."""
+        if not self.enabled:
+            return ToolResult.unavailable(f"Tool {name} is disabled")
+        if not self.serves():
+            return ToolResult.unavailable(f"Tool {name} is unreachable")
+        return None
 
     @property
     def approval_identity(self) -> str:
@@ -363,7 +372,7 @@ class ToolRegistry:
         name: str | None = None,
         description: str | None = None,
         presentation: ToolPresentation | None = None,
-        enabled: ToolEnabled = True,
+        when: ToolCondition | None = None,
         timeout_seconds: ToolTimeout = None,
         parallel: bool = False,
         resources: ResourceSpec = (),
@@ -387,7 +396,7 @@ class ToolRegistry:
         name: str | None = None,
         description: str | None = None,
         presentation: ToolPresentation | None = None,
-        enabled: ToolEnabled = True,
+        when: ToolCondition | None = None,
         timeout_seconds: ToolTimeout = None,
         parallel: bool = False,
         resources: ResourceSpec = (),
@@ -408,7 +417,7 @@ class ToolRegistry:
                 name=name,
                 description=description,
                 presentation=presentation,
-                enabled=enabled,
+                when=when,
                 timeout_seconds=timeout_seconds,
                 parallel=parallel,
                 resources=resources,
@@ -434,7 +443,7 @@ class ToolRegistry:
         name: str | None = None,
         description: str | None = None,
         presentation: ToolPresentation | None = None,
-        enabled: ToolEnabled = True,
+        when: ToolCondition | None = None,
         timeout_seconds: ToolTimeout = None,
         parallel: bool = False,
         resources: ResourceSpec = (),
@@ -455,7 +464,7 @@ class ToolRegistry:
             name=name,
             description=description,
             presentation=presentation if presentation is not None else ToolPresentation(),
-            enabled=enabled,
+            when=when,
             timeout_seconds=timeout_seconds,
             parallel=parallel,
             resources=resources,
@@ -515,7 +524,7 @@ class ToolRegistry:
                 callback=callback,
                 envelopes=self._active_envelopes(),
             )
-            check_enabled = bind_enabled(spec.enabled, callback, registration)
+            enabled = evaluate_condition(spec.when, callback, registration, scope=owner)
             entry = _PythonTool(
                 definition,
                 callback,
@@ -523,7 +532,7 @@ class ToolRegistry:
                 registration,
                 spec,
                 timeout_seconds,
-                check_enabled,
+                enabled,
                 plan,
                 effective,
                 declared=declared,
@@ -548,12 +557,16 @@ class ToolRegistry:
         *,
         owner: Scope | PluginScope,
         spec: ToolSpec | None = None,
+        reachable: Callable[[], bool] | None = None,
     ) -> Disposer:
         """Own a schema-defined tool on the normal execution and policy pipeline.
 
         The handler validates the external schema before performing any action.
         It receives JSON arguments without Python coercion and the call context.
         Ordinary Python tools continue to use decorated Plugin methods.
+        ``reachable`` reports whether the external source still serves the tool;
+        the registry checks it whenever it lists or calls the tool, so an
+        integration can hide the tools of a closed connection.
         """
         spec = spec or ToolSpec()
         if spec.name is not None and spec.name != definition.name:
@@ -571,7 +584,7 @@ class ToolRegistry:
         declared = EnvelopeLayout.build(definition, spec.envelope)
 
         def install(registration: RegistrationState) -> Callable[[], None]:
-            check_enabled = bind_enabled(spec.enabled, handler, registration)
+            enabled = evaluate_condition(spec.when, handler, registration, scope=owner)
             entry = _ExternalTool(
                 definition,
                 handler,
@@ -579,9 +592,10 @@ class ToolRegistry:
                 registration,
                 spec,
                 timeout_seconds,
-                check_enabled,
+                enabled,
                 handler,
                 declared=declared,
+                reachable=reachable,
             )
             entries = self._tools.setdefault(definition.name, [])
             entries.append(entry)
@@ -625,9 +639,7 @@ class ToolRegistry:
             return ToolExplanation(
                 definition.name, ToolAvailability.MISSING_SERVICES, definition, missing
             )
-        availability = (
-            ToolAvailability.AVAILABLE if tool.enabled(scope) else ToolAvailability.DISABLED
-        )
+        availability = ToolAvailability.AVAILABLE if tool.serves() else ToolAvailability.DISABLED
         return ToolExplanation(definition.name, availability, definition)
 
     def resolve(self, selector: ToolSelector, *, scope: Scope | PluginScope) -> ToolInfo | None:
@@ -635,7 +647,7 @@ class ToolRegistry:
         selected = tool_selector(selector)
         for entries in self._tools.values():
             tool = self._visible(entries)
-            if tool is None or not self._available(tool, scope) or not tool.enabled(scope):
+            if tool is None or not tool.serves() or not self._available(tool, scope):
                 continue
             info = _tool_info(tool.spec, self._layout(tool), callback=tool.callback)
             if info.matches(selected):
@@ -652,7 +664,7 @@ class ToolRegistry:
     def _missing_services(
         self, tool: _Tool, scope: Scope | PluginScope
     ) -> tuple[ServiceKey[Any], ...]:
-        required = list(tool.enabled.required_services)
+        required: list[ServiceKey[Any]] = []
         missing: list[ServiceKey[Any]] = []
         if isinstance(tool, _ExternalTool):
             if ToolContexts not in scope:
@@ -674,16 +686,14 @@ class ToolRegistry:
         definitions: list[ToolDefinition] = []
         for entries in self._tools.values():
             tool = self._visible(entries)
-            if tool is not None and self._available(tool, scope) and tool.enabled(scope):
+            if tool is not None and tool.serves() and self._available(tool, scope):
                 definitions.append(self._layout(tool).definition)
         return tuple(definitions)
 
     def _visible(self, entries: list[_Tool]) -> _Tool | None:
         return next((tool for tool in reversed(entries) if tool.registration.active), None)
 
-    def check_enabled(
-        self, plan: PreparedToolCall, *, scope: Scope | PluginScope
-    ) -> ToolResult | None:
+    def check_enabled(self, plan: PreparedToolCall) -> ToolResult | None:
         """Reject disabled calls before policy/approval without following a replaced binding."""
         tool = self._visible(self._tools.get(plan.call.name, []))
         bound = plan.binding.tool if isinstance(plan.binding, _Binding) else plan.binding
@@ -691,9 +701,9 @@ class ToolRegistry:
             return ToolResult.error(
                 "Tool registration changed during batch planning; issue a fresh call"
             )
-        if tool is not None and not tool.enabled(scope):
-            return ToolResult.unavailable(f"Tool {plan.call.name} is currently disabled")
-        return None
+        if tool is None:
+            return None
+        return tool.unavailable(plan.call.name)
 
     def plan(self, call: ToolCall) -> PreparedToolCall:
         if call.malformed is not None:
@@ -793,8 +803,9 @@ class ToolRegistry:
     def _unavailable(
         self, tool: _Tool, call: ToolCall, scope: Scope | PluginScope
     ) -> ToolResult | None:
-        if not tool.enabled(scope):
-            return ToolResult.unavailable(f"Tool {call.name} is currently disabled")
+        unavailable = tool.unavailable(call.name)
+        if unavailable is not None:
+            return unavailable
         if not self._available(tool, scope):
             return ToolResult.error(f"Tool {call.name} is unavailable: missing injected service")
         return None

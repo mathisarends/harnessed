@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from harnessed.kernel import Inject, InjectMarker
 
-from .enabled import ToolEnabled, validate_enabled
+from .conditions import ToolCondition, validate_condition
 
 
 class DisabledToolParameterError(ValueError):
@@ -16,14 +16,15 @@ class DisabledToolParameterError(ValueError):
 class ToolParameter:
     """Configure a signature parameter's availability for one tool activation.
 
-    ``enabled`` follows whole-tool predicate conventions, but is evaluated once
-    after setup. Conditional parameters require a default even when enabled.
+    ``when`` follows the whole-tool ``@tool(when=...)`` conventions and is
+    evaluated once per activation, after setup. Conditional parameters require a
+    default even while their condition holds.
     """
 
-    enabled: ToolEnabled = True
+    when: ToolCondition | None = None
 
     def __post_init__(self) -> None:
-        validate_enabled(self.enabled)
+        validate_condition(self.when)
 
 
 def parameter_condition(annotation: Any) -> ToolParameter | None:

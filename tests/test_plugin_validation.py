@@ -8,6 +8,7 @@ from harnessed.kernel import Key, PluginScope, needs, observes
 from harnessed.sessions import SessionContext
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import ScriptedModel
+from tests._skills import own_tools
 
 
 class RequiredService:
@@ -114,13 +115,15 @@ async def test_warn_mode_reports_structured_issues_and_allows_later_service_acti
             assert isinstance(warning, PluginDependencyWarning)
             assert warning.issues[0].missing == (RequiredService,)
             await session.run("Before activation")
-            assert model.requests[0].tools == ()
+            assert own_tools(model.requests[0].tools) == ()
 
             session.scope.provide(RequiredService, RequiredService())
             await session.scope.settle()
             assert session.scope.plugin_diagnostics() == ()
             await session.run("After activation")
-            assert [definition.name for definition in model.requests[1].tools] == ["capability"]
+            assert [definition.name for definition in own_tools(model.requests[1].tools)] == [
+                "capability"
+            ]
             assert warning.issues[0].missing == (RequiredService,)
 
 

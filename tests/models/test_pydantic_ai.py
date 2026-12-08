@@ -49,6 +49,7 @@ from harnessed.models import (
 from harnessed.models.pydantic_ai import PydanticAIModel
 from harnessed.plugins import ToolSearch
 from harnessed.testing import ScriptedModel
+from tests._skills import SKILL_TOOLS
 
 
 async def test_agent_resolves_named_compaction_model_independently_of_turn_model():
@@ -105,7 +106,7 @@ async def test_response_contracts_use_native_schema_or_output_tools_and_repair_i
     else:
         assert parameters.allow_text_output is False
         assert [tool.name for tool in parameters.output_tools] == ["final_answer"]
-        assert parameters.function_tools == []
+        assert [tool.name for tool in parameters.function_tools] == sorted(SKILL_TOOLS)
 
 
 class Calculator(Plugin):
@@ -1189,7 +1190,10 @@ async def test_anthropic_reveals_deferred_tools_through_tool_references_with_sta
     assert first == after_search == after_call
     deferred = {tool["name"] for tool in first if tool.get("defer_loading")}
     assert deferred == {"tide_table", "weather_forecast"}
-    assert {tool["name"] for tool in first} == deferred | {"local_time", "search_tools"}
+    assert {tool["name"] for tool in first} == deferred | {
+        "local_time",
+        "search_tools",
+    } | SKILL_TOOLS
     reveal = next(
         part
         for message in requests[2]["messages"]

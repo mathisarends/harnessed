@@ -17,6 +17,7 @@ from harnessed.plugins import ToolSearch
 from harnessed.plugins.tool_search.ranking import rank_tools
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolSpec
+from tests._skills import own_tools
 
 
 class Weather(Plugin):
@@ -130,7 +131,7 @@ async def test_without_tool_search_deferred_tools_are_declared_as_usual():
 
     (request,) = model.requests
     assert request.tool_search is None
-    assert {definition.name for definition in request.tools} == {
+    assert {definition.name for definition in own_tools(request.tools)} == {
         "weather_forecast",
         "tide_table",
         "local_time",

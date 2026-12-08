@@ -44,6 +44,7 @@ from harnessed.sessions.files import SessionFiles
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel
 from tests._audit import Audit, AuditProjection
+from tests._skills import own_tools
 
 
 async def test_large_results_spill_to_session_files_and_keep_structured_metadata(tmp_path):
@@ -73,7 +74,7 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
         ]
         assert "".join(chunks) == original
         assert "read_spill" in result.content and len(result.content) < len(original)
-        assert {t.name for t in model.requests[0].tools} == {"large", "read_spill"}
+        assert {t.name for t in own_tools(model.requests[0].tools)} == {"large", "read_spill"}
         assert model.requests[1].messages[-1].text == result.content
         assert result.with_note("extra").spill == result.spill
         events = tuple(
@@ -145,7 +146,7 @@ async def test_threshold_compaction_commits_once_and_replays_and_forks(tmp_path)
         approvals=Approvals(default=Decision.ALLOW),
         plugins=[tools],
         context=Context(
-            max_tokens=400,
+            max_tokens=800,
             compaction=Compaction(
                 trigger=at_ratio(0.5),
                 summarizer=ExtractiveSummarizer(),
@@ -264,7 +265,7 @@ async def test_keep_turns_retains_recent_work_and_later_compaction_merges_old_su
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
         context=Context(
-            max_tokens=600,
+            max_tokens=900,
             compaction=Compaction(
                 trigger=every_turns(1),
                 summarizer=ExtractiveSummarizer(),
@@ -297,7 +298,7 @@ async def test_compaction_does_not_commit_a_summary_that_expands_the_request():
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
         context=Context(
-            max_tokens=100,
+            max_tokens=400,
             compaction=Compaction(
                 trigger=at_ratio(0.5),
                 summarizer=Verbose(),

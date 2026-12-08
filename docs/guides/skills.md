@@ -127,8 +127,10 @@ configured tool such as Shell and its approval policy.
 
 Both tools belong to the `SkillTools` plugin in the `skill_tools` slot, which
 `Agent` lists for you. They are registered at session startup and appear in
-model requests while the live catalog contains skills. Runtime mounts add and
-remove entries that the tools resolve on each call. The tools are read-only
+every model request, even while the catalog is empty, so a runtime mount that
+adds skills leaves the tool catalog unchanged. Without skills, each call returns
+an error that no skills are available. Runtime mounts add and remove entries
+that the tools resolve on each call. The tools are read-only
 with `output_limit=None`. Import `SkillTools` from `harnessed` and use
 `SkillTools.load_skill` and `SkillTools.read_skill_file` in policies, including
 before the first skill is mounted.

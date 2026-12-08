@@ -25,6 +25,7 @@ from harnessed.prompts import PromptFormat
 from harnessed.skills import SkillCatalog, SkillDirectory, SkillSource
 from harnessed.testing import ScriptedModel, call, mount_plugin
 from harnessed.tools import ToolAvailability, ToolRegistry
+from tests._skills import SKILL_TOOLS
 
 SCENES = Skill(
     name="hue-scenes", description="Set the lights to a scene.", instructions="Dim before color."
@@ -176,10 +177,13 @@ async def test_a_session_without_skills_can_configure_approval_for_the_reader():
     )
     agent = Agent(model=model, approvals=Approvals(deny=[SkillTools.read_skill_file]))
     async with agent.session() as session:
-        assert tool_names(session) == set()
+        assert tool_names(session) == SKILL_TOOLS
         assert session.scope[SkillCatalog].entries == ()
         reader = session.tools.explain(SkillTools.read_skill_file)
-        assert reader.availability is ToolAvailability.DISABLED
+        assert reader.availability is ToolAvailability.AVAILABLE
+        empty = await load(session, "hue-scenes")
+        assert empty.status is ToolStatus.ERROR
+        assert empty.text == "No skills are available in this session"
         async with session.mount(HueScenes()):
             result = await session.run("Read the scene notes")
             assert result.tool_calls[0][1].text == "Denied by policy"
@@ -264,10 +268,10 @@ async def test_a_runtime_mount_adds_and_removes_its_skills(format):
             assert ('<section title="Skills">' in prompt) is (format is PromptFormat.XML)
             assert (await load(session, "hue-scenes")).status is ToolStatus.OK
         assert await session.prompt.render() == before
-        assert names(session) == [] and tool_names(session) == set()
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
 
 
-async def test_skill_tools_stay_visible_until_the_last_contributing_mount_is_closed():
+async def test_skills_stay_loadable_until_their_last_contributing_mount_is_closed():
     async with Agent(model=ScriptedModel([])).session() as session:
         first = await session.mount(Skills(SCENES))
         second = await session.mount(Skills(PAIRING))
@@ -276,7 +280,7 @@ async def test_skill_tools_stay_visible_until_the_last_contributing_mount_is_clo
         assert (await load(session, "hue-pairing")).status is ToolStatus.OK
         assert (await load(session, "hue-scenes")).status is ToolStatus.ERROR
         await second.aclose()
-        assert tool_names(session) == set()
+        assert tool_names(session) == SKILL_TOOLS
         async with session.mount(Hue()):
             assert (await load(session, "hue-scenes")).status is ToolStatus.OK
 
@@ -289,7 +293,7 @@ async def test_concurrent_mounts_share_the_skill_tools():
         assert set(names(session)) == {"hue-scenes", "hue-pairing"}
         assert tool_names(session) == {"load_skill", "read_skill_file"}
         await asyncio.gather(*(handle.aclose() for handle in handles))
-        assert names(session) == [] and tool_names(session) == set()
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
 
 
 async def test_a_conflicting_runtime_mount_leaves_nothing_behind():
@@ -316,7 +320,7 @@ async def test_session_skill_tool_names_are_reserved_without_any_skill_sources()
     async with Agent(model=ScriptedModel([])).session() as session:
         with pytest.raises(ToolNameConflict, match="already registered by SkillTools"):
             await session.mount(Loader())
-        assert names(session) == [] and tool_names(session) == set()
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
 
 
 async def test_skills_follow_their_plugin_through_a_dependency_restart():
@@ -336,7 +340,7 @@ async def test_skills_follow_their_plugin_through_a_dependency_restart():
     try:
         fixed = await session.prompt.render()
         assert "Set the lights to a scene." in fixed
-        assert names(session) == [] and tool_names(session) == set()
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
         for _ in range(2):
             remove = session.scope.provide(Bridge, Bridge())
             await session.scope.settle()
@@ -344,7 +348,7 @@ async def test_skills_follow_their_plugin_through_a_dependency_restart():
             assert (await load(session, "hue-scenes")).status is ToolStatus.OK
             await remove()
             await session.scope.settle()
-            assert names(session) == [] and tool_names(session) == set()
+            assert names(session) == [] and tool_names(session) == SKILL_TOOLS
         with pytest.raises(PluginConflict, match="both BridgeHue and HueScenes"):
             await session.mount(HueScenes())
         assert await session.prompt.render() == fixed
@@ -360,7 +364,7 @@ async def test_a_failed_setup_publishes_no_skills():
     async with Agent(model=ScriptedModel([])).session() as session:
         with pytest.raises(RuntimeError, match="offline"):
             await session.mount(Broken())
-        assert names(session) == [] and tool_names(session) == set()
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
 
 
 async def test_loaded_instructions_leave_the_request_with_their_plugin():

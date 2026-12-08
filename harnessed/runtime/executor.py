@@ -218,7 +218,7 @@ class ToolExecutor:
         try:
             if plan.error is not None:
                 return plan.error
-            unavailable = self.scope[ToolRegistry].check_enabled(plan, scope=self.scope)
+            unavailable = self.scope[ToolRegistry].check_enabled(plan)
             if unavailable is not None:
                 return unavailable
             return await self._apply_policy(plan)

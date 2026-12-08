@@ -16,11 +16,43 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   TypeSafe models. See [decision models](docs/guides/models.md#decision-models).
 - `HandOffError` reports a step that a decision model left to another model,
   with the picked `route` and its `probability`.
+- `ToolRegistry.register_external(reachable=...)` lets an integration hide its
+  tools while their source is gone. MCP uses it for a closed connection.
 
 ### Changed
 
 - A model that writes no text raises `ConfigError` for a request without an
   output type, before the request is sent.
+- **Breaking:** `@tool(when=...)` replaces `@tool(enabled=...)` and
+  `ToolParameter(when=...)` replaces `ToolParameter(enabled=...)`. Both take a
+  synchronous predicate, not a bool, and evaluate it once per activation. A
+  tool's condition no longer runs before every model request, so the tool
+  catalog stays stable between steps. `ToolRegistry.register()` and
+  `ToolRegistry.tool()` take `when=` as well. See
+  [conditional tools](docs/guides/tools.md#conditional-tools).
+- **Breaking:** `MCP`, `MCP.stdio()` and `MCP.http()` no longer accept
+  `enabled=`. Tools of a closed MCP connection are still hidden.
+- **Breaking:** `ToolRegistry.check_enabled()` takes only the prepared call.
+- `load_skill` and `read_skill_file` are offered in every request of a session
+  with `SkillTools`, including every `Agent`, even while no plugin brings
+  skills. A runtime mount that adds skills no longer changes the tool catalog.
+  Without skills, a call returns an error that no skills are available.
+
+### Upgrade from 0.34.1
+
+1. Replace `@tool(enabled=predicate)` and `ToolParameter(enabled=predicate)`
+   with `when=predicate`. A condition that must react to state changing during
+   a session belongs in the tool body: raise `ToolError` with what the model
+   should do first. Declare `needs` or `observes` for a service the condition
+   reads, so that a restart evaluates it again. See
+   [conditional tools](docs/guides/tools.md#conditional-tools).
+2. Remove `enabled=True`. Replace `enabled=False` by leaving the tool or
+   parameter undeclared, or by a `when=` method that reads the plugin's
+   configuration.
+3. Leave an `MCP` server you do not want out of the plugin list instead of
+   passing `enabled=`.
+4. Tests that compare a request's complete tool list or token count now also
+   see the two skill tools of `SkillTools`.
 
 ## 0.34.1 (2026-12-05)
 

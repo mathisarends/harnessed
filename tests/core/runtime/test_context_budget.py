@@ -269,7 +269,7 @@ async def test_threshold_uses_guard_limit_and_reserved_output_budget():
     async with Application(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[Service(ContextBudget, ContextBudget(limit=500, reserve_tokens=200))],
+        plugins=[Service(ContextBudget, ContextBudget(limit=720, reserve_tokens=200))],
         context=Context(
             compaction=Compaction(
                 trigger=at_ratio(0.8),
@@ -319,12 +319,12 @@ async def test_removed_turn_pins_are_rejected_at_configuration():
 
 async def test_budget_reserve_uses_maximum_and_keeps_the_stricter_window_limit():
     model = ScriptedModel(["ok"])
-    for max_tokens in (80, 120):
+    for max_tokens in (80, 200):
         model.settings = GenerationSettings(max_tokens=max_tokens)
         app = Application(
             model=model,
-            plugins=[Service(ContextBudget, ContextBudget(limit=100, reserve_tokens=20))],
-            context=Context(max_tokens=200),
+            plugins=[Service(ContextBudget, ContextBudget(limit=400, reserve_tokens=20))],
+            context=Context(max_tokens=800),
         )
         async with app.session() as session:
             if max_tokens == 80:
@@ -332,7 +332,7 @@ async def test_budget_reserve_uses_maximum_and_keeps_the_stricter_window_limit()
             else:
                 with pytest.raises(ContextBudgetExceeded) as error:
                     await session.run("hello")
-                assert error.value.reserve_tokens == 120 and error.value.limit == 100
+                assert error.value.reserve_tokens == 200 and error.value.limit == 400
     assert len(model.requests) == 1
 
 
@@ -385,7 +385,7 @@ async def test_context_overflow_retry_uses_the_effective_turn_step_limit(default
             )
 
 
-@pytest.mark.parametrize("initial_window,replacement_window", [(8000, 64), (64, 8000)])
+@pytest.mark.parametrize("initial_window,replacement_window", [(8000, 300), (300, 8000)])
 async def test_model_replacement_refreshes_request_names_and_context_windows(
     initial_window, replacement_window
 ):
@@ -403,7 +403,7 @@ async def test_model_replacement_refreshes_request_names_and_context_windows(
         await session.run("hello")
         assert windows[-1] == initial_window
         handle = await session.mount(Service(Model, replacement))
-        if replacement_window == 64:
+        if replacement_window == 300:
             with pytest.raises(ContextBudgetExceeded) as error:
                 await session.run("x" * 1000)
             assert error.value.limit == replacement_window
@@ -413,7 +413,7 @@ async def test_model_replacement_refreshes_request_names_and_context_windows(
             assert session.last(ModelRequestedEvent).model.name == "replacement"
         assert windows[-1] == replacement_window
         await handle.aclose()
-        if initial_window == 64:
+        if initial_window == 300:
             with pytest.raises(ContextBudgetExceeded) as error:
                 await session.run("again")
             assert error.value.limit == initial_window

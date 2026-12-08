@@ -13,7 +13,7 @@ class SessionTools(Mapping[str, ToolDefinition]):
     """Read-only live view of the definitions visible to this session's model.
 
     Iteration follows mapping semantics and yields names; use values() for
-    definitions. Existing views reflect activation, enabled predicates and
+    definitions. Existing views reflect activation, ``when`` conditions and
     replacement without owning or changing registrations.
     """
 
