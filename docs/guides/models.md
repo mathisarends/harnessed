@@ -285,6 +285,82 @@ The probabilities of each pick are stored with the assistant message, under
 `provider_state.data["provider_details"]`. To test an agent offline, script
 its replies with `ScriptedModel`, which works for either kind of model.
 
+## Usage and costs
+
+Every result reports the tokens and cost of its turn. `cost` is in US dollars,
+and `None` means it is unknown:
+
+```python
+# Inside an async session:
+# first = await session.run("Summarize the file")
+# print(first.usage.cost, first.usage.total_tokens)
+# print(session.usage.cost)       # every turn of this session
+# print(session.tree_usage.cost)  # including subagent sessions
+```
+
+PydanticAI models report a cost when
+[genai-prices](https://github.com/pydantic/genai-prices) knows the model. Each
+request is recorded as a `ModelUsageRecordedEvent` with the `model` that served it
+and a `purpose` of response or compaction, so costs can be split by model:
+
+```python
+from harnessed.events import ModelUsageRecordedEvent
+
+# result comes from session.run(...).
+for event in result.events:
+    if isinstance(event, ModelUsageRecordedEvent):
+        print(event.model.name if event.model else None, event.purpose, event.usage.cost)
+```
+
+A total is `None` as soon as one of its requests has no cost, so a partial sum
+is never reported as the whole. Two optional tools from the `harnessed[pricing]`
+extra close such gaps and keep prices current:
+
+```python
+from harnessed import Agent
+from harnessed.integrations.pricing import Pricing, live_prices
+
+# my_model is a custom Model whose ModelInfo names a model genai-prices knows.
+agent = Agent(model=my_model, plugins=[Pricing()])
+
+# In the application's lifespan, refresh prices hourly in the background.
+with live_prices():
+    ...
+```
+
+`Pricing()` sets the cost of usage that has none from the current price data.
+It keeps a cost the model reports, starts no thread and makes no network call. A
+model that genai-prices does not know keeps `cost=None`; pricing never fails a
+request. `live_prices()` downloads new prices now and every hour until it exits.
+Downloads never block a request, and a failed one keeps the last prices. Enter
+it once per application rather than per session. It also updates the costs that
+PydanticAI models report. For another URL or interval, use
+`genai_prices.UpdatePrices` directly.
+
+A cost is set once, when the usage is recorded. Later price changes do not
+change the cost of requests that were already recorded. To use prices of your
+own, such as negotiated rates, write a plugin for the `PriceUsage` hook:
+
+```python
+from dataclasses import replace
+
+from harnessed import Plugin, hook
+from harnessed.hooks import Next, PriceUsage
+from harnessed.models import ModelUsage
+
+
+class NegotiatedRates(Plugin):
+    @hook(PriceUsage)
+    async def price(self, event: PriceUsage, next_: Next[ModelUsage]) -> ModelUsage:
+        usage = await next_()
+        if event.model is None or event.model.name != "in-house":
+            return usage
+        return replace(usage, cost=usage.total_tokens * 0.000_002)
+```
+
+Anthropic bills cache writes with a one-hour lifetime at a higher rate.
+`cache_write_1h_tokens` counts them as part of `cache_write_tokens`.
+
 ## Custom models
 
 Custom `Model` implementations expose `info: ModelInfo`, immutable

@@ -505,6 +505,8 @@ class _Span:
             "llm.token_count.total": usage.total_tokens,
             "llm.token_count.prompt_details.cache_read": usage.cache_read_tokens,
             "llm.token_count.prompt_details.cache_write": usage.cache_write_tokens,
+            # OpenInference has no one-hour cache key; Anthropic bills these writes higher.
+            "harnessed.usage.cache_write_1h_tokens": usage.cache_write_1h_tokens,
             "llm.token_count.completion_details.reasoning": usage.reasoning_tokens,
             "gen_ai.usage.input_tokens": usage.input_tokens,
             "gen_ai.usage.output_tokens": usage.output_tokens,
@@ -700,6 +702,7 @@ class _Span:
             "total_tokens": usage.total_tokens,
             "cache_read_tokens": usage.cache_read_tokens,
             "cache_write_tokens": usage.cache_write_tokens,
+            "cache_write_1h_tokens": usage.cache_write_1h_tokens,
             "reasoning_tokens": usage.reasoning_tokens,
             "cost": usage.cost,
         }.items():

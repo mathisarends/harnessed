@@ -123,7 +123,9 @@ Harnessed model invocation, rather than an individual HTTP transport attempt.
 Harnessed assigns a fresh UUID to every invocation, including retries after a
 context limit. `AssistantMessageEvent` and response
 `ModelUsageRecordedEvent` carry that same `request_id`. Compaction usage has
-`purpose=UsagePurpose.COMPACTION` and no response request ID.
+`purpose=UsagePurpose.COMPACTION` and no response request ID. Each usage event
+names the `ModelInfo` that served the request in `model`, which is `None` for
+events recorded before 0.35.0 and for summarizers that report no model.
 
 Every request closes exactly once with an assistant message, including an
 `interrupted=True` partial response, or `ModelRequestFailedEvent`. Its

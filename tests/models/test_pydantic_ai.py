@@ -21,7 +21,7 @@ from tests._audit import Audit, AuditProjection
 
 pytest.importorskip("pydantic_ai")
 
-from pydantic_ai import direct
+from pydantic_ai import RequestUsage, direct
 from pydantic_ai import messages as native
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
@@ -703,6 +703,19 @@ async def test_aborting_a_native_stream_closes_its_generator():
     assert closed.is_set()
     assert depth[0] == 0
     assert errors == [asyncio.CancelledError]
+
+
+async def test_native_one_hour_cache_writes_keep_their_own_counter():
+    def answer(messages, info):
+        usage = RequestUsage(
+            input_tokens=100, output_tokens=5, cache_write_tokens=40, cache_write_1h_tokens=30
+        )
+        return native.ModelResponse([native.TextPart("ok")], usage=usage)
+
+    response = await PydanticAIModel(FunctionModel(answer)).request(
+        ModelRequest((UserMessage("hi"),))
+    )
+    assert (response.usage.cache_write_tokens, response.usage.cache_write_1h_tokens) == (40, 30)
 
 
 @pytest.mark.parametrize("outcome", ["failure", "abort", "success"])

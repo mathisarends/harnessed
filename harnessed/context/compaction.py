@@ -7,7 +7,7 @@ import logging
 import math
 from collections.abc import Awaitable, Callable
 from copy import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Annotated, NamedTuple, Protocol, runtime_checkable
 from uuid import uuid4
 
@@ -32,6 +32,7 @@ from harnessed.models import (
     ImageReference,
     Message,
     Model,
+    ModelInfo,
     ModelRequest,
     ModelUsage,
     StopReason,
@@ -40,6 +41,7 @@ from harnessed.models import (
 )
 from harnessed.models.model import UsagePurpose, resolve_request_settings, sum_usage
 from harnessed.models.values import to_dict
+from harnessed.runtime.hooks import PriceUsage
 from harnessed.sessions import HistoryEntry
 from harnessed.sessions.log import SessionLog
 from harnessed.tracing import Span, span
@@ -89,17 +91,31 @@ class CompactionRequest:
 
 @dataclass(frozen=True)
 class Summary:
+    """A summary with its usage and, when known, the model that wrote it.
+
+    ``model`` attributes the usage and lets ``PriceUsage`` hooks price it.
+    """
+
     text: str
     usage: ModelUsage | None = None
+    model: ModelInfo | None = field(default=None, kw_only=True)
 
 
 class SummaryError(ValueError):
     """An invalid summarizer response that still incurred provider usage."""
 
-    def __init__(self, message: str, usage: ModelUsage, *, truncated: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        usage: ModelUsage,
+        *,
+        truncated: bool = False,
+        model: ModelInfo | None = None,
+    ) -> None:
         super().__init__(message)
         self.usage = usage
         self.truncated = truncated
+        self.model = model
 
 
 @runtime_checkable
@@ -229,29 +245,36 @@ class ModelSummarizer:
                     usages.append(batch.usage)
         except SummaryError as error:
             usage = sum_usage((*usages, error.usage))
-            raise SummaryError(str(error), usage, truncated=error.truncated) from error
+            raise SummaryError(
+                str(error), usage, truncated=error.truncated, model=self.model.info
+            ) from error
         except (ContextBudgetExceeded, ProviderError) as error:
             if not usages:
                 raise
             usage = sum_usage(usages)
-            raise SummaryError(str(error), usage) from error
+            raise SummaryError(str(error), usage, model=self.model.info) from error
         usage = sum_usage(usages)
-        return Summary(previous, usage)
+        return Summary(previous, usage, model=self.model.info)
 
     async def _generate(self, request: ModelRequest, *, allowance: int | None = None) -> Summary:
         if allowance is not None:
             request = replace(request, settings=replace(request.settings, max_tokens=allowance))
         response = await self.model.request(request)
+        model = self.model.info
         if response.stop_reason is StopReason.MAX_TOKENS:
-            raise SummaryError("Summarizer output was truncated", response.usage, truncated=True)
+            raise SummaryError(
+                "Summarizer output was truncated", response.usage, truncated=True, model=model
+            )
         if response.message.tool_calls:
-            raise SummaryError("Summarizer returned a tool call", response.usage)
+            raise SummaryError("Summarizer returned a tool call", response.usage, model=model)
         if response.stop_reason is not StopReason.END:
-            raise SummaryError("Summarizer did not complete its response", response.usage)
+            raise SummaryError(
+                "Summarizer did not complete its response", response.usage, model=model
+            )
         summary = response.message.answer_text.strip()
         if not summary:
-            raise SummaryError("Summarizer returned an empty summary", response.usage)
-        return Summary(summary, response.usage)
+            raise SummaryError("Summarizer returned an empty summary", response.usage, model=model)
+        return Summary(summary, response.usage, model=model)
 
 
 class CompactionSettings(BaseModel):
@@ -522,25 +545,37 @@ class CompactionManager:
         try:
             summary = await summarizer.summarize(request)
         except SummaryError as error:
-            usage = await self._record_usage(error.usage, trace=trace, total=usage)
+            usage = await self._record_usage(
+                error.usage, model=error.model, trace=trace, total=usage
+            )
             if not error.truncated:
                 raise
             return None, usage
         if not isinstance(summary, Summary):
             raise TypeError("Summarizer must return Summary")
         if summary.usage is not None:
-            usage = await self._record_usage(summary.usage, trace=trace, total=usage)
+            usage = await self._record_usage(
+                summary.usage, model=summary.model, trace=trace, total=usage
+            )
         if not isinstance(summary.text, str) or not summary.text.strip():
             raise ValueError("Summarizer returned an empty summary")
         return summary.text.strip(), usage
 
     async def _record_usage(
-        self, usage: ModelUsage, *, trace: Span, total: ModelUsage | None
+        self,
+        usage: ModelUsage,
+        *,
+        model: ModelInfo | None,
+        trace: Span,
+        total: ModelUsage | None,
     ) -> ModelUsage:
-        total = usage if total is None else sum_usage((total, usage))
+        """Price one summary's usage, record it and return the attempt's running total."""
+        purpose = UsagePurpose.COMPACTION
+        priced = await self.scope.dispatch(PriceUsage(usage, model, purpose), default=lambda: usage)
+        total = priced if total is None else sum_usage((total, priced))
         trace.set_attribute("usage", total)
         await self._session_log.append(
-            ModelUsageRecordedEvent(usage, purpose=UsagePurpose.COMPACTION)
+            ModelUsageRecordedEvent(priced, purpose=purpose, model=model)
         )
         return total
 

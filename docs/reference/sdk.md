@@ -47,6 +47,13 @@ is a full trace ingestion URL; None uses exporter environment configuration.
 Headers, timeouts and sampling remain configured through standard OTel settings.
 Shutdown attempts to drain batches and does not confirm destination ingestion.
 
+`harnessed.integrations.pricing.Pricing()` requires `harnessed[pricing]`. It is a
+`PriceUsage` plugin that sets the cost of usage without one from the current
+genai-prices data and keeps reported costs. Unknown models keep `cost=None`.
+`harnessed.integrations.pricing.live_prices()` is a context manager that refreshes
+that data hourly in a shared background thread until it exits. Neither starts a
+thread or makes a network call outside `live_prices()`.
+
 `harnessed.integrations.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None,
 capture_content=False, max_content_length=16384, max_image_bytes=5242880,
 full_input_messages=False, content_filter=None, trace_hooks=False)` replaces the `tracer` slot and
@@ -691,7 +698,9 @@ approval requests, status and one terminal result; raw log subscriptions are sep
 StopReason includes END, MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, STOPPED, ABORTED and DISCARDED.
 
 `ModelUsage` keeps input/output, cache-read/write, optional reasoning tokens and
-optional cost separate. Unknown optional counters remain unknown when combined.
+optional cost separate. `input_tokens` includes the cache counters, and
+`cache_write_1h_tokens` is the one-hour part of `cache_write_tokens`. `cost` is in
+US dollars. Unknown optional counters remain unknown when combined.
 Frozen values can be compared structurally; mapping values are deliberately
 unhashable. See [values and record versions](../concepts/values.md).
 
@@ -819,6 +828,13 @@ It runs after request admission, budget checks and image resolution; use
 usage, diagnostics and assistant/tool event handling. Standalone model calls and
 compaction requests bypass this hook. See
 [stream middleware](../guides/models.md#wrap-or-replace-an-agent-model-stream).
+
+`PriceUsage` from `harnessed.hooks` is a `Waterfall[ModelUsage]` dispatched before
+each agent-loop or compaction request's usage is recorded, including partial
+usage of an interrupted request. It exposes `usage: ModelUsage`,
+`model: ModelInfo | None` and `purpose: UsagePurpose`. Return the usage from
+`next_()` or a copy with a `cost`; the recorded cost stays fixed. `model` is `None`
+when a custom summarizer reports no model in its `Summary`.
 
 ## Event classes and data
 
