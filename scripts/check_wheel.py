@@ -103,8 +103,8 @@ class Answer(BaseModel):
     value: int
 
 class Guidance(Plugin, slot='wheel.guidance'):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt('Plugin guidance.')
+    def instructions(self) -> str:
+        return 'Plugin guidance.'
 
 async def main():
     selected = Guidance()
