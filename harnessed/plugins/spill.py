@@ -14,7 +14,7 @@ from harnessed.events import SpillCreatedEvent, SpillExpirationReason, SpillExpi
 from harnessed.kernel import PluginScope, Priority, hook, needs
 from harnessed.models import ToolResult
 from harnessed.models.messages import SpillRef
-from harnessed.prompts import Instructions, SystemPrompt
+from harnessed.prompts import Instructions
 from harnessed.runtime.hooks import Next, ReviewToolResult, SessionAppended
 from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.sessions.files import FileOffset, ReadLimit, SessionFiles
@@ -161,8 +161,8 @@ class Spill(Plugin[SpillConfig], slot="spill"):
             )
         )
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(_SPILL_INSTRUCTIONS)
+    def instructions(self) -> Instructions:
+        return _SPILL_INSTRUCTIONS
 
     async def setup(self, scope: PluginScope) -> None:
         self.store = _SessionSpills(self.files, self.session, self.config)

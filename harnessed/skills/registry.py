@@ -130,7 +130,7 @@ def skill_prompt(configured: Iterable[SkillContribution]) -> PromptContribution:
         title="Skills",
         description=f"Skills: {'; '.join(sources)}; read at session startup",
     )
-    return PromptContribution("skills", lambda: SystemPrompt(section))
+    return PromptContribution("skills", lambda: section)
 
 
 def _require_skill_tools(entries: Iterable[SkillEntry]) -> None:

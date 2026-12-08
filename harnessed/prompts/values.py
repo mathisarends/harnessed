@@ -91,6 +91,7 @@ class Instructions:
         return text or ""
 
 
+type InstructionContent = str | Instructions | tuple[str | Instructions, ...]
 type PromptPart = str | Instructions | SystemPrompt
 
 
@@ -116,7 +117,7 @@ class SystemPrompt:
 @dataclass(frozen=True, slots=True)
 class PromptContribution:
     name: str
-    instructions: Callable[[], str | SystemPrompt] | None = None
+    instructions: Callable[[], InstructionContent] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +137,7 @@ class PromptComposition:
         document = SystemPrompt() if prompt is None else prompt
         self.document = document
         self.format = document.format
-        entries = _flatten(document, "application instructions")
+        entries = _flatten(document.sections, "application instructions")
         for contribution in contributions:
             entries.extend(_contributed_entries(contribution))
         self.entries = tuple(entries)
@@ -165,12 +166,12 @@ class PromptComposition:
         return "\n\n".join(parts)
 
 
-def _flatten(group: SystemPrompt, origin: str) -> list[PromptEntry]:
+def _flatten(parts: tuple[PromptPart, ...], origin: str) -> list[PromptEntry]:
     entries: list[PromptEntry] = []
-    for index, part in enumerate(group.sections, 1):
+    for index, part in enumerate(parts, 1):
         match part:
             case SystemPrompt():
-                entries.extend(_flatten(part, origin))
+                entries.extend(_flatten(part.sections, origin))
             case str():
                 entries.append(PromptEntry(Instructions(text=part), origin))
             case Instructions():
@@ -182,9 +183,11 @@ def _contributed_entries(contribution: PromptContribution) -> list[PromptEntry]:
     provider = contribution.instructions
     if provider is None:
         return []
-    block = provider()
-    if isinstance(block, str):
-        block = SystemPrompt(block)
-    if not isinstance(block, SystemPrompt):
-        raise TypeError(f"{contribution.name}.instructions() must return text or a SystemPrompt")
-    return _flatten(block, f"{contribution.name}.instructions")
+    origin = f"{contribution.name}.instructions"
+    content = provider()
+    parts = (content,) if isinstance(content, str | Instructions) else content
+    if not isinstance(parts, tuple) or any(
+        not isinstance(part, str | Instructions) for part in parts
+    ):
+        raise TypeError(f"{origin}() must return text, Instructions, or a tuple of those")
+    return _flatten(parts, origin)

@@ -7,10 +7,23 @@ a message to the session only when it belongs in conversation history.
 
 ## Declare one instruction block per plugin
 
-A configured plugin supplies its content through one synchronous method:
+A configured plugin supplies its content through one synchronous method.
+Return a string for an untitled section.
 
 ```python
-from harnessed import Instructions, Plugin, PluginConfig, SystemPrompt
+from harnessed import Plugin
+
+
+class Calculator(Plugin):
+    def instructions(self) -> str:
+        return "Use add for arithmetic instead of calculating mentally."
+```
+
+Return an `Instructions` value for a titled section, file, or session factory.
+Return a tuple of strings and `Instructions` to contribute several sections.
+
+```python
+from harnessed import Instructions, Plugin, PluginConfig
 
 
 class ObserveConfig(PluginConfig):
@@ -18,22 +31,14 @@ class ObserveConfig(PluginConfig):
 
 
 class Observe(Plugin[ObserveConfig], slot="browser.observe"):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(
-            Instructions(title="Page state", text="Use the latest observation."),
-            "Use the screenshot for visual details." if self.config.screenshots else None,
-        )
+    def instructions(self) -> tuple[str | Instructions, ...]:
+        state = Instructions(title="Page state", text="Use the latest observation.")
+        if self.config.screenshots:
+            return (state, "Use the screenshot for visual details.")
+        return (state,)
 ```
 
-Return a string when the block is a single paragraph:
-
-```python
-class Calculator(Plugin):
-    def instructions(self) -> str:
-        return "Use add for arithmetic instead of calculating mentally."
-```
-
-The base method returns an empty document. Override it only when the capability
+The base method returns an empty tuple. Override it only when the capability
 provides instructions. Static text can live in module constants; configuration
 helpers can return content too. The method returns actual content, never section
 references. It must be pure and use only recipe configuration, without injected
@@ -125,9 +130,9 @@ description="Read at session startup")` accepts an async callback taking the
 session owner's `PluginScope` view from `harnessed`. Registrations and
 cleanup belong to that session. The view provides resource, service and event
 operations while composition and closure stay with the framework.
-Return these values inside the plugin's `SystemPrompt`, or include application
-values in the outer document. Configuration methods run once per agent; these
-session-dependent content sources run once per opened session.
+Return these values from `Plugin.instructions()` or include them in the
+application's `SystemPrompt`. Configuration methods run once per agent.
+These session-dependent content sources run once per opened session.
 
 `print(agent.prompt)` lists the format, final section order, plugin origins and
 previews. Files and factories show paths or descriptions. Inside a session,

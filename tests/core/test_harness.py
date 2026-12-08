@@ -27,8 +27,8 @@ from harnessed.tools import ToolRegistry
 
 
 class Notes(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Keep notes short.")
+    def instructions(self) -> str:
+        return "Keep notes short."
 
     @tool
     def save(self, text: str) -> str:
@@ -202,8 +202,8 @@ async def test_an_agent_resolves_a_summarization_model_without_replacing_the_str
     pytest.importorskip("pydantic_ai")
 
     class CustomContext(Context):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt("Use concise summaries.")
+        def instructions(self) -> str:
+            return "Use concise summaries."
 
     named = CustomContext(max_tokens=4_000, compaction=Compaction(llm="test", keep_last_steps=1))
     agent = Agent(model=ScriptedModel(["done"]), context=named)
