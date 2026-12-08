@@ -11,10 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import JsonSchemaValue
 
-from harnessed.kernel import Dependency, PluginScope, RegistrationState, Scope
+from harnessed.kernel import Dependency, PluginScope, RegistrationState, Scope, ServiceKey
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 
+from .choices import ParameterChoices, accepts_null
 from .context import ToolContext
 from .enabled import bind_enabled
 from .parameters import (
@@ -48,6 +49,7 @@ class ToolArguments:
     model_parameter: str | None = None
     conditions: tuple[_ConditionalParameter, ...] = ()
     disabled: frozenset[str] = frozenset()
+    choices: tuple[ParameterChoices, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "names", MappingProxyType(dict(self.names)))
@@ -76,23 +78,39 @@ class ToolArguments:
         # Pydantic accepts runtime type expressions as field definitions.
         fields: dict[str, Any] = {}
         names: dict[str, str] = {}
-        conditions: list[_ConditionalParameter] = []
+        marked: list[_ConditionalParameter] = []
+        nullable: dict[str, bool] = {}
         for parameter in parameters:
             # Aliases preserve Python parameter names, including BaseModel's reserved names.
             internal = f"argument_{len(fields)}"
             fields[internal] = _field_definition(parameter, hints, parameter_fields)
             names[internal] = parameter.name
-            condition = parameter_condition(hints.get(parameter.name, parameter.annotation))
-            if condition is not None:
-                if parameter.default is inspect.Parameter.empty:
-                    raise TypeError(f"Conditional parameter {parameter.name!r} requires a default")
-                conditions.append(_ConditionalParameter(internal, parameter.name, condition))
+            annotation = hints.get(parameter.name, parameter.annotation)
+            condition = parameter_condition(annotation)
+            if condition is None:
+                continue
+            marked.append(_ConditionalParameter(internal, parameter.name, condition))
+            if condition.choices is not None:
+                nullable[parameter.name] = accepts_null(_unwrap(annotation), parameter.name)
+            if _is_conditional(condition) and parameter.default is inspect.Parameter.empty:
+                raise TypeError(f"Conditional parameter {parameter.name!r} requires a default")
         model = create_model(f"{name}Arguments", __config__=_CONFIG, **fields)
         model.model_json_schema()  # Reject annotations without a JSON schema at registration.
+        conditions = tuple(entry for entry in marked if _is_conditional(entry.condition))
         for conditional in conditions:
             if model.model_fields[conditional.internal].is_required():
                 raise TypeError(f"Conditional parameter {conditional.name!r} requires a default")
-        return cls(model, names, conditions=tuple(conditions))
+        choices = tuple(
+            ParameterChoices(
+                entry.name,
+                entry.condition.choices,
+                nullable[entry.name],
+                model.model_fields[entry.internal].is_required(),
+            )
+            for entry in marked
+            if entry.condition.choices is not None
+        )
+        return cls(model, names, conditions=conditions, choices=choices)
 
     def activate(
         self,
@@ -107,7 +125,21 @@ class ToolArguments:
             check = bind_enabled(parameter.condition.enabled, callback, owner)
             if not check(scope):
                 disabled.add(parameter.name)
-        return replace(self, disabled=frozenset(disabled))
+        # A parameter disabled for this activation is never offered, so its choices are not read.
+        choices = tuple(
+            parameter.bind(callback, owner)
+            for parameter in self.choices
+            if parameter.name not in disabled
+        )
+        return replace(self, disabled=frozenset(disabled), choices=choices)
+
+    @property
+    def required_services(self) -> tuple[ServiceKey[Any], ...]:
+        """The services the choices methods of this activation need."""
+        keys: list[ServiceKey[Any]] = []
+        for parameter in self.choices:
+            keys.extend(parameter.required_services)
+        return tuple(dict.fromkeys(keys))
 
     @cached_property
     def schema(self) -> JsonSchemaValue:
@@ -172,6 +204,11 @@ def tool_result_content(value: Any) -> str:
     if isinstance(value, str):
         return value
     return result_content(_SERIALIZER.dump_python(value, mode="json"))
+
+
+def _is_conditional(condition: ToolParameter) -> bool:
+    """Whether a marker can hide its parameter; one that only closes the values cannot."""
+    return condition.enabled is not True or condition.choices is None
 
 
 def _unwrap(annotation: Any) -> Any:
