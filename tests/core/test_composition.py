@@ -3,7 +3,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from harnessed import Agent, Instructions, Plugin, SystemPrompt
+from harnessed import Agent, Instructions, Plugin
 from harnessed.errors import PluginConflict, PluginDependencyError
 from harnessed.kernel import Bundle, PluginScope
 from harnessed.runtime.composition import CompositionDescription
@@ -107,8 +107,8 @@ def test_agent_rejects_kernel_recipes_and_disabled_entries():
 
 def test_callable_plugin_instances_keep_their_prompt_metadata():
     class CallablePlugin(Plugin):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt(Instructions(text="Keep this contribution."))
+        def instructions(self) -> Instructions:
+            return Instructions(text="Keep this contribution.")
 
         def __call__(self):
             pass

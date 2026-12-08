@@ -27,13 +27,13 @@ uv add "harnessed[openai]"
 ```python
 import asyncio
 
-from harnessed import Agent, Plugin, SystemPrompt, hook, tool
+from harnessed import Agent, Plugin, hook, tool
 from harnessed.events import ToolCallFinishedEvent
 
 
 class Calculator(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Use add for arithmetic instead of calculating mentally.")
+    def instructions(self) -> str:
+        return "Use add for arithmetic instead of calculating mentally."
 
     @tool(readonly=True)
     async def add(self, a: int, b: int) -> int:

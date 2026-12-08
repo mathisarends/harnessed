@@ -39,6 +39,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
+- **Breaking change.** `Plugin.instructions()` now returns text, an `Instructions`
+  value, or a tuple of those. `SystemPrompt` is the application document and
+  sets the format for all sections. See
+  [plugin instructions](docs/guides/context.md#declare-one-instruction-block-per-plugin).
 - A model that writes no text raises `ConfigError` for a request without an
   output type, before the request is sent.
 - **Breaking:** `@tool(when=...)` replaces `@tool(enabled=...)` and
@@ -70,6 +74,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    passing `enabled=`.
 4. Tests that compare a request's complete tool list or token count now also
    see the two skill tools of `SkillTools`.
+5. In `Plugin.instructions()`, replace `SystemPrompt(text)` with `text`,
+   `SystemPrompt(section)` with the `Instructions` value, and
+   `SystemPrompt(first, second)` with `(first, second)`. Flatten nested
+   documents into that tuple and leave out absent sections. Return `()`
+   for an empty contribution. Choose a format on the application's
+   `SystemPrompt` in `Agent(instructions=...)` or `Harness(...)`.
 
 ### Upgrade from 0.34.1
 

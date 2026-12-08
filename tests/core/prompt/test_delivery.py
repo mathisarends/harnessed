@@ -13,8 +13,8 @@ from tests._skills import own_tools
 
 
 class Feature(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Runtime guidance.")
+    def instructions(self) -> tuple[str | Instructions, ...]:
+        return ("Runtime guidance.",)
 
     @tool
     async def inspect(self) -> str:
@@ -74,8 +74,8 @@ async def test_mounted_instructions_join_the_system_prompt_until_unmount():
 )
 async def test_mounted_sections_use_the_session_prompt_format(format, expected):
     class Titled(Plugin):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt(Instructions(title="Usage", text="Mounted."))
+        def instructions(self) -> Instructions:
+            return Instructions(title="Usage", text="Mounted.")
 
     role = SystemPrompt(Instructions(title="Role", text="Fixed."), format=format)
     agent = Agent(model=ScriptedModel([]), instructions=role)
@@ -90,9 +90,9 @@ async def test_mounted_instructions_suspend_and_restart_with_the_plugin():
     calls = []
 
     class Temporal(Plugin, needs=(Backend,)):
-        def instructions(self) -> SystemPrompt:
+        def instructions(self) -> str:
             calls.append(self)
-            return SystemPrompt(f"Activation {len(calls)}.")
+            return f"Activation {len(calls)}."
 
     model = ScriptedModel(["one", "two", "three"])
     async with Agent(model=model).session() as session:
@@ -135,17 +135,13 @@ async def test_delivery_failures_roll_back_tools_context_and_owned_effects(failu
         async def teardown(self, scope: PluginScope) -> None:
             effects.append("teardown")
 
-        def instructions(self) -> SystemPrompt:
+        def instructions(self) -> tuple[str | Instructions, ...]:
             if failure == "provider":
                 raise ValueError("provider failed")
-            return SystemPrompt(
-                super().instructions(),
-                Instructions.from_factory(factory=factory),
-                Instructions.from_file(path=tmp_path / "missing.txt")
-                if failure == "file"
-                else None,
-                "Configured rules.",
-            )
+            sections = (*super().instructions(), Instructions.from_factory(factory=factory))
+            if failure == "file":
+                sections += (Instructions.from_file(path=tmp_path / "missing.txt"),)
+            return (*sections, "Configured rules.")
 
     model = ScriptedModel(["after failure"])
     async with Agent(model=model).session() as session:
@@ -179,8 +175,8 @@ async def test_factory_runs_once_per_mount_activation_and_cleanup_belongs_to_mou
         return "Factory guidance."
 
     class Factory(Plugin):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt(Instructions.from_factory(factory=factory))
+        def instructions(self) -> Instructions:
+            return Instructions.from_factory(factory=factory)
 
     async with Agent(model=ScriptedModel(["one", "two"])).session() as session:
         handle = await session.mount(Factory())
@@ -193,8 +189,8 @@ async def test_factory_runs_once_per_mount_activation_and_cleanup_belongs_to_mou
 
 async def test_duplicate_plugin_names_have_independent_sections():
     class Guidance(Plugin):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt("Runtime guidance.")
+        def instructions(self) -> str:
+            return "Runtime guidance."
 
     model = ScriptedModel(["both", "one", "none"])
     async with Agent(model=model).session() as session:

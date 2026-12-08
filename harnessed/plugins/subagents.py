@@ -10,7 +10,6 @@ from harnessed.children.execution import ChildParent
 from harnessed.children.supervisor import ChildSessionSupervisor
 from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import ToolResult
-from harnessed.prompts import SystemPrompt
 from harnessed.runtime.control import SessionControl
 from harnessed.runtime.harness import Harness
 from harnessed.runtime.hooks import SessionAborting, SessionClosing
@@ -76,8 +75,8 @@ class Subagents(Plugin[SubagentsConfig]):
             raise TypeError("Subagents requires ChildSessionFactory implementations such as Agent")
         self.agents = MappingProxyType(dict(agents))
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(
+    def instructions(self) -> str:
+        return (
             "Use spawn(agent, task) to start a specialist and continue working. "
             "Use status(child_id, timeout_seconds) to ask it for a fresh report, "
             "send(child_id, message) to steer it, wait(child_id, timeout_seconds) for its result, "

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from harnessed import Instructions, Plugin, PluginConfig, Service, SystemPrompt, tool
+from harnessed import Instructions, Plugin, PluginConfig, Service, tool
 from harnessed.kernel import PluginScope, PluginState, Scope, needs
 from harnessed.models import ToolCall
 from harnessed.testing import mount_plugin
@@ -16,8 +16,8 @@ class Feature(Plugin[FeatureConfig]):
     backend = needs(str)
     values = PluginState(list[str])
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(Instructions(text="Explicit placement is required only in an agent."))
+    def instructions(self) -> Instructions:
+        return Instructions(text="Explicit placement is required only in an agent.")
 
     async def setup(self, scope: PluginScope) -> None:
         scope.effect(lambda: self.values.append("closed"))

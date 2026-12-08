@@ -32,8 +32,7 @@ from harnessed.kernel import (
 )
 from harnessed.kernel import PluginBase as KernelPlugin
 from harnessed.models import Model
-from harnessed.prompts import SystemPrompt
-from harnessed.prompts.values import PromptContribution
+from harnessed.prompts.values import InstructionContent, PromptContribution
 from harnessed.skills import SkillContribution, SkillRegistry, SkillSource
 from harnessed.tools import (
     ToolRegistry,
@@ -134,14 +133,13 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         object.__setattr__(instance, "config", self.config)
         return instance
 
-    def instructions(self) -> str | SystemPrompt:
+    def instructions(self) -> InstructionContent:
         """Return pure configuration-derived content, collected once per selected recipe.
 
-        Override this single method to provide a complete instruction block.
-        Return text for a single paragraph, or a SystemPrompt for titled sections.
-        Session-owned files and factories may be returned as Instructions values.
+        Return text or an Instructions value for one section, or a tuple for
+        several sections. Instructions can carry a title, file, or session factory.
         """
-        return SystemPrompt()
+        return ()
 
     def prompt_contribution(self) -> PromptContribution:
         """Normalize this recipe's prompt metadata for the runtime."""
