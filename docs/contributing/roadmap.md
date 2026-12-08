@@ -119,6 +119,22 @@ the output type. Candidates:
 - A turn without an output type. The model would need a way to end the turn
   without text, such as an option that declines every tool.
 
+## Realtime follow-ups
+
+`Realtime` fills the model slot with a realtime speech model through the regular
+loop; see [realtime speech](../guides/realtime.md). Candidates:
+
+- Record an interrupted reply as heard, cut at the `played_ms` the application
+  reports, instead of in full.
+- Images in user messages, and tools that keep running while the model speaks,
+  such as Gemini Live's non-blocking calls.
+- WebRTC sessions, where the browser carries the audio and the server attaches
+  to the provider's call for the conversation and tools.
+- Record a reply the provider started for a spoken turn that ended without a
+  transcript.
+- Update instructions and tools in place, where a provider supports it, instead
+  of opening a new connection.
+
 ## Application-level scope
 
 UI applications, RAG and evaluation systems are not part of the initial SDK scope.

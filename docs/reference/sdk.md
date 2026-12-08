@@ -54,6 +54,23 @@ genai-prices data and keeps reported costs. Unknown models keep `cost=None`.
 that data hourly in a shared background thread until it exits. Neither starts a
 thread or makes a network call outside `live_prices()`.
 
+`harnessed.integrations.realtime.Realtime(model)` requires `harnessed[realtime]`.
+It fills the `model` slot with a realtime speech model, given as a PydanticAI
+realtime model name or a `PydanticAIRealtime(model, *, settings=None)` from
+`harnessed.models.pydantic_ai`. Each session holds one provider connection,
+opened on the first step or `send_audio()` and opened again, seeded with the
+history, when the instructions or tools change or history loses messages the
+provider holds. A step sends only the messages the provider lacks and records
+its reply. A spoken turn's final transcript is steered into the session as a
+user message. The activation adds `send_audio(chunk)`, `audio()`,
+`interrupt(*, played_ms=None)`, `connected`, `input_sample_rate` and
+`output_sample_rate`; `SpeechStartedEvent` is a transient event for barge-in.
+`request()` raises `ConfigError`, so compaction needs its own text model, and
+turns with an output type are refused. `PydanticAIRealtime.link()` returns the
+`RealtimeLink` that implements the session's model, and
+`RealtimeLink.listen(listener)` delivers a `RealtimeListener`'s `heard(message)`
+and `speech_started()` notices in order. See [realtime speech](../guides/realtime.md).
+
 `harnessed.integrations.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None,
 capture_content=False, max_content_length=16384, max_image_bytes=5242880,
 full_input_messages=False, content_filter=None, trace_hooks=False)` replaces the `tracer` slot and

@@ -15,6 +15,7 @@ from harnessed.models import Model
 from .plugin import Plugin, Service
 
 _LOOP_SLOT = "loop"
+_MODEL_SLOT = "model"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +88,9 @@ def compose_plugins(
             claimed[spec.slot] = spec.name
         if isinstance(value, Service) and value.key is Model:
             model = value.value.info.name
+        elif spec.slot == _MODEL_SLOT and isinstance(value, Model):
+            # A plugin that fills the model slot can be the model itself.
+            model = value.info.name
         if spec.slot == _LOOP_SLOT:
             loop = repr(value)
         descriptions.append(_description(value))

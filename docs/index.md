@@ -14,6 +14,7 @@ See the [changelog](../CHANGELOG.md) for upgrade steps and earlier releases.
 | --- | --- |
 | Understand the application API | [SDK reference](reference/sdk.md) |
 | Connect DeepSeek or another provider | [Models](guides/models.md) |
+| Talk to a realtime speech model | [Realtime speech](guides/realtime.md) |
 | Register tools and validate arguments | [Tools](guides/tools.md) |
 | Run, inspect and cancel background commands | [Background shell](guides/background-shell.md) |
 | Receive typed answers | [Structured output](guides/structured-output.md) |

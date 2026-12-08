@@ -36,6 +36,16 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   as `harnessed.usage.cache_write_1h_tokens`.
 - `ToolRegistry.register_external(reachable=...)` lets an integration hide its
   tools while their source is gone. MCP uses it for a closed connection.
+- `Realtime` from `harnessed.integrations.realtime` fills the model slot with a
+  realtime speech model, such as `Realtime("openai:gpt-realtime-2.1")`, through
+  PydanticAI. Typed and spoken turns run through the regular loop, tools and
+  approvals: a spoken turn's transcript becomes a user message and the
+  provider's spoken reply is the step's response. `send_audio()`, `audio()`,
+  `interrupt()` and the transient `SpeechStartedEvent` carry the audio. Install
+  the new `harnessed[realtime]` extra. `PydanticAIRealtime` configures the
+  model and its provider settings. See [realtime speech](docs/guides/realtime.md).
+- `agent.describe().model` names a model that a plugin in the model slot
+  provides itself.
 
 ### Changed
 

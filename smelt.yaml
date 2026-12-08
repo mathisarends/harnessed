@@ -72,6 +72,11 @@ architecture:
       modules: [harnessed.integrations]
       may_depend_on: [kernel, tracing, contracts, events, engine, plugins]
       third_party: {default: deny, allow: [pydantic, yaml, opentelemetry, genai_prices]}
+    realtime_integration:
+      # Realtime speech runs on PydanticAI's realtime API, which only the model adapter imports.
+      modules: [harnessed.integrations.realtime]
+      may_depend_on: [kernel, tracing, contracts, events, engine, plugins, model_adapters]
+      third_party: {default: deny, allow: [pydantic, yaml, pydantic_ai]}
     sdk:
       # The root package is the SDK facade. More specific prefixes take precedence.
       modules: [harnessed]
@@ -179,6 +184,7 @@ ignore:
       - harnessed/integrations/bubblewrap.py
       - harnessed/integrations/opentelemetry.py
       - harnessed/integrations/pricing.py
+      - harnessed/integrations/realtime.py
     reason: These single-module paths are documented facades; the integrations load optional extras and cannot be re-exported eagerly from a package.
   - rule: layout/file-name-convention
     paths: [.github/workflows/release.yml]

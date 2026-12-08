@@ -34,6 +34,8 @@ openai = ["pydantic-ai-slim[openai]>=2.63,<3"]
 anthropic = ["pydantic-ai-slim[anthropic]>=2.63,<3"]
 google = ["pydantic-ai-slim[google]>=2.63,<3"]
 typesafe = ["pydantic-ai-slim[typesafe]>=2.63,<3"]
+# Realtime speech models; Gemini Live also needs the google extra.
+realtime = ["pydantic-ai-slim[openai-realtime]>=2.63,<3"]
 skills = ["pyyaml>=6.0.3,<7"]
 pricing = ["genai-prices>=0.1.13,<0.2"]
 mcp = [
