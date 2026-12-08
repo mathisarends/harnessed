@@ -17,6 +17,7 @@ from harnessed.models import (
     ModelChunk,
     ModelRequest,
     ModelStream,
+    ModelUsage,
     ToolCall,
     model_diagnostics,
 )
@@ -26,7 +27,7 @@ from harnessed.sessions.log import SessionLog
 from harnessed.tracing import Span, span
 
 from .diagnostics import RequestDiagnostics
-from .hooks import StreamModel
+from .hooks import PriceUsage, StreamModel
 
 
 class ModelResponder:
@@ -107,8 +108,8 @@ class ModelResponder:
                 response = stream.response()
         except BaseException:
             if stream is not None and (usage := stream.usage) is not None:
+                usage = await self._record_usage(usage, model=model, request_id=request_id)
                 trace.set_attribute("usage", usage)
-                await self.log.append(ModelUsageRecordedEvent(usage, request_id=request_id))
             partial_content = text.content()
             if partial_content or reasoning:
                 partial = AssistantMessage(
@@ -119,18 +120,28 @@ class ModelResponder:
                     AssistantMessageEvent(partial, request_id=request_id, interrupted=True)
                 )
             raise
-        trace.set_attribute("usage", response.usage)
         trace.set_attribute("output", response.message)
         trace.set_attribute("stop_reason", response.stop_reason)
         call_ids = {call.id for call in calls}
         if len(call_ids) != len(calls):
             raise ValueError("The model returned duplicate tool call ids")
-        await self.log.append(ModelUsageRecordedEvent(response.usage, request_id=request_id))
+        usage = await self._record_usage(response.usage, model=model, request_id=request_id)
+        trace.set_attribute("usage", usage)
         final = replace(response.message, id=message_id)
         await self.log.append(
             AssistantMessageEvent(final, request_id=request_id, stop_reason=response.stop_reason)
         )
         return final
+
+    async def _record_usage(
+        self, usage: ModelUsage, *, model: Model, request_id: str
+    ) -> ModelUsage:
+        """Price the usage through PriceUsage hooks and record it with its model."""
+        priced = await self.scope.dispatch(PriceUsage(usage, model.info), default=lambda: usage)
+        await self.log.append(
+            ModelUsageRecordedEvent(priced, request_id=request_id, model=model.info)
+        )
+        return priced
 
     async def _publish_deltas(self, message_id: str, chunk: ModelChunk) -> None:
         """Publish a chunk's transient text, reasoning and tool-call generation deltas."""

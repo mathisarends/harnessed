@@ -213,6 +213,7 @@ async def test_compaction_usage_is_counted_and_replayed_even_when_no_summary_is_
             and event.purpose is UsagePurpose.COMPACTION
         ]
         assert len(summaries) == 1 and summaries[0].usage == ModelUsage(123, 12)
+        assert summaries[0].model == model.info
         records = [
             builtin_codec().decode(builtin_codec().encode(event)) for event in session_audit.events
         ]
@@ -241,7 +242,8 @@ async def test_invalid_summarizer_responses_still_contribute_their_usage(message
         with pytest.raises(ValueError, match="Summarizer returned"):
             await session.run("current")
         assert session.usage.input_tokens == 151 and session.usage.output_tokens == 16
-        assert session.last(ModelUsageRecordedEvent).purpose is UsagePurpose.COMPACTION
+        recorded = session.last(ModelUsageRecordedEvent)
+        assert recorded.purpose is UsagePurpose.COMPACTION and recorded.model == model.info
         records = [
             builtin_codec().decode(builtin_codec().encode(event)) for event in session_audit.events
         ]

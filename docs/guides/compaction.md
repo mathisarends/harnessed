@@ -92,7 +92,9 @@ class MySummarizer:
 
 Pass an implementation with `summarizer=MySummarizer()`. This is mutually
 exclusive with explicit `llm` and `prompt`. `Summary(text, usage=...)` reports
-incurred `ModelUsage`, including for rejected candidates. A plain string is not
+incurred `ModelUsage`, including for rejected candidates. Add `model=ModelInfo(...)`
+to attribute that usage to a model and let the `Pricing` plugin price it;
+`SummaryError` accepts the same `model` argument. A plain string is not
 a valid result. `Summarizer` is exported by `harnessed.context.compaction`.
 
 ## Budgets and targets
