@@ -36,8 +36,8 @@ PAIRING = Skill(
 
 
 class Hue(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Use exact light names.")
+    def instructions(self) -> str:
+        return "Use exact light names."
 
     def skills(self):
         return [SCENES, PAIRING]
@@ -145,8 +145,8 @@ async def test_skills_of_several_plugins_share_one_catalog_naming_their_plugin()
 @pytest.mark.parametrize("runtime", [False, True], ids=["startup", "mount"])
 async def test_the_same_plugin_declarations_apply_at_startup_and_on_mount(runtime):
     class ConfiguredHue(Plugin[LightConfig]):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt(self.config.guidance)
+        def instructions(self) -> str:
+            return self.config.guidance
 
         def skills(self) -> list[SkillSource]:
             return [SCENES, PAIRING] if self.config.pairing else [SCENES]

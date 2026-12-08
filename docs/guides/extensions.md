@@ -55,12 +55,12 @@ An extension file is an ordinary plugin and uses the same public API as yours:
 ```python
 """Count the words in a text."""
 
-from harnessed import Plugin, SystemPrompt, tool
+from harnessed import Plugin, tool
 
 
 class WordCount(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Use word_count instead of counting words yourself.")
+    def instructions(self) -> str:
+        return "Use word_count instead of counting words yourself."
 
     @tool(readonly=True)
     async def word_count(self, text: str) -> int:

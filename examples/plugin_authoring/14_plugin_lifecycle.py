@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Protocol, override
 
-from harnessed import Agent, Approvals, Plugin, PluginScope, PluginState, SystemPrompt, needs, tool
+from harnessed import Agent, Approvals, Plugin, PluginScope, PluginState, needs, tool
 from harnessed.events import TurnEndedEvent
 from harnessed.hooks import ExecuteTool
 from harnessed.models import Decision, ModelChunk, ToolCall
@@ -46,8 +46,8 @@ class NotesTools(Plugin):
         super().__init__()
         self._instruction = config.instruction
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(self._instruction)
+    def instructions(self) -> str:
+        return self._instruction
 
     @tool
     async def save_note(self, text: str) -> str:

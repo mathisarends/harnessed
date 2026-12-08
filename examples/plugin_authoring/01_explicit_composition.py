@@ -2,7 +2,7 @@
 
 import asyncio
 
-from harnessed import Agent, Plugin, StepLimit, SystemPrompt, tool
+from harnessed import Agent, Plugin, StepLimit, tool
 from harnessed.errors import PluginConflict
 from harnessed.testing import ScriptedModel, call
 
@@ -12,8 +12,8 @@ class TextTools(Plugin, slot="example.text"):
         super().__init__()
         self.prefix = prefix
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(f"Use label to format text with the {self.prefix!r} prefix.")
+    def instructions(self) -> str:
+        return f"Use label to format text with the {self.prefix!r} prefix."
 
     @tool(readonly=True)
     def label(self, text: str) -> str:

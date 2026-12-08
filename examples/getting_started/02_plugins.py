@@ -2,14 +2,14 @@
 
 import asyncio
 
-from harnessed import Agent, Instructions, Plugin, SystemPrompt, tool
+from harnessed import Agent, Plugin, tool
 from harnessed.models import ModelChunk, ToolCall
 from harnessed.testing import ScriptedModel
 
 
 class Calculator(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(Instructions(text="Use add for arithmetic."))
+    def instructions(self) -> str:
+        return "Use add for arithmetic."
 
     @tool(readonly=True)
     async def add(self, a: int, b: int) -> int:

@@ -13,7 +13,7 @@ from harnessed.kernel import PluginScope, needs
 from harnessed.models import ToolResult, ToolStatus
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
-from harnessed.prompts import Instructions, SystemPrompt
+from harnessed.prompts import Instructions
 from harnessed.runtime.hooks import SessionClosing
 from harnessed.runtime.inbox import SessionInbox
 from harnessed.runtime.plugin import Plugin, PluginConfig
@@ -88,8 +88,8 @@ class Shell(Plugin[ShellConfig], slot="shell"):
             )
         )
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(_SHELL_INSTRUCTIONS)
+    def instructions(self) -> Instructions:
+        return _SHELL_INSTRUCTIONS
 
     async def setup(self, scope: PluginScope) -> None:
         self.cwd = self.config.cwd
@@ -151,8 +151,8 @@ class BackgroundShell(Plugin[BackgroundShellConfig]):
             )
         )
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(_BACKGROUNDSHELL_INSTRUCTIONS)
+    def instructions(self) -> Instructions:
+        return _BACKGROUNDSHELL_INSTRUCTIONS
 
     async def setup(self, scope: PluginScope) -> None:
         self.cwd = self.config.cwd

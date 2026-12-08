@@ -40,12 +40,12 @@ into `skills()`:
 ```python
 from pathlib import Path
 
-from harnessed import Plugin, Skill, SkillSource, SystemPrompt, tool
+from harnessed import Plugin, Skill, SkillSource, tool
 
 
 class Hue(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Use light names exactly as list_lights returns them.")
+    def instructions(self) -> str:
+        return "Use light names exactly as list_lights returns them."
 
     def skills(self) -> list[SkillSource]:
         return [Skill.from_dir(Path(__file__).parent / "skills" / "hue-scenes")]

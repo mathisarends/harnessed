@@ -6,10 +6,10 @@ from harnessed.testing import ScriptedModel
 
 
 class Observe(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(
+    def instructions(self) -> tuple[str | Instructions, ...]:
+        return (
             Instructions(title="Page state", text="DOM snapshot."),
-            Instructions(title="Freshness", text="Use the latest observation."),
+            "Use the latest observation.",
         )
 
 
@@ -19,16 +19,13 @@ class Observe(Plugin):
         (PromptFormat.PLAIN, "Role.\n\nDOM snapshot.\n\nUse the latest observation."),
         (
             PromptFormat.MARKDOWN,
-            (
-                "Role.\n\n## Page state\n\nDOM snapshot."
-                "\n\n## Freshness\n\nUse the latest observation."
-            ),
+            "Role.\n\n## Page state\n\nDOM snapshot.\n\nUse the latest observation.",
         ),
         (
             PromptFormat.XML,
             (
                 '<section>\nRole.\n</section>\n\n<section title="Page state">'
-                '\nDOM snapshot.\n</section>\n\n<section title="Freshness">'
+                "\nDOM snapshot.\n</section>\n\n<section>"
                 "\nUse the latest observation.\n</section>"
             ),
         ),
@@ -63,9 +60,9 @@ def test_only_selected_configuration_is_evaluated_once():
     calls = []
 
     class Feature(Plugin):
-        def instructions(self) -> SystemPrompt:
+        def instructions(self) -> str:
             calls.append(self)
-            return SystemPrompt(str(len(calls)))
+            return str(len(calls))
 
     feature = Feature()
     agent = Agent(plugins=[feature])
@@ -77,9 +74,9 @@ async def test_configuration_is_not_recomputed_per_session():
     calls = []
 
     class Feature(Plugin):
-        def instructions(self) -> SystemPrompt:
+        def instructions(self) -> str:
             calls.append(self)
-            return SystemPrompt("Configured.")
+            return "Configured."
 
     agent = Agent(
         model=ScriptedModel([]),
@@ -102,13 +99,15 @@ async def test_plugin_text_is_one_untitled_section():
     assert "Calculator.instructions" in str(agent.prompt)
 
 
-@pytest.mark.parametrize("value", [None, Instructions(text="text"), 42])
-def test_plugin_provider_must_return_text_or_a_document(value):
+@pytest.mark.parametrize(
+    "value", [None, 42, SystemPrompt("Legacy."), ("Text.", SystemPrompt("Nested."))]
+)
+def test_plugin_provider_rejects_unsupported_content(value):
     class Invalid(Plugin):
         def instructions(self):
             return value
 
-    with pytest.raises(TypeError, match=r"Invalid.instructions.*text or a SystemPrompt"):
+    with pytest.raises(TypeError, match=r"Invalid.instructions.*text, Instructions, or a tuple"):
         Agent(plugins=[Invalid()])
 
 
@@ -177,15 +176,15 @@ async def test_prompt_order_is_independent_of_dependency_setup_order():
         pass
 
     class Consumer(Plugin, needs=(Backend,)):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt("Consumer first.")
+        def instructions(self) -> str:
+            return "Consumer first."
 
         async def setup(self, scope: PluginScope) -> None:
             started.append("consumer")
 
     class Provider(Plugin):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt("Provider second.")
+        def instructions(self) -> str:
+            return "Provider second."
 
         async def setup(self, scope: PluginScope) -> None:
             scope.provide(Backend, Backend())
@@ -204,8 +203,8 @@ def test_async_instruction_providers_are_rejected_at_class_definition():
     with pytest.raises(TypeError, match="synchronous"):
 
         class Invalid(Plugin):
-            async def instructions(self) -> SystemPrompt:
-                return SystemPrompt("Invalid.")
+            async def instructions(self) -> str:
+                return "Invalid."
 
 
 def test_instruction_provider_name_is_reserved_for_content():
@@ -213,14 +212,14 @@ def test_instruction_provider_name_is_reserved_for_content():
 
         class Invalid(Plugin):
             @tool(readonly=True)
-            def instructions(self) -> SystemPrompt:
-                return SystemPrompt("Not a tool.")
+            def instructions(self) -> str:
+                return "Not a tool."
 
 
 async def test_additive_plugin_instances_keep_all_blocks_in_list_order():
     class Named(Plugin):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt(self.name)
+        def instructions(self) -> str:
+            return self.name
 
     agent = Agent(
         plugins=[Named(name="one"), Named(name="two"), Named(name="one")],

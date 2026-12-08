@@ -30,8 +30,8 @@ from harnessed.testing import ScriptedModel
 
 
 class Calculator(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(Instructions(text="Use add for arithmetic."))
+    def instructions(self) -> str:
+        return "Use add for arithmetic."
 
     @tool(readonly=True)
     async def add(self, a: int, b: int) -> int:
@@ -93,12 +93,12 @@ async def test_model_parameter_is_equivalent_to_model_service():
 
 async def test_plugin_instruction_block_can_be_overridden_or_omitted():
     class CustomCalculator(Calculator):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt("Replacement guidance.")
+        def instructions(self) -> str:
+            return "Replacement guidance."
 
     class QuietCalculator(Calculator):
-        def instructions(self) -> SystemPrompt:
-            return SystemPrompt()
+        def instructions(self) -> str:
+            return ""
 
     for recipe, expected in [
         (CustomCalculator(), "Replacement guidance."),
