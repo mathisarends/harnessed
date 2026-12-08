@@ -1,0 +1,16 @@
+{
+  "version": 9,
+  "type": "model.usage.recorded",
+  "data": {
+    "usage": {
+      "input_tokens": 13,
+      "output_tokens": 2,
+      "cache_read_tokens": null,
+      "cache_write_tokens": 5,
+      "reasoning_tokens": null,
+      "cost": 0.5
+    },
+    "purpose": "response",
+    "request_id": "f59ec9b8c27d4ceb896b2076be9e2876"
+  }
+}

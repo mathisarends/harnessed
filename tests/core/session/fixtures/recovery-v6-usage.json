@@ -1,0 +1,290 @@
+{
+  "snapshot": {
+    "session_id": "fixture-usage",
+    "sequence": 1,
+    "state": {
+      "version": 4,
+      "history": [],
+      "plugin_values": {},
+      "turns": [],
+      "steps": [],
+      "turns_since_compaction": 0,
+      "compacted_through": 0,
+      "preserved_turns": [],
+      "observation_limit": null,
+      "assets": [],
+      "files": [],
+      "children": [
+        {
+          "id": "fixture-child",
+          "agent": "notes",
+          "task": "Write an outline",
+          "turn_id": "older-turn",
+          "call_id": "child-call",
+          "depth": 1,
+          "status": "completed",
+          "text": "Outline complete",
+          "usage": {
+            "input_tokens": 19,
+            "output_tokens": 3,
+            "cache_read_tokens": null,
+            "cache_write_tokens": null,
+            "reasoning_tokens": null,
+            "cost": 0.25
+          },
+          "background": false,
+          "runtime": {
+            "activity": "queued",
+            "steps_completed": 0,
+            "step_limit": 0,
+            "active_tools": [],
+            "last_progress": null,
+            "progress_at": null,
+            "report": null
+          }
+        }
+      ],
+      "parent": null
+    },
+    "control": {
+      "type": "session.control.changed",
+      "state": "active",
+      "keep_inbox": false
+    },
+    "seed": [
+      {
+        "type": "inbox.added",
+        "message": {
+          "content": "Take a note",
+          "id": "usage-input",
+          "role": "user"
+        },
+        "target": "next_turn",
+        "mode": "followup",
+        "settings": {
+          "max_tokens": null,
+          "temperature": null,
+          "provider_options": {}
+        },
+        "created_at": 1796720224.3007803,
+        "output_schema": null,
+        "limits": {
+          "max_steps": null,
+          "token_budget": null
+        }
+      }
+    ],
+    "assets": [],
+    "files": [],
+    "version": 1
+  },
+  "journal": [
+    {
+      "sequence": 1,
+      "record": {
+        "type": "turn.started",
+        "turn_id": "c59bee7fdcaf4ebf9af3a86ce2638725",
+        "input_id": "usage-input",
+        "settings": {
+          "max_tokens": null,
+          "temperature": null,
+          "provider_options": {}
+        },
+        "output_schema": null,
+        "limits": {
+          "max_steps": null,
+          "token_budget": null
+        },
+        "final_step": "none"
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 2,
+      "record": {
+        "type": "step.started",
+        "turn_id": "c59bee7fdcaf4ebf9af3a86ce2638725",
+        "step": 1
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 3,
+      "record": {
+        "type": "system.message",
+        "content": ""
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 4,
+      "record": {
+        "type": "user.message",
+        "message": {
+          "content": "Take a note",
+          "id": "usage-input",
+          "role": "user"
+        }
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 5,
+      "record": {
+        "event": {
+          "type": "model.requested",
+          "request": {
+            "messages": [],
+            "tools": [
+              {
+                "name": "take_note",
+                "description": "",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "title": "take_noteArguments",
+                  "type": "object"
+                },
+                "deferred": false,
+                "kind": "function"
+              }
+            ],
+            "settings": {
+              "max_tokens": null,
+              "temperature": null,
+              "provider_options": {}
+            },
+            "output_schema": null
+          },
+          "model": {
+            "name": "scripted",
+            "provider": null,
+            "context_window": 128000,
+            "max_output": null,
+            "supports_images": false,
+            "supports_structured_output": false
+          },
+          "request_id": "f59ec9b8c27d4ceb896b2076be9e2876",
+          "retry_group_id": null,
+          "retry_kind": null,
+          "attempt": 1,
+          "max_retries": null
+        },
+        "messages": [
+          {
+            "content": "Take a note",
+            "id": "usage-input",
+            "role": "user"
+          }
+        ],
+        "type": "journal.request"
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 6,
+      "record": {
+        "type": "observations.included",
+        "request_id": "f59ec9b8c27d4ceb896b2076be9e2876",
+        "observations": []
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 7,
+      "record": {
+        "type": "model.usage.recorded",
+        "usage": {
+          "input_tokens": 13,
+          "output_tokens": 2,
+          "cache_read_tokens": null,
+          "cache_write_tokens": 5,
+          "reasoning_tokens": null,
+          "cost": 0.5
+        },
+        "purpose": "response",
+        "request_id": "f59ec9b8c27d4ceb896b2076be9e2876"
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 8,
+      "record": {
+        "type": "assistant.message",
+        "message": {
+          "content": "",
+          "tool_calls": [
+            {
+              "name": "take_note",
+              "arguments": {},
+              "id": "b76046fe3153469d8982b5295feabb52",
+              "malformed": null
+            }
+          ],
+          "reasoning": "",
+          "id": "780426a242cf4274a45f9f4baf6e9c25",
+          "provider_state": null,
+          "role": "assistant"
+        },
+        "request_id": "f59ec9b8c27d4ceb896b2076be9e2876",
+        "interrupted": false,
+        "stop_reason": "tool_calls"
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 9,
+      "record": {
+        "type": "tool.call.requested",
+        "call": {
+          "name": "take_note",
+          "arguments": {},
+          "id": "b76046fe3153469d8982b5295feabb52",
+          "malformed": null
+        }
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 10,
+      "record": {
+        "type": "tool.policy.applied",
+        "call_id": "b76046fe3153469d8982b5295feabb52",
+        "decision": "allow",
+        "source": "policy"
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    },
+    {
+      "sequence": 11,
+      "record": {
+        "type": "tool.execution.started",
+        "call_id": "b76046fe3153469d8982b5295feabb52"
+      },
+      "assets": [],
+      "files": [],
+      "version": 1
+    }
+  ],
+  "version": 6
+}

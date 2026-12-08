@@ -102,7 +102,7 @@ class SessionState:
 
     __hash__ = None
 
-    version: Annotated[Literal[4], integer_version] = 4
+    version: Annotated[Literal[5], integer_version] = 5
     history: tuple[HistoryEntry, ...] = ()
     plugin_values: JSONMapping = field(default_factory=dict)
     turns: tuple[HistoryTurn, ...] = ()
