@@ -726,6 +726,7 @@ Each name has one import home:
 | @tool(enabled=True \| False \| predicate) | Per-tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |
 | Annotated[T, ToolParameter(enabled=True \| False \| predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
+| Annotated[str, ToolParameter(choices=values \| method)] | Closes a string parameter to a set of values, optionally described; a method is read for every request and again before a call runs. See [parameter choices](../guides/tools.md#parameter-choices) |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |
 | ToolResult(..., break_chain=True) | Request the same boundary dynamically; already-started parallel calls finish |

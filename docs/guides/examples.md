@@ -147,6 +147,7 @@ The proposed calls and command execution remain simulated in both modes.
 | 16 | [Temporal needs](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/16_temporal_needs.py) | A dependency arriving and being replaced after a plugin starts |
 | 17 | [Layered SDK](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/17_layered_sdk.py) | Plugin status following a service in a standalone `Scope` |
 | 18 | [Models](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py) | Implementing the structural `Model` contract |
+| 19 | [Parameter choices](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/19_parameter_choices.py) | A tool argument closed to the values the plugin's state offers at each step |
 
 Examples 01 to 15 extend an `Agent`. Examples 16 and 17 use a standalone `Scope`
 to show service lifetimes and temporal composition; example 18 implements a model

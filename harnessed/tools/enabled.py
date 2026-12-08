@@ -1,12 +1,10 @@
-import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
-from types import MethodType
 from typing import Any
 
-from harnessed.kernel import PluginScope, RegistrationState, Scope, ServiceKey, binding_plan
+from harnessed.kernel import PluginScope, RegistrationState, Scope, ServiceKey
 
-from .context import ToolContext
+from .binding import bind_reader, is_asynchronous
 
 type ToolEnabled = bool | Callable[..., bool]
 
@@ -25,11 +23,7 @@ def validate_enabled(enabled: ToolEnabled) -> None:
         return
     if not callable(enabled):
         raise TypeError("Tool enabled must be a bool or synchronous predicate")
-    if (
-        inspect.iscoroutinefunction(enabled)
-        or inspect.isgeneratorfunction(enabled)
-        or inspect.isasyncgenfunction(enabled)
-    ):
+    if is_asynchronous(enabled):
         raise TypeError("Tool enabled predicates must be synchronous and return a bool")
 
 
@@ -40,49 +34,16 @@ def bind_enabled(
     validate_enabled(enabled)
     if isinstance(enabled, bool):
         return BoundToolEnabled(lambda _: enabled)
-
-    predicate = enabled
-    parameters = tuple(inspect.signature(predicate).parameters.values())
-    if (
-        inspect.isfunction(predicate)
-        and parameters
-        and parameters[0].name == "self"
-        and isinstance(callback, MethodType)
-    ):
-        predicate = MethodType(predicate, callback.__self__)
-    if not inspect.isroutine(predicate):
-        predicate = predicate.__call__
-    validate_enabled(predicate)
-    plan = binding_plan(predicate)
-    if any(name not in plan.dependencies for name in plan.signature.parameters):
-        raise TypeError("Tool enabled predicate parameters must use Inject")
-    if any(dependency.key is ToolContext for dependency in plan.dependencies.values()):
-        raise TypeError("Tool enabled predicates cannot depend on per-call ToolContext")
+    reader = bind_reader(
+        enabled, callback, owner, subject="Tool enabled predicate", expects="a bool"
+    )
 
     def check(scope: Scope | PluginScope) -> bool:
-        if any(
-            not dependency.optional and dependency.key not in scope
-            for dependency in plan.dependencies.values()
-        ):
+        if not reader.ready(scope):
             return False
-        bound = plan.bind(scope)
-        with owner.activate():
-            result = predicate(*bound.args, **bound.kwargs)
-        if inspect.isawaitable(result):
-            if inspect.iscoroutine(result):
-                result.close()
-            raise TypeError("Tool enabled predicates must be synchronous and return a bool")
+        result = reader.read(scope)
         if not isinstance(result, bool):
             raise TypeError("Tool enabled predicates must return a bool")
         return result
 
-    return BoundToolEnabled(
-        check,
-        tuple(
-            dict.fromkeys(
-                dependency.key
-                for dependency in plan.dependencies.values()
-                if not dependency.optional
-            )
-        ),
-    )
+    return BoundToolEnabled(check, reader.required_services)
