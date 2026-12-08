@@ -341,6 +341,11 @@ nested SDK documents. A store that returns snapshot and journal documents via
 `StoredSession` uses the same readers. Opening current-format data takes the
 ordinary typed JSON validation path. Reading performs no storage writes.
 
+Harnessed 0.35.0 opens sessions written by 0.34.1 directly. Upgrade session and
+audit readers before writers: the earlier reader rejects the `model` field of
+usage events and the `cache_write_1h_tokens` usage counter. The document versions
+stay the same. See the [0.35.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0341).
+
 Harnessed 0.34.0 reads session and audit data from 0.33.0 using the existing
 document versions. Reopen with `agent.session(state=...)` or with `id=` and
 `store=` as before. In a staged rollout, upgrade session and audit readers

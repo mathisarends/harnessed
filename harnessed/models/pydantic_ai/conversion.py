@@ -238,6 +238,7 @@ def model_usage(usage: NativeUsage) -> ModelUsage:
         usage.cache_write_tokens,
         usage.details.get("reasoning_tokens"),
         float(usage.cost) if usage.cost is not None else None,
+        cache_write_1h_tokens=usage.cache_write_1h_tokens,
     )
 
 

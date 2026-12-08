@@ -192,10 +192,14 @@ correlation with externally captured execution events. Trace context is not part
 The integration emits OpenInference span kinds, model names and token/cost
 attributes for Phoenix, plus Langfuse observation types and recognized usage
 attributes. Unknown cache/reasoning counters and cost remain absent; zero values
-remain zero. Provider costs are reported only when supplied by the model.
+remain zero. Costs are those recorded with the usage: PydanticAI models price
+known models with genai-prices, and the `Pricing` plugin prices custom models.
+See [usage and costs](models.md#usage-and-costs).
+Model spans carry one-hour cache writes as `harnessed.usage.cache_write_1h_tokens`.
 Step and turn spans expose their recorded totals under `harnessed.usage.input_tokens`,
 `output_tokens`, `total_tokens`, `cache_read_tokens`, `cache_write_tokens`,
-`reasoning_tokens` and `cost` (all with the same `harnessed.usage.` prefix).
+`cache_write_1h_tokens`, `reasoning_tokens` and `cost` (all with the same
+`harnessed.usage.` prefix).
 These attributes are available with the default `OTLPTracing()` configuration.
 They include compaction within the step or turn and partial usage recorded before an
 interruption. A resumed turn includes usage from its previous steps. Each optional

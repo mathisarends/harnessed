@@ -165,7 +165,13 @@ def resolve_request_settings(request: ModelRequest, defaults: GenerationSettings
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelUsage:
-    """Provider-neutral counters; cache writes are distinct from uncached input."""
+    """Provider-neutral counters of one or more model requests.
+
+    ``input_tokens`` counts all input, including cache reads and writes; the cache
+    counters are subsets of it, and ``cache_write_1h_tokens`` is the part of
+    ``cache_write_tokens`` written with a one-hour lifetime. ``cost`` is in US
+    dollars. ``None`` marks a counter or cost that is unknown.
+    """
 
     input_tokens: Annotated[int, Field(ge=0)]
     output_tokens: Annotated[int, Field(ge=0)] = 0
@@ -173,6 +179,13 @@ class ModelUsage:
     cache_write_tokens: Annotated[int, Field(ge=0)] | None = None
     reasoning_tokens: Annotated[int, Field(ge=0)] | None = None
     cost: Annotated[float, Field(ge=0)] | None = None
+    cache_write_1h_tokens: Annotated[int, Field(ge=0)] | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.cache_write_1h_tokens is not None and (
+            self.cache_write_tokens is None or self.cache_write_1h_tokens > self.cache_write_tokens
+        ):
+            raise ValueError("cache_write_1h_tokens must be part of cache_write_tokens")
 
     @property
     def cache_hit_rate(self) -> float | None:
@@ -208,6 +221,7 @@ def sum_usage(usages: Iterable[ModelUsage]) -> ModelUsage:
         optional(value.cache_write_tokens for value in values),
         optional(value.reasoning_tokens for value in values),
         optional(value.cost for value in values),
+        cache_write_1h_tokens=optional(value.cache_write_1h_tokens for value in values),
     )
 
 

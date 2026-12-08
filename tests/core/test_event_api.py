@@ -133,6 +133,7 @@ def test_current_record_format_roundtrips_the_turn_end_payload():
                 "cache_write_tokens": None,
                 "reasoning_tokens": 2,
                 "cost": 0.01,
+                "cache_write_1h_tokens": None,
             },
         },
     }

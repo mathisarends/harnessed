@@ -22,6 +22,18 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   request carries the current set, and a call with another value is refused
   before the approval policy and before the tool runs. A decision model can fill
   such a parameter. See [parameter choices](docs/guides/tools.md#parameter-choices).
+- `Pricing` from `harnessed.integrations.pricing` sets the cost of model usage
+  that has none, such as from a custom `Model`, using genai-prices.
+  `live_prices()` refreshes the price data hourly in the background while it is
+  open. Install the new `harnessed[pricing]` extra. Custom price sources plug
+  into the new `PriceUsage` hook. See
+  [usage and costs](docs/guides/models.md#usage-and-costs) and
+  [#255](https://github.com/mathisarends/harnessed/issues/255).
+- `ModelUsageRecordedEvent.model` names the model of each recorded request,
+  including compaction. `Summary` and `SummaryError` take an optional `model`.
+- `ModelUsage.cache_write_1h_tokens` keeps Anthropic's one-hour cache writes,
+  which are billed higher, apart within `cache_write_tokens`. Tracing exports it
+  as `harnessed.usage.cache_write_1h_tokens`.
 - `ToolRegistry.register_external(reachable=...)` lets an integration hide its
   tools while their source is gone. MCP uses it for a closed connection.
 
@@ -58,6 +70,13 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    passing `enabled=`.
 4. Tests that compare a request's complete tool list or token count now also
    see the two skill tools of `SkillTools`.
+
+### Upgrade from 0.34.1
+
+1. Sessions written by 0.34.1 open directly. Upgrade session and audit readers
+   before writers: a 0.34.1 reader rejects usage events that carry `model` or
+   `cache_write_1h_tokens`. The document versions stay the same. See
+   [read compatibility](docs/guides/sessions.md#read-compatibility-and-offline-migration).
 
 ## 0.34.1 (2026-12-05)
 

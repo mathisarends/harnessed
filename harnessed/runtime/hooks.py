@@ -14,13 +14,16 @@ from harnessed.models import (
     Decision,
     Message,
     Model,
+    ModelInfo,
     ModelRequest,
     ModelStream,
+    ModelUsage,
     OutputSchema,
     Role,
     ToolCall,
     ToolResult,
 )
+from harnessed.models.model import UsagePurpose
 from harnessed.tools import (
     OutputLimit,
     OutputLimitSetting,
@@ -200,6 +203,21 @@ class StreamModel(Waterfall[AbstractAsyncContextManager[ModelStream]]):
     request: ModelRequest
     model: Model
     request_id: str = field(kw_only=True)
+
+
+@dataclass(frozen=True)
+class PriceUsage(Waterfall[ModelUsage]):
+    """Set the cost of one model request before its usage is recorded.
+
+    Return the usage from next_(), or a copy with a ``cost``. The recorded cost
+    stays fixed; later price changes do not reprice it. Dispatched for agent-loop
+    and compaction requests, including partial usage of interrupted requests.
+    ``model`` is ``None`` when a custom summarizer does not report its model.
+    """
+
+    usage: ModelUsage
+    model: ModelInfo | None
+    purpose: UsagePurpose = UsagePurpose.RESPONSE
 
 
 @dataclass(frozen=True)
