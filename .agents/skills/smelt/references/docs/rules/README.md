@@ -30,6 +30,7 @@
 | [FWK002](FWK002.md) | frameworks/redundant-dishka-provider | frameworks | explicit | hint |
 | [FWK003](FWK003.md) | frameworks/fastapi-canon-wire-model-in-router | frameworks | explicit | warning |
 | [FWK004](FWK004.md) | frameworks/fastapi-canon-error-in-router | frameworks | explicit | warning |
+| [FWK005](FWK005.md) | frameworks/forbidden-settings-default | frameworks | explicit | warning |
 | [IDM001](IDM001.md) | idioms/bundled-instance-assignment | idioms | explicit | error |
 | [IDM002](IDM002.md) | idioms/prefer-match-type-dispatch | idioms | explicit | hint |
 | [IDM003](IDM003.md) | idioms/prefer-callable-instance | idioms | explicit | hint |
@@ -91,6 +92,8 @@
 | [TST014](TST014.md) | tests/duplicate-test-double | tests | explicit | hint |
 | [TST015](TST015.md) | tests/missing-mock-spec | tests | explicit | hint |
 | [TST016](TST016.md) | tests/duplicate-fixture-name | tests | explicit | hint |
+| [TST017](TST017.md) | tests/parameter-dependent-branch | tests | explicit | hint |
+| [TST018](TST018.md) | tests/inline-cleanup | tests | explicit | hint |
 | [TYP001](TYP001.md) | typing/forbidden-future-annotations | typing | explicit | error |
 | [TYP002](TYP002.md) | typing/redundant-future-annotations | typing | explicit | hint |
 | [TYP003](TYP003.md) | typing/implicit-optional-default | typing | explicit | warning |
@@ -100,6 +103,7 @@
 | [TYP007](TYP007.md) | typing/anonymous-tuple-type | typing | explicit | hint |
 | [TYP008](TYP008.md) | typing/prefer-inline-type-parameters | typing | explicit | hint |
 | [TYP009](TYP009.md) | typing/anonymous-dict-type | typing | explicit | hint |
+| [TYP010](TYP010.md) | typing/duplicate-enum-literal | typing | explicit | hint |
 | [VIS001](VIS001.md) | visibility/internal-public-member | visibility | explicit | warning |
 | [VIS002](VIS002.md) | visibility/internal-public-module-symbol | visibility | explicit | warning |
 | [VIS003](VIS003.md) | visibility/misplaced-dunder-all | visibility | explicit | error |

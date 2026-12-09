@@ -1,5 +1,34 @@
 # Upgrading Smelt
 
+## 0.22.0 to 0.22.1
+
+1. Update your [hook and CI pins](integrations.md) to 0.22.1 and refresh the
+   bundled agent reference with `smelt skill install --force`.
+2. You can run Smelt on Python 3.15. CI exercises the full suite and checks
+   distribution installs on Linux, Windows and macOS.
+
+## 0.21.0 to 0.22.0
+
+1. Update your [hook and CI pins](integrations.md) to 0.22.0 and refresh the
+   bundled agent reference with `smelt skill install --force`. Existing policies,
+   debt files and report integrations can be used as-is.
+2. Preview the new test-quality hints with `smelt check --select TST017` and
+   `smelt check --select TST018`. [TST017](rules/TST017.md) reviews outcome checks
+   guarded by a branch on a parameter. [TST018](rules/TST018.md) reviews test
+   bodies that clean up in a `finally` block. To keep both enabled, add them to
+   your existing `rules` map:
+
+   ```yaml
+   rules:
+     tests/parameter-dependent-branch: hint
+     tests/inline-cleanup: hint
+   ```
+
+3. Optionally enable [TYP010](rules/TYP010.md) to review `Literal` types that
+   repeat a `StrEnum`'s values, or [FWK005](rules/FWK005.md) to warn about
+   Pydantic settings defaults. With FWK005, provide values in each environment
+   before removing defaults from settings classes.
+
 ## 0.20.0 to 0.21.0
 
 1. Update your [hook and CI pins](integrations.md) to 0.21.0 and refresh the
