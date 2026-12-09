@@ -336,7 +336,9 @@ with live_prices():
 `Pricing()` sets the cost of usage that has none from the current price data.
 It keeps a cost the model reports, starts no thread and makes no network call. A
 model that genai-prices does not know keeps `cost=None`; pricing never fails a
-request. `live_prices()` downloads new prices now and every hour until it exits.
+request. `live_prices()` downloads new prices now and every hour until it exits,
+from the genai-prices default source (`genai-prices.pydantic.dev` since
+genai-prices 0.3).
 Downloads never block a request, and a failed one keeps the last prices. Enter
 it once per application rather than per session. It also updates the costs that
 PydanticAI models report. For another URL or interval, use
