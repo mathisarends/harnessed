@@ -72,7 +72,11 @@ def _recovery_children(document: Document) -> None:
     document["journal"] = [ENTRY.upgrade(entry) for entry in entries]
 
 
-STATE = DocumentFormat("conversation state", 4)
-ENTRY = DocumentFormat("journal entry", 1)
-SNAPSHOT = DocumentFormat("session snapshot", 1, children=_snapshot_children)
-RECOVERY = DocumentFormat("session recovery", 5, (_checkpoint_v5,), children=_recovery_children)
+# Usage fields added in 0.35.0 have typed defaults. The old bodies keep their
+# layout, and nested documents reach their own current versions before validation.
+STATE = DocumentFormat("conversation state", 4, (dict.copy,))
+ENTRY = DocumentFormat("journal entry", 1, (dict.copy,))
+SNAPSHOT = DocumentFormat("session snapshot", 1, (dict.copy,), children=_snapshot_children)
+RECOVERY = DocumentFormat(
+    "session recovery", 5, (_checkpoint_v5, dict.copy), children=_recovery_children
+)

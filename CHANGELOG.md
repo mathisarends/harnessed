@@ -5,7 +5,22 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
-## 0.35.0 (Unreleased)
+## Unreleased
+
+### Added
+
+- `Realtime` from `harnessed.integrations.realtime` fills the model slot with a
+  realtime speech model, such as `Realtime("openai:gpt-realtime-2.1")`, through
+  PydanticAI. Typed and spoken turns run through the regular loop, tools and
+  approvals: a spoken turn's transcript becomes a user message and the
+  provider's spoken reply is the step's response. `send_audio()`, `audio()`,
+  `interrupt()` and the transient `SpeechStartedEvent` carry the audio. Install
+  the new `harnessed[realtime]` extra. `PydanticAIRealtime` configures the
+  model and its provider settings. See [realtime speech](docs/guides/realtime.md).
+- `agent.describe().model` names a model that a plugin in the model slot
+  provides itself.
+
+## 0.35.0 (2026-12-08)
 
 ### Added
 
@@ -36,16 +51,6 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   as `harnessed.usage.cache_write_1h_tokens`.
 - `ToolRegistry.register_external(reachable=...)` lets an integration hide its
   tools while their source is gone. MCP uses it for a closed connection.
-- `Realtime` from `harnessed.integrations.realtime` fills the model slot with a
-  realtime speech model, such as `Realtime("openai:gpt-realtime-2.1")`, through
-  PydanticAI. Typed and spoken turns run through the regular loop, tools and
-  approvals: a spoken turn's transcript becomes a user message and the
-  provider's spoken reply is the step's response. `send_audio()`, `audio()`,
-  `interrupt()` and the transient `SpeechStartedEvent` carry the audio. Install
-  the new `harnessed[realtime]` extra. `PydanticAIRealtime` configures the
-  model and its provider settings. See [realtime speech](docs/guides/realtime.md).
-- `agent.describe().model` names a model that a plugin in the model slot
-  provides itself.
 
 ### Changed
 
@@ -90,12 +95,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    documents into that tuple and leave out absent sections. Return `()`
    for an empty contribution. Choose a format on the application's
    `SystemPrompt` in `Agent(instructions=...)` or `Harness(...)`.
-
-### Upgrade from 0.34.1
-
-1. Sessions written by 0.34.1 open directly. Upgrade session and audit readers
-   before writers: a 0.34.1 reader rejects usage events that carry `model` or
-   `cache_write_1h_tokens`. The document versions stay the same. See
+6. Sessions and audit events written by 0.34.1 open directly. Upgrade readers
+   before writers and keep pre-upgrade data for rollback. Conversation state,
+   snapshots, journal entries, full recovery documents and audit envelopes use
+   new versions to account for model attribution and one-hour cache usage. See
    [read compatibility](docs/guides/sessions.md#read-compatibility-and-offline-migration).
 
 ## 0.34.1 (2026-12-05)
@@ -823,7 +826,7 @@ read directly.
 - `Plugin.with_tool(...)` overrides a declared tool's description and
   model-facing parameter descriptions, defaults and numeric bounds for one
   recipe. Use `Param` from `harnessed.tools` to configure each parameter. See
-  [customize a declared tool](docs/guides/tools.md#customize-a-declared-tool).
+  [customize a declared tool](https://github.com/mathisarends/harnessed/blob/v0.26.0/docs/guides/tools.md#customize-a-declared-tool).
 - `agent.session(on_commit=...)` delivers each `SessionCommit` to an
   application-owned async handler at durability barriers. Commits carry
   `session_id`, so one handler serves a parent and its subagent sessions.

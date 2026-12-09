@@ -268,7 +268,7 @@ free of SDK imports and fills plain columns from the typed commit.
 | `state` | The snapshot's terminal `SessionState` |
 | `events` | The journal's records as events, with model requests resolved |
 | `assets` / `files` | Resources held by the snapshot and the journal |
-| `version` | Current recovery format, `Literal[6]` |
+| `version` | Current recovery format, `Literal[7]` |
 
 For example, `recovery.state.history[i].message` is the SDK's typed message
 union. Narrow with `isinstance(message, UserMessage)` from `harnessed.models`.
@@ -330,21 +330,24 @@ the current version of each document.
 
 | Document | Readable versions | Written version |
 | --- | --- | --- |
-| Complete recovery (formerly a full checkpoint) | 5, 6 | 6 |
-| Session snapshot | 1 | 1 |
-| Journal entry | 1 | 1 |
-| Conversation state | 4 | 4 |
+| Complete recovery (formerly a full checkpoint) | 5, 6, 7 | 7 |
+| Session snapshot | 1, 2 | 2 |
+| Journal entry | 1, 2 | 2 |
+| Conversation state | 4, 5 | 5 |
+| Standalone audit-event envelope | 9, 10 | 10 |
 
-Use `from_json()` or `from_dict()` as the compatibility boundary. These readers
+For session documents, use `from_json()` or `from_dict()`. These readers
 apply consecutive upcasters in memory and validate the current result, including
 nested SDK documents. A store that returns snapshot and journal documents via
 `StoredSession` uses the same readers. Opening current-format data takes the
 ordinary typed JSON validation path. Reading performs no storage writes.
+Decode standalone audit envelopes with the session's event registry.
 
-Harnessed 0.35.0 opens sessions written by 0.34.1 directly. Upgrade session and
-audit readers before writers: the earlier reader rejects the `model` field of
-usage events and the `cache_write_1h_tokens` usage counter. The document versions
-stay the same. See the [0.35.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0341).
+Harnessed 0.35.0 opens sessions and audit events written by 0.34.1 directly.
+Model identity and one-hour cache usage default to unknown in older documents.
+Upgrade readers before writers and retain pre-upgrade data for rollback. Split
+stores can reopen a snapshot and journal entries written by different supported
+versions. See the [0.35.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0341).
 
 Harnessed 0.34.0 reads session and audit data from 0.33.0 using the existing
 document versions. Reopen with `agent.session(state=...)` or with `id=` and
@@ -503,7 +506,7 @@ provided for each new turn. Python validators and pending output contracts are
 not imported. Approval grants and plugin counters belong to the live session;
 new sessions evaluate their current approval policy again.
 
-`SessionState.to_json()` and `SessionState.from_json()` use state format **4**.
+`SessionState.to_json()` and `SessionState.from_json()` use state format **5**.
 Unknown versions, unknown fields, incomplete tool pairs and corrupt stored
 resources fail explicitly. Old JSONL event logs are not conversation snapshots
 and are not automatically migrated. The standalone audit-event codec has its own

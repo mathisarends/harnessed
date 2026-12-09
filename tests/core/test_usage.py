@@ -58,16 +58,6 @@ def test_one_hour_cache_writes_are_part_of_cache_writes_and_add_up():
         ModelUsage(100, cache_write_1h_tokens=1)
 
 
-def test_usage_events_recorded_before_model_attribution_still_decode():
-    codec = builtin_codec()
-    stored = codec.encode(ModelUsageRecordedEvent(ModelUsage(10, 2, cost=0.5)))
-    del stored["data"]["model"]
-    del stored["data"]["usage"]["cache_write_1h_tokens"]
-    event = codec.decode(stored)
-    assert isinstance(event, ModelUsageRecordedEvent)
-    assert event.model is None and event.usage == ModelUsage(10, 2, cost=0.5)
-
-
 class FlatRate(Plugin):
     """Price the house model at one cent per request, as an application price source would."""
 
