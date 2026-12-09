@@ -356,8 +356,9 @@ separately. A longer value keeps its prefix followed by
 `… [truncated, original length N]`, and the span gets
 `harnessed.input.truncated` or `harnessed.output.truncated`.
 
-The OpenTelemetry SDK caps the number of attributes per span and evicts the
-oldest ones when a span exceeds the cap. Model spans therefore budget their
+The OpenTelemetry SDK caps the number of attributes per span. From version 1.46
+it drops new attributes once a span is full; earlier versions evicted the oldest
+ones instead. Model spans therefore budget their
 input messages: after the span's correlation and request attributes, and a
 reserve for the response, they export the newest messages that fit and omit
 older messages whole. `harnessed.input_messages.omitted` records how many were
@@ -385,8 +386,11 @@ async with otlp_provider(max_span_attributes=1_024) as provider:
 ```
 
 Correlation attributes such as `openinference.span.kind`, `session.id`,
-`harnessed.step` and `harnessed.request_id` are set again just before a span
-ends, so they survive even if the provider's real limit is below the budget.
+`harnessed.step` and `harnessed.request_id` are set first and again just before
+a span ends, so they survive even if the provider's real limit is below the
+budget. Other attributes beyond that limit are lost: from OpenTelemetry 1.46 the
+newest ones, such as the latest messages and the response, and the oldest before
+that. Keep the budget and the provider limit equal.
 
 The tracer exports each image whole or substitutes a text placeholder. It receives
 the model transport request, so images stored in the session's asset store are

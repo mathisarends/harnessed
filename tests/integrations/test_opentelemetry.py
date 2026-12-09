@@ -505,7 +505,9 @@ async def test_identity_survives_a_provider_limit_below_the_configured_budget():
 
 async def test_images_of_omitted_messages_remain_unclaimed():
     provider, exporter = limited_telemetry(64)
-    plugin = OpenTelemetryTracer(tracer_provider=provider, capture_content=True)
+    plugin = OpenTelemetryTracer(
+        tracer_provider=provider, capture_content=True, max_span_attributes=64
+    )
     screen = inline(b"old screen")
     old = UserMessage((TextPart("old"), screen))
     async with Agent(model=ScriptedModel([]), plugins=[plugin]).session() as session:
@@ -520,6 +522,7 @@ async def test_images_of_omitted_messages_remain_unclaimed():
     provider.shutdown()
 
     first, second = exporter.get_finished_spans()
+    assert first.dropped_attributes == 0
     assert image_parts(first) == []
     assert first.attributes["harnessed.input_messages.omitted"] > 0
     assert image_parts(second) == [("image", screen.url)]
