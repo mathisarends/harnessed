@@ -68,6 +68,37 @@ from .turns import TurnRunner
 _driving: ContextVar[Session | None] = ContextVar("harnessed_driving", default=None)
 
 
+class Turns:
+    """Submit work to the session that activated a plugin."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    @overload
+    async def submit[T](
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[T] | OutputContract[T],
+        **options: Unpack[RunOptions],
+    ) -> RunHandle[T]: ...
+
+    @overload
+    async def submit(
+        self, content: str | UserMessage, *, output: None = None, **options: Unpack[RunOptions]
+    ) -> RunHandle[None]: ...
+
+    async def submit(
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[Any] | OutputContract[Any] | None = None,
+        **options: Unpack[RunOptions],
+    ) -> RunHandle[Any]:
+        """Queue a separate turn and return its handle as soon as the input is admitted."""
+        return await self._session.submit(content, output=output, **options)
+
+
 class Session:
     """A live conversation with in-memory inputs, turn-scoped results and controls."""
 
@@ -111,6 +142,7 @@ class Session:
         )
         scope.on(SessionAppended, self._session_event)
         scope.on(SessionPublished, self._stream_event)
+        scope.provide(Turns, Turns(self))
 
     @property
     def plugin_context(self) -> SessionContext:

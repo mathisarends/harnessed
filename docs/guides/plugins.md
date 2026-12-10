@@ -509,6 +509,30 @@ See [system prompt composition](context.md#instructions-of-runtime-mounts) for o
 rendering and the effect on provider prompt caches. [Extensions](extensions.md) let the
 agent itself mount plugins it writes.
 
+## Submit a turn from a plugin
+
+A session plugin can submit a prompt from a timer callback, tool or hook. Declare
+`Turns` as a dependency to target the session that activated the plugin.
+
+```python
+from harnessed import Plugin, Turns, needs
+
+
+class Reminders(Plugin):
+    turns = needs(Turns)
+
+    async def reminder_due(self, prompt: str) -> None:
+        await self.turns.submit(prompt)
+```
+
+Submission wakes an idle session. If a turn is running, the prompt queues for a
+separate turn. The returned handle tracks that turn. A hook or tool in the same
+session should return after admission so the driver can finish its current work.
+Outside the driver, use `await handle.result()` to await the answer.
+
+Host plugins that start work choose the target conversation themselves or open a
+session through [a bound agent](../reference/sdk.md#host).
+
 ## Test one activation without an agent
 
 ```python

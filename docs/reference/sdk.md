@@ -642,9 +642,16 @@ mutating it or adding to conversation history. Transform requests through
 `PrepareRequest`; `ConfigureRequest` is removed. There is no `context=` run option,
 `ContextValue` helper, or public `DynamicContext` service.
 
+## Turns
+
+Import `Turns` from `harnessed`. A session plugin declares `turns = needs(Turns)`.
+`await self.turns.submit(content, **options)` admits a separate turn on that
+session, with the same options and typed `RunHandle[T]` as `session.submit()`.
+See [submitting from a plugin](../guides/plugins.md#submit-a-turn-from-a-plugin).
+
 ## RunHandle and RunStream
 
-Import both from `harnessed`. `await session.submit(...)` returns a
+Import both from `harnessed.runtime.handles`. `await session.submit(...)` returns a
 `RunHandle[T]` for one queued, executing or completed run. The session owns its
 execution; the handle provides its identity, result and targeted cancellation.
 `async with session.stream(...) as run` yields a `RunStream[T]`, a specialized
