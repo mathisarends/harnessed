@@ -54,6 +54,8 @@ from .model import (
     ToolCallStart,
     ToolDefinition,
     ToolKind,
+    ToolRequirement,
+    ToolRequirementMode,
 )
 
 __all__ = [
@@ -101,6 +103,8 @@ __all__ = [
     "ToolDefinition",
     "ToolKind",
     "ToolMessage",
+    "ToolRequirement",
+    "ToolRequirementMode",
     "ToolResult",
     "ToolStatus",
     "UserMessage",

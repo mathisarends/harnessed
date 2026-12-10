@@ -639,7 +639,14 @@ when the run requested structured output. See [reserved summaries](../guides/ses
 
 `ModelRequest.append_message(message)` returns an extended request without
 mutating it or adding to conversation history. Transform requests through
-`PrepareRequest`; `ConfigureRequest` is removed. There is no `context=` run option,
+`PrepareRequest`; `ConfigureRequest` is removed.
+`ModelRequest.tool_requirement` takes a `ToolRequirement` from `harnessed.models`:
+`auto()` (the default), `any_tool()`, `no_tool()` or `tool(name)`, with its
+`mode` as a `ToolRequirementMode`. The PydanticAI adapter sends it as the
+provider's tool choice and keeps `tools` unchanged. When PydanticAI or the
+provider rejects a request because the model cannot force a call, the adapter
+sends it again without the requirement and logs a warning. See
+[require a tool for the next step](../guides/tools.md#require-a-tool-for-the-next-step). There is no `context=` run option,
 `ContextValue` helper, or public `DynamicContext` service.
 
 ## Turns
@@ -792,6 +799,9 @@ See [parameter objects](../guides/tools.md#pydantic-parameter-objects),
 [tools and hooks](../guides/tools.md) and
 [composition](../guides/plugins.md).
 
+`ToolPolicy` is a `Waterfall[Decision | Denial]`. `Denial(reason)` from
+`harnessed.hooks` denies a call and sends `reason` to the model as the denied
+tool result; `ToolPolicyAppliedEvent.reason` records it.
 `ToolPolicy`, `ExecuteTool` and `ReviewToolResult` expose the captured
 `ToolInfo | None` as `event.tool`; `event.tool.metadata.get(T)` returns `T | None`.
 `event.matches(selector)` and `ToolInfo.matches(selector)` compare the captured

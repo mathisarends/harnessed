@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
@@ -33,9 +33,11 @@ from .conversion import (
     text_part_ref,
 )
 from .decisions import writes_text
+from .tool_choice import tool_choice, without_requirement
 
 if TYPE_CHECKING:
     from pydantic_ai import ModelMessage as NativeMessage
+    from pydantic_ai import ModelResponse as NativeResponse
     from pydantic_ai import ModelSettings as NativeSettings
     from pydantic_ai import PartDeltaEvent, PartStartEvent
     from pydantic_ai.models import Model as NativeModel
@@ -60,6 +62,11 @@ class PydanticAIModel:
     A model whose profile reports no text output, such as a decision model,
     answers every step with a tool call or the turn's output type. It receives
     the system prompt as instructions and needs an output type to end a turn.
+
+    A request's ``tool_requirement`` becomes PydanticAI's ``tool_choice`` with
+    the tool list unchanged. When PydanticAI or the provider rejects a request
+    with a requirement, because the model cannot force a call, the request goes
+    out once more without it and a warning is logged.
     """
 
     def __init__(
@@ -99,23 +106,38 @@ class PydanticAIModel:
         return self._generation_settings
 
     async def request(self, request: ModelRequest) -> ModelResponse:
-        from pydantic_ai.direct import model_request
-
         try:
             async with self:
-                native = await model_request(
-                    self._native,
-                    self._history(request),
-                    model_settings=self._settings(request),
-                    model_request_parameters=self._parameters(request),
-                    instrument=False,
-                )
+                native = await self._respond(request)
                 return model_response(native, self.info, responses_api=self._responses_api)
         except Exception as error:
             mapped = provider_error(error)
             if mapped is not None:
                 raise mapped from error
             raise
+
+    async def _respond(self, request: ModelRequest) -> NativeResponse:
+        """Send a request, once more without its tool requirement if the model refuses it."""
+        from pydantic_ai import ModelAPIError, UserError
+
+        try:
+            return await self._model_request(request)
+        except (UserError, ModelAPIError) as error:
+            relaxed = without_requirement(request, error)
+            if relaxed is None:
+                raise
+        return await self._model_request(relaxed)
+
+    async def _model_request(self, request: ModelRequest) -> NativeResponse:
+        from pydantic_ai.direct import model_request
+
+        return await model_request(
+            self._native,
+            self._history(request),
+            model_settings=self._settings(request),
+            model_request_parameters=self._parameters(request),
+            instrument=False,
+        )
 
     def _settings(self, request: ModelRequest) -> NativeSettings:
         effective = resolve_request_settings(request, self.settings).settings
@@ -124,6 +146,9 @@ class PydanticAIModel:
             settings["max_tokens"] = effective.max_tokens
         if effective.temperature is not None:
             settings["temperature"] = effective.temperature
+        choice = tool_choice(request.tool_requirement)
+        if choice is not None:
+            settings["tool_choice"] = choice
         return settings
 
     def _history(self, request: ModelRequest) -> list[NativeMessage]:
@@ -144,25 +169,38 @@ class PydanticAIModel:
 
     @asynccontextmanager
     async def stream(self, request: ModelRequest) -> AsyncGenerator[ModelStream, None]:
-        from pydantic_ai.direct import model_request_stream
-
         try:
-            async with (
-                self,
-                model_request_stream(
-                    self._native,
-                    self._history(request),
-                    model_settings=self._settings(request),
-                    model_request_parameters=self._parameters(request),
-                    instrument=False,
-                ) as native,
-            ):
+            async with self, AsyncExitStack() as stack:
+                native = await self._open_stream(stack, request)
                 yield _Stream(native, self.info, responses_api=self._responses_api)
         except Exception as error:
             mapped = provider_error(error)
             if mapped is not None:
                 raise mapped from error
             raise
+
+    async def _open_stream(self, stack: AsyncExitStack, request: ModelRequest) -> StreamedResponse:
+        """Open a stream, once more without its tool requirement if the model refuses it."""
+        from pydantic_ai import ModelAPIError, UserError
+
+        try:
+            return await stack.enter_async_context(self._model_stream(request))
+        except (UserError, ModelAPIError) as error:
+            relaxed = without_requirement(request, error)
+            if relaxed is None:
+                raise
+        return await stack.enter_async_context(self._model_stream(relaxed))
+
+    def _model_stream(self, request: ModelRequest) -> AbstractAsyncContextManager[StreamedResponse]:
+        from pydantic_ai.direct import model_request_stream
+
+        return model_request_stream(
+            self._native,
+            self._history(request),
+            model_settings=self._settings(request),
+            model_request_parameters=self._parameters(request),
+            instrument=False,
+        )
 
 
 def _resolve_model(model: str | NativeModel) -> NativeModel:

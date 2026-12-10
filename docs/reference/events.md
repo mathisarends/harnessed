@@ -129,7 +129,7 @@ in a new step receives a new identity. See the
 
 | Event class | Tag | Durable | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
-| `ToolPolicyAppliedEvent` | `tool.policy.applied` | Yes | No | Policy decision and source for `call_id` |
+| `ToolPolicyAppliedEvent` | `tool.policy.applied` | Yes | No | Policy decision, source and `Denial` reason for `call_id` |
 | `ToolExecutionFinishedEvent` | `tool.execution.finished` | Yes | No | Raw execution receipt for `call_id`, before result review |
 | `ApprovalRequestedEvent` | `approval.requested` | Yes | No | Durable approval question for `request_id`, including call and scope |
 | `ApprovalResolvedEvent` | `approval.resolved` | Yes | No | Durable outcome for approval `request_id`, including the answer's source and optional rationale |

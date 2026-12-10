@@ -3,6 +3,7 @@ from harnessed.context.compaction_notes import PrepareCompaction
 from harnessed.kernel import Priority
 from harnessed.runtime.hooks import (
     BeforeNextStep,
+    Denial,
     ExecuteTool,
     Next,
     OutputDecision,
@@ -25,6 +26,7 @@ from harnessed.runtime.hooks import (
 __all__ = [
     "BeforeNextStep",
     "DeferCompaction",
+    "Denial",
     "ExecuteTool",
     "Next",
     "OutputDecision",
