@@ -3,7 +3,7 @@ from typing import assert_type
 from pydantic import BaseModel
 
 from harnessed import Agent as AppAgent
-from harnessed import OutputContract, Plugin, StepLimit, ToolContext, tool
+from harnessed import OutputContract, Plugin, StepLimit, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     AssistantMessageEvent,
@@ -133,6 +133,15 @@ def tool_condition_signatures() -> None:
 
 class Triage(BaseModel):
     severity: int
+
+
+class TriagePlugin(Plugin):
+    turns = needs(Turns)
+
+    async def queue_triage(self, contract: OutputContract[Triage]) -> None:
+        assert_type(await self.turns.submit("Review"), RunHandle[None])
+        assert_type(await self.turns.submit("Review", output=Triage), RunHandle[Triage])
+        assert_type(await self.turns.submit("Review", output=contract), RunHandle[Triage])
 
 
 async def structured_consumer(agent: AppAgent, session: Session) -> None:
