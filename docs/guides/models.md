@@ -373,8 +373,12 @@ Anthropic bills cache writes with a one-hour lifetime at a higher rate.
 Custom `Model` implementations expose `info: ModelInfo`, immutable
 `settings: GenerationSettings`, `request(ModelRequest) -> ModelResponse`, and
 `stream(ModelRequest)` as an asynchronous context manager. The configured object
-selects the model; the request carries messages, tools, resolved settings and an
-optional output schema. See the [offline model example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py).
+selects the model; the request carries messages, tools, resolved settings, an
+optional output schema and a `tool_requirement`. Map the requirement to the
+provider's tool choice and send `tools` unchanged so the cached prefix survives.
+A model that cannot force a call may leave the choice to the model; a
+`ToolPolicy` hook enforces the order. See
+[requiring a tool](tools.md#require-a-tool-for-the-next-step) and the [offline model example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py).
 
 Custom `ModelStream` implementations expose a `usage` property containing the
 cumulative `ModelUsage` snapshot, or `None` while usage is unknown. Keep this

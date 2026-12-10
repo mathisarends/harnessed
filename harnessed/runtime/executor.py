@@ -34,6 +34,7 @@ from harnessed.tools import (
 from harnessed.tracing import span
 
 from .hooks import (
+    Denial,
     ExecuteTool,
     ReviewToolResult,
     ToolPolicy,
@@ -238,14 +239,13 @@ class ToolExecutor:
         approvals = self.scope.get(Approvals)
         # A composition without an approval policy runs every tool.
         decision = Decision.ALLOW if approvals is None else approvals.decide(plan)
+        denial: Denial | None = None
         if decision is not Decision.DENY:
-            restriction = await self.scope.dispatch(
-                ToolPolicy(call, self.context, tool=plan.tool, envelope=plan.envelope),
-                default=lambda: Decision.ALLOW,
-            )
-            if not isinstance(restriction, Decision):
-                raise TypeError("ToolPolicy hooks must return Decision")
-            if restriction is not Decision.ALLOW:
+            restriction = await self._restriction(plan)
+            if isinstance(restriction, Denial):
+                denial = restriction
+                decision = Decision.DENY
+            elif restriction is not Decision.ALLOW:
                 decision = restriction
         if decision is Decision.ASK:
             answer = await self.approvals.request(
@@ -259,7 +259,8 @@ class ToolExecutor:
             if answered and (decision is Decision.ALLOW or record.decision is Decision.DENY)
             else PolicySource.POLICY
         )
-        await self.log.append(ToolPolicyAppliedEvent(call.id, decision, source))
+        reason = denial.reason if denial is not None else None
+        await self.log.append(ToolPolicyAppliedEvent(call.id, decision, source, reason=reason))
         if decision is not Decision.DENY:
             return None
         if answered and record.decision is Decision.DENY:
@@ -269,7 +270,19 @@ class ToolExecutor:
                     "Reviewer declined this action", source=DenialSource.REVIEWER
                 )
             return ToolResult.denied("User declined this action", source=DenialSource.USER)
-        return ToolResult.denied("Denied by policy", source=DenialSource.POLICY)
+        return ToolResult.denied(
+            reason if reason is not None else "Denied by policy", source=DenialSource.POLICY
+        )
+
+    async def _restriction(self, plan: PreparedToolCall) -> Decision | Denial:
+        """What the ToolPolicy hooks decide for a call the approval policy did not deny."""
+        restriction = await self.scope.dispatch(
+            ToolPolicy(plan.call, self.context, tool=plan.tool, envelope=plan.envelope),
+            default=lambda: Decision.ALLOW,
+        )
+        if not isinstance(restriction, Decision | Denial):
+            raise TypeError("ToolPolicy hooks must return a Decision or a Denial")
+        return restriction
 
     async def _review(
         self,

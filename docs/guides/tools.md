@@ -220,8 +220,114 @@ class PointerTools(Plugin):
 not prevent execution, and it changes the request's `tools` and therefore its
 cached prefix. `ToolPolicy` remains the authorization and approval mechanism. To
 keep a schema out of the context until the model needs it, declare the tool with
-`deferred=True` and use [tool search](tool-search.md).
+`deferred=True` and use [tool search](tool-search.md). To make the next step call
+one tool, see [require a tool for the next step](#require-a-tool-for-the-next-step).
 See the [offline conditional tools example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py).
+
+## Require a tool for the next step
+
+Some steps must begin with a particular tool, such as a note of what the agent
+observes before it decides how to act. If the note and the action arrive in one
+response, the model has usually decided already, and the note only justifies the
+decision afterwards.
+
+Two hooks cover this, and a plugin uses both:
+
+| | `ToolRequirement` in `PrepareRequest` | `Denial` in `ToolPolicy` |
+| --- | --- | --- |
+| Effect | Asks the provider to force the call in this request | Refuses an early call and tells the model why |
+| Holds | Where the provider can force a call | For every model |
+| Cost | None | One more step per refused call |
+
+```python
+from dataclasses import replace
+
+from harnessed import Decision, Plugin, PluginState, hook, tool
+from harnessed.hooks import Denial, Next, PrepareRequest, ToolPolicy
+from harnessed.models import ModelRequest, ToolRequirement
+from harnessed.tools import tool_name
+
+
+class Screen(Plugin):
+    unread = PluginState[bool](lambda: True)
+
+    @tool
+    async def read_screen(self, notes: str) -> str:
+        """Record what the current screen shows before acting on it."""
+        self.unread = False
+        return "Noted."
+
+    @tool
+    async def click(self, target: str) -> str:
+        self.unread = True  # The click may open a new screen.
+        return f"Clicked {target}."
+
+    @hook(PrepareRequest)
+    async def _read_first(self, event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        if not self.unread:
+            return request
+        requirement = ToolRequirement.tool(tool_name(Screen.read_screen))
+        return replace(request, tool_requirement=requirement)
+
+    @hook(ToolPolicy)
+    async def _refuse_unread(
+        self, event: ToolPolicy, next_: Next[Decision | Denial]
+    ) -> Decision | Denial:
+        if self.unread and not event.matches(Screen.read_screen):
+            return Denial("Read the current screen with read_screen first.")
+        return await next_()
+```
+
+With a provider that can force a call, the model calls `read_screen` in the step
+after each click and the policy never refuses anything. Claude Opus 5.5, Claude
+Sonnet 5.5 and Claude Fable 5.1 and later cannot force a call, nor can older
+Claude models with extended thinking. When PydanticAI or the provider rejects
+the request for that reason, the PydanticAI adapter sends it again without the
+requirement and logs a warning. If the model calls `click` first, the policy
+refuses it, the model reads the reason and calls `read_screen` in the next step.
+The policy also covers a custom `Model` or a provider that ignores the
+requirement.
+
+### Requirements
+
+`ModelRequest.tool_requirement` defaults to `ToolRequirement.auto()`:
+
+| Requirement | The response |
+| --- | --- |
+| `ToolRequirement.auto()` | is left to the model |
+| `ToolRequirement.any_tool()` | calls one of the request's tools; no text and no final answer of an output type |
+| `ToolRequirement.no_tool()` | calls no tool; text or the final answer of an output type |
+| `ToolRequirement.tool(name)` | calls the named tool |
+
+`replace()` raises `ValueError` when the named tool is not among
+`request.tools`, or when `any_tool()` meets a request without tools. The
+reserved summary step of a turn with `FinalStepPolicy.SUMMARIZE` offers no tools
+and resets the requirement.
+
+### Prompt caching
+
+The requirement leaves `request.tools` as it is. Removing every other tool in
+`PrepareRequest` would also force the call, but the tool definitions open the
+prompt, so each such step would invalidate the whole cached prefix. A changed
+requirement costs less: OpenAI reuses the cached prefix, and Anthropic keeps the
+cached tools and system prompt but reads the messages anew for that one step.
+With a long history on Anthropic, the policy alone can cost less, because the
+refused step and the next one both read the cache.
+
+### Denial reasons
+
+A `ToolPolicy` hook returns `Decision.ALLOW`, `Decision.ASK`, `Decision.DENY` or a
+`Denial`. The reason of a `Denial` becomes the content of the denied tool result,
+and `ToolPolicyAppliedEvent.reason` records it. `Decision.DENY` still answers
+`"Denied by policy"`. A handler that awaits `next_()` receives either form of a
+denial, so annotate it with `Next[Decision | Denial]`.
+
+### Tests
+
+`ScriptedModel` checks each scripted response against the requirement of the
+request it answers. A script that calls `click` while `read_screen` is required
+fails the request with `ScriptMismatch` from `harnessed.testing`.
 
 ## Conditional parameters
 

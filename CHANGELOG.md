@@ -5,6 +5,43 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## Unreleased
+
+### Added
+
+- `ModelRequest.tool_requirement` lets a `PrepareRequest` hook require a tool
+  call for one step without changing the request's tools, so the cached prompt
+  prefix survives. `ToolRequirement` from `harnessed.models` is `auto()` (the
+  default), `any_tool()`, `no_tool()` or `tool(name)`. The PydanticAI adapter
+  sends it as the provider's tool choice. When PydanticAI or the provider
+  rejects the request because the model cannot force a call, such as Claude
+  Opus 5.5 or an older Claude model with extended thinking, the adapter sends
+  it again without the requirement and logs a warning. The reserved summary
+  step drops the requirement. See
+  [require a tool for the next step](docs/guides/tools.md#require-a-tool-for-the-next-step)
+  and [#271](https://github.com/mathisarends/harnessed/issues/271).
+- `Denial(reason)` from `harnessed.hooks` denies a call from a `ToolPolicy`
+  hook and gives the model the reason as the denied tool result.
+  `ToolPolicyAppliedEvent.reason` records it. `Decision.DENY` still answers
+  `"Denied by policy"`.
+- `ScriptedModel` fails a request with the new `ScriptMismatch` from
+  `harnessed.testing` when a scripted response breaks the request's tool
+  requirement.
+
+### Changed
+
+- `ToolPolicy` is a `Waterfall[Decision | Denial]`. Annotate handlers with
+  `Next[Decision | Denial]`; a handler that awaits `next_()` can receive a
+  `Denial` from a later hook.
+
+### Upgrade from 0.35.0
+
+- Existing persisted sessions need no migration and keep their format
+  versions. Requests and policy records written before this release decode
+  with `ToolRequirement.auto()` and no reason. Upgrade readers before writers
+  in a staged rollout: `0.35.0` rejects the new fields in stored requests and
+  policy records.
+
 ## 0.35.0 (2026-12-08)
 
 ### Added

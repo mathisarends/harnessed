@@ -1,7 +1,7 @@
 from .assertions import assert_tool_called
 from .compaction import ExtractiveSummarizer
 from .fakes import FakeShell, InMemoryFS
-from .models import CallbackModel, ScriptedModel, ScriptExhausted, call, reply
+from .models import CallbackModel, ScriptedModel, ScriptExhausted, ScriptMismatch, call, reply
 from .plugins import mount_plugin
 
 __all__ = [
@@ -10,6 +10,7 @@ __all__ = [
     "FakeShell",
     "InMemoryFS",
     "ScriptExhausted",
+    "ScriptMismatch",
     "ScriptedModel",
     "assert_tool_called",
     "call",

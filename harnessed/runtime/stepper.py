@@ -38,6 +38,7 @@ from harnessed.models import (
     RetryKind,
     Role,
     SystemMessage,
+    ToolRequirement,
     UserMessage,
 )
 from harnessed.models.model import resolve_request_settings
@@ -169,6 +170,7 @@ class StepRunner:
                 request,
                 tools=(),
                 output_schema=None,
+                tool_requirement=ToolRequirement.auto(),
                 messages=(*request.messages, SystemMessage(_FINAL_STEP_INSTRUCTION)),
             )
         else:
@@ -179,7 +181,9 @@ class StepRunner:
         if strategy is not None:
             request = await strategy.prepare(request, model=model)
         if final:
-            request = replace(request, tools=(), output_schema=None)
+            request = replace(
+                request, tools=(), output_schema=None, tool_requirement=ToolRequirement.auto()
+            )
         if ContextBudget in self.scope:
             await self.scope[ContextBudget].check(
                 request,

@@ -137,7 +137,28 @@ class ExecuteTool(_PlannedTool, Waterfall[ToolResult]):
 
 
 @dataclass(frozen=True)
-class ToolPolicy(_PlannedTool, Waterfall[Decision]):
+class Denial:
+    """Deny a call from a ToolPolicy hook and tell the model why.
+
+    The reason becomes the content of the denied tool result, so it should say
+    what the model can do instead. ``Decision.DENY`` sends a generic text.
+    """
+
+    reason: str
+
+    def __post_init__(self) -> None:
+        if not self.reason.strip():
+            raise ValueError("A denial needs a reason")
+
+
+@dataclass(frozen=True)
+class ToolPolicy(_PlannedTool, Waterfall[Decision | Denial]):
+    """Authorize one planned call: allow it, ask for approval or deny it.
+
+    Return a ``Denial`` instead of ``Decision.DENY`` to give the model a reason.
+    A handler that inspects ``await next_()`` sees either form of a denial.
+    """
+
     call: ToolCall
     session: SessionContext
     envelope: ToolEnvelope = field(default=ToolEnvelope(), kw_only=True)
