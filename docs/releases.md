@@ -4,7 +4,7 @@ Harnessed 0.x is alpha software. The [changelog](../CHANGELOG.md) records the
 version history and upgrade instructions. Published artifacts are listed in
 [GitHub releases](https://github.com/mathisarends/harnessed/releases).
 
-## 0.36.0 (Unreleased)
+## 0.36.0 (2026-12-11)
 
 Plugins can queue turns in the session that activated them. Request hooks can
 ask a provider to require a tool call, and policy hooks can explain a denial
