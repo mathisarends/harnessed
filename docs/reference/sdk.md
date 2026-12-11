@@ -117,7 +117,7 @@ content capture, parent context and the emitted attributes.
 ## MCP client
 
 Install `harnessed[mcp]` and import `MCP` from `harnessed.plugins.mcp`.
-The extra installs FastMCP's client dependencies. Harnessed consumes external MCP
+The extra installs FastMCP's client and the tasks extension. Harnessed consumes external MCP
 servers; server hosting and exporting Harnessed tools over MCP are outside this SDK.
 `MCP.http(name, *, url, headers=None, auth=None, ...)` connects over Streamable
 HTTP through FastMCP. `auth` accepts a bearer-token string, `"oauth"` or an
@@ -129,8 +129,12 @@ and `deferred=False`; `deferred=True` holds back every schema of the server unti
 [tool search](../guides/tool-search.md) reveals it.
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
 implementing `create() -> fastmcp.client.transports.ClientTransport`.
-Each mount owns one connection and a fixed catalog of namespaced tools. See
-[MCP tools](../guides/mcp.md) for approvals, results and cancellation boundaries.
+Each mount owns one connection and a fixed catalog of namespaced tools.
+Use `skills=True` and `server_instructions=True` to include discovered skills
+and server guidance in the session prompt. `task_timeout_seconds=600.0` bounds
+accepted background tasks. `input_handlers=MCPInputHandlers(...)` opts into
+callbacks for elicitation, sampling or roots. Import `MCPInputHandlers` from
+`harnessed.plugins.mcp`. See the [MCP guide](../guides/mcp.md).
 
 ## Session tool inspection and plugin services
 

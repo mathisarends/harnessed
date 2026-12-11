@@ -58,7 +58,7 @@ architecture:
     plugins:
       modules: [harnessed.plugins]
       may_depend_on: [kernel, tracing, contracts, events, engine, model_adapters]
-      third_party: {default: deny, allow: [pydantic, yaml, pydantic_ai, fastmcp, mcp, jsonschema, referencing, httpx2, anyio]}
+      third_party: {default: deny, allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]}
     experimental:
       # Outside the compatibility policy. Nothing in the SDK may come to depend on it.
       modules: [harnessed.experimental]

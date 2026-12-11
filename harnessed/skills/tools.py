@@ -92,6 +92,10 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
     async def load_skill(self, name: SkillName) -> LoadedSkill:
         """Load a skill's complete instructions, directory and resource file names."""
         entry = self._entry(name)
+        if entry.source is not None:
+            instructions = await entry.source.instructions()
+            files = await entry.source.files()
+            return LoadedSkill(name=name, instructions=instructions, files=files)
         if entry.inline is not None:
             return LoadedSkill(name=name, instructions=entry.inline.instructions)
         assert entry.directory is not None
@@ -109,6 +113,8 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
     async def read_skill_file(self, name: SkillName, path: str) -> str:
         """Read a complete UTF-8 resource inside the named skill; never execute it."""
         entry = self._entry(name)
+        if entry.source is not None:
+            return await entry.source.read_file(path)
         if entry.directory is None:
             raise ToolError("Inline skills have no resource directory")
         try:

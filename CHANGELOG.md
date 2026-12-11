@@ -7,6 +7,9 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ## Unreleased
 
+- MCP recipes can discover server skills, include server instructions, consume
+  background tasks and handle application-configured input requests. See the
+  [MCP guide](docs/guides/mcp.md).
 - `Subagents.spawn` and `Subagents.delegate` accept keyword-only `fork=True`.
   The child sees the conversation at the delegating call, including the current
   user request. The default starts with the task alone.
@@ -22,6 +25,7 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   per-run receipts. Existing child receipts reopen as the initial run. See
   [subagents](docs/guides/subagents.md#forks-and-follow-up-runs) and the
   [session format table](docs/guides/sessions.md#read-compatibility-and-offline-migration).
+
 
 - **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
   `Spill`. Update tool calls, policies and prompts from `read_spill` to

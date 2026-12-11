@@ -71,20 +71,25 @@ class SkillRegistry:
         """Publish the recipe's skills until ``owner`` closes."""
         configured = await self._read_configured()
         skills = next((item for item in configured if item.recipe is recipe), None)
-        mounted_later = skills is None
         if skills is None:
             contribution = recipe.skill_contribution()
             entries = () if contribution is None else await contribution.discover()
-            skills = _RecipeSkills(recipe, entries)
-        if not skills.entries:
+            await self.register_discovered(entries, owner=owner)
+        elif skills.entries:
+            owner.register(self._installation(skills))
+
+    async def register_discovered(
+        self, entries: tuple[SkillEntry, ...], *, owner: Scope | PluginScope
+    ) -> None:
+        """Publish a catalog discovered during activation as an owned prompt section."""
+        if not entries:
             return
-        # Configured contributions were checked before installing the plugin list.
-        if mounted_later and SKILL_TOOLS not in owner:
-            _require_skill_tools(skills.entries)
-        owner.register(self._installation(skills))
-        if mounted_later:
-            text = await _section(skills.entries, owner)
-            owner[SystemPromptStore].section(text, owner=owner)
+        if SKILL_TOOLS not in owner:
+            _require_skill_tools(entries)
+        await self._read_configured()
+        owner.register(self._installation(_RecipeSkills(owner, entries)))
+        text = await _section(entries, owner)
+        owner[SystemPromptStore].section(text, owner=owner)
 
     async def validate_without_tools(self) -> None:
         """Require an empty catalog when opening a session without skill tools."""
@@ -147,7 +152,7 @@ async def _render_configured(scope: PluginScope) -> str:
     return await scope[SkillRegistry].render_configured()
 
 
-async def _section(entries: tuple[SkillEntry, ...], scope: Scope) -> str:
+async def _section(entries: tuple[SkillEntry, ...], scope: Scope | PluginScope) -> str:
     """Render a later mount's skills in the session's prompt format."""
     instructions = Instructions(title="Skills", text=_catalog(entries))
     document = SystemPrompt(instructions, format=scope[SystemPromptStore].format)
