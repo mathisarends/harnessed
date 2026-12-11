@@ -85,7 +85,7 @@ def _label(source: SkillSource) -> str:
 
 
 def _shadowed(prior: SkillEntry, later: SkillEntry) -> SkillEntry:
-    origin = "inline" if isinstance(later.source, Skill) else _label(later.source)
+    origin = _label(later.source) if isinstance(later.source, SkillDirectory) else "inline"
     return SkillEntry(prior.info, prior.plugin, prior.source, shadows=(*prior.shadows, origin))
 
 

@@ -13,6 +13,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   approvals. Python policies receive the original user instructions and the
   execution target. New user instructions invalidate an automatic approval
   before dispatch. See [model review](docs/guides/approvals.md#review-an-approval-with-a-model).
+- MCP recipes can discover server skills, include server instructions, consume
+  background tasks and handle application-configured input requests. See the
+  [MCP guide](docs/guides/mcp.md).
+
 - `Subagents.spawn` and `Subagents.delegate` accept keyword-only `fork=True`.
   The child sees the conversation at the delegating call, including the current
   user request. The default starts with the task alone.
@@ -45,7 +49,8 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   holds a `Traversable`, a filesystem path or a package resource.
 - **Breaking:** `SkillEntry.source` replaces `SkillEntry.directory` and
   `SkillEntry.inline`. It holds the inline `Skill` or the `SkillDirectory` of the
-  skill's own directory, also for a skill that `Skill.scan()` found.
+  skill's own directory, also for a skill that `Skill.scan()` found. A server
+  skill exposes an asynchronous `SkillReader` as its source.
 - `LoadedSkill.directory` is `None` for a skill inside a zip archive. Its `files`
   and `read_skill_file` work as for a directory on the filesystem.
 

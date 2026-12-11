@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from importlib.resources.abc import Traversable
 from os import PathLike
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol
 from unicodedata import normalize
 
 from pydantic import (
@@ -109,18 +109,34 @@ class Skill(SkillInfo):
 type SkillSource = Skill | SkillDirectory | SkillCollection
 
 
+class SkillReader(Protocol):
+    """Access the contents behind a discovered skill for its mount's lifetime."""
+
+    async def instructions(self) -> str:
+        """Read the instruction body of SKILL.md."""
+        ...
+
+    async def files(self) -> tuple[str, ...]:
+        """List known resource paths relative to SKILL.md."""
+        ...
+
+    async def read_file(self, path: str) -> str:
+        """Read one UTF-8 resource within the skill directory."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class SkillEntry:
     """One selected skill, the plugin contributing it and the later sources it shadows.
 
-    ``source`` is the inline skill or its own directory, also for a skill found
-    by ``Skill.scan()``.
+    ``source`` is the inline skill, its own directory or an asynchronous reader
+    for resources discovered during activation.
     """
 
     __hash__ = None
     info: SkillInfo
     plugin: str
-    source: Skill | SkillDirectory
+    source: Skill | SkillDirectory | SkillReader
     shadows: tuple[str, ...] = ()
 
 

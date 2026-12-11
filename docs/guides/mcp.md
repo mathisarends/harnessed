@@ -1,8 +1,12 @@
-# Consume MCP server tools
+# Consume MCP server tools and skills
 
 Install `harnessed[mcp]` and import `MCP` from `harnessed.plugins.mcp`.
 The optional integration uses FastMCP 4 (`fastmcp-slim[client]`) with MCP SDK 2
-and its native client transports to consume existing MCP servers. Harnessed does not host MCP servers
+and its native client transports to consume existing MCP servers. The MCP extra
+also installs `fastmcp-tasks` for the modern tasks extension. That package
+includes FastMCP server dependencies. Importing the integration enables the
+upstream task extension for FastMCP clients constructed later in the same process.
+Consuming tasks requires no local worker or Redis service. Harnessed does not host MCP servers
 or publish local tools over MCP. Local Python tools use Harnessed's own `@tool`
 decorator and remain inside the agent runtime.
 Each plugin recipe describes one server. Opening a session connects it, discovers
@@ -145,16 +149,17 @@ Runtime tool events, tracing, output limits and spill use the existing pipeline.
 ## Lifetimes and failures
 
 `startup_timeout_seconds=10.0` bounds connection, initialization and catalog discovery.
-`call_timeout_seconds=60.0` bounds each tool execution, including result validation.
-Both must be finite positive numbers. Failed startup unwinds acquired resources.
+`call_timeout_seconds=60.0` bounds a foreground call, including input rounds.
+Once the server accepts a background task, `task_timeout_seconds=600.0` bounds
+the wait for its result.
+All timeouts must be finite positive numbers. Failed startup unwinds acquired resources.
 
 Timeout or cancellation closes that mount's connection and hides its tools.
 This also interrupts other calls using that connection when `parallel=True`.
 Harnessed closes its owned transport so all calls sharing the failed mount
 observe the same unavailable connection.
-Remote cancellation is best-effort: an external operation may already have
-completed. Calls are never automatically retried. A multi-round
-`InputRequiredResult` fails explicitly instead of repeating an approved tool call.
+Remote cancellation is best-effort because an external operation may already have
+completed. Transport failures never trigger a retry.
 
 Protocol errors, including a terminated HTTP session or a crashed stdio server,
 also close the connection when a call detects the failure. A tool's ordinary
@@ -178,15 +183,62 @@ plugin prevents that call from silently using a replacement server. Reopening
 a stored session makes a fresh connection; replay reads recorded results without
 executing completed remote operations again.
 
+## Server skills and instructions
+
+Enable `skills=True` on a recipe to negotiate the MCP skills extension. A server
+that omits it fails startup. Discovered names appear in a separate section of
+the session prompt after connecting. They keep the names in their frontmatter.
+A collision with another skill fails the mount with `PluginConflict`.
+
+```python
+docs = MCP.http("docs", url="https://docs.example.com/mcp", skills=True, server_instructions=True)
+```
+
+`load_skill` reads the instruction body on demand. For a static manifest it also
+lists relative filenames. Each resource read verifies the advertised size and
+SHA-256 digest, including the read of `SKILL.md`. A dynamic skill lists no files.
+The model can use `read_skill_file` with a relative path from its instructions.
+Loaded instructions participate in the same compaction and restoration as local
+skills. An explicit `Harness` needs `SkillTools()` active when registering server
+skills. `Agent` supplies it.
+
+Set `server_instructions=True` to append the server's own instructions when
+present. Both options default to false and work on recipes returned by
+`mcp_servers()`. Closing the mount removes its catalog and prompt sections.
+
+## Background tasks and input requests
+
+On a modern connection, a server can return a task for an ordinary tool call.
+Harnessed polls using the advertised interval, emits status messages as tool
+progress, and records the terminal result under the original tool call.
+Aborting or timing out after receipt of the task ID requests cancellation on
+the server. Reopening recorded history does not resubmit the task.
+
+Applications can enable individual kinds of MCP input with `MCPInputHandlers`.
+For example, provide a roots callback that discloses a specific workspace:
+
+```python
+from harnessed.plugins.mcp import MCP, MCPInputHandlers
+
+handlers = MCPInputHandlers(roots=lambda _context: ["file:///srv/docs"], max_rounds=3)
+docs = MCP.http("docs", url="https://docs.example.com/mcp", input_handlers=handlers)
+```
+
+`elicitation=`, `sampling=` and `roots=` accept the corresponding FastMCP client
+callbacks. Sampling runs only when the application supplies a handler. Choose
+which model it may use, what content it may receive, and its spending limit.
+With handlers, the default limit is five input rounds. Without handlers a tool
+returning `InputRequiredResult` fails immediately. Each continuation carries
+the server's opaque request state and stays within the approved tool execution.
+
 ## Results and extension points
 
 Text and images map to the existing Harnessed content parts. `structuredContent`
 is preserved as a JSON text part alongside any textual summary, and checked
 against the tool's declared output schema. `isError` becomes an error result;
 protocol failures use the normal tool error formatter. Unsupported audio,
-resource links and embedded resource blocks fail explicitly. This first version
-exposes tools; resources, prompts, sampling and elicitation remain separate future
-capabilities. Server instructions are not automatically added to the system prompt.
+resource links and embedded resource blocks fail explicitly. Resource reads are
+scoped to opted-in skills.
 
 ## Deployment boundary
 
@@ -200,7 +252,8 @@ or OAuth discovery URLs can come from outside the application, enforce outbound
 network policy to prevent access to unintended internal services. The SDK rejects
 cross-origin MCP redirects rather than forwarding credentials to another origin.
 
-Tool descriptions and results remain untrusted model input. Schema validation
+Treat tool descriptions, results, skill files and server instructions as untrusted
+model input. Enable prompt contributions only for servers you choose to trust. Schema validation
 and approval policies enforce call contracts and permissions; they do not make
 server-provided text safe instructions. The normal output limit bounds retained
 result text, not transport bytes, image data or JSON Schema validation CPU time.

@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("fastmcp")
 pytest.importorskip("jsonschema")
+pytest.importorskip("fastmcp_tasks", reason="requires the MCP tasks dependency")
 
 import uvicorn
 from fastmcp import FastMCP as FastMCPServer
@@ -27,11 +28,13 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 import harnessed.plugins.mcp.transport as mcp_transport
-from harnessed import Agent
+from harnessed import Agent, Approvals, Compaction, Context, Decision, Plugin, Skill, SkillTools
+from harnessed.errors import PluginConflict
 from harnessed.events import ToolProgressEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins.mcp import MCP
-from harnessed.testing import ScriptedModel
+from harnessed.plugins.mcp import MCP, MCPInputHandlers
+from harnessed.skills import SkillCatalog
+from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from harnessed.tools import ToolAnnotations as LocalToolAnnotations
 from harnessed.tools import ToolRegistry
 from tests._skills import own_tools
@@ -748,3 +751,276 @@ async def test_oauth_issuer_binding_prevents_credential_disclosure(serve_http, s
     assert metadata_requests
     assert token_requests == []
     assert model.requests == []
+
+
+@pytest.mark.parametrize("dynamic", [False, True], ids=["manifest", "dynamic"])
+async def test_server_skills_and_instructions_share_mount_lifetime(serve_http, dynamic):
+    main = "skill://docs/triage/SKILL.md"
+    reference = "skill://docs/triage/severity.md"
+    resources = {
+        main: "---\nname: triage\ndescription: Inspect tickets.\n---\nCheck severity.\n",
+        reference: "Severity one.",
+    }
+    manifest = [
+        {
+            "uri": uri,
+            "size": len(data.encode()),
+            "digest": "sha256:" + sha256(data.encode()).hexdigest(),
+        }
+        for uri, data in resources.items()
+    ]
+    reads = []
+
+    def dispatch(method, params):
+        if method == "skills/list":
+            entry = {
+                "uri": main,
+                "frontmatter": {"name": "triage", "description": "Inspect tickets."},
+                "resources": "dynamic" if dynamic else manifest,
+            }
+            return {
+                "skills": [entry],
+                "resultType": "complete",
+                "ttlMs": 0,
+                "cacheScope": "private",
+            }
+        assert method == "resources/read"
+        uri = params["uri"]
+        reads.append(uri)
+        return {
+            "resultType": "complete",
+            "contents": [{"uri": uri, "text": resources[uri]}],
+            "ttlMs": 0,
+            "cacheScope": "private",
+        }
+
+    model = ScriptedModel(
+        [
+            call(SkillTools.load_skill, name="triage"),
+            call(SkillTools.read_skill_file, name="triage", path="severity.md"),
+            "done",
+            call(SkillTools.read_skill_file, name="triage", path="severity.md"),
+            "done",
+        ]
+    )
+    async with serve_http(_modern_endpoint(dispatch, skills=True)) as url:
+        recipe = MCP.http("docs", url=url, skills=True, server_instructions=True)
+
+        class Docs(Plugin):
+            def mcp_servers(self):
+                return (recipe,)
+
+        compaction = Compaction(
+            trigger=lambda _: False,
+            keep_last_steps=1,
+            summarizer=ExtractiveSummarizer(),
+            max_summary_tokens=32,
+        )
+        agent = Agent(model=model, context=Context(compaction=compaction))
+        async with agent.session() as session:
+            before = await session.prompt.render()
+            async with session.mount(Docs() if dynamic else recipe):
+                prompt = await session.prompt.render()
+                assert "Inspect tickets." in prompt and "Use the ticket service." in prompt
+                assert [e.info.name for e in session.scope[SkillCatalog].entries] == ["triage"]
+                result = await session.run("inspect")
+                assert result.tool_calls[0][1].status == ToolStatus.OK, result.tool_calls[0][1].text
+                loaded = json.loads(result.tool_calls[0][1].text)
+                assert loaded["instructions"] == "Check severity.\n"
+                assert loaded["files"] == ([] if dynamic else ["SKILL.md", "severity.md"])
+                assert result.tool_calls[1][1].text == "Severity one."
+                assert await session.compact() is not None
+                traversal = await session.scope[ToolRegistry].execute(
+                    ToolCall("read_skill_file", {"name": "triage", "path": "../other/secret"})
+                )
+                assert traversal.is_error
+                resources[reference] = "Severity two."
+                changed = await session.run("read again")
+                assert any(
+                    m.text.startswith("Loaded skill triage:") and "Check severity." in m.text
+                    for m in model.requests[-1].messages
+                )
+                assert reads == [main, reference, reference]
+                if dynamic:
+                    assert changed.tool_calls[0][1].text == "Severity two."
+                else:
+                    assert changed.tool_calls[0][1].status == ToolStatus.ERROR
+                    assert "integrity" in changed.tool_calls[0][1].text
+            assert await session.prompt.render() == before
+            assert session.scope[SkillCatalog].entries == ()
+
+        class Local(Plugin):
+            def skills(self):
+                return [Skill(name="triage", description="Local.", instructions="Local.")]
+
+        async with Agent(model=ScriptedModel([]), plugins=[Local()]).session() as session:
+            with pytest.raises(PluginConflict, match="triage"):
+                await session.mount(recipe)
+            assert "Use the ticket service." not in await session.prompt.render()
+
+
+def _modern_endpoint(dispatch, *, skills=False):
+    async def respond(request):
+        message = await request.json()
+        method = message["method"]
+        if method == "server/discover":
+            result = {
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}, "extensions": {"io.modelcontextprotocol/tasks": {}}},
+            }
+            if skills:
+                result["capabilities"] = {
+                    "resources": {},
+                    "extensions": {"io.modelcontextprotocol/skills": {}},
+                }
+                result["instructions"] = "Use the ticket service."
+        elif method == "tools/list":
+            result = {"tools": [{"name": "work", "inputSchema": {"type": "object"}}]}
+        else:
+            result = dispatch(method, message.get("params", {}))
+        if method in {"tools/list", "server/discover"}:
+            result.update(resultType="complete", cacheScope="private", ttlMs=0)
+        return JSONResponse({"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+    return Starlette(routes=[Route("/mcp", respond, methods=["POST"])])
+
+
+@pytest.mark.parametrize("finish", [True, False], ids=["complete", "timeout"])
+async def test_task_progress_deadline_and_cancellation(serve_http, finish):
+    methods = []
+    fields = {
+        "taskId": "external-1",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "lastUpdatedAt": "2026-01-01T00:00:00Z",
+        "status": "working",
+    }
+
+    def dispatch(method, params):
+        methods.append(method)
+        if method == "tools/call":
+            return {**fields, "resultType": "task"}
+        assert params["taskId"] == "external-1"
+        if method == "tasks/cancel":
+            return {"resultType": "complete"}
+        assert method == "tasks/get"
+        if finish and methods.count(method) == 2:
+            return {
+                **fields,
+                "resultType": "complete",
+                "status": "completed",
+                "result": {"content": [{"type": "text", "text": "finished"}]},
+            }
+        return {
+            **fields,
+            "resultType": "complete",
+            "pollIntervalMs": 350,
+            "statusMessage": "In progress",
+        }
+
+    model = ScriptedModel([[ModelChunk(tool_call=ToolCall("docs__work", {}))], "done"])
+    async with serve_http(_modern_endpoint(dispatch)) as url:
+        agent = Agent(
+            model=model,
+            plugins=[
+                MCP.http(
+                    "docs",
+                    url=url,
+                    call_timeout_seconds=0.25,
+                    task_timeout_seconds=3.0 if finish else 0.2,
+                ),
+            ],
+        )
+        async with agent.session() as session:
+            result = await session.run("work")
+            state = session.state()
+        async with agent.session(state=state) as restored:
+            assert restored.state().history == state.history
+    assert len(result.tool_calls) == 1
+    assert methods.count("tools/call") == 1
+    assert any(
+        isinstance(event, ToolProgressEvent) and event.text == "In progress"
+        for event in result.events
+    )
+    if finish:
+        assert result.tool_calls[0][1].text == "finished"
+        assert methods == ["tools/call", "tasks/get", "tasks/get"]
+    else:
+        assert result.tool_calls[0][1].status == ToolStatus.TIMEOUT
+        assert methods[-1] == "tasks/cancel"
+
+
+async def test_input_required_continues_one_recorded_call(serve_http):
+    calls = []
+    approvals = []
+
+    def approve(request):
+        approvals.append(request)
+        return True
+
+    async def elicit(message, _response_type, _params, _context):
+        assert message == "Proceed?"
+        return {"proceed": True}
+
+    def dispatch(method, params):
+        assert method == "tools/call"
+        calls.append(params)
+        if len(calls) == 1:
+            return {
+                "resultType": "input_required",
+                "requestState": "opaque-state",
+                "inputRequests": {
+                    "workspace": {"method": "roots/list"},
+                    "permission": {
+                        "method": "elicitation/create",
+                        "params": {
+                            "message": "Proceed?",
+                            "requestedSchema": {
+                                "type": "object",
+                                "properties": {"proceed": {"type": "boolean"}},
+                            },
+                        },
+                    },
+                    "summary": {
+                        "method": "sampling/createMessage",
+                        "params": {
+                            "messages": [
+                                {"role": "user", "content": {"type": "text", "text": "Summarize"}}
+                            ],
+                            "maxTokens": 10,
+                        },
+                    },
+                },
+            }
+        return {"resultType": "complete", "content": [{"type": "text", "text": "accepted"}]}
+
+    model = ScriptedModel([[ModelChunk(tool_call=ToolCall("docs__work", {}))], "done"])
+    async with serve_http(_modern_endpoint(dispatch)) as url:
+        recipe = MCP.http(
+            "docs",
+            url=url,
+            input_handlers=MCPInputHandlers(
+                roots=lambda _context: ["file:///workspace"],
+                max_rounds=1,
+                elicitation=elicit,
+                sampling=lambda _messages, _params, _context: "Summary",
+            ),
+        )
+        policy = Approvals(default=Decision.ASK, approver=approve)
+        result = await Agent(model=model, plugins=[recipe], approvals=policy).run("work")
+    assert len(approvals) == 1
+    assert len(result.tool_calls) == 1 and result.tool_calls[0][1].text == "accepted"
+    assert len(calls) == 2 and calls[1]["requestState"] == "opaque-state"
+    assert calls[1]["inputResponses"]["workspace"]["roots"] == [{"uri": "file:///workspace"}]
+    assert calls[1]["inputResponses"]["permission"]["content"] == {"proceed": True}
+    assert calls[1]["inputResponses"]["summary"]["content"]["text"] == "Summary"
+
+
+async def test_missing_skills_extension_rolls_back_mount(serve_http):
+    async with (
+        serve_http(_modern_endpoint(None)) as url,
+        Agent(model=ScriptedModel([])).session() as session,
+    ):
+        with pytest.raises(RuntimeError, match="does not advertise the Skills extension"):
+            await session.mount(MCP.http("docs", url=url, skills=True))
+        assert not session.scope[SkillCatalog].entries
+        assert "docs__work" not in session.tools

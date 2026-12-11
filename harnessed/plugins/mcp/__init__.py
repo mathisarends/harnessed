@@ -1,4 +1,4 @@
 from .plugin import MCP, MCPConfig
-from .transport import MCPTransport
+from .transport import MCPInputHandlers, MCPTransport
 
-__all__ = ["MCP", "MCPConfig", "MCPTransport"]
+__all__ = ["MCP", "MCPConfig", "MCPInputHandlers", "MCPTransport"]

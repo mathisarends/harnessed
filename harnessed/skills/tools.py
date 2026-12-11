@@ -25,7 +25,7 @@ from harnessed.tools import ToolError, tool
 
 from .files import read_resource, read_skill, skill_files
 from .registry import SKILL_TOOLS, SkillCatalog
-from .values import LoadedSkill, Skill, SkillEntry, SkillName
+from .values import LoadedSkill, Skill, SkillDirectory, SkillEntry, SkillName
 
 
 class _Loaded(BaseModel):
@@ -95,6 +95,10 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
         source = self._entry(name).source
         if isinstance(source, Skill):
             return LoadedSkill(name=name, instructions=source.instructions)
+        if not isinstance(source, SkillDirectory):
+            instructions = await source.instructions()
+            files = await source.files()
+            return LoadedSkill(name=name, instructions=instructions, files=files)
         root = source.root
         try:
             _, instructions = await asyncio.to_thread(read_skill, root, body=True)
@@ -114,6 +118,8 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
         source = self._entry(name).source
         if isinstance(source, Skill):
             raise ToolError("Inline skills have no resource directory")
+        if not isinstance(source, SkillDirectory):
+            return await source.read_file(path)
         try:
             return await asyncio.to_thread(read_resource, source.root, path)
         except (OSError, ValueError, RuntimeError) as error:

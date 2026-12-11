@@ -12,6 +12,7 @@ from harnessed import Context, Decision
 
 pytest.importorskip("fastmcp")
 pytest.importorskip("jsonschema")
+pytest.importorskip("fastmcp_tasks", reason="requires the MCP tasks dependency")
 
 import anyio
 import httpx2
@@ -722,27 +723,19 @@ def test_invalid_configuration_does_not_open_a_connection(options):
     assert transport.opened == 0
 
 
-def test_client_configuration_does_not_require_fastmcp_server_support():
+def test_mcp_recipe_construction_needs_no_runtime_services():
     code = """
-import importlib.abc
 import sys
 
-class BlockServerSupport(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, *args):
-        if fullname == 'fastmcp.server' or fullname.startswith('fastmcp.server.'):
-            raise ImportError('FastMCP server support must not be required by the MCP client')
-        if fullname.split('.')[0] in {'cyclopts', 'openapi_pydantic', 'griffelib'}:
-            raise ImportError('blocked server dependency')
+def guard(event, args):
+    if event in {"socket.connect", "socket.bind", "subprocess.Popen"}:
+        raise AssertionError(f"Unexpected I/O during recipe construction: {event}")
 
-sys.meta_path.insert(0, BlockServerSupport())
-from fastmcp import Client
-from fastmcp.client.transports import StreamableHttpTransport
+sys.addaudithook(guard)
 from harnessed.plugins.mcp import MCP
 
-client = Client(StreamableHttpTransport('https://example.com/mcp'))
-assert not client.is_connected()
-assert MCP.http('docs', url='https://example.com/mcp').config.server_name == 'docs'
-assert not any(name.startswith('fastmcp.server') for name in sys.modules)
+assert MCP.http('docs', url='https://example.com/mcp', skills=True).config.skills
+assert MCP.stdio('local', command='unavailable-server').config.server_name == 'local'
 """
     result = subprocess.run(
         [sys.executable, "-c", code],
