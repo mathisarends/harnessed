@@ -393,6 +393,16 @@ class SessionLog:
             dict.fromkeys(ref for entry in self._history.items() for ref in entry.resources)
         )
 
+    def fork_conversation(self, call_id: str) -> SessionState:
+        """Capture the retained conversation before the batch containing this delegation."""
+        history = self._history.fork_entries(call_id)
+        keys = {ref.path for entry in history for ref in entry.resources}
+        return SessionState(
+            history=history,
+            assets=self._assets.snapshot(image_refs(history)),
+            files=self._files.snapshot(keys),
+        )
+
     def state(self) -> SessionState:
         if self.open_turn is not None:
             raise SessionStateError("Export requires a terminal turn boundary")
@@ -439,7 +449,9 @@ class SessionLog:
     @property
     def tree_usage(self) -> ModelUsage:
         """Local usage plus recorded child receipts, including their descendants."""
-        return sum_usage((self.usage, *(child.usage for child in self.children)))
+        return sum_usage(
+            (self.usage, *(run.usage for child in self.children for run in child.runs))
+        )
 
     def _release_turn(self) -> None:
         """Release execution buffers after publishing the terminal result."""
@@ -852,12 +864,13 @@ class SessionLog:
     async def _repair_interrupted(self, *, children: bool, discard_inbox: bool) -> None:
         control = self.control
         for child in self.children:
-            if children and child.status is SubagentStatus.RUNNING:
+            if children and child.latest.status is SubagentStatus.RUNNING:
                 await self.append(
                     SubagentFinishedEvent(
                         child.id,
                         SubagentStatus.INTERRUPTED,
                         "Delegation interrupted; inspect the child log before retrying",
+                        run_id=child.latest.call_id,
                     )
                 )
         for request_id in self._requests.unfinished():

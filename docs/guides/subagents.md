@@ -1,7 +1,7 @@
 # Work with subagents
 
-`Subagents` adds `spawn`, `status`, `send`, `wait`, `cancel` and `delegate` tools
-only when explicitly configured. Each task opens a fresh child session.
+`Subagents` adds `spawn`, `status`, `send`, `wait`, `cancel`, `followup` and `delegate` tools
+only when explicitly configured. Each initial delegation opens a fresh child session.
 `spawn(agent, task)` returns a child ID immediately so the coordinator can continue;
 `delegate(agent, task)` waits for the answer and returns a JSON receipt containing
 the child session ID, status, text and usage. The feature uses the existing model,
@@ -38,10 +38,9 @@ coordinator = Agent(
 Install the appropriate [provider extra](models.md) for provider-model strings.
 The [offline example](examples.md#subagents) uses scripted models instead.
 
-The task is the child's only inherited input. It does not receive the parent's
-instructions, conversation, context values, tools, approval grants or attachments.
-Include the information it needs in the task. Each specialist uses its own model,
-instructions, plugins and session store. Scope isolation is not an operating
+By default the child receives the task alone. Set `fork=True` to include
+the retained parent conversation. Each specialist uses its own model,
+instructions, plugins and approval policy. Scope isolation is not an operating
 system sandbox: configured backends still determine access to shared resources.
 
 When the coordinator runs on a [Host](../reference/sdk.md#host), an `Agent` or
@@ -53,7 +52,35 @@ The `Subagents.instructions()` block lists available names and is collected
 with the other plugin instructions. A runtime mount adds the block to the system
 prompt until it is removed. Unknown names and empty
 tasks return tool errors without opening children. Python tools keep their normal
-names, so this plugin reserves all six names in the parent's tool registry.
+names, so this plugin reserves all seven names in the parent's tool registry.
+
+## Forks and follow-up runs
+
+If the parent has already discussed the trade-offs of approach B, its model
+can call `spawn("review", "Check approach B", fork=True)`. The supervisor
+captures the retained conversation before the tool batch containing the call,
+even if the child has to wait for a slot. The child sees the current user
+request, previous completed tool batches, retained summaries and their
+referenced resources. The fork uses provider-neutral assistant messages and leaves
+model-private reasoning and signed provider responses with the parent. The
+child uses its configured system prompt, tools and approvals.
+Later parent messages reach it only when the parent explicitly sends them.
+
+Every admission returns `child_id` for the conversation and `run_id` for
+this task. After the answer arrives, the model can call
+`followup(child_id, "Does your finding apply to Windows?")` and pass the new
+`run_id` to `wait(child_id, run_id=run_id)`. Calling `wait(child_id)` always
+retrieves the first run. Use `send` to steer a run that is still active.
+`status`, `send` and `cancel` address the latest run. A follow-up consumes
+another admission from `max_calls` and has its own step, token and time limits.
+Grant `SubagentAction.FOLLOWUP` separately when configuring approvals.
+
+Inspect `child.runs` for ordered run snapshots, or `child.latest` for the
+most recent one. Each run has its own status, answer and usage. With a store,
+reopening the original parent can continue a stored child. Without one,
+the supervisor retains the child's terminal conversation for the life of
+the mount. A copied parent can inspect receipts but cannot adopt another
+parent's stored child.
 
 ## Background tasks and on-demand reports
 
@@ -65,18 +92,18 @@ required approval rules still apply.
 
 | Tool | Behavior |
 | --- | --- |
-| `spawn(agent, task)` | Admit a task and return a JSON snapshot containing `child_id` |
+| `spawn(agent, task, *, fork=False)` | Admit a task and return a JSON snapshot containing `child_id` |
 | `status(child_id, timeout_seconds=10.0)` | Ask for a fresh report and wait at most `timeout_seconds` seconds for the answer |
 | `send(child_id, message)` | Acknowledge guidance for the child's next step; queued children receive it when started |
-| `wait(child_id, timeout_seconds=30.0)` | Return the child's current snapshot, waiting up to `timeout_seconds` seconds for completion |
+| `wait(child_id, timeout_seconds=30.0, *, run_id=None)` | Return the child's current snapshot, waiting up to `timeout_seconds` seconds for completion |
+| `followup(child_id, task)` | Start another background run in a finished child conversation |
 | `cancel(child_id)` | Cancel the child driver and drain its plugin cleanup before returning |
-| `delegate(agent, task)` | Start a task and wait until its terminal receipt |
+| `delegate(agent, task, *, fork=False)` | Start a task and wait until its terminal receipt |
 
 Tool IDs are scoped to this parent session. Unknown IDs return tool errors.
 `status` and `wait` accept timeouts from 0 through 3600 seconds. Expiry or
 cancellation of a status/result waiter does not cancel a spawned task. A finished
-child returns its existing state without invoking its model; further guidance
-requires a new task. Repeated `spawn` calls with the same call identity return
+child returns its existing state without invoking its model; a follow-up starts its next run. Repeated `spawn` calls with the same call identity return
 the existing child rather than launching another one.
 
 `status` does not load a transcript for a separate summarization request. The child
@@ -237,7 +264,11 @@ references and receipts; it does not clone children.
 provide another implementation using `ChildSessionFactory` and
 `ChildSessionRequest` from `harnessed.children`. Its `child_session(request)`
 returns an asynchronous context manager yielding a `Session`. The factory must
-honor the requested fresh ID, parent link, routed approver and optional status
+honor the requested ID, parent link, routed approver and optional status
 reporter before starting
 work, and own all session resources until the context exits. Plugins depend on
 this core protocol rather than importing the application-level `Agent`.
+
+A custom factory must seed a fork from `request.state`. For `request.resume`,
+reopen the same child from that state or the parent store and validate its
+original parent link before running work.

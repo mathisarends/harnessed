@@ -36,6 +36,7 @@ from harnessed.events import (
     TurnEndedEvent,
 )
 from harnessed.models import ApprovalResponse, ModelUsage, ToolCall, UserMessage
+from harnessed.models.model import sum_usage
 from harnessed.models.values import to_dict
 from harnessed.runtime.hooks import SessionAppended
 from harnessed.tools import ToolError
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     from harnessed.kernel import PluginScope, Scope
     from harnessed.runtime.control import SessionControl
     from harnessed.runtime.session import Session
-    from harnessed.sessions import ChildSession, SessionContext
+    from harnessed.sessions import ChildSession, SessionContext, SessionState
 
 logger = logging.getLogger(__name__)
 
@@ -133,14 +134,18 @@ class ChildExecution:
         factory: ChildSessionFactory,
         started: SubagentStartedEvent,
         limits: ChildLimits,
-        depth_limit: int,
         slots: asyncio.Semaphore,
+        *,
+        origin: SubagentLinkedEvent,
+        state: SessionState | None,
     ) -> None:
         self.parent = parent
         self.factory = factory
         self.started = started
         self.limits = limits
-        self.depth_limit = depth_limit
+        self.origin = origin
+        self.state = state
+        self._previous_runs: set[str] = set()
         self.slots = slots
         loop = asyncio.get_running_loop()
         self.admitted: asyncio.Future[Exception | None] = loop.create_future()
@@ -210,7 +215,7 @@ class ChildExecution:
 
     async def send(self, message: UserMessage) -> None:
         if not self._accepting:
-            raise ToolError("Child task has finished; spawn a new task instead")
+            raise ToolError("Child task has finished; use followup to start another run")
         await self.parent.log.append(
             SubagentMessageSentEvent(self.started.child_session_id, message)
         )
@@ -275,7 +280,9 @@ class ChildExecution:
         child: Session | None,
     ) -> None:
         try:
-            visible = any(item.id == self.started.child_session_id for item in self.parent.children)
+            visible = any(
+                item.latest.call_id == self.started.call_id for item in self.parent.children
+            )
             if not self.admitted.done():
                 self.admitted.set_result(RuntimeError("Child admission interrupted"))
             if visible:
@@ -288,7 +295,8 @@ class ChildExecution:
                     self.started.child_session_id,
                     status,
                     text,
-                    child.tree_usage if child is not None else ModelUsage(0),
+                    self._usage(child) if child is not None else ModelUsage(0),
+                    run_id=self.started.call_id,
                 )
                 await self.parent.log.append(receipt)
                 await self.parent.log.flush()
@@ -316,7 +324,9 @@ class ChildExecution:
             try:
                 await self.child.inbox.steer(message, during_run=self._run_id)
             except SessionStateError as exc:
-                raise ToolError("Child task has finished; spawn a new task instead") from exc
+                raise ToolError(
+                    "Child task has finished; use followup to start another run"
+                ) from exc
         else:
             self._messages.append(message)
 
@@ -337,20 +347,16 @@ class ChildExecution:
     async def _execute(self) -> tuple[SubagentStatus, str]:
         request = ChildSessionRequest(
             self.started.child_session_id,
-            SubagentLinkedEvent(
-                self.parent.id,
-                self.started.turn_id,
-                self.started.call_id,
-                self.started.agent,
-                self.started.depth,
-                self.depth_limit,
-            ),
+            self.origin,
             ParentApprover(self.parent, self.started.child_session_id, self.started.agent),
             self,
             self.parent.log.store,
             commit_timeout_seconds=self.parent.log.commit_timeout_seconds,
+            state=self.state,
+            resume=self.started.followup,
         )
         async with self.factory.child_session(request) as child:
+            self._previous_runs = {run.call_id for item in child.children for run in item.runs}
             self.child = child
             remove = child.scope.on(SessionAppended, self._observe)
             try:
@@ -360,6 +366,8 @@ class ChildExecution:
                 await remove()
                 # Cancelling a result waiter alone does not stop the child driver.
                 await child.abort()
+                if self.parent.log.store is None:
+                    self.state = child.log.state()
 
     async def _delegate(self, child: Session) -> tuple[SubagentStatus, str]:
         await self._update(replace(self.runtime, activity=ChildActivity.IDLE))
@@ -374,6 +382,15 @@ class ChildExecution:
         result = await handle.result()
         status = SubagentStatus.COMPLETED if result.completed else SubagentStatus.LIMITED
         return status, result.text
+
+    def _usage(self, child: Session) -> ModelUsage:
+        descendants = (
+            run.usage
+            for item in child.children
+            for run in item.runs
+            if run.call_id not in self._previous_runs
+        )
+        return sum_usage((child.usage, *descendants))
 
     async def _deliver_queued(self) -> None:
         """Steer messages sent before the child run existed, stopping at the first rejection."""
@@ -465,6 +482,7 @@ class ChildExecution:
                 {
                     "type": kind,
                     "child_id": self.started.child_session_id,
+                    "run_id": self.started.call_id,
                     "data": payload,
                 }
             )

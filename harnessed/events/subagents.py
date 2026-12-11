@@ -49,6 +49,8 @@ class SubagentStartedEvent(DurableEvent):
     call_id: Identifier
     depth: StepNumber
     background: bool = False
+    fork: bool = field(default=False, kw_only=True)
+    followup: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
@@ -82,6 +84,8 @@ class SubagentFinishedEvent(DurableEvent):
     status: SubagentStatus
     text: str = ""
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0))
+
+    run_id: Identifier | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.status is SubagentStatus.RUNNING:

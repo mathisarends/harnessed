@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from harnessed.approvals.responders import Approver
 from harnessed.events import SubagentLinkedEvent
-from harnessed.sessions import SessionStore
+from harnessed.sessions import SessionState, SessionStore
 
 if TYPE_CHECKING:
     from harnessed.runtime.session import Session
@@ -34,7 +34,8 @@ class ChildSessionRequest:
 
     ``store`` is the parent's session store, so one application store receives
     the commits of a whole delegation tree under the parent's
-    ``commit_timeout_seconds``.
+    ``commit_timeout_seconds``. Seed a fork from ``state``. For ``resume``, open
+    the existing child from the store or supplied state and verify its parent link.
     """
 
     session_id: str
@@ -43,10 +44,12 @@ class ChildSessionRequest:
     reporter: ChildStatusReporter | None = None
     store: SessionStore | None = None
     commit_timeout_seconds: float | None = None
+    state: SessionState | None = None
+    resume: bool = False
 
 
 @runtime_checkable
 class ChildSessionFactory(Protocol):
     def child_session(self, request: ChildSessionRequest) -> AbstractAsyncContextManager[Session]:
-        """Open a fresh child with its own services, log and plugin lifetimes."""
+        """Own the requested child runtime for one run, honoring its state and origin."""
         ...

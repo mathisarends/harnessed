@@ -61,8 +61,8 @@ async def test_reopen_v6_checkpoint_with_model_and_child_usage_from_0341():
     payload = (_FIXTURES / "recovery-v6-usage.json").read_bytes()
     raw = json.loads(payload)
     value = SessionRecovery.from_json(payload)
-    assert (value.version, value.snapshot.version, value.state.version) == (8, 2, 5)
-    assert {entry.version for entry in value.journal} == {3}
+    assert (value.version, value.snapshot.version, value.state.version) == (9, 3, 6)
+    assert {entry.version for entry in value.journal} == {4}
     assert SessionRecovery.from_json(value.to_json()) == value
 
     mixed_journal = [*raw["journal"][:-1], value.journal[-1].to_dict()]
@@ -82,8 +82,8 @@ async def test_reopen_v7_checkpoint_with_a_denied_tool_from_0350():
     payload = (_FIXTURES / "recovery-v7-tool-policy.json").read_bytes()
     raw = json.loads(payload)
     recovery = SessionRecovery.from_json(payload)
-    assert recovery.version == 8
-    assert {entry.version for entry in recovery.journal} == {3}
+    assert recovery.version == 9
+    assert {entry.version for entry in recovery.journal} == {4}
     assert SessionRecovery.from_json(recovery.to_json()) == recovery
     mixed_journal = [*raw["journal"][:-1], recovery.journal[-1].to_dict()]
     assert StoredSession(raw["snapshot"], mixed_journal).recovery() == recovery
@@ -106,7 +106,7 @@ async def test_reopen_v7_checkpoint_with_a_denied_tool_from_0350():
     assert (denial.tool_call_id, denial.text) == (policy.call_id, "Denied by policy")
 
 
-@pytest.mark.parametrize("version", [0, 4, True, "1", 1.0])
+@pytest.mark.parametrize("version", [0, 5, True, "1", 1.0])
 def test_embedded_journal_versions_use_their_own_window(version):
     raw = json.loads(_RECOVERY.read_bytes())
     raw["journal"][0]["version"] = version
@@ -114,6 +114,16 @@ def test_embedded_journal_versions_use_their_own_window(version):
         SessionRecovery.from_dict(raw)
     with pytest.raises(SessionFormatError):
         StoredSession(raw["snapshot"], raw["journal"]).recovery()
+
+
+async def test_released_child_receipt_reopens_as_the_first_run():
+    recovery = SessionRecovery.from_json((_FIXTURES / "recovery-v8-child.json").read_bytes())
+    async with Agent(model=ScriptedModel([])).session(state=recovery) as session:
+        (child,) = session.children
+        (run,) = child.runs
+        assert run.run_id == "original-call"
+        assert run.text == "Original child answer"
+        assert not run.fork
 
 
 def test_old_extension_payload_is_opaque_and_offline_conversion_is_repeatable():
@@ -125,7 +135,7 @@ def test_old_extension_payload_is_opaque_and_offline_conversion_is_repeatable():
     assert value.events[-1] == JournalExtension("work.receipt", data)
     assert SessionRecovery.from_json(value.to_json()) == value
     assert json.dumps(raw) == original
-    assert value.version == 8
+    assert value.version == 9
 
 
 def test_checkpoint_final_control_takes_effect_after_its_recorded_transitions():
