@@ -9,7 +9,7 @@ from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent
 from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell, Spill
+from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ToolOutputPreview
 from harnessed.runtime.hooks import ReviewToolResult
 from harnessed.sessions.files import SessionFiles
 from harnessed.testing import ScriptedModel
@@ -153,7 +153,7 @@ async def test_spill_retains_full_output_before_the_final_limit_is_applied(tmp_p
     features = FeaturesPlugin(name="spill")
 
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("large"))], "done"])
-    spill = Spill(threshold_tokens=100)
+    spill = ToolOutputPreview(threshold_tokens=100)
     async with Application(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
@@ -170,7 +170,7 @@ async def test_spill_retains_full_output_before_the_final_limit_is_applied(tmp_p
             for offset in range(0, len(original), 16000)
         ]
         assert "".join(chunks) == original
-        assert "read_spill" in result.content
+        assert "read_tool_output" in result.content
 
 
 async def test_read_file_supports_bounded_unicode_character_ranges_and_continuation(tmp_path):

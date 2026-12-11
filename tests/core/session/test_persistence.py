@@ -13,7 +13,7 @@ from harnessed.errors import (
 )
 from harnessed.events import ApprovalRequestedEvent, MessageAppendedEvent
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
-from harnessed.plugins import Spill
+from harnessed.plugins import ToolOutputPreview
 from harnessed.plugins.spill import SpillStore
 from harnessed.runtime.control import SessionStatus
 from harnessed.sessions import JournalRequest, SessionCommit, SessionRecovery, SessionState
@@ -449,7 +449,7 @@ async def test_images_and_spilled_text_survive_a_paused_turn(recorder):
             return text
 
     model = ScriptedModel([call(Source.source), "finished"])
-    agent = Agent(model=model, plugins=[Source(), Spill(threshold_tokens=32)])
+    agent = Agent(model=model, plugins=[Source(), ToolOutputPreview(threshold_tokens=32)])
     async with agent.session(id="resources", store=recorder) as session:
         image = await session.assets.put(b"pixels\xff\x00", media_type="image/png")
         await session.submit(UserMessage((ImageReference(image),)))

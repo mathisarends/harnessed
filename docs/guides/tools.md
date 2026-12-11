@@ -588,7 +588,7 @@ If execution finished but review did not, recovery retains the receipt and retur
 an explicit interrupted-review error without exposing raw output or repeating the
 action. Audit consumers must treat execution receipts as unreviewed data.
 Receipt text respects the tool's configured output limit, including truncation
-metadata; review hooks and Spill still receive the complete execution result.
+metadata; review hooks and ToolOutputPreview still receive the complete execution result.
 Execution and reviewed-result checkpoints drain their write and flush on cancellation,
 even if another append holds the log lock. Event observers run after that checkpoint
 and remain cancellable.
@@ -1116,7 +1116,7 @@ The content sequence is frozen. Its `text` property projects only text; `with_no
 preserves part order and `with_text` replaces text while retaining images. Exit
 codes, denial provenance, spill references and rule-match metadata survive both.
 
-The output limit bounds textual characters while retaining images. Spill stores
+The output limit bounds textual characters while retaining images. ToolOutputPreview stores
 large text and retains image parts alongside its preview. Request budgeting and
 size rules include an approximate allowance of 1024 tokens per image; a provider
 counter can replace the full request estimate. Images are not serialized into
@@ -1128,7 +1128,7 @@ whose tool channel only accepts text. Image detail is forwarded; `original` maps
 to `high` on the native adapter. The current neutral content types cover text and
 images, not audio/video/documents.
 
-Spill runs inside ordinary review hooks at `Priority.OBSERVE`, so a default-priority
+ToolOutputPreview runs inside ordinary review hooks at `Priority.OBSERVE`, so a default-priority
 rule can add a note to the final preview. Rule conditions inspect the original
 execution result before lossy spill/limit transforms; their match bits travel with
 the canonical result for replay.

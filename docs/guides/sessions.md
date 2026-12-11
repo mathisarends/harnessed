@@ -546,7 +546,7 @@ remain external references; Harnessed does not download them automatically.
 Explicit `File(path)` and `Image(path)` attachments still read caller-selected
 files. Explicit filesystem or shell tools retain their own I/O behavior.
 
-The optional `Spill` plugin uses session-local memory for large textual outputs.
+The optional `ToolOutputPreview` plugin uses session-local memory for large textual outputs.
 Snapshots include retained spill references and contents. Summaries conservatively
 retain active spill dependencies; their explicit count/byte quotas still apply.
 Expired references remain unavailable. Session-owned text and image resources are

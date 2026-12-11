@@ -7,7 +7,7 @@ import pytest
 from harnessed import Agent, Compaction, Context, Instructions, Skill, SkillTools, SystemPrompt
 from harnessed.errors import ConfigError
 from harnessed.models import SystemMessage, ToolCall, ToolMessage, ToolStatus, UserMessage
-from harnessed.plugins import Rules, Skills, Spill, when
+from harnessed.plugins import Rules, Skills, ToolOutputPreview, when
 from harnessed.skills import SkillCatalog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from harnessed.tools import ToolRegistry
@@ -332,7 +332,7 @@ async def test_complete_skill_output_is_never_truncated_or_spilled_and_needs_no_
     instructions = "Complete instructions.\n" * 2000
     model = ScriptedModel([call("load_skill", name="notes"), "loaded"])
     skills = Skills(Skill(name="notes", description="Write notes.", instructions=instructions))
-    spill_9 = Spill(threshold_tokens=1)
+    spill_9 = ToolOutputPreview(threshold_tokens=1)
     async with Agent(
         model=model, plugins=[skills, spill_9], context=Context(max_tool_output_chars=256)
     ).session() as session:
@@ -423,7 +423,7 @@ async def test_discovery_is_not_recursive_and_resource_output_is_complete(tmp_pa
         assert session.scope[SkillCatalog].entries == ()
     model = ScriptedModel([call("read_skill_file", name="pdf-forms", path="reference.md"), "read"])
     skills_12 = Skills(Skill.from_dir(root))
-    spill_13 = Spill(threshold_tokens=1)
+    spill_13 = ToolOutputPreview(threshold_tokens=1)
     async with Agent(
         model=model, plugins=[skills_12, spill_13], context=Context(max_tool_output_chars=256)
     ).session() as session:

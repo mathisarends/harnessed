@@ -54,9 +54,9 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 08 | [Skills](#skills) | Folder, inline and plugin skills with resources |
 | 09 | [MCP](#mcp-tools) | Tools from an existing MCP endpoint |
 | 10 | [Tool output limits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/10_tool_output_limits.py) | Truncating large results and reading in ranges |
-| 11 | [Session spill](https://github.com/mathisarends/harnessed/blob/main/examples/applications/11_session_spill.py) | Storing full output beside a short preview |
+| 11 | [Tool output preview](https://github.com/mathisarends/harnessed/blob/main/examples/applications/11_tool_output_preview.py) | Storing full output beside a short preview |
 | 12 | [Compaction policies](https://github.com/mathisarends/harnessed/blob/main/examples/applications/12_compaction_policies.py) | Ratio and turn-based compaction compared |
-| 13 | [Context strategies](https://github.com/mathisarends/harnessed/blob/main/examples/applications/13_context_strategies.py) | Combining observations, spill and compaction |
+| 13 | [Context strategies](https://github.com/mathisarends/harnessed/blob/main/examples/applications/13_context_strategies.py) | Combining observations, tool output previews and compaction |
 | 14 | [Session state](https://github.com/mathisarends/harnessed/blob/main/examples/applications/14_session_state.py) | Snapshot export and independent continuations |
 | 15 | [External state](https://github.com/mathisarends/harnessed/blob/main/examples/applications/15_external_state.py) | Application-owned persistence |
 | 16 | [Session commits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/16_session_commits.py) | A snapshot file and an append-only JSONL journal per session, with a persisted pause |

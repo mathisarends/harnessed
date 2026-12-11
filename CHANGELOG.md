@@ -5,6 +5,13 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## Unreleased
+
+- **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
+  `Spill`. Update tool calls, policies and prompts from `read_spill` to
+  `read_tool_output`. Existing sessions can read retained output using the
+  same path, offset and limit with the new tool.
+
 ## 0.36.0 (2026-12-11)
 
 ### Added
