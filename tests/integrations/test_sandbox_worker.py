@@ -76,6 +76,15 @@ def worker_files(tmp_path, monkeypatch):
     return WorkerClient(transport, config)
 
 
+def test_worker_describes_its_guest_workspace_and_network(worker_files):
+    shell = worker_files.shell_execution(Path("reports"))
+    assert shell.working_directory == "/workspace/reports"
+    assert shell.network == "none"
+    files = worker_files.filesystem_execution()
+    assert files.workspace_root == "/workspace"
+    assert files.workspace_readonly is True
+
+
 def test_worker_rejects_the_old_timeout_protocol_before_decoding_fields():
     payload = json.dumps({"operation": "run", "version": 1, "timeout": 1})
     reply = json.loads(worker.response(payload))

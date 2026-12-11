@@ -5,9 +5,8 @@ import asyncio
 from pathlib import Path
 
 from harnessed import Agent, Approvals, AutoReview, Decision
-from harnessed.approvals import ApprovalReviewRequest
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
-from harnessed.models import ApprovalSource
+from harnessed.models import ApprovalSource, ShellExecution
 from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
 from harnessed.plugins.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
@@ -20,15 +19,14 @@ _TASK = (
 )
 
 
-def command_context(_request: ApprovalReviewRequest, transcript: str) -> str:
-    return f"Working directory {_WORKSPACE.as_posix()}\n{transcript}"
-
-
 class DemoShell:
     """Record what would run without starting any processes."""
 
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
+
+    def shell_execution(self, cwd: Path) -> ShellExecution:
+        return ShellExecution(environment="demo", working_directory=cwd.as_posix())
 
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
         self.commands.append(list(argv))
@@ -74,7 +72,7 @@ async def main(model_name: str | None) -> None:
         approvals=Approvals(
             default=Decision.DENY,
             ask=[ShellAction.EXECUTE],
-            reviewer=AutoReview(model=review_model, context=command_context),
+            reviewer=AutoReview(model=review_model),
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
         plugins=[WorkspaceBackends(shell=demo), Shell(cwd=_WORKSPACE)],

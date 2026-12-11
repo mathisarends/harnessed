@@ -19,6 +19,8 @@ class _Speaker(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
     TOOL = "tool"
+    APPLICATION = "application"
+    SUBAGENT = "subagent"
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +40,10 @@ class ReviewTranscript:
     entries: tuple[_TranscriptEntry, ...]
     omitted_entries: int
 
+    def includes_instructions(self, instructions: tuple[str, ...]) -> bool:
+        retained = tuple(entry.text for entry in self.entries if entry.role is _Speaker.USER)
+        return retained == instructions
+
     def as_text(self) -> str:
         """Render the transcript supplied to written policies and application callbacks."""
         lines = [f"{entry.role}: {entry.text}" for entry in self.entries]
@@ -51,7 +57,11 @@ def review_transcript(request: ApprovalReviewRequest) -> ReviewTranscript:
     recent = range(len(entries) - 1, -1, -1)
     users = [index for index, entry in enumerate(entries) if entry.role is _Speaker.USER]
     assistants = [index for index in recent if entries[index].role is _Speaker.ASSISTANT]
-    tools = [index for index in recent if entries[index].role is _Speaker.TOOL]
+    tools = [
+        index
+        for index in recent
+        if entries[index].role in (_Speaker.TOOL, _Speaker.APPLICATION, _Speaker.SUBAGENT)
+    ]
     conversation = [*users[:1], *reversed(users[1:]), *assistants]
     selected = _select_entries(entries, conversation, budget=_CONVERSATION_BUDGET_CHARS)
     selected.update(_select_entries(entries, tools, budget=_TOOL_BUDGET_CHARS))
@@ -65,7 +75,7 @@ def _transcript_entries(request: ApprovalReviewRequest) -> Iterator[_TranscriptE
         message = entry.message
         match message:
             case UserMessage() if entry.is_input and message.text:
-                yield _TranscriptEntry(_Speaker.USER, message.text)
+                yield _TranscriptEntry(_Speaker(message.origin), message.text)
             case AssistantMessage():
                 if message.text:
                     yield _TranscriptEntry(_Speaker.ASSISTANT, message.text)

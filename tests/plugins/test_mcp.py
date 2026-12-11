@@ -35,8 +35,8 @@ from mcp.types import (
 import harnessed.plugins.mcp.transport as mcp_transport
 from harnessed import Agent, Approvals, Plugin, tool
 from harnessed.errors import ToolNameConflict
-from harnessed.events import ToolProgressEvent
-from harnessed.models import ModelChunk, ToolCall, ToolStatus
+from harnessed.events import ApprovalRequestedEvent, ToolProgressEvent
+from harnessed.models import ExternalExecution, ModelChunk, ToolCall, ToolStatus
 from harnessed.models.values import to_dict
 from harnessed.plugins.mcp import MCP
 from harnessed.testing import ScriptedModel
@@ -297,6 +297,8 @@ async def test_policy_denial_happens_before_remote_execution():
     )
     result = await agent.run("search")
     assert result.tool_calls[0][1].status is ToolStatus.DENIED
+    question = next(event for event in result.events if isinstance(event, ApprovalRequestedEvent))
+    assert question.execution == ExternalExecution(server="docs", tool="search")
     assert transport.calls == []
 
 

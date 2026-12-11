@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ToolCall
+from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ExecutionContext, ToolCall
 from harnessed.models.values import VALUE_CONFIG
 
 from .base import DurableEvent, Identifier, TransientEvent
@@ -36,6 +36,7 @@ class ApprovalRequestedEvent(DurableEvent):
     scope: Identifier
     grant_id: str | None = None
     identity: str | None = None
+    execution: ExecutionContext | None = field(default=None, kw_only=True)
 
     def allow(self, *, remember: bool = False) -> ApprovalResponse:
         return ApprovalResponse(Decision.ALLOW, remember=remember)

@@ -185,7 +185,8 @@ decision rule. Import `ApprovalReviewRequest`, `ReviewAssessment`, `RiskLevel`
 and `UserAuthorization` from `harnessed.approvals`. Alternatively, pass
 `instructions=` to have the model apply a written policy. Custom reviewers
 implement `ApprovalReviewer` from `harnessed.approvals`. A deferred review
-uses the existing approval responders.
+uses the existing approval responders. Policies can inspect original admitted text in
+`request.user_instructions` and backend-supplied target metadata in `request.execution`.
 See [approval configuration and response timeouts](../guides/approvals.md).
 
 ## Tool presentation

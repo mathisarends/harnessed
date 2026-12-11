@@ -2,7 +2,7 @@ import asyncio
 import base64
 import mimetypes
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from harnessed.models import (
@@ -81,5 +81,5 @@ async def prepare_input(
             else:
                 added = await _file_parts(attachment)
             parts.extend(added)
-        message = UserMessage(tuple(parts), id=message.id)
+        message = replace(message, content=tuple(parts))
     return message

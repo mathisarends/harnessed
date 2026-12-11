@@ -137,6 +137,7 @@ class SessionLog:
         )
         self._turn_boundaries = [(turn.boundary, turn.id) for turn in state.turns] if state else []
         self._known_turns = {turn.id for turn in state.turns} if state else set()
+        self._user_instructions = list(state.user_instructions) if state is not None else []
         self._history = WorkingHistory(state)
         self._sequence = state.next_sequence if state else 0
         self._compacted_through = state.compacted_through if state else 0
@@ -368,6 +369,14 @@ class SessionLog:
         """First position after the initial imported messages, or zero without them."""
         return self._history.imported_boundary
 
+    def review_instructions(self) -> tuple[str, ...]:
+        """Original admitted user text, including steering already addressed to this turn."""
+        pending = self.inbox.next_step
+        return (
+            *self._user_instructions,
+            *(item.user_instruction for item in pending if item.user_instruction is not None),
+        )
+
     def history_entries(self) -> tuple[HistoryEntry, ...]:
         """Entries of the working history in conversation order."""
         return self._history.items()
@@ -416,6 +425,7 @@ class SessionLog:
             return cached
         self._idle_state = SessionState(
             history=entries,
+            user_instructions=tuple(self._user_instructions),
             plugin_values=self.plugin_values,
             turns=tuple(HistoryTurn(turn, boundary) for boundary, turn in self._turn_boundaries),
             steps=tuple(self._history.completed_steps),
@@ -832,6 +842,10 @@ class SessionLog:
             self._turn_boundaries.append((seq + 1, event.turn_id))
             self._closed_count += 1
             self._uncompacted_turns += 1
+        if isinstance(event, UserMessageEvent):
+            original = self._inbox.get(event.message.id)
+            if original is not None and original.user_instruction is not None:
+                self._user_instructions.append(original.user_instruction)
         self._history.apply(event, seq)
         if isinstance(event, CompactionAppliedEvent):
             self._apply_compaction(event)

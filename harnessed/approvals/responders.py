@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.kernel import Key
-from harnessed.models import ApprovalResponse, Decision
+from harnessed.models import ApprovalResponse, Decision, ExecutionContext
 
 if TYPE_CHECKING:
     from harnessed.sessions import HistoryEntry
@@ -19,6 +19,11 @@ class ApprovalReviewRequest:
 
     approval: ApprovalRequestedEvent
     history: tuple[HistoryEntry, ...]
+    user_instructions: tuple[str, ...] = ()
+
+    @property
+    def execution(self) -> ExecutionContext | None:
+        return self.approval.execution
 
 
 @runtime_checkable

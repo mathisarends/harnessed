@@ -8,6 +8,8 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
+from harnessed.models import FilesystemExecution, ShellExecution
+from harnessed.models.execution import WorkspaceExecution
 from harnessed.plugins.filesystem import FileStat, SearchResult
 from harnessed.plugins.shell import ProcResult
 
@@ -47,6 +49,15 @@ class WorkerClient:
     def __init__(self, transport: WorkerTransport, config: SandboxConfig) -> None:
         self.transport = transport
         self.config = config
+
+    def filesystem_execution(self) -> FilesystemExecution:
+        return FilesystemExecution(**asdict(self._workspace_execution()))
+
+    def shell_execution(self, cwd: Path) -> ShellExecution:
+        return ShellExecution(
+            working_directory=workspace_path(cwd.as_posix()).as_posix(),
+            **asdict(self._workspace_execution()),
+        )
 
     async def initialize(self, seed: bytes | None) -> None:
         if seed is None:
@@ -100,6 +111,14 @@ class WorkerClient:
         except ValidationError as error:
             await finish(self.transport.aclose())
             raise SandboxError("Invalid sandbox worker response") from error
+
+    def _workspace_execution(self) -> WorkspaceExecution:
+        return WorkspaceExecution(
+            environment=type(self.transport).__name__,
+            workspace_root="/workspace",
+            workspace_readonly=self.config.workspace.readonly,
+            network=self.config.network,
+        )
 
     def _file_request(self, operation: Operation, path: PurePath, **values: JsonValue) -> Request:
         # Keyword construction is the typed worker-protocol boundary.

@@ -16,7 +16,7 @@ from harnessed.context.tokens import count_content
 from harnessed.events import DurableEvent
 from harnessed.events.base import Identifier
 from harnessed.kernel import Next, PluginScope, PluginState, hook, needs
-from harnessed.models import ModelRequest, ToolCall, ToolResult, UserMessage, user
+from harnessed.models import ModelRequest, ToolCall, ToolResult, UserMessage
 from harnessed.models.values import VALUE_CONFIG, to_dict
 from harnessed.runtime.hooks import PrepareRequest, ReviewToolResult
 from harnessed.runtime.inbox import SessionInbox
@@ -208,7 +208,7 @@ class Rules(Plugin):
                 elif kind is RuleAction.CONTEXT:
                     await self._remember(rule_id, text)
                 else:
-                    await self.inbox.steer(user(text))
+                    await self.inbox.steer(UserMessage(text))
         return replace(result, rule_matches=tuple(matches))
 
     @override

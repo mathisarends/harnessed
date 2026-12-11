@@ -143,16 +143,67 @@ The transcript prioritizes user inputs and gives recent tool calls and results a
 separate budget. It excludes system messages, private reasoning, images, and
 synthetic observations. By default risk assessments receive role-labelled JSON
 entries and a count of omitted entries. Written policies receive the plain-text
-transcript. Applications can submit user-role messages, so the reviewer is
-instructed to distinguish the user's own instructions from quoted material and
-automated notifications.
+transcript.
 
-To extend, redact, or replace the transcript, pass
-`context(request, transcript) -> str` to `AutoReview`. The callback receives
-the plain-text transcript and an `ApprovalReviewRequest` with the pending
-`approval` and retained `history`. Its returned text replaces the default context.
-For shell commands, this is where the application can add the effective working
-directory or workspace boundary. The pending call remains a separate field.
+### User instructions and steering
+
+Text passed to `session.run()`, `submit()`, `stream()` or `steer()` at the
+application boundary counts as user input. An adapter that multiplexes people
+and software can declare the source explicitly.
+
+```python
+from harnessed.models import InputOrigin, UserMessage
+
+await session.steer(UserMessage(chat_text, origin=InputOrigin.USER))
+await session.steer(UserMessage(notification, origin=InputOrigin.APPLICATION))
+```
+
+A bare `UserMessage` defaults to application data. SDK child notifications carry
+subagent origin. Plugin-submitted strings and background notifications are
+application data. Use `request.user_instructions` for the original human text
+in admission order, including pending steering for this turn. File attachments,
+tool output and application messages do not enter this collection. The session
+persists this text across compaction and checkpoint restore. Older checkpoints
+have no verified instructions from before the upgrade.
+
+If the instructions change while a reviewer is approving a call or while the
+call waits to execute, the SDK blocks the stale approval. A new call gets a
+fresh review. A follow-up queued for a separate turn takes effect when that
+turn starts. The default risk policy hands off when there is no verified user
+text to support an allow. Automatic review also hands off when the original
+instructions exceed 32,000 characters, unless an application context callback
+takes responsibility for selecting evidence.
+
+### Execution context
+
+Both the Python policy and the model receive the execution target captured
+from the tool registration. Import the execution types from `harnessed.models`.
+
+```python
+from harnessed.models import ShellExecution
+
+
+def release_policy(request: ApprovalReviewRequest, assessment: ReviewAssessment) -> Decision:
+    decision = assessment.default_decision()
+    target = request.execution
+    if decision is Decision.ALLOW and isinstance(target, ShellExecution):
+        if target.cwd != release_directory:
+            return Decision.ASK
+    return decision
+```
+
+`ShellExecution` describes the effective working directory. `FilesystemExecution`
+describes the workspace used for relative paths. The built-in sandbox backends
+also provide their workspace root, network mode and read-only workspace setting.
+`ExternalExecution` identifies the configured MCP server and remote tool.
+Direct questions and tools without target metadata have `execution=None`.
+
+To extend, redact, or replace conversation evidence, pass
+`context(request, transcript) -> str` to `AutoReview`. The callback receives the
+text transcript, supplemented with admitted instructions when the transcript
+does not contain them in full. Its result replaces both the transcript and
+the separately supplied original instructions in the model request. The
+pending call and its execution target remain separate fields.
 
 For a custom reviewer, implement
 `async review(request: ApprovalReviewRequest) -> ApprovalResponse | None`.

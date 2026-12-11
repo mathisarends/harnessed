@@ -11,6 +11,7 @@ from .diagnostics import (
     model_diagnostics,
     report_model_diagnostic,
 )
+from .execution import ExecutionContext, ExternalExecution, FilesystemExecution, ShellExecution
 from .messages import (
     ApprovalResponse,
     ApprovalSource,
@@ -21,6 +22,7 @@ from .messages import (
     ImageDetail,
     ImagePart,
     ImageReference,
+    InputOrigin,
     Message,
     ProviderState,
     Role,
@@ -66,10 +68,14 @@ __all__ = [
     "AssistantTextPart",
     "ContentPart",
     "Decision",
+    "ExecutionContext",
+    "ExternalExecution",
+    "FilesystemExecution",
     "GenerationSettings",
     "ImageDetail",
     "ImagePart",
     "ImageReference",
+    "InputOrigin",
     "Message",
     "Model",
     "ModelAttemptFinished",
@@ -90,6 +96,7 @@ __all__ = [
     "RetryKind",
     "RetryReason",
     "Role",
+    "ShellExecution",
     "StopReason",
     "SystemMessage",
     "TextPart",
