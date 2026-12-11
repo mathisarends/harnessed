@@ -7,8 +7,12 @@ file tools and controls it with three tools that never change.
 
 `Extensions` is experimental. It is imported from `harnessed.experimental`, and
 its API, tools and stored session value may change or be removed in any release;
-see the [compatibility policy](../releases.md#compatibility-policy). Nothing in
-a session changes unless you add the plugin.
+see the [compatibility policy](../releases.md#compatibility-policy).
+
+Enable `Extensions` only for code you trust to run with the host application's
+privileges. This includes the Python files an extension imports. Reopening a
+saved session loads its remembered extensions from the current files without a
+new approval, even if those files have changed.
 
 ```python
 from pathlib import Path
@@ -83,11 +87,28 @@ with the next step of the running turn, and its instructions join the system
 prompt until it is unloaded; see
 [instructions of runtime mounts](context.md#instructions-of-runtime-mounts).
 
-Each load compiles the file's current text under a module name of its own and
-reports a version, the first twelve hex digits of the content's SHA-256. Loading
+Call `load_extension(name)` after editing the plugin or a Python module it
+imports. Saving a file leaves the running version active until that call. The
+reported version is a twelve-digit SHA-256 prefix covering the entry file and
+the local Python sources reachable through its import statements. Loading
 unchanged content does nothing. Loading changed content swaps the versions, and
 state declared with `PluginState` starts fresh. Use a
 [session value](plugins.md#session-values) for facts that must survive a reload.
+
+For example, `counting.py` can use `from ._counts import count` to import a
+sibling file. To include project code such as `src/myapp/counts.py`, configure
+`Extensions(directory, source_roots=[root / "src"])` and use
+`from myapp.counts import count`. The loader searches the extension directory
+first, followed by those roots in order. Each load captures transitive imports
+and imports inside functions. A tool that first imports a helper after a file
+edit still sees the revision captured by its session.
+
+Choose source roots for code the extension can load as a private copy. Keep
+host-owned service types and other modules that require shared Python identities
+on the application's ordinary import path. The SDK, standard library, and
+dependencies outside the selected roots use ordinary Python imports. Computed
+module names passed to `importlib.import_module` and data files opened by the
+plugin are outside the version hash.
 
 A failure returns its cause to the model as the tool result, with the traceback
 lines that lie in the extension file:

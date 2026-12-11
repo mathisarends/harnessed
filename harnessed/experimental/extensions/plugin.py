@@ -1,17 +1,15 @@
 import ast
-import hashlib
 import logging
 import re
-import sys
 import traceback
 from collections.abc import Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
-from itertools import count
 from pathlib import Path
 from types import ModuleType
-from typing import Annotated, NamedTuple, override
+from typing import Annotated, override
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,14 +21,14 @@ from harnessed.runtime.plugin import Plugin, PluginConfig, plugin_events
 from harnessed.sessions import SessionContext, SessionValue
 from harnessed.tools import ToolError, tool
 
+from .imports import ExtensionImports
+from .sources import ExtensionSources
+
 logger = logging.getLogger(__name__)
 
 _NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-_MODULE_PREFIX = "harnessed_extensions"
 _MAX_FAILURE_CHARS = 4000
 _MAX_DESCRIPTION_CHARS = 200
-# Every import gets a module name of its own, so sessions never share extension modules.
-_LOADS = count(1)
 
 type ExtensionName = Annotated[
     str,
@@ -72,16 +70,7 @@ class ExtensionStatus:
 
 class ExtensionsConfig(PluginConfig):
     directory: Path
-
-
-class _Source(NamedTuple):
-    text: str
-    version: str
-
-
-class _Imported(NamedTuple):
-    plugin: Plugin
-    module: str
+    source_roots: tuple[Path, ...] = ()
 
 
 class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
@@ -90,20 +79,26 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     Each ``<name>.py`` defines one ``Plugin``. A loaded extension is mounted like
     any other plugin: its tools reach the next model request and its instructions
     join the system prompt, which can affect provider prompt caching.
-    Extension code runs in this process with the application's
-    privileges; gate ``ExtensionAction.LOAD`` with approvals where that matters.
+
+    The extension and its imports execute with the host application's privileges.
+    Approvals for ``ExtensionAction.LOAD`` govern explicit loads. Reopening a saved
+    session executes its remembered extensions from the current files without a new approval.
     """
 
     mounts = needs(SessionMounts)
     context = needs(SessionContext)
     manifest = SessionValue(list[ExtensionRecord], key="harnessed.extensions", default=[])
-    modules = PluginState[dict[str, str]](dict)
+    modules = PluginState[dict[str, ExtensionImports]](dict)
 
-    def __init__(self, directory: str | Path) -> None:
-        super().__init__(config=ExtensionsConfig(directory=Path(directory)))
+    def __init__(self, directory: str | Path, *, source_roots: Sequence[Path | str] = ()) -> None:
+        roots = tuple(Path(root) for root in source_roots)
+        super().__init__(config=ExtensionsConfig(directory=Path(directory), source_roots=roots))
 
     def instructions(self) -> Instructions:
         directory = self.config.directory.as_posix()
+        roots = ", ".join(
+            path.as_posix() for path in (self.config.directory, *self.config.source_roots)
+        )
         return Instructions(
             title="Extensions",
             text=(
@@ -113,7 +108,10 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
                 "constructor takes no arguments and which declares no custom events. "
                 "Its @tool methods are your tools from the next step on, and the "
                 "text its instructions() method returns is added to your "
-                "instructions. Loading a name again replaces the loaded version; a file "
+                "instructions. "
+                f"Local Python import roots, in search order: {roots}. After editing the "
+                "extension or a module it imports from these roots, call load_extension "
+                "again to activate the changes. A file "
                 "that fails to import leaves the loaded version in place. Call "
                 "unload_extension to remove an extension you no longer need. Start "
                 "the file with a one-line docstring that says what it gives you. "
@@ -188,31 +186,31 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     async def _load(self, name: str) -> str:
         path = self.config.directory / f"{name}.py"
         try:
-            source = await run_sync(partial(_read_source, path))
-        except (OSError, UnicodeDecodeError) as error:
+            source = await run_sync(partial(ExtensionSources, path, self.config.source_roots))
+        except OSError as error:
             raise ToolError(f"Cannot read extension file {path.as_posix()}: {error}") from error
+        except (SyntaxError, ValueError) as error:
+            raise ToolError(
+                _failure(f"Extension {name!r} could not be imported", error, path)
+            ) from error
         if name in self.modules and self._version(name) == source.version:
             return f"Extension {name!r} is already loaded at version {source.version}."
-        try:
-            imported = await run_sync(partial(_import_plugin, name, path, source))
-        except ToolError:
-            raise
-        except Exception as error:
-            # Extension source is model-written code; any failure goes back to the model.
-            summary = f"Extension {name!r} could not be imported"
-            raise ToolError(_failure(summary, error, path)) from error
-        if name in self.modules:
-            await self._unmount(name)
-        before = self.context.tools.names
-        try:
-            await self.mounts.mount(_mount_name(name), imported.plugin)
-        except Exception as error:
-            # Setup and registration run model-written code; report the failure to the model.
-            sys.modules.pop(imported.module, None)
-            await self._forget(name)
-            summary = f"Extension {name!r} could not be mounted and is not loaded"
-            raise ToolError(_failure(summary, error, path)) from error
-        self.modules[name] = imported.module
+        modules = ExtensionImports(path, source)
+        with ExitStack() as cleanup:
+            cleanup.callback(modules.close)
+            plugin = await run_sync(partial(_import_plugin, path, modules))
+            if name in self.modules:
+                await self._unmount(name)
+            before = self.context.tools.names
+            try:
+                await self.mounts.mount(_mount_name(name), plugin)
+            except Exception as error:
+                # Setup and registration run model-written code; report the failure to the model.
+                await self._forget(name)
+                summary = f"Extension {name!r} could not be mounted and is not loaded"
+                raise ToolError(_failure(summary, error, path)) from error
+            self.modules[name] = modules
+            cleanup.pop_all()
         record = ExtensionRecord(name=name, version=source.version)
         await self.manifest.update(lambda records: [*_without(records, name), record])
         added = sorted(self.context.tools.names - before)
@@ -223,11 +221,13 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
         )
 
     async def _unmount(self, name: str) -> None:
-        module = self.modules.pop(name)
+        modules = self.modules.pop(name)
         mount = _mount_name(name)
-        if mount in self.mounts:
-            await self.mounts.unmount(mount)
-        sys.modules.pop(module, None)
+        try:
+            if mount in self.mounts:
+                await self.mounts.unmount(mount)
+        finally:
+            modules.close()
 
     async def _forget(self, name: str) -> None:
         await self.manifest.update(lambda records: _without(records, name))
@@ -268,30 +268,19 @@ def _description(path: Path) -> str | None:
     return first[:_MAX_DESCRIPTION_CHARS]
 
 
-def _read_source(path: Path) -> _Source:
-    data = path.read_bytes()
-    return _Source(data.decode("utf-8"), hashlib.sha256(data).hexdigest()[:12])
-
-
-def _import_plugin(name: str, path: Path, source: _Source) -> _Imported:
-    """Execute the source as a module of its own and construct its single plugin.
-
-    Compiling the hashed text, instead of importing the path, guarantees that the
-    version reported to the model is the code that runs.
-    """
-    module = ModuleType(f"{_MODULE_PREFIX}.{name}_{source.version}_{next(_LOADS)}")
-    module.__file__ = str(path)
-    # Dataclasses, Pydantic and typing resolve a class's module through sys.modules.
-    sys.modules[module.__name__] = module
+def _import_plugin(path: Path, modules: ExtensionImports) -> Plugin:
     try:
-        exec(compile(source.text, str(path), "exec"), module.__dict__)
+        module = modules.open(path.stem)
         plugin = _plugin_class(module)()
         if plugin_events(plugin):
             raise ToolError("An extension cannot declare custom events; remove its events.")
-        return _Imported(plugin, module.__name__)
-    except BaseException:
-        sys.modules.pop(module.__name__, None)
+        return plugin
+    except ToolError:
         raise
+    except Exception as error:
+        # Extension source is model-written code; any import failure goes back to the model.
+        summary = f"Extension {path.stem!r} could not be imported"
+        raise ToolError(_failure(summary, error, path)) from error
 
 
 def _plugin_class(module: ModuleType) -> type[Plugin]:
