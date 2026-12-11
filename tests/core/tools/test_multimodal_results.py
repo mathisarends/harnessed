@@ -17,7 +17,7 @@ from harnessed.models import (
     ToolResult,
 )
 from harnessed.plugins import Rules, when
-from harnessed.plugins.spill import Spill, SpillStore
+from harnessed.plugins.spill import SpillStore, ToolOutputPreview
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit, AuditProjection
 
@@ -35,7 +35,7 @@ async def test_multimodal_tool_loop_retains_images_and_metadata_through_replay(t
     plugins = [Screenshot(), Rules([when(tool=Screenshot.screenshot).note("Keep the image.")])]
     context = Context(max_tool_output_chars=256) if policy == "limit" else None
     if policy == "spill":
-        plugins.append(Spill(threshold_tokens=32, preview_tokens=4))
+        plugins.append(ToolOutputPreview(threshold_tokens=32, preview_tokens=4))
     model = ScriptedModel(
         [call("screenshot"), "I can see it."],
         info=ModelInfo("vision", context_window=128_000, supports_images=True),

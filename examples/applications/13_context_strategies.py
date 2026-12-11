@@ -7,7 +7,7 @@ from harnessed.context import at_ratio
 from harnessed.events import CompactionAppliedEvent, SpillCreatedEvent
 from harnessed.hooks import PreStep
 from harnessed.models import ModelChunk, UserMessage
-from harnessed.plugins import LatestObservationOnly, Spill
+from harnessed.plugins import LatestObservationOnly, ToolOutputPreview
 from harnessed.testing import ScriptedModel, call
 
 
@@ -40,10 +40,10 @@ async def main():
             [ModelChunk(text="The report is stored for ranged reads.")],
         ]
     )
-    spill = Spill(threshold_tokens=100, preview_tokens=8)
+    preview = ToolOutputPreview(threshold_tokens=100, preview_tokens=8)
     agent = Agent(
         model=model,
-        plugins=[Reports(), WorkspaceState(), LatestObservationOnly(), spill],
+        plugins=[Reports(), WorkspaceState(), LatestObservationOnly(), preview],
         context=Context(
             max_tokens=2000,
             compaction=Compaction(

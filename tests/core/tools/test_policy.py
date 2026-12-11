@@ -1,7 +1,7 @@
 import pytest
 
 from harnessed import Agent, Context, Plugin, tool
-from harnessed.plugins import Spill
+from harnessed.plugins import ToolOutputPreview
 from harnessed.testing import ScriptedModel, call
 
 
@@ -17,7 +17,7 @@ async def test_explicit_output_policy_on_tool_methods(limit):
     recipe = Documentation()
     plugins = [recipe]
     if limit is None:
-        plugins.append(Spill(threshold_tokens=1))
+        plugins.append(ToolOutputPreview(threshold_tokens=1))
     model = ScriptedModel([call("content"), "done"])
     async with Agent(
         model=model, plugins=plugins, context=Context(max_tool_output_chars=256)

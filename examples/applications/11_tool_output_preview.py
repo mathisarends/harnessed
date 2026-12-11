@@ -1,10 +1,10 @@
-"""Run with: uv run python -m examples.applications.11_session_spill"""
+"""Run with: uv run python -m examples.applications.11_tool_output_preview"""
 
 import asyncio
 
 from harnessed import Agent, Plugin, tool
 from harnessed.models import ToolResult, ToolStatus
-from harnessed.plugins import Spill
+from harnessed.plugins import ToolOutputPreview
 from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel, call
 
@@ -20,10 +20,12 @@ class Logs(Plugin):
 
 async def main():
     model = ScriptedModel([call("test_log"), "The full output is stored."])
-    spill = Spill(threshold_tokens=100, preview_tokens=16, max_files=8, max_bytes=1_000_000)
+    preview = ToolOutputPreview(
+        threshold_tokens=100, preview_tokens=16, max_files=8, max_bytes=1_000_000
+    )
     agent = Agent(
         model=model,
-        plugins=[Logs(), spill],
+        plugins=[Logs(), preview],
     )
     async with agent.session() as session:
         result = await session.run("Inspect the test log.")
@@ -34,10 +36,12 @@ async def main():
 
     state = SessionState.from_json(result.state.to_json())
     # Import the compact conversation and its referenced resources.
-    spill_2 = Spill(threshold_tokens=100)
+    resumed_preview = ToolOutputPreview(threshold_tokens=100)
     resumed = Agent(
-        model=ScriptedModel([call("read_spill", path=path, offset=1, limit=24), "Read the range."]),
-        plugins=[spill_2],
+        model=ScriptedModel(
+            [call("read_tool_output", path=path, offset=1, limit=24), "Read the range."]
+        ),
+        plugins=[resumed_preview],
     )
     async with resumed.session(state=state) as session:
         result = await session.run("Read a small range from that output.")

@@ -80,7 +80,14 @@ and hooks:
 
 ```python
 from harnessed import Agent, Approvals
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ShellAction, Skills, Spill
+from harnessed.plugins import (
+    Filesystem,
+    LocalWorkspace,
+    Shell,
+    ShellAction,
+    Skills,
+    ToolOutputPreview,
+)
 
 coder = Agent(
     model="deepseek:deepseek-chat",
@@ -90,7 +97,7 @@ coder = Agent(
         Filesystem(),  # read_file, write_file, edit, grep, ...
         Shell(),  # run_command
         Skills(".agents/skills"),  # SKILL.md folders, loaded on demand
-        Spill(),  # store large tool output, show the model a preview
+        ToolOutputPreview(),  # store large tool output, show the model a preview
     ],
     approvals=Approvals(ask=[ShellAction.EXECUTE]),
 )

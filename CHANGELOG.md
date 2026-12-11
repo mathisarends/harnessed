@@ -19,6 +19,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
+- **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
+  `Spill`. Update tool calls, policies and prompts from `read_spill` to
+  `read_tool_output`. Existing sessions can read retained output using the
+  same path, offset and limit with the new tool.
 - **Breaking:** `SkillSource` is `Skill | SkillDirectory | SkillCollection`.
   `Plugin.skills()` no longer accepts a bare `Path` for a folder of skills.
   `Skills(...)` still accepts strings and paths for folders of skills.

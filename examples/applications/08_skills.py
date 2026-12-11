@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Context, Plugin, Skill, SkillSource, tool
-from harnessed.plugins import Skills, Spill
+from harnessed.plugins import Skills, ToolOutputPreview
 from harnessed.skills import SkillCatalog
 from harnessed.testing import ScriptedModel, call
 
@@ -56,9 +56,11 @@ async def main():
                 instructions="Read the first failure first.",
             ),
         )
-        spill = Spill(threshold_tokens=1)
+        preview = ToolOutputPreview(threshold_tokens=1)
         agent = Agent(
-            model=model, plugins=[skills, Hue(), spill], context=Context(max_tool_output_chars=256)
+            model=model,
+            plugins=[skills, Hue(), preview],
+            context=Context(max_tool_output_chars=256),
         )
         async with agent.session() as session:
             for entry in session.scope[SkillCatalog].entries:

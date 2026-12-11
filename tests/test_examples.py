@@ -38,7 +38,7 @@ _OFFLINE_EXAMPLES = (
     "examples.applications.07_sandbox",
     "examples.applications.08_skills",
     "examples.applications.10_tool_output_limits",
-    "examples.applications.11_session_spill",
+    "examples.applications.11_tool_output_preview",
     "examples.applications.12_compaction_policies",
     "examples.applications.13_context_strategies",
     "examples.applications.14_session_state",

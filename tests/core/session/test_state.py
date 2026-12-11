@@ -14,7 +14,7 @@ from harnessed.events import TurnEndedEvent, TurnStartedEvent
 from harnessed.events.stream import TurnResultEvent
 from harnessed.kernel import PluginScope, Scope, needs
 from harnessed.models import ImageReference, UserMessage
-from harnessed.plugins import LatestObservationOnly, Spill
+from harnessed.plugins import LatestObservationOnly, ToolOutputPreview
 from harnessed.plugins.spill import SpillStore
 from harnessed.sessions import SessionContext, SessionState
 from harnessed.sessions.log import SessionLog
@@ -141,7 +141,7 @@ async def test_spill_contents_survive_compaction_json_and_session_close():
 
     agent = Agent(
         model=ScriptedModel([call(Source.source), "stored", "continued"]),
-        plugins=[Source(), Spill(threshold_tokens=32)],
+        plugins=[Source(), ToolOutputPreview(threshold_tokens=32)],
         context=Context(
             compaction=Compaction(
                 trigger=lambda _: False,
@@ -221,7 +221,7 @@ async def test_default_state_images_and_spill_need_no_filesystem_writes(monkeypa
     monkeypatch.setattr(Path, "write_text", denied)
     agent = Agent(
         model=ScriptedModel([call(Source.source), "done"]),
-        plugins=[Source(), Spill(threshold_tokens=32)],
+        plugins=[Source(), ToolOutputPreview(threshold_tokens=32)],
     )
     async with agent.session() as session:
         ref = await session.assets.put(b"pixels", media_type="image/png")
