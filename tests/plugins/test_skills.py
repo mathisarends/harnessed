@@ -1,6 +1,8 @@
 import json
 from contextlib import contextmanager
 from pathlib import Path
+from zipfile import Path as ZipPath
+from zipfile import ZipFile
 
 import pytest
 
@@ -8,7 +10,7 @@ from harnessed import Agent, Compaction, Context, Instructions, Skill, SkillTool
 from harnessed.errors import ConfigError
 from harnessed.models import SystemMessage, ToolCall, ToolMessage, ToolStatus, UserMessage
 from harnessed.plugins import Rules, Skills, Spill, when
-from harnessed.skills import SkillCatalog
+from harnessed.skills import SkillCatalog, SkillDirectory
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from harnessed.tools import ToolRegistry
 from tests._skills import own_tools
@@ -127,7 +129,7 @@ async def test_earlier_sources_win_and_catalog_metadata_and_shadows_are_inspecta
     )
     async with app.session() as session:
         (entry,) = session.scope[SkillCatalog].entries
-        assert entry.inline is inline and entry.shadows == (str(root.resolve()),)
+        assert entry.source is inline and entry.shadows == (str(root.resolve()),)
         assert "Inline winner." in await session.prompt.render()
         assert (
             json.loads((await execute(session, "load_skill", name="pdf-forms")).text)[
@@ -175,6 +177,18 @@ async def test_inline_skills_work_without_yaml_and_directory_sources_name_the_ex
         ).status == ToolStatus.ERROR
     with pytest.raises(ConfigError, match=r"uv add 'harnessed\[skills\]'"):
         Skills(Skill.from_dir(tmp_path))
+
+
+async def test_an_application_location_names_a_folder_of_skills(tmp_path):
+    folder(tmp_path / "skills")
+    archive = tmp_path / "skills.zip"
+    with ZipFile(archive, "w") as zipped:
+        declaration = "---\nname: release-notes\ndescription: Write notes.\n---\nGroup."
+        zipped.writestr("skills/release-notes/SKILL.md", declaration)
+    skills = Skills(str(tmp_path / "skills"), ZipPath(archive, "skills/"))
+    async with Agent(model=ScriptedModel([]), plugins=[skills]).session() as session:
+        entries = session.scope[SkillCatalog].entries
+        assert [entry.info.name for entry in entries] == ["pdf-forms", "release-notes"]
 
 
 @pytest.mark.parametrize(
@@ -252,7 +266,7 @@ async def test_unicode_directory_skills_can_be_discovered_and_loaded(tmp_path, n
     model = ScriptedModel([call("load_skill", name=name), "loaded"])
     async with Agent(model=model, plugins=[Skills(tmp_path)]).session() as session:
         (entry,) = session.scope[SkillCatalog].entries
-        assert entry.directory == root.resolve()
+        assert entry.source == SkillDirectory(root.resolve())
         result = await session.run("Load the skill.")
         loaded = result.tool_calls[0][1]
         assert loaded.status is ToolStatus.OK
@@ -325,7 +339,7 @@ async def test_missing_sources_are_checked_at_session_open_not_at_construction(t
             pass
     root = folder(tmp_path / "missing")
     async with app.session() as session:
-        assert str(root.resolve()) == str(session.scope[SkillCatalog].entries[0].directory)
+        assert session.scope[SkillCatalog].entries[0].source == SkillDirectory(root.resolve())
 
 
 async def test_complete_skill_output_is_never_truncated_or_spilled_and_needs_no_approval():

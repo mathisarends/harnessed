@@ -729,7 +729,7 @@ Each name has one import home:
 | `harnessed.events` | Durable and transient event records |
 | `harnessed.models` | Messages, tool results and model values |
 | `harnessed.sessions` | `SessionContext`, `SessionValue` and conversation state |
-| `harnessed.skills` | `SkillCatalog` and its entries, `SkillDirectory` and `LoadedSkill`. The tools' selectors are on `SkillTools` from `harnessed` |
+| `harnessed.skills` | `SkillCatalog` and its entries, the sources `SkillDirectory` and `SkillCollection` that `Skill.from_dir()` and `Skill.scan()` return, and `LoadedSkill`. The tools' selectors are on `SkillTools` from `harnessed` |
 | `harnessed.sessions.log` | `SessionLog`, which stays in its own module because the event vocabulary must load without it |
 | `harnessed.kernel` | The container and the bases for custom hook types: `Scope`, `Key`, `Waterfall`, `Bail`, `Emit` |
 
@@ -752,7 +752,7 @@ Each name has one import home:
 | class Capability(Plugin, provides=True) | Publish the mount under the declaring class; provides=Key selects another key |
 | Plugin.create_instance() | Customize fresh instance construction; defaults to replaying explicit constructor arguments |
 | Plugin.instructions() | Synchronous provider of text, `Instructions`, or a tuple of sections derived from configuration. An empty tuple contributes no block |
-| Plugin.skills() | Synchronous provider of `SkillSource` values, derived from configuration. Folder paths must be absolute |
+| Plugin.skills() | Synchronous provider of `SkillSource` values, derived from configuration. `Skill.scan(files(__package__) / "skills")` selects the skill folders a package ships; filesystem paths must be absolute. See [skills a plugin brings](../guides/skills.md#skills-a-plugin-brings) |
 | Plugin.mcp_servers() | Synchronous provider of MCP recipes. Each activation owns its connections and remote tools. See the [MCP guide](../guides/mcp.md#bring-servers-with-a-plugin) |
 | Plugin.setup(scope: PluginScope) / teardown(scope: PluginScope) | Async activation lifecycle; dependencies bind first and cleanup remains framework-owned |
 | Plugin.scope | The activation's PluginScope for tools and hooks; raises on a recipe or finished activation |

@@ -1,6 +1,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import override
 
 from pydantic import BaseModel, ConfigDict
@@ -24,7 +25,7 @@ from harnessed.tools import ToolError, tool
 
 from .files import read_resource, read_skill, skill_files
 from .registry import SKILL_TOOLS, SkillCatalog
-from .values import LoadedSkill, SkillEntry, SkillName
+from .values import LoadedSkill, Skill, SkillEntry, SkillName
 
 
 class _Loaded(BaseModel):
@@ -91,16 +92,18 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
     @tool(readonly=True, output_limit=None)
     async def load_skill(self, name: SkillName) -> LoadedSkill:
         """Load a skill's complete instructions, directory and resource file names."""
-        entry = self._entry(name)
-        if entry.inline is not None:
-            return LoadedSkill(name=name, instructions=entry.inline.instructions)
-        assert entry.directory is not None
+        source = self._entry(name).source
+        if isinstance(source, Skill):
+            return LoadedSkill(name=name, instructions=source.instructions)
+        root = source.root
         try:
-            _, instructions = await asyncio.to_thread(read_skill, entry.directory, body=True)
-            files = await asyncio.to_thread(skill_files, entry.directory)
+            _, instructions = await asyncio.to_thread(read_skill, root, body=True)
+            files = await asyncio.to_thread(skill_files, root)
             assert instructions is not None
+            # Only a directory on the filesystem has a path other tools can use.
+            directory = root if isinstance(root, Path) else None
             return LoadedSkill(
-                name=name, instructions=instructions, directory=entry.directory, files=tuple(files)
+                name=name, instructions=instructions, directory=directory, files=tuple(files)
             )
         except (ConfigError, OSError, ValueError) as error:
             raise ToolError(str(error)) from error
@@ -108,11 +111,11 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
     @tool(readonly=True, output_limit=None)
     async def read_skill_file(self, name: SkillName, path: str) -> str:
         """Read a complete UTF-8 resource inside the named skill; never execute it."""
-        entry = self._entry(name)
-        if entry.directory is None:
+        source = self._entry(name).source
+        if isinstance(source, Skill):
             raise ToolError("Inline skills have no resource directory")
         try:
-            return await asyncio.to_thread(read_resource, entry.directory, path)
+            return await asyncio.to_thread(read_resource, source.root, path)
         except (OSError, ValueError, RuntimeError) as error:
             raise ToolError(f"Cannot read skill file: {error}") from error
 

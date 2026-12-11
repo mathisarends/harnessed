@@ -152,7 +152,9 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
         Only names and descriptions enter the system prompt; the model loads a
         skill's instructions when a task needs them. Derive the sources from
-        configuration alone. Folder paths must be absolute and are read when a
+        configuration alone. ``Skill.scan(files(__package__) / "skills")`` from
+        ``importlib.resources`` finds the skill folders shipped in the plugin's
+        package; filesystem paths must be absolute. Folders are read when a
         session opens.
         """
         return ()

@@ -1,4 +1,7 @@
+import io
 import os
+from collections.abc import Iterator
+from importlib.resources.abc import Traversable
 from pathlib import Path, PureWindowsPath
 from typing import ClassVar, override
 from unicodedata import normalize
@@ -8,11 +11,11 @@ from harnessed.errors import ConfigError
 from .values import SkillInfo
 
 
-def read_skill(root: Path, *, body: bool = False) -> tuple[SkillInfo, str | None]:
+def read_skill(root: Traversable, *, body: bool = False) -> tuple[SkillInfo, str | None]:
     path = root / "SKILL.md"
     try:
-        path = _inside(root, "SKILL.md")
-        with path.open(encoding="utf-8", newline="") as stream:
+        path = _resource(root, "SKILL.md")
+        with _open_text(path) as stream:
             if stream.readline().lstrip("\ufeff").strip() != "---":
                 raise ValueError("SKILL.md must begin with YAML frontmatter")
             header = []
@@ -50,17 +53,39 @@ def read_skill(root: Path, *, body: bool = False) -> tuple[SkillInfo, str | None
         raise ConfigError(f"Invalid skill at {path}: {error}") from error
 
 
-def skill_directory(path: Path) -> Path:
+def skill_root(source: Traversable) -> Traversable:
+    """Locate a source directory; a filesystem path resolves to its real location."""
     try:
-        root = path.expanduser().resolve(strict=True)
+        root = source.expanduser().resolve(strict=True) if isinstance(source, Path) else source
         if not root.is_dir():
             raise ValueError("Source is not a directory")
         return root
     except (OSError, ValueError, RuntimeError) as error:
-        raise ConfigError(f"Invalid skill source {path}: {error}") from error
+        raise ConfigError(f"Invalid skill source {source}: {error}") from error
 
 
-def skill_files(root: Path) -> list[str]:
+def skill_directories(root: Traversable) -> list[Traversable]:
+    """The direct child directories of a located folder that declare a skill."""
+    if not isinstance(root, Path):
+        children = sorted(root.iterdir(), key=lambda child: child.name)
+        return [child for child in children if (child / "SKILL.md").is_file()]
+    directories: list[Traversable] = []
+    for child in sorted(root.iterdir()):
+        if not child.is_dir():
+            continue
+        resolved = child.resolve()
+        if not resolved.is_relative_to(root):
+            raise ConfigError(f"Skill source escapes its configured directory: {child}")
+        declaration = child / "SKILL.md"
+        if declaration.exists() or declaration.is_symlink():
+            directories.append(resolved)
+    return directories
+
+
+def skill_files(root: Traversable) -> list[str]:
+    """Every resource of a skill as a path relative to its directory."""
+    if not isinstance(root, Path):
+        return sorted(_packaged_files(root, ""))
     result = []
     for directory, children, names in os.walk(root, followlinks=False):
         children[:] = [
@@ -71,15 +96,15 @@ def skill_files(root: Path) -> list[str]:
         for name in sorted(names):
             relative = (Path(directory) / name).relative_to(root).as_posix()
             try:
-                _inside(root, relative)
+                _resource(root, relative)
             except (OSError, ValueError):
                 continue
             result.append(relative)
     return sorted(result)
 
 
-def read_resource(root: Path, path: str) -> str:
-    with _inside(root, path).open(encoding="utf-8", newline="") as stream:
+def read_resource(root: Traversable, path: str) -> str:
+    with _open_text(_resource(root, path)) as stream:
         return stream.read()
 
 
@@ -116,18 +141,47 @@ def _metadata(text: str) -> dict:
     return value
 
 
-def _inside(root: Path, relative: str) -> Path:
-    if (
-        not relative
-        or Path(relative).is_absolute()
-        or PureWindowsPath(relative).drive
-        or PureWindowsPath(relative).root
-        or ".." in relative.replace("\\", "/").split("/")
-    ):
+def _resource(root: Traversable, relative: str) -> Traversable:
+    """The regular file a relative path names inside a skill's directory."""
+    parts = _relative_parts(relative)
+    if isinstance(root, Path):
+        return _inside(root, parts)
+    resource = root.joinpath(*parts)
+    if not resource.is_file():
+        raise ValueError("Skill file paths must name regular files inside their skill directory")
+    return resource
+
+
+def _relative_parts(relative: str) -> tuple[str, ...]:
+    windows = PureWindowsPath(relative)
+    parts = tuple(part for part in relative.replace("\\", "/").split("/") if part not in {"", "."})
+    if not parts or ".." in parts or Path(relative).is_absolute() or windows.drive or windows.root:
         raise ValueError("Skill file paths must stay inside their skill directory")
+    return parts
+
+
+def _inside(root: Path, parts: tuple[str, ...]) -> Path:
+    # A symlink or a moved directory must not lead a read outside the skill.
     if root.resolve() != root:
         raise ValueError("The skill directory changed its resolved location")
-    path = (root / relative.replace("\\", "/")).resolve()
+    path = root.joinpath(*parts).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         raise ValueError("Skill file paths must name regular files inside their skill directory")
     return path
+
+
+def _packaged_files(directory: Traversable, prefix: str) -> Iterator[str]:
+    for child in directory.iterdir():
+        relative = f"{prefix}{child.name}"
+        if child.is_dir():
+            yield from _packaged_files(child, f"{relative}/")
+        elif child.is_file():
+            yield relative
+
+
+def _open_text(resource: Traversable) -> io.TextIOWrapper:
+    # Both readers keep line endings, so frontmatter and bodies read the same everywhere.
+    if isinstance(resource, Path):
+        return resource.open(encoding="utf-8", newline="")
+    # Traversable.open() takes no newline option.
+    return io.TextIOWrapper(resource.open("rb"), encoding="utf-8", newline="")

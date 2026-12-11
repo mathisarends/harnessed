@@ -5,6 +5,41 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## Unreleased
+
+### Added
+
+- A plugin can ship its skills as package data. `Skill.scan(root)` selects every
+  skill directory in a folder, and `Skill.from_dir(root)` selects one. Both accept
+  a package resource such as `importlib.resources.files(__package__) / "skills"`,
+  which also works when the package is installed as a zip archive. A skill's
+  `SKILL.md` names its other files by their path relative to its directory. See
+  [skills a plugin brings](docs/guides/skills.md#skills-a-plugin-brings).
+- `SkillCollection` from `harnessed.skills` is the source `Skill.scan()` returns.
+
+### Changed
+
+- **Breaking:** `SkillSource` is `Skill | SkillDirectory | SkillCollection`.
+  `Plugin.skills()` no longer accepts a bare `Path` for a folder of skills.
+  `Skills(...)` still accepts strings and paths for folders of skills.
+- **Breaking:** `SkillDirectory.path` is renamed to `SkillDirectory.root` and
+  holds a `Traversable`, a filesystem path or a package resource.
+- **Breaking:** `SkillEntry.source` replaces `SkillEntry.directory` and
+  `SkillEntry.inline`. It holds the inline `Skill` or the `SkillDirectory` of the
+  skill's own directory, also for a skill that `Skill.scan()` found.
+- `LoadedSkill.directory` is `None` for a skill inside a zip archive. Its `files`
+  and `read_skill_file` work as for a directory on the filesystem.
+
+### Upgrade from 0.36.0
+
+1. In `Plugin.skills()`, wrap a folder path in `Skill.scan(...)`. Replace
+   `Path(__file__).parent / "skills"` with
+   `files(__package__) / "skills"` from `importlib.resources`.
+2. Read `entry.source` instead of `entry.directory` and `entry.inline`. For a
+   directory skill, `entry.source.root` is the location `entry.directory` held.
+3. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
+   or use `Skill.from_dir(...)`.
+
 ## 0.36.0 (2026-12-11)
 
 ### Added
