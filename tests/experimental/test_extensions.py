@@ -42,7 +42,7 @@ def tool_results(request: ModelRequest) -> list[str]:
 
 
 def extension_modules() -> set[str]:
-    return {name for name in sys.modules if name.startswith("harnessed_extensions.")}
+    return {name for name in sys.modules if name.startswith("_harnessed_extension_")}
 
 
 def agent(model: ScriptedModel, root: Path, **options) -> Agent:
@@ -94,6 +94,86 @@ async def test_agent_writes_loads_uses_replaces_and_unloads_its_own_plugin(tmp_p
         assert requests[8].messages[0].text == base
         assert tool_results(requests[9])[-1] == "Unknown tool: word_count"
         assert session.state().plugin_values[MANIFEST] == ()
+    assert extension_modules() == before
+
+
+async def test_explicit_reload_activates_transitive_local_and_project_imports(tmp_path):
+    directory = tmp_path / "extensions"
+    directory.mkdir()
+    project = tmp_path / "src"
+    package = project / "counter_logic"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("from .values import COUNT\n", encoding="utf-8")
+    values = package / "values.py"
+    values.write_text("COUNT = 1\n", encoding="utf-8")
+    sibling = directory / "_counter.py"
+    sibling.write_text(
+        "import counter_logic.values\nCOUNT = counter_logic.COUNT\n", encoding="utf-8"
+    )
+    source = WORD_COUNT.replace(
+        "return len(text.split())", "from ._counter import COUNT\n        return COUNT"
+    )
+    (directory / "counting.py").write_text(source, encoding="utf-8")
+    load = call("load_extension", name="counting")
+    read = call("word_count", text="ignored")
+    model = ScriptedModel(
+        [load, "ready", read, load, read, "done", load, "done", load, read, "done"]
+    )
+    app = Agent(
+        model=model,
+        approvals=Approvals(default=Decision.ALLOW),
+        plugins=[Extensions(directory, source_roots=[project])],
+    )
+    before = extension_modules()
+    async with app.session() as session:
+        await session.run("Load it")
+        initial = session.state().plugin_values[MANIFEST]
+        # Same-size edits also precede the first lazy import in the running tool.
+        values.write_text("COUNT = 2\n", encoding="utf-8")
+        await session.run("Read, activate and read again")
+        assert tool_results(model.requests[3])[-1] == "1"
+        assert tool_results(model.requests[5])[-1] == "2"
+        assert session.state().plugin_values[MANIFEST] != initial
+
+        (directory / "unrelated.py").write_text("raise RuntimeError()\n", encoding="utf-8")
+        await session.run("Reload unchanged files")
+        assert "already loaded at version" in tool_results(model.requests[7])[-1]
+
+        sibling.write_text(
+            "from counter_logic import COUNT as N\nCOUNT = N + 1\n", encoding="utf-8"
+        )
+        await session.run("Activate the changed sibling")
+        assert tool_results(model.requests[-1])[-1] == "3"
+    assert extension_modules() == before
+
+
+async def test_failed_helper_reload_preserves_each_sessions_loaded_imports(tmp_path):
+    (tmp_path / "counting.py").write_text(
+        "from _counter import count\n" + WORD_COUNT.replace("len(text.split())", "count()"),
+        encoding="utf-8",
+    )
+    helper = tmp_path / "_counter.py"
+    helper.write_text("def count(): return 1\n", encoding="utf-8")
+    load = call("load_extension", name="counting")
+    read = call("word_count", text="ignored")
+    first = ScriptedModel([load, "ready", load, read, "done"])
+    second = ScriptedModel([load, "ready", read, "done"])
+    approvals = Approvals(default=Decision.ALLOW)
+    app = Agent(model=first, approvals=approvals, plugins=[Extensions(tmp_path)])
+    other = Agent(model=second, approvals=approvals, plugins=[Extensions(tmp_path)])
+    before = extension_modules()
+    async with app.session() as session, other.session() as concurrent:
+        await session.run("Load the first revision")
+        helper.write_text("def count(): return 2\n", encoding="utf-8")
+        await concurrent.run("Load the second revision")
+        initial = session.state().plugin_values[MANIFEST]
+        helper.write_text("def count(:\n", encoding="utf-8")
+        await session.run("Try the broken revision and read")
+        assert "SyntaxError" in tool_results(first.requests[3])[-1]
+        assert tool_results(first.requests[-1])[-1] == "1"
+        assert session.state().plugin_values[MANIFEST] == initial
+        await concurrent.run("Read")
+        assert tool_results(second.requests[-1])[-1] == "2"
     assert extension_modules() == before
 
 
