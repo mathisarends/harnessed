@@ -1,7 +1,11 @@
 import asyncio
 import json
+import sys
 from contextlib import nullcontext
+from importlib.resources import files
 from pathlib import Path
+from zipfile import Path as ZipPath
+from zipfile import ZipFile
 
 import pytest
 
@@ -58,6 +62,48 @@ class LightConfig(PluginConfig):
     guidance: str
 
 
+# A plugin package that ships one skill with a resource next to unrelated files.
+TICKETS_PACKAGE = {
+    "__init__.py": "",
+    "skills/triage/SKILL.md": (
+        "---\nname: triage\ndescription: Triage a ticket.\n---\r\n"
+        "Read references/severity.md first.\r\n"
+    ),
+    "skills/triage/references/severity.md": "P1 blocks a customer.\n",
+    "skills/README.md": "Not a skill.\n",
+    "skills/drafts/notes.md": "No SKILL.md here.\n",
+}
+
+
+class Tickets(Plugin):
+    def __init__(self, package: str) -> None:
+        super().__init__()
+        self.package = package
+
+    def skills(self) -> list[SkillSource]:
+        return [Skill.scan(files(self.package) / "skills")]
+
+
+@pytest.fixture(params=["folder", "archive"])
+def tickets_package(request, tmp_path, monkeypatch):
+    """Install the tickets package unpacked or as a zip archive and return its name."""
+    name = f"tickets_{request.param}"
+    if request.param == "folder":
+        for relative, text in TICKETS_PACKAGE.items():
+            path = tmp_path / name / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="")
+        monkeypatch.syspath_prepend(str(tmp_path))
+    else:
+        archive = tmp_path / "tickets.zip"
+        with ZipFile(archive, "w") as zipped:
+            for relative, text in TICKETS_PACKAGE.items():
+                zipped.writestr(f"{name}/{relative}", text)
+        monkeypatch.syspath_prepend(str(archive))
+    yield name
+    sys.modules.pop(name, None)
+
+
 def names(session):
     return [entry.info.name for entry in session.scope[SkillCatalog].entries]
 
@@ -68,6 +114,11 @@ def tool_names(session):
 
 async def load(session, name):
     return await session.scope[ToolRegistry].execute(ToolCall("load_skill", {"name": name}))
+
+
+async def read(session, name, path):
+    call = ToolCall("read_skill_file", {"name": name, "path": path})
+    return await session.scope[ToolRegistry].execute(call)
 
 
 async def test_a_listed_plugin_brings_its_skills_without_further_configuration():
@@ -202,7 +253,7 @@ async def test_several_skills_plugins_can_be_listed():
         assert names(session) == ["hue-scenes", "hue-pairing"]
 
 
-@pytest.mark.parametrize("source", [Path("skills"), Skill.from_dir("skills/hue-scenes")])
+@pytest.mark.parametrize("source", [Skill.scan("skills"), Skill.from_dir("skills/hue-scenes")])
 def test_plugin_folders_must_be_absolute(source):
     class Relative(Plugin):
         def skills(self):
@@ -212,12 +263,13 @@ def test_plugin_folders_must_be_absolute(source):
         Agent(model=ScriptedModel([]), plugins=[Relative()])
 
 
-def test_unsupported_skill_sources_name_the_plugin():
+@pytest.mark.parametrize("source", ["skills", Path("/skills")])
+def test_a_plugin_names_its_folders_with_a_skill_constructor(source):
     class Invalid(Plugin):
         def skills(self):
-            return ["skills"]
+            return [source]
 
-    with pytest.raises(ConfigError, match=r"Invalid\.skills\(\) must contain"):
+    with pytest.raises(ConfigError, match=r"Invalid\.skills\(\) must contain .*Skill\.scan"):
         Agent(model=ScriptedModel([]), plugins=[Invalid()])
 
 
@@ -232,7 +284,7 @@ async def test_relative_application_folders_resolve_from_the_working_directory(
     monkeypatch.chdir(tmp_path)
     async with Agent(model=ScriptedModel([]), plugins=[Skills("./skills")]).session() as session:
         (entry,) = session.scope[SkillCatalog].entries
-        assert entry.directory == root.resolve()
+        assert entry.source == SkillDirectory(root.resolve())
 
 
 async def test_plugin_folders_are_read_at_session_open_with_their_resources(tmp_path):
@@ -254,6 +306,46 @@ async def test_plugin_folders_are_read_at_session_open_with_their_resources(tmp_
             ToolCall("read_skill_file", {"name": "hue-scenes", "path": "colors.md"})
         )
         assert resource.text == "Warm white."
+
+
+async def test_a_plugin_reads_its_packaged_skills_the_same_unpacked_and_zipped(tickets_package):
+    async with Agent(
+        model=ScriptedModel([]), plugins=[Tickets(tickets_package)]
+    ).session() as session:
+        assert names(session) == ["triage"]
+        loaded = json.loads((await load(session, "triage")).text)
+        assert loaded["instructions"] == "Read references/severity.md first.\r\n"
+        assert loaded["files"] == ["SKILL.md", "references/severity.md"]
+        # Only an unpacked package has a directory that file and shell tools can use.
+        assert (loaded["directory"] is None) is (tickets_package == "tickets_archive")
+        severity = await read(session, "triage", "references/severity.md")
+        assert severity.text == "P1 blocks a customer.\n"
+        for outside in ("../README.md", "/skills/README.md", "references", "missing.md"):
+            assert (await read(session, "triage", outside)).status is ToolStatus.ERROR
+
+
+async def test_one_skill_directory_inside_an_archive_can_be_selected(tmp_path):
+    archive = tmp_path / "skills.zip"
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr("triage/SKILL.md", "---\nname: triage\ndescription: Triage.\n---\nAsk.")
+        zipped.writestr("other/SKILL.md", "---\nname: other\ndescription: Other.\n---\n")
+
+    class Archived(Plugin):
+        def __init__(self, directory: str) -> None:
+            super().__init__()
+            self.directory = directory
+
+        def skills(self) -> list[SkillSource]:
+            return [Skill.from_dir(ZipPath(archive, self.directory))]
+
+    async with Agent(model=ScriptedModel([]), plugins=[Archived("triage/")]).session() as session:
+        (entry,) = session.scope[SkillCatalog].entries
+        assert isinstance(entry.source, SkillDirectory) and entry.source.root.name == "triage"
+        assert json.loads((await load(session, "triage")).text)["instructions"] == "Ask."
+    # A zip archive has no directory entries to check, so the missing SKILL.md is reported.
+    with pytest.raises(ConfigError, match=r"missing/SKILL\.md"):
+        async with Agent(model=ScriptedModel([]), plugins=[Archived("missing/")]).session():
+            pass
 
 
 @pytest.mark.parametrize("format", list(PromptFormat))

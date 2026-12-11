@@ -25,11 +25,13 @@ agent = Agent(
 )
 ```
 
-Directory sources require `uv add 'harnessed[skills]'` for the optional YAML parser.
-Inline skills work without that extra. Constructing the configuration does not
-read files; missing folders and invalid declarations fail with `ConfigError` and
-their path when the session opens. Relative folders resolve from the working
-directory in which the agent is built.
+A string or path names a folder of skills, like `Skill.scan(...)`;
+`Skill.from_dir(...)` selects one skill. Directory sources require
+`uv add 'harnessed[skills]'` for the optional YAML parser. Inline skills work
+without that extra. Constructing the configuration does not read files; missing
+folders and invalid declarations fail with `ConfigError` and their path when the
+session opens. Relative folders resolve from the working directory in which the
+agent is built.
 
 ## Skills a plugin brings
 
@@ -38,7 +40,7 @@ the model must always know into `instructions()` and what it needs for some task
 into `skills()`:
 
 ```python
-from pathlib import Path
+from importlib.resources import files
 
 from harnessed import Plugin, Skill, SkillSource, tool
 
@@ -48,7 +50,7 @@ class Hue(Plugin):
         return "Use light names exactly as list_lights returns them."
 
     def skills(self) -> list[SkillSource]:
-        return [Skill.from_dir(Path(__file__).parent / "skills" / "hue-scenes")]
+        return [Skill.scan(files(__package__) / "skills")]
 
     @tool
     async def set_light(self, name: str, brightness: int) -> str:
@@ -69,11 +71,30 @@ class HuePairing(Plugin):
 
 `Agent(model=model, plugins=[Hue()])` is all an application writes. Like
 `instructions()`, `skills()` is synchronous and derives its content from the
-plugin's configuration; folders are read when a session opens. Their paths must be
+plugin's configuration; folders are read when a session opens.
+
+A plugin package ships each skill as a directory of package data. `SKILL.md`
+names its other files by their path relative to that directory, and the model
+reads them with `read_skill_file`:
+
+```text
+hue/
+  __init__.py
+  plugin.py
+  skills/
+    hue-scenes/
+      SKILL.md              # "Read references/colors.md before changing a scene."
+      references/colors.md
+    hue-schedules/
+      SKILL.md
+```
+
+`files(__package__)` from `importlib.resources` locates the package wherever it
+is installed, also inside a zip archive. `Skill.scan(...)` selects every skill
+directory in a folder and `Skill.from_dir(...)` selects one. Both accept a
+package resource or a filesystem path; a filesystem path in `skills()` must be
 absolute, because a relative path would depend on the application's working
-directory. A `Path` in the list selects every skill in that folder. A plugin
-package with skill folders depends on `harnessed[skills]` and includes the
-`SKILL.md` files as package data.
+directory. A plugin package with skill folders depends on `harnessed[skills]`.
 
 List `HuePairing()` alongside `Hue()` when the application needs pairing
 guidance. Authors can also let `skills()` select sources from a configuration
@@ -92,10 +113,11 @@ the fixed system prompt, like its instructions.
 
 ## Discovery and loading
 
-A folder source examines its direct child directories containing `SKILL.md`.
-`Skill.from_dir(...)` selects one skill directory. Within one plugin, earlier
-sources win on duplicate names, and shadowed entries are still validated. New sessions discover current
-sources; an existing session keeps its catalog and fixed system text.
+`Skill.scan(...)` examines the direct child directories of a folder that contain
+`SKILL.md`. `Skill.from_dir(...)` selects one skill directory. Within one plugin,
+earlier sources win on duplicate names, and shadowed entries are still validated.
+New sessions discover current sources; an existing session keeps its catalog and
+fixed system text.
 
 ```markdown
 ---
@@ -119,11 +141,13 @@ than becoming numbers or booleans. `allowed-tools` is retained as metadata and
 grants no execution permission.
 
 `load_skill(name)` reads the body fresh and returns a serialized `LoadedSkill`
-with `name`, `instructions`, absolute `directory` and resource `files`. An inline
-skill has no directory. `read_skill_file(name, path)` reads a relative UTF-8 file
-within the selected directory; absolute paths, traversal and escaping symlinks
-are rejected. Scripts remain resource files; executing them requires a separately
-configured tool such as Shell and its approval policy.
+with `name`, `instructions` and the resource `files`, as paths relative to the
+skill's directory. `read_skill_file(name, path)` reads one of them as UTF-8 text;
+absolute paths, traversal and escaping symlinks are rejected. `directory` is the
+absolute path of a skill directory on the filesystem. It is `None` for an inline
+skill, which has no resource files, and for a skill inside a zip archive. Scripts
+remain resource files; executing them requires a separately configured tool such
+as Shell and its approval policy, and a skill directory on the filesystem.
 
 Both tools belong to the `SkillTools` plugin in the `skill_tools` slot, which
 `Agent` lists for you. They are registered at session startup and appear in
@@ -152,8 +176,9 @@ skills can be used without `SkillTools`. For runtime-only skills, mount
 
 `agent.prompt` describes the sources of every listed plugin. Inside an open
 session, the `SkillCatalog` protocol exposes the skills of all active plugins as
-frozen entries including metadata, the contributing plugin, selected directories
-and `shadows`:
+frozen entries including metadata, the contributing plugin, the `source` of each
+skill and `shadows`. The source is the inline `Skill` or a `SkillDirectory` for
+the skill's own directory, also when `Skill.scan(...)` found it:
 
 ```python
 from harnessed.skills import SkillCatalog
@@ -162,7 +187,7 @@ from harnessed.skills import SkillCatalog
 async def inspect(agent: Agent):
     async with agent.session() as session:
         for entry in session.scope[SkillCatalog].entries:
-            print(entry.plugin, entry.info.name, entry.directory, entry.shadows)
+            print(entry.plugin, entry.info.name, entry.source, entry.shadows)
 ```
 
 Loaded instructions are ordinary durable tool results. After compaction, the
