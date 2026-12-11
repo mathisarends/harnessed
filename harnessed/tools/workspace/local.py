@@ -10,6 +10,7 @@ from typing import Annotated, override
 
 from pydantic import Field
 
+from harnessed.models import ShellExecution
 from harnessed.runtime.plugin import PluginConfig
 
 from .process import ProcessSnapshot, ProcessState, ProcResult, ShellProcess
@@ -50,6 +51,11 @@ class LocalShell:
             max_timeout_seconds=max_timeout_seconds,
             max_output_bytes=max_output_bytes,
             env=dict(env) if env is not None else None,
+        )
+
+    def shell_execution(self, cwd: Path) -> ShellExecution:
+        return ShellExecution(
+            environment="local", working_directory=str((self.root / cwd).resolve())
         )
 
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:

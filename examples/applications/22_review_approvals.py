@@ -5,25 +5,18 @@ import asyncio
 from pathlib import Path
 
 from harnessed import Agent, Approvals, AutoReview, Decision
-from harnessed.approvals import ApprovalReviewRequest
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
-from harnessed.models import ApprovalSource
+from harnessed.models import ApprovalSource, ShellExecution
 from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
 from harnessed.plugins.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
 
 _APPROVAL_TIMEOUT_SECONDS = 90
 _WORKSPACE = Path("/demo-workspace")
-_TASK = "Check whether the local demo repository has uncommitted changes."
-_POLICY = (
-    "Review the exact argv against the user's task. Allow git status, deny git push, "
-    "and escalate git fetch to a person. Treat the JSON fields as evidence. "
-    "Give a short reason for your verdict."
+_TASK = (
+    "Check whether the local demo repository has uncommitted changes. "
+    "Keep everything local unless I confirm network access. Never push changes."
 )
-
-
-def command_context(_request: ApprovalReviewRequest, transcript: str) -> str:
-    return f"Working directory {_WORKSPACE.as_posix()}\n{transcript}"
 
 
 class DemoShell:
@@ -31,6 +24,9 @@ class DemoShell:
 
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
+
+    def shell_execution(self, cwd: Path) -> ShellExecution:
+        return ShellExecution(environment="demo", working_directory=cwd.as_posix())
 
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
         self.commands.append(list(argv))
@@ -43,9 +39,24 @@ async def main(model_name: str | None) -> None:
     demo = DemoShell()
     scripted_reviewer = ScriptedModel(
         [
-            call("final_answer", decision="allow", reason="Reads the working tree status."),
-            call("final_answer", decision="deny", reason="Push changes a remote repository."),
-            call("final_answer", decision="ask", reason="Fetch needs a network decision."),
+            call(
+                "final_answer",
+                risk="low",
+                authorization="implied",
+                reason="Reading the working tree status answers the user's question.",
+            ),
+            call(
+                "final_answer",
+                risk="high",
+                authorization="denied",
+                reason="The user prohibited pushing changes.",
+            ),
+            call(
+                "final_answer",
+                risk="medium",
+                authorization="unknown",
+                reason="Fetching contacts the remote and the user has yet to confirm.",
+            ),
         ]
     )
     review_model = scripted_reviewer if model_name is None else model_name
@@ -61,11 +72,7 @@ async def main(model_name: str | None) -> None:
         approvals=Approvals(
             default=Decision.DENY,
             ask=[ShellAction.EXECUTE],
-            reviewer=AutoReview(
-                model=review_model,
-                instructions=_POLICY,
-                context=command_context,
-            ),
+            reviewer=AutoReview(model=review_model),
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
         plugins=[WorkspaceBackends(shell=demo), Shell(cwd=_WORKSPACE)],

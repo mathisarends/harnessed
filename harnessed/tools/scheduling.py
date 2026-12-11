@@ -6,7 +6,7 @@ from typing import Annotated
 from pydantic import AfterValidator
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import ToolCall, ToolResult
+from harnessed.models import ExecutionContext, ToolCall, ToolResult
 from harnessed.models.values import VALUE_CONFIG, NonEmptyText
 
 from .info import ToolEnvelope, ToolInfo
@@ -45,6 +45,7 @@ class PreparedToolCall:
     output_limit: OutputLimitSetting = OutputLimit.INHERIT
     tool: ToolInfo | None = None
     envelope: ToolEnvelope = ToolEnvelope()
+    execution: ExecutionContext | None = None
 
 
 class ToolScheduler:

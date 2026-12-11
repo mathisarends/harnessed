@@ -183,9 +183,14 @@ sets an explicit fallback. Rules take `StrEnum` action keys and decorated method
 MCP clients bind remote names to the same action keys using `actions=`.
 Callbacks answer with `request.allow(remember=True)`, `request.allow()` or
 `request.deny()`. The corresponding session operations accept a request ID.
-Supply `reviewer=AutoReview(model=..., instructions=...)` for model review of
-pending approvals. Custom reviewers implement `ApprovalReviewer` from
-`harnessed.approvals`. A deferred review uses the existing approval responders.
+Use `reviewer=AutoReview(model=...)` to assess the risk and user authorization
+of each pending call. Pass a sync or async `policy(request, assessment) -> Decision` for a Python
+decision rule. Import `ApprovalReviewRequest`, `ReviewAssessment`, `RiskLevel`
+and `UserAuthorization` from `harnessed.approvals`. Alternatively, pass
+`instructions=` to have the model apply a written policy. Custom reviewers
+implement `ApprovalReviewer` from `harnessed.approvals`. A deferred review
+uses the existing approval responders. Policies can inspect original admitted text in
+`request.user_instructions` and backend-supplied target metadata in `request.execution`.
 See [approval configuration and response timeouts](../guides/approvals.md).
 
 ## Tool presentation

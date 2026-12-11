@@ -15,7 +15,7 @@ from harnessed.events import (
     SubagentUpdatedEvent,
     ToolCallFinishedEvent,
 )
-from harnessed.models import ModelChunk, ToolCall, ToolMessage, ToolStatus
+from harnessed.models import InputOrigin, ModelChunk, ToolCall, ToolMessage, ToolStatus
 from harnessed.plugins import Subagents
 from harnessed.runtime.hooks import SessionAppended
 from harnessed.sessions import SessionCommit, SessionState
@@ -61,6 +61,7 @@ async def test_spawn_returns_before_child_and_completion_wakes_idle_coordinator(
         elif calls == 2:
             yield ModelChunk(text="Coordinator worked independently")
         else:
+            assert request.messages[-1].origin is InputOrigin.SUBAGENT
             notification = json.loads(request.messages[-1].text)
             assert notification["type"] == "subagent.finished"
             assert notification["data"]["text"] == "Child result"

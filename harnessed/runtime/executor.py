@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from harnessed.approvals import Approvals
+from harnessed.approvals.freshness import review_scope, validate_reviews
 from harnessed.approvals.session import SessionApprovals
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.errors import ApprovalUnavailable
@@ -121,10 +122,12 @@ class ToolExecutor:
         call = plan.call
         execution = self.scope[ToolContexts].create(call)
         execution.approval_identity = plan.grant_key
+        execution.execution = plan.execution
         result: ToolResult | None = None
         reviewable = False
         try:
             await self.log.append(ToolExecutionStartedEvent(call.id))
+            validate_reviews()
             returned = await self.scope.dispatch(
                 ExecuteTool(call, self.context, tool=plan.tool, envelope=plan.envelope),
                 default=lambda: self.scope[ToolRegistry].execute(
@@ -140,6 +143,8 @@ class ToolExecutor:
                 raise TypeError("Tool hooks must return a ToolResult")
             result = returned
             reviewable = True
+        except ApprovalUnavailable as exc:
+            result = ToolResult.unavailable(str(exc))
         except asyncio.CancelledError:
             execution.signal.set()
             result = ToolResult("Tool execution cancelled", ToolStatus.CANCELLED)
@@ -168,7 +173,8 @@ class ToolExecutor:
         async def worker(index: int, plan: PreparedToolCall) -> None:
             try:
                 limit = self._output_limit(plan)
-                result, reviewable = await self._attempt(plan, batch, scheduler.slots)
+                with review_scope():
+                    result, reviewable = await self._attempt(plan, batch, scheduler.slots)
                 if index:
                     await reviewed[index - 1].wait()
                 if reviewable:
@@ -249,7 +255,10 @@ class ToolExecutor:
                 decision = restriction
         if decision is Decision.ASK:
             answer = await self.approvals.request(
-                call, "Tool policy requested approval", identity=plan.grant_key
+                call,
+                "Tool policy requested approval",
+                identity=plan.grant_key,
+                execution=plan.execution,
             )
             decision = Decision.DENY if answer is Decision.DENY else Decision.ALLOW
         record = self.log.latest_approval(call.id)

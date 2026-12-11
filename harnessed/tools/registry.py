@@ -12,6 +12,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
+from harnessed.approvals.freshness import validate_reviews
 from harnessed.errors import ApprovalUnavailable, ToolNameConflict
 from harnessed.kernel import (
     BindingPlan,
@@ -24,7 +25,15 @@ from harnessed.kernel import (
     binding_plan,
     run_sync,
 )
-from harnessed.models import ToolCall, ToolDefinition, ToolKind, ToolResult, ToolStatus
+from harnessed.models import (
+    ExecutionContext,
+    ToolCall,
+    ToolDefinition,
+    ToolKind,
+    ToolResult,
+    ToolStatus,
+)
+from harnessed.models.execution import ToolExecutionProvider
 
 from .arguments import ToolArguments, tool_result_content
 from .availability import ToolAvailability, ToolExplanation
@@ -214,6 +223,14 @@ class _PythonTool(_RegisteredTool):
     plan: BindingPlan
     arguments: ToolArguments
 
+    def execution_context(self) -> ExecutionContext | None:
+        callback = self.callback
+        if isinstance(callback, MethodType) and isinstance(
+            callback.__self__, ToolExecutionProvider
+        ):
+            return callback.__self__.review_execution(self.spec.action)
+        return None
+
 
 type ExternalToolHandler = Callable[[Mapping[str, object], ToolContext], Awaitable[ToolResult]]
 
@@ -221,6 +238,10 @@ type ExternalToolHandler = Callable[[Mapping[str, object], ToolContext], Awaitab
 @dataclass(eq=False)
 class _ExternalTool(_RegisteredTool):
     handler: ExternalToolHandler
+    execution: ExecutionContext | None = field(default=None, kw_only=True)
+
+    def execution_context(self) -> ExecutionContext | None:
+        return self.execution
 
 
 type _Tool = _PythonTool | _ExternalTool
@@ -232,6 +253,7 @@ class _Binding:
 
     tool: _Tool
     layout: EnvelopeLayout
+    execution: ExecutionContext | None
 
 
 @dataclass(eq=False)
@@ -556,6 +578,7 @@ class ToolRegistry:
         definition: ToolDefinition,
         handler: ExternalToolHandler,
         *,
+        execution: ExecutionContext | None = None,
         owner: Scope | PluginScope,
         spec: ToolSpec | None = None,
         reachable: Callable[[], bool] | None = None,
@@ -597,6 +620,7 @@ class ToolRegistry:
                 handler,
                 declared=declared,
                 reachable=reachable,
+                execution=execution,
             )
             entries = self._tools.setdefault(definition.name, [])
             entries.append(entry)
@@ -757,10 +781,12 @@ class ToolRegistry:
             raise ValueError("Resource resolvers must return non-empty resource names") from error
         layout = self._layout(tool)
         envelope, _ = layout.split(call.arguments)
+        execution = tool.execution_context()
         return PreparedToolCall(
             call,
             scheduling,
-            binding=_Binding(tool, layout),
+            binding=_Binding(tool, layout, execution),
+            execution=execution,
             output_limit=tool.spec.output_limit,
             tool=_tool_info(tool.spec, layout, callback=tool.callback),
             grant_key=tool.approval_identity,
@@ -789,6 +815,8 @@ class ToolRegistry:
             return tool
         scope = scope or self._ctx
         try:
+            if isinstance(_expected, _Binding) and tool.execution_context() != _expected.execution:
+                raise ApprovalUnavailable("Tool execution target changed; request a fresh call")
             unavailable = self._unavailable(tool, call, scope)
             if unavailable is not None:
                 return unavailable
@@ -854,6 +882,7 @@ class ToolRegistry:
                 if tool.timeout_seconds is not None
                 else default_timeout_seconds
             ):
+                validate_reviews()
                 if layout is None:
                     layout = self._layout(tool)
                 _, own_arguments = layout.split(call.arguments)

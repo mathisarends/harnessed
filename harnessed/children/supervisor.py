@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 
 from harnessed.events import SubagentLinkedEvent, SubagentStartedEvent, SubagentStatus
-from harnessed.models import ToolResult, ToolStatus, UserMessage
+from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage
 from harnessed.models.values import to_dict
 from harnessed.runtime.hooks import SessionAborting, SessionClosing
 from harnessed.sessions import ChildRun, ChildSession, SessionState
@@ -78,7 +78,7 @@ class ChildSessionSupervisor:
         execution = self._executions.get(child_id)
         if child.status is not SubagentStatus.RUNNING or execution is None:
             raise ToolError("Child task has finished; use followup to start another run")
-        await execution.send(UserMessage(message))
+        await execution.send(UserMessage(message, origin=InputOrigin.SUBAGENT))
         return ToolResult(json.dumps({"child_id": child_id, "accepted": True}))
 
     async def wait(

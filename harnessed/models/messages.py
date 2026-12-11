@@ -13,6 +13,12 @@ from .assets import AssetRef
 from .values import VALUE_CONFIG, JSONMapping, NonEmptyText, freeze, to_dict
 
 
+class InputOrigin(StrEnum):
+    USER = "user"
+    APPLICATION = "application"
+    SUBAGENT = "subagent"
+
+
 class Role(StrEnum):
     SYSTEM = "system"
     USER = "user"
@@ -302,6 +308,7 @@ class UserMessage(_PlainMessage, _NoCallID):
     __hash__ = None
     content: Content = ""
     id: str = field(default_factory=lambda: uuid4().hex, kw_only=True)
+    origin: InputOrigin = field(default=InputOrigin.APPLICATION, kw_only=True)
     role: Literal[Role.USER] = field(default=Role.USER, kw_only=True)
 
 
@@ -349,8 +356,8 @@ type Message = Annotated[
 ]
 
 
-def user(text: str) -> UserMessage:
-    return UserMessage(text)
+def user(text: str, *, origin: InputOrigin = InputOrigin.USER) -> UserMessage:
+    return UserMessage(text, origin=origin)
 
 
 def system(text: str) -> SystemMessage:

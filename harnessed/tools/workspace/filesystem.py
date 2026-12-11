@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 from typing import Protocol
 
 from harnessed.kernel import run_sync
+from harnessed.models import FilesystemExecution
 from harnessed.tools import ToolError
 
 
@@ -122,6 +123,9 @@ class LocalFileSystem:
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
+
+    def filesystem_execution(self) -> FilesystemExecution:
+        return FilesystemExecution(environment="local", workspace_root=str(self.root))
 
     async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         if offset < 0 or (limit is not None and limit < 0):

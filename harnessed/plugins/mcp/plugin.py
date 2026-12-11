@@ -27,6 +27,7 @@ from referencing.exceptions import NoSuchResource
 from harnessed.kernel import PluginScope, needs
 from harnessed.models import (
     ContentPart,
+    ExternalExecution,
     ImagePart,
     TextPart,
     ToolDefinition,
@@ -252,6 +253,7 @@ class MCP(Plugin[MCPConfig]):
                     tool.input_schema,
                 ),
                 remote.invoke,
+                execution=ExternalExecution(server=self.config.server_name, tool=name),
                 owner=scope,
                 reachable=lambda: connection.active,
                 spec=ToolSpec(

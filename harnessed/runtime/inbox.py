@@ -6,7 +6,7 @@ from enum import StrEnum
 
 from harnessed.events import InboxAddedEvent, InboxMode, InboxRemovalReason, InboxRemovedEvent
 from harnessed.events.turn import TurnLimits
-from harnessed.models import GenerationSettings, OutputSchema, UserMessage
+from harnessed.models import GenerationSettings, InputOrigin, OutputSchema, UserMessage, user
 from harnessed.sessions.log import SessionLog
 
 from .attachments import Attachment, prepare_input
@@ -72,7 +72,8 @@ class InboxWriter:
     ) -> InboxItem:
         async with self._sending():
             self.control.check_open()
-            message = await prepare_input(content, attachments=attachments, assets=self.log.assets)
+            original = user(content) if isinstance(content, str) else content
+            message = await prepare_input(original, attachments=attachments, assets=self.log.assets)
             self.control.check_open()
             message = await self.log.retain_message(message)
             self.control.check_open()
@@ -82,6 +83,7 @@ class InboxWriter:
                 settings=settings,
                 output_schema=output_schema,
                 limits=limits,
+                user_instruction=original.text if original.origin is InputOrigin.USER else None,
             )
 
             def committed() -> None:
@@ -126,7 +128,7 @@ class SessionInbox:
     ) -> InboxItem:
         """Steer input; during_run atomically rejects delivery after that run ends."""
         return await self._writer.send(
-            content,
+            UserMessage(content) if isinstance(content, str) else content,
             InboxMode.STEER,
             attachments=attachments,
             during_run=during_run,
