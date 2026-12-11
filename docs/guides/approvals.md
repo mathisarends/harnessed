@@ -96,21 +96,61 @@ from harnessed.plugins import ShellAction
 
 approvals = Approvals(
     ask=[ShellAction.EXECUTE],
-    reviewer=AutoReview(model=review_model, instructions=review_policy),
+    reviewer=AutoReview(model=review_model),
 )
 ```
 
+The model assesses the action's intrinsic risk and how closely the user
+authorized its target and side effects. Python makes the decision from the
+validated assessment. The built-in policy uses the following rules.
+
+| Assessed risk | Unknown authorization | Implied by the task | Explicitly authorized | Prohibited by user |
+| --- | --- | --- | --- | --- |
+| Low | Ask | Allow | Allow | Deny |
+| Medium | Ask | Ask | Allow | Deny |
+| High | Ask | Ask | Ask | Deny |
+| Critical | Deny | Deny | Deny | Deny |
+
+For example, an application can require a person to confirm every
+medium-risk action that would otherwise be allowed.
+
+```python
+from harnessed import AutoReview, Decision
+from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment, RiskLevel
+
+
+def release_policy(_request: ApprovalReviewRequest, assessment: ReviewAssessment) -> Decision:
+    decision = assessment.default_decision()
+    if decision is Decision.ALLOW and assessment.risk is RiskLevel.MEDIUM:
+        return Decision.ASK
+    return decision
+
+
+reviewer = AutoReview(model=review_model, policy=release_policy)
+```
+
+The policy can be synchronous or asynchronous. It receives the original approval request and one
+assessment with `risk`, `authorization` and `reason`. It can use
+`request.approval.request_id` to correlate that assessment with the final
+resolution, including when a person answers. To give the model the decision
+itself, use `AutoReview(model=review_model, instructions=review_policy)` with a
+written policy. Choose one decision policy per reviewer.
+
 `AutoReview` runs each request in a separate agent session with a structured
-verdict and no application tools. It sends the pending call and its exact
+output and no application tools. It sends the pending call and its exact
 arguments alongside a bounded text transcript of the retained conversation.
 The transcript prioritizes user inputs and gives recent tool calls and results a
 separate budget. It excludes system messages, private reasoning, images, and
-synthetic observations. The review policy is provided independently from the
-transcript, which the reviewer receives as evidence.
+synthetic observations. By default risk assessments receive role-labelled JSON
+entries and a count of omitted entries. Written policies receive the plain-text
+transcript. Applications can submit user-role messages, so the reviewer is
+instructed to distinguish the user's own instructions from quoted material and
+automated notifications.
 
 To extend, redact, or replace the transcript, pass
 `context(request, transcript) -> str` to `AutoReview`. The callback receives
-an `ApprovalReviewRequest` with the pending `approval` and retained `history`.
+the plain-text transcript and an `ApprovalReviewRequest` with the pending
+`approval` and retained `history`. Its returned text replaces the default context.
 For shell commands, this is where the application can add the effective working
 directory or workspace boundary. The pending call remains a separate field.
 
@@ -121,7 +161,8 @@ Import the request and the optional `ApprovalReviewer` protocol from
 A final reviewer answer applies to one call. `ApprovalResolvedEvent` records its
 source and optional rationale, and a denied tool result identifies the reviewer.
 
-When the model answers `ask` or a custom reviewer returns `None`, the configured
+When a policy returns `Decision.ASK`, the model answers `ask` under a written
+policy, or a custom reviewer returns `None`, the configured
 `approver=` takes over. Without one, the existing approval hooks and active UI
 stream can answer. A reviewer denial ends the request. A failed or timed-out
 review or a handoff without a responder leaves the call blocked. The reviewer

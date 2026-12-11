@@ -7,6 +7,9 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ## Unreleased
 
+- `AutoReview(model=...)` assesses risk and user authorization for pending
+  approvals. Applications can use the built-in decision rules or supply a
+  typed Python policy. See [model review](docs/guides/approvals.md#review-an-approval-with-a-model).
 - **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
   `Spill`. Update tool calls, policies and prompts from `read_spill` to
   `read_tool_output`. Existing sessions can read retained output using the
