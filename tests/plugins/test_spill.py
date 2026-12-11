@@ -98,7 +98,7 @@ async def test_spill_budget_falls_back_to_the_final_output_limit_without_losing_
     async with app.session() as session:
         result = (await session.run("read")).tool_calls[0][1]
         assert result.spill is None and result.truncation
-        assert len(result.text) <= 256 and "Tool output storage budget" in result.text
+        assert len(result.text) <= 256 and "Storage budget exceeded." in result.text
         assert result.exit_code == 3 and sum(isinstance(p, ImagePart) for p in result.content) == 1
         assert (
             session.last(SpillCreatedEvent) is None

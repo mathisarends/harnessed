@@ -194,7 +194,7 @@ class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
         try:
             ref = await self.store.put(result.text)
         except SpillCapacityExceeded:
-            return result.with_note("Tool output storage budget exceeded.")
+            return result.with_note("Storage budget exceeded.")
         except OSError:
             logger.exception("Session spill write failed")
             return result.with_note("Tool output storage unavailable.")
