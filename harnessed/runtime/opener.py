@@ -34,8 +34,13 @@ async def open_session(
 ) -> Session:
     """Open fresh runtime resources around an application-owned conversation value."""
     _check_options(state, id, store=store, commit_timeout_seconds=commit_timeout_seconds)
-    if store is not None and id is not None and ChildSessionRequest not in scope:
+    child = scope.get(ChildSessionRequest)
+    if store is not None and id is not None and (child is None or child.resume):
         state = await _read_stored(store, id, state)
+    if child is not None and child.resume:
+        previous = state.state if isinstance(state, SessionRecovery) else state
+        if previous is None or previous.parent != child.link:
+            raise ConfigError("The original child conversation is unavailable for this parent")
     if isinstance(state, SessionRecovery):
         if id is not None and id != state.session_id:
             raise ConfigError("id must match the recovery value's session_id")
@@ -65,8 +70,8 @@ async def open_session(
     scope.provide(SessionFiles, log.files)
     scope.effect(log.close_resources)
     scope.effect(log.finish_subscriptions)
-    if ChildSessionRequest in scope:
-        await log.append(scope[ChildSessionRequest].link)
+    if child is not None and not child.resume:
+        await log.append(child.link)
         await log.flush()
     if recovery is not None:
         await log.restore(recovery)

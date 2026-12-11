@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import TypedDict, Unpack
 
+from harnessed.errors import SessionStateError
 from harnessed.events import (
     AssistantMessageEvent,
     CompactionAppliedEvent,
@@ -25,7 +26,7 @@ from harnessed.events import (
     TurnStartedEvent,
     UserMessageEvent,
 )
-from harnessed.models import Message, ModelRequest, SystemMessage, ToolMessage
+from harnessed.models import AssistantMessage, Message, ModelRequest, SystemMessage, ToolMessage
 from harnessed.models.messages import SpillRef
 from harnessed.models.values import JSONValue
 
@@ -67,6 +68,37 @@ class WorkingHistory:
 
         return tuple(sorted(self._items.values(), key=position))
 
+    def fork_entries(self, call_id: str) -> tuple[HistoryEntry, ...]:
+        """Import only complete conversation batches into the child's fresh history."""
+        items = self.items()
+        batch = next(
+            (
+                entry.position
+                for entry in reversed(items)
+                if isinstance(entry.message, AssistantMessage)
+                and any(call.id == call_id for call in entry.message.tool_calls)
+            ),
+            None,
+        )
+        if batch is None:
+            raise SessionStateError("A conversation fork requires a recorded tool batch")
+        retained: list[HistoryEntry] = []
+        for entry in items:
+            message = entry.message
+            if (
+                entry.position >= batch
+                or (isinstance(message, SystemMessage) and not message.id.startswith("compaction:"))
+                or message.id.startswith("mount-context:")
+            ):
+                continue
+            if isinstance(message, AssistantMessage):
+                # Signed replay data and reasoning belong to the originating model.
+                message = replace(message, provider_state=None, reasoning="")
+            elif isinstance(message, ToolMessage):
+                message = replace(message, revealed_tools=())
+            retained.append(HistoryEntry(len(retained), message, resources=entry.resources))
+        return tuple(retained)
+
     def snapshot(self) -> tuple[Message, ...]:
         if self._snapshot is None:
             self._snapshot = tuple(item.message for item in self.items())
@@ -87,7 +119,10 @@ class WorkingHistory:
                 or entry.turn_id is not None
                 or entry.is_input
                 or entry.observation is not None
-                or isinstance(entry.message, SystemMessage)
+                or (
+                    isinstance(entry.message, SystemMessage)
+                    and not entry.message.id.startswith("compaction:")
+                )
             ):
                 return position
         return len(self._items)

@@ -102,7 +102,7 @@ class SessionState:
 
     __hash__ = None
 
-    version: Annotated[Literal[5], integer_version] = 5
+    version: Annotated[Literal[6], integer_version] = 6
     history: tuple[HistoryEntry, ...] = ()
     plugin_values: JSONMapping = field(default_factory=dict)
     turns: tuple[HistoryTurn, ...] = ()
@@ -186,9 +186,10 @@ class SessionState:
         return STATE.decode(cls, payload)
 
     def _check_links(self) -> None:
+        runs = [run for child in self.children for run in child.runs]
         if len({child.id for child in self.children}) != len(self.children) or len(
-            {child.call_id for child in self.children}
-        ) != len(self.children):
+            {run.call_id for run in runs}
+        ) != len(runs):
             raise ValueError("Child and delegation call identities must be unique")
         if self.parent is not None and not 1 <= self.parent.depth <= self.parent.depth_limit:
             raise ValueError("A child requires one valid parent link")

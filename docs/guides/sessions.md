@@ -330,11 +330,11 @@ the current version of each document.
 
 | Document | Readable versions | Written version |
 | --- | --- | --- |
-| Complete recovery (formerly a full checkpoint) | 5, 6, 7, 8 | 8 |
-| Session snapshot | 1, 2 | 2 |
-| Journal entry | 1, 2, 3 | 3 |
-| Conversation state | 4, 5 | 5 |
-| Standalone audit-event envelope | 9, 10, 11 | 11 |
+| Complete recovery (formerly a full checkpoint) | 5, 6, 7, 8, 9 | 9 |
+| Session snapshot | 1, 2, 3 | 3 |
+| Journal entry | 1, 2, 3, 4 | 4 |
+| Conversation state | 4, 5, 6 | 6 |
+| Standalone audit-event envelope | 9, 10, 11, 12 | 12 |
 
 For session documents, use `from_json()` or `from_dict()`. These readers
 apply consecutive upcasters in memory and validate the current result, including
@@ -512,7 +512,7 @@ provided for each new turn. Python validators and pending output contracts are
 not imported. Approval grants and plugin counters belong to the live session;
 new sessions evaluate their current approval policy again.
 
-`SessionState.to_json()` and `SessionState.from_json()` use state format **5**.
+`SessionState.to_json()` and `SessionState.from_json()` use state format **6**.
 Unknown versions, unknown fields, incomplete tool pairs and corrupt stored
 resources fail explicitly. Old JSONL event logs are not conversation snapshots
 and are not automatically migrated. The standalone audit-event codec has its own

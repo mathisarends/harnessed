@@ -23,8 +23,8 @@ from harnessed.models.values import VALUE_CONFIG, to_dict
 
 from .unions import SESSION_EVENT_TYPES
 
-CURRENT_VERSION: Literal[11] = 11
-_READABLE_VERSIONS = (9, 10, CURRENT_VERSION)
+CURRENT_VERSION: Literal[12] = 12
+_READABLE_VERSIONS = (9, 10, 11, CURRENT_VERSION)
 
 
 class SessionRecord(BaseModel):

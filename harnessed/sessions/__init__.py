@@ -1,6 +1,6 @@
 from harnessed.models.assets import AssetValue
 
-from .children import ChildSession
+from .children import ChildRun, ChildSession
 from .commit import SessionCommit
 from .context import SessionContext
 from .files import TextValue
@@ -21,6 +21,7 @@ from .values import BoundSessionValue, SessionValue
 __all__ = [
     "AssetValue",
     "BoundSessionValue",
+    "ChildRun",
     "ChildSession",
     "HistoryEntry",
     "HistoryStep",
