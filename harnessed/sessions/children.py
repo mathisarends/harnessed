@@ -18,7 +18,7 @@ from harnessed.models import ModelUsage
 
 
 @dataclass(frozen=True)
-class ChildSession:
+class ChildRun:
     """Immutable delegation snapshot; child conversation state has its own store."""
 
     id: str
@@ -30,8 +30,40 @@ class ChildSession:
     status: SubagentStatus = SubagentStatus.RUNNING
     text: str = ""
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0))
+    fork: bool = field(default=False, kw_only=True)
     background: bool = False
     runtime: ChildRuntimeState = field(default_factory=ChildRuntimeState)
+
+    @property
+    def run_id(self) -> str:
+        """Stable run identity supplied by its originating tool call."""
+        return self.call_id
+
+
+@dataclass(frozen=True)
+class ChildSession(ChildRun):
+    """The initial run and subsequent runs of one specialist conversation."""
+
+    followups: tuple[ChildRun, ...] = ()
+
+    def __post_init__(self) -> None:
+        for previous, current in zip(self.runs, self.followups, strict=False):
+            if (
+                previous.status is SubagentStatus.RUNNING
+                or current.id != self.id
+                or current.agent != self.agent
+                or current.depth != self.depth
+                or current.fork
+            ):
+                raise ValueError("A followup must continue a finished run of the same child")
+
+    @property
+    def runs(self) -> tuple[ChildRun, ...]:
+        return (self, *self.followups)
+
+    @property
+    def latest(self) -> ChildRun:
+        return self.followups[-1] if self.followups else self
 
 
 class ChildProjection:
@@ -39,8 +71,9 @@ class ChildProjection:
         self, children: Iterable[ChildSession] = (), parent: SubagentLinkedEvent | None = None
     ) -> None:
         self.children = {child.id: child for child in children}
-        self.calls = {child.call_id for child in self.children.values()}
-        if len(self.calls) != len(self.children):
+        runs = [run for child in self.children.values() for run in child.runs]
+        self.calls = {run.call_id for run in runs}
+        if len(self.calls) != len(runs):
             raise ValueError("Delegations require distinct call IDs")
         if parent is not None and not 1 <= parent.depth <= parent.depth_limit:
             raise ValueError("A child requires one valid parent link")
@@ -52,7 +85,16 @@ class ChildProjection:
                 if self.parent is not None or not 1 <= event.depth <= event.depth_limit:
                     raise ValueError("A child requires one valid parent link")
             case SubagentStartedEvent():
-                if event.child_session_id in self.children or event.call_id in self.calls:
+                child = self.children.get(event.child_session_id)
+                if event.followup and (
+                    child is None
+                    or child.latest.status is SubagentStatus.RUNNING
+                    or child.agent != event.agent
+                    or child.depth != event.depth
+                    or event.fork
+                ):
+                    raise ValueError("A followup requires a terminal run of the same child")
+                if (child is not None and not event.followup) or event.call_id in self.calls:
                     raise ValueError("A delegation requires distinct child and call IDs")
             case (
                 SubagentFinishedEvent()
@@ -61,14 +103,21 @@ class ChildProjection:
                 | SubagentMessageSentEvent()
             ):
                 child = self.children.get(event.child_session_id)
-                if child is None or child.status is not SubagentStatus.RUNNING:
+                if child is None or child.latest.status is not SubagentStatus.RUNNING:
                     raise ValueError("A child receipt or approval requires a running child")
+                if (
+                    isinstance(event, SubagentFinishedEvent)
+                    and event.run_id is not None
+                    and event.run_id != child.latest.call_id
+                ):
+                    raise ValueError("Receipt belongs to another run")
 
     def apply(self, event: DurableEvent) -> None:
         match event:
             case SubagentStartedEvent():
                 self.calls.add(event.call_id)
-                self.children[event.child_session_id] = ChildSession(
+                run_type = ChildRun if event.followup else ChildSession
+                run = run_type(
                     event.child_session_id,
                     event.agent,
                     event.task,
@@ -76,30 +125,44 @@ class ChildProjection:
                     event.call_id,
                     event.depth,
                     background=event.background,
+                    fork=event.fork,
                 )
+                if isinstance(run, ChildSession):
+                    self.children[run.id] = run
+                else:
+                    child = self.children[run.id]
+                    self.children[run.id] = replace(child, followups=(*child.followups, run))
             case SubagentFinishedEvent():
                 child = self.children.get(event.child_session_id)
                 if child is not None:
-                    report = child.runtime.report
+                    run = child.latest
+                    report = run.runtime.report
                     if report is not None and report.state is ChildReportState.PENDING:
                         report = replace(report, state=ChildReportState.UNAVAILABLE)
-                    self.children[child.id] = replace(
-                        child,
+                    updated = replace(
+                        run,
                         status=event.status,
                         text=event.text,
                         usage=event.usage,
                         runtime=replace(
-                            child.runtime,
+                            run.runtime,
                             activity=ChildActivity.FINISHED,
                             active_tools=(),
                             report=report,
                         ),
                     )
+                    self._update(child, updated)
             case SubagentUpdatedEvent():
                 child = self.children[event.child_session_id]
-                self.children[child.id] = replace(child, runtime=event.runtime)
+                self._update(child, replace(child.latest, runtime=event.runtime))
             case SubagentLinkedEvent():
                 self.parent = event
 
     def snapshot(self) -> tuple[ChildSession, ...]:
         return tuple(self.children.values())
+
+    def _update(self, child: ChildSession, run: ChildRun) -> None:
+        if isinstance(run, ChildSession):
+            self.children[child.id] = run
+        else:
+            self.children[child.id] = replace(child, followups=(*child.followups[:-1], run))

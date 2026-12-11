@@ -6,11 +6,11 @@ import math
 from collections.abc import Mapping
 from hashlib import sha256
 
-from harnessed.events import SubagentFinishedEvent, SubagentStartedEvent, SubagentStatus
+from harnessed.events import SubagentLinkedEvent, SubagentStartedEvent, SubagentStatus
 from harnessed.models import ToolResult, ToolStatus, UserMessage
 from harnessed.models.values import to_dict
 from harnessed.runtime.hooks import SessionAborting, SessionClosing
-from harnessed.sessions import ChildSession
+from harnessed.sessions import ChildRun, ChildSession, SessionState
 from harnessed.tools import ToolContext, ToolError
 
 from .contracts import ChildLimits, ChildSessionFactory
@@ -31,15 +31,18 @@ class ChildSessionSupervisor:
         self.limits = limits
         self.slots = asyncio.Semaphore(limits.max_parallel)
         self.closed = False
-        self.calls = {child.call_id for child in parent.children}
+        self.calls = {run.call_id for child in parent.children for run in child.runs}
         self._executions: dict[str, ChildExecution] = {}
+        self._drivers: set[ChildExecution] = set()
         self._draining = False
 
-    async def delegate(self, agent: str, task: str, context: ToolContext) -> ToolResult:
-        child = await self._start(agent, task, context, background=False)
+    async def delegate(
+        self, agent: str, task: str, context: ToolContext, *, fork: bool
+    ) -> ToolResult:
+        child = await self._start(agent, task, context, background=False, fork=fork)
         execution = self._executions.get(child.id)
         if child.status is not SubagentStatus.RUNNING or execution is None:
-            return _receipt(child)
+            return _result(child)
         try:
             receipt = await asyncio.shield(execution.completion)
         except asyncio.CancelledError:
@@ -47,33 +50,42 @@ class ChildSessionSupervisor:
             raise
         if isinstance(receipt, Exception):
             raise receipt
-        return _result(receipt)
+        return _result(self._run(child.id, child.call_id))
 
-    async def spawn(self, agent: str, task: str, context: ToolContext) -> ToolResult:
-        child = await self._start(agent, task, context, background=True)
+    async def spawn(self, agent: str, task: str, context: ToolContext, *, fork: bool) -> ToolResult:
+        child = await self._start(agent, task, context, background=True, fork=fork)
         return _view(child)
+
+    async def followup(self, child_id: str, task: str, context: ToolContext) -> ToolResult:
+        child = self._child(child_id)
+        run = await self._start(
+            child.agent, task, context, background=True, fork=False, previous=child
+        )
+        return _view(run)
 
     async def status(self, child_id: str, timeout_seconds: float) -> ToolResult:
         _validate_timeout(timeout_seconds)
-        child = self._child(child_id)
+        child = self._child(child_id).latest
         execution = self._executions.get(child_id)
         if child.status is SubagentStatus.RUNNING and execution is not None:
             await execution.status(timeout_seconds)
-        return _view(self._child(child_id))
+        return _view(self._run(child_id, child.call_id))
 
     async def send(self, child_id: str, message: str) -> ToolResult:
-        child = self._child(child_id)
+        child = self._child(child_id).latest
         if not message.strip():
             raise ToolError("A child message must not be empty")
         execution = self._executions.get(child_id)
         if child.status is not SubagentStatus.RUNNING or execution is None:
-            raise ToolError("Child task has finished; spawn a new task instead")
+            raise ToolError("Child task has finished; use followup to start another run")
         await execution.send(UserMessage(message))
         return ToolResult(json.dumps({"child_id": child_id, "accepted": True}))
 
-    async def wait(self, child_id: str, timeout_seconds: float) -> ToolResult:
+    async def wait(
+        self, child_id: str, timeout_seconds: float, *, run_id: str | None
+    ) -> ToolResult:
         _validate_timeout(timeout_seconds)
-        child = self._child(child_id)
+        child = self._run(child_id, run_id)
         execution = self._executions.get(child_id)
         if child.status is SubagentStatus.RUNNING and execution is not None:
             await asyncio.wait((execution.completion,), timeout=timeout_seconds)
@@ -81,15 +93,14 @@ class ChildSessionSupervisor:
                 result = execution.completion.result()
                 if isinstance(result, Exception):
                     raise result
-        child = self._child(child_id)
-        return _view(child)
+        return _view(self._run(child_id, child.call_id))
 
     async def cancel(self, child_id: str) -> ToolResult:
-        child = self._child(child_id)
+        child = self._child(child_id).latest
         execution = self._executions.get(child_id)
         if child.status is SubagentStatus.RUNNING and execution is not None:
             await execution.cancel()
-        return _view(self._child(child_id))
+        return _view(self._run(child_id, child.call_id))
 
     async def aborting(self, _event: SessionAborting) -> None:
         await self._drain()
@@ -102,57 +113,49 @@ class ChildSessionSupervisor:
         await self._drain()
 
     async def _start(
-        self, agent: str, task: str, context: ToolContext, *, background: bool
-    ) -> ChildSession:
+        self,
+        agent: str,
+        task: str,
+        context: ToolContext,
+        *,
+        background: bool,
+        fork: bool,
+        previous: ChildSession | None = None,
+    ) -> ChildRun:
         if self.closed or self._draining:
             raise ToolError("Subagents is closed or aborting")
         if agent not in self.agents:
             raise ToolError(f"Unknown subagent {agent!r}; choose from {', '.join(self.agents)}")
         if not task.strip():
             raise ToolError("A subagent task must not be empty")
-        parent = self.parent.link
-        depth = parent.depth + 1 if parent is not None else 1
-        depth_limit = (
-            min(self.limits.max_depth, parent.depth_limit)
-            if parent is not None
-            else self.limits.max_depth
+        started, origin = self._identify(
+            agent, task, context, background=background, fork=fork, previous=previous
         )
-        if depth > depth_limit:
-            raise ToolError("Subagent depth limit reached")
-        existing = self._replayed(agent, task, context, background=background)
+        existing = self._replayed(started)
         if existing is not None:
             return existing
         if context.call.id in self.calls:
             raise ToolError("This delegation is already starting")
         if len(self.calls) >= self.limits.max_calls:
             raise ToolError("Subagent call limit reached for this session")
-        turn = self.parent.log.open_turn
-        if turn is None:
-            raise ToolError("Delegation requires an active parent turn")
-        digest = sha256(f"{self.parent.id}:{context.call.id}".encode()).hexdigest()
-        started = SubagentStartedEvent(
-            f"child-{digest[:48]}",
-            agent,
-            task,
-            turn.id,
-            context.call.id,
-            depth,
-            background=background,
-        )
+        state = self._initial_state(started, previous)
         self.calls.add(context.call.id)
         execution = ChildExecution(
             self.parent,
             self.agents[agent],
             started,
             self.limits,
-            depth_limit,
             self.slots,
+            origin=origin,
+            state=state,
         )
         self._executions[started.child_session_id] = execution
         execution.task = asyncio.create_task(
             execution.run(),
             name=f"harnessed:child:{started.child_session_id}",
         )
+        self._drivers.add(execution)
+        execution.task.add_done_callback(lambda _: self._drivers.discard(execution))
         try:
             error = await asyncio.shield(execution.admitted)
             if error is not None:
@@ -160,31 +163,93 @@ class ChildSessionSupervisor:
         except asyncio.CancelledError:
             await execution.cancel(notify=False)
             raise
-        return self._child(started.child_session_id)
+        return self._run(started.child_session_id, started.call_id)
 
-    def _replayed(
-        self, agent: str, task: str, context: ToolContext, *, background: bool
-    ) -> ChildSession | None:
-        """The child already started by this call ID, if the replay matches its delegation."""
-        existing = next(
-            (child for child in self.parent.children if child.call_id == context.call.id), None
+    def _identify(
+        self,
+        agent: str,
+        task: str,
+        context: ToolContext,
+        *,
+        background: bool,
+        fork: bool,
+        previous: ChildSession | None,
+    ) -> tuple[SubagentStartedEvent, SubagentLinkedEvent]:
+        parent = self.parent.link
+        depth = parent.depth + 1 if parent is not None else 1
+        limit = self.limits.max_depth
+        if parent is not None:
+            limit = min(limit, parent.depth_limit)
+        if depth > limit:
+            raise ToolError("Subagent depth limit reached")
+        turn = self.parent.log.open_turn
+        if turn is None:
+            raise ToolError("Delegation requires an active parent turn")
+        call_id = context.call.id
+        digest = sha256(f"{self.parent.id}:{call_id}".encode()).hexdigest()
+        child_id = previous.id if previous is not None else f"child-{digest[:48]}"
+        started = SubagentStartedEvent(
+            child_id,
+            agent,
+            task,
+            turn.id,
+            call_id,
+            depth,
+            background=background,
+            fork=fork,
+            followup=previous is not None,
         )
-        if existing is None:
+        origin = SubagentLinkedEvent(
+            self.parent.id,
+            previous.turn_id if previous else turn.id,
+            previous.call_id if previous else call_id,
+            agent,
+            depth,
+            limit,
+        )
+        return started, origin
+
+    def _initial_state(
+        self, started: SubagentStartedEvent, previous: ChildSession | None
+    ) -> SessionState | None:
+        if previous is None:
+            return self.parent.log.fork_conversation(started.call_id) if started.fork else None
+        execution = self._executions.get(previous.id)
+        if previous.latest.status is SubagentStatus.RUNNING or (
+            execution is not None and not execution.completion.done()
+        ):
+            raise ToolError("Child is running; use send to steer its current run")
+        if self.parent.log.store is not None:
             return None
-        if existing.agent != agent or existing.task != task or existing.background != background:
-            raise ToolError("Delegation call ID was already used with a different agent or task")
-        if not background and existing.status is SubagentStatus.RUNNING:
-            raise ToolError("This delegation is already running; inspect its child session")
-        return existing
+        if execution is None or execution.state is None or execution.state.parent is None:
+            raise ToolError("The original child conversation is unavailable")
+        return execution.state
+
+    def _replayed(self, started: SubagentStartedEvent) -> ChildRun | None:
+        for child in self.parent.children:
+            for run in child.runs:
+                if run.call_id != started.call_id:
+                    continue
+                if (
+                    run.agent != started.agent
+                    or run.task != started.task
+                    or run.fork != started.fork
+                    or run.background != started.background
+                    or (run is not child) != started.followup
+                    or (started.followup and run.id != started.child_session_id)
+                ):
+                    raise ToolError(
+                        "Delegation call ID was already used with a different agent or task"
+                    )
+                if not started.background and run.status is SubagentStatus.RUNNING:
+                    raise ToolError("This delegation is already running; inspect its child session")
+                return run
+        return None
 
     async def _drain(self) -> None:
         self._draining = True
         try:
-            pending = tuple(
-                execution
-                for execution in self._executions.values()
-                if execution.task is not None and not execution.task.done()
-            )
+            pending = tuple(self._drivers)
             if not pending:
                 return
             drained = asyncio.gather(*(item.cancel(notify=False) for item in pending))
@@ -200,6 +265,15 @@ class ChildSessionSupervisor:
         finally:
             self._draining = False
 
+    def _run(self, child_id: str, run_id: str | None) -> ChildRun:
+        child = self._child(child_id)
+        if run_id is None:
+            return child
+        for run in child.runs:
+            if run.call_id == run_id:
+                return run
+        raise ToolError(f"Unknown run {run_id!r} for child {child_id!r}")
+
     def _child(self, child_id: str) -> ChildSession:
         child = next((item for item in self.parent.children if item.id == child_id), None)
         if child is None:
@@ -212,26 +286,24 @@ def _validate_timeout(timeout_seconds: float) -> None:
         raise ToolError("Timeout must be between 0 and 3600 seconds")
 
 
-def _view(child: ChildSession) -> ToolResult:
+def _view(child: ChildRun, status: ToolStatus = ToolStatus.OK) -> ToolResult:
     return ToolResult(
         json.dumps(
             {
                 "child_id": child.id,
+                "run_id": child.call_id,
                 "agent": child.agent,
                 "status": child.status,
                 **to_dict(child.runtime),
                 "text": child.text,
                 "usage": to_dict(child.usage),
             }
-        )
+        ),
+        status,
     )
 
 
-def _receipt(child: ChildSession) -> ToolResult:
-    return _result(SubagentFinishedEvent(child.id, child.status, child.text, child.usage))
-
-
-def _result(receipt: SubagentFinishedEvent) -> ToolResult:
+def _result(receipt: ChildRun) -> ToolResult:
     match receipt.status:
         case SubagentStatus.COMPLETED:
             status = ToolStatus.OK
@@ -241,4 +313,4 @@ def _result(receipt: SubagentFinishedEvent) -> ToolResult:
             status = ToolStatus.CANCELLED
         case _:
             status = ToolStatus.ERROR
-    return ToolResult(json.dumps(to_dict(receipt)), status)
+    return _view(receipt, status)

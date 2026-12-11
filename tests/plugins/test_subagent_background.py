@@ -353,7 +353,16 @@ async def test_wait_timeout_keeps_child_running_and_spawn_limits_include_queued_
 async def test_tools_are_only_registered_by_the_optional_plugin():
     model = ScriptedModel(["Plain agent"])
     await Agent(model=model).run("Hello")
-    forbidden = {"spawn", "status", "send", "wait", "cancel", "delegate", "answer_status"}
+    forbidden = {
+        "spawn",
+        "status",
+        "send",
+        "wait",
+        "cancel",
+        "delegate",
+        "followup",
+        "answer_status",
+    }
     assert forbidden.isdisjoint(tool.name for tool in model.requests[0].tools)
 
 
@@ -658,3 +667,59 @@ async def test_a_session_responder_approves_a_turn_started_by_a_child_notificati
         assert session.messages[-1].text == "Published the review"
         results = [message for message in session.messages if isinstance(message, ToolMessage)]
         assert results[-1].text == "Published."
+
+
+async def test_queued_fork_uses_admission_history_and_rejects_an_overlapping_followup():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    fork_finished = asyncio.Event()
+    inherited = []
+
+    async def work(request):
+        if request.messages[-1].text == "Hold slot":
+            started.set()
+            await asyncio.wait_for(release.wait(), 5)
+        else:
+            inherited.extend(request.messages)
+            fork_finished.set()
+        yield ModelChunk(text="Child answer")
+
+    commands = [
+        _spawn("Hold slot", id="hold"),
+        ToolCall(
+            "spawn",
+            {
+                "agent": "review",
+                "task": "Check B",
+                "fork": True,
+            },
+            id="queued",
+        ),
+    ]
+
+    async def drive(request):
+        if commands:
+            yield ModelChunk(tool_call=commands.pop(0))
+        else:
+            yield ModelChunk(text="Parent answer")
+
+    parent = Agent(
+        model=CallbackModel(drive),
+        approvals=Approvals(default=Decision.ALLOW),
+        plugins=[Subagents({"review": Agent(model=CallbackModel(work))}, max_parallel=1)],
+    )
+    async with parent.session() as session:
+        await session.run("Context at admission")
+        await asyncio.wait_for(started.wait(), 2)
+        fork = session.children[1]
+        assert fork.runtime.activity is ChildActivity.QUEUED
+        commands.append(ToolCall("followup", {"child_id": fork.id, "task": "Premature"}))
+        later = await session.run("Parent-only later context")
+        assert later.tool_calls[0][1].status is ToolStatus.ERROR
+        assert "use send" in later.tool_calls[0][1].text
+        release.set()
+        await asyncio.wait_for(fork_finished.wait(), 2)
+        texts = [message.text for message in inherited]
+        assert "Context at admission" in texts and texts[-1] == "Check B"
+        assert "Parent-only later context" not in texts
+        assert [m.tool_call_id for m in inherited if isinstance(m, ToolMessage)] == ["hold"]

@@ -196,9 +196,11 @@ values do not change model argument schemas or grant approval. See
 ## Subagents
 
 `Subagents(agents, *, max_parallel=3, max_calls=16, max_depth=1, timeout_seconds=180.0,
-max_steps=8, token_budget=None)` from `harnessed.plugins` adds `spawn(agent, task)`,
+max_steps=8, token_budget=None)` from `harnessed.plugins` adds `spawn(agent, task, *, fork=False)`,
+`followup(child_id, task)`,
 `status(child_id, timeout_seconds=10.0)`, `send(child_id, message)`,
-`wait(child_id, timeout_seconds=30.0)`, `cancel(child_id)` and `delegate(agent, task)`.
+`wait(child_id, timeout_seconds=30.0, *, run_id=None)`, `cancel(child_id)` and
+`delegate(agent, task, *, fork=False)`.
 These tools are absent without the plugin. Values in `agents` implement
 `ChildSessionFactory`, including `Agent`. `spawn` returns after admission;
 `delegate` waits for a receipt. `status` asks the child for an explicit report,
