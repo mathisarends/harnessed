@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import override
 
 from harnessed import Agent, Context, Plugin, Skill, SkillSource, tool
 from harnessed.plugins import Skills, ToolOutputPreview
@@ -14,6 +15,7 @@ from harnessed.testing import ScriptedModel, call
 class Hue(Plugin):
     """Ship the procedure for scenes together with the tool it uses."""
 
+    @override
     def skills(self) -> list[SkillSource]:
         return [
             Skill(

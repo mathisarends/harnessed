@@ -27,6 +27,7 @@ class BrowserTools(Plugin):
     browser = needs(Browser)
     prompt = needs(SystemPromptStore)
 
+    @override
     async def setup(self, scope: PluginScope) -> None:
         print(f"Setup with {self.browser.name}")
         self.prompt.fixed(f"Current browser: {self.browser.name}")

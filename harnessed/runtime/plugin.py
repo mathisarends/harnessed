@@ -136,6 +136,8 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
     def instructions(self) -> InstructionContent:
         """Return pure configuration-derived content, collected once per selected recipe.
 
+        Mark subclass implementations with ``@override`` from ``typing``.
+
         Return text or an Instructions value for one section, or a tuple for
         several sections. Instructions can carry a title, file, or session factory.
         """
@@ -149,6 +151,8 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     def skills(self) -> Sequence[SkillSource]:
         """Return the skills that teach the model to use this plugin.
+
+        Mark subclass implementations with ``@override`` from ``typing``.
 
         Only names and descriptions enter the system prompt; the model loads a
         skill's instructions when a task needs them. Derive the sources from
@@ -167,7 +171,10 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         return SkillContribution(self, name, tuple(self.skills()))
 
     def mcp_servers(self) -> Sequence[MCPServerContribution]:
-        """Declare MCP server recipes from configuration. Each activation owns its connections."""
+        """Declare MCP server recipes from configuration. Each activation owns its connections.
+
+        Mark subclass implementations with ``@override`` from ``typing``.
+        """
         return ()
 
     async def setup(self, scope: PluginScope) -> None:

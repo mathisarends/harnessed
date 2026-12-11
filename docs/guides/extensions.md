@@ -55,10 +55,13 @@ An extension file is an ordinary plugin and uses the same public API as yours:
 ```python
 """Count the words in a text."""
 
+from typing import override
+
 from harnessed import Plugin, tool
 
 
 class WordCount(Plugin):
+    @override
     def instructions(self) -> str:
         return "Use word_count instead of counting words yourself."
 

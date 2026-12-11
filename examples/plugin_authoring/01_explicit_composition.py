@@ -1,6 +1,7 @@
 """Run with: uv run python -m examples.plugin_authoring.01_explicit_composition"""
 
 import asyncio
+from typing import override
 
 from harnessed import Agent, Plugin, StepLimit, tool
 from harnessed.errors import PluginConflict
@@ -12,6 +13,7 @@ class TextTools(Plugin, slot="example.text"):
         super().__init__()
         self.prefix = prefix
 
+    @override
     def instructions(self) -> str:
         return f"Use label to format text with the {self.prefix!r} prefix."
 

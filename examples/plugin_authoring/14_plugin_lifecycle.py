@@ -28,6 +28,7 @@ class MemoryNotes:
 
 
 class NotesBackend(Plugin):
+    @override
     async def setup(self, scope: PluginScope) -> None:
         scope.provide(Notes, MemoryNotes())
 
@@ -46,6 +47,7 @@ class NotesTools(Plugin):
         super().__init__()
         self._instruction = config.instruction
 
+    @override
     def instructions(self) -> str:
         return self._instruction
 
@@ -62,6 +64,7 @@ class NotesTools(Plugin):
 
 
 class Trace(Plugin):
+    @override
     async def setup(self, scope: PluginScope) -> None:
         @scope.on(ExecuteTool)
         async def around_tool(event, next_):
