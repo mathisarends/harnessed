@@ -8,16 +8,21 @@ from typing import Protocol, Unpack
 
 import httpx2
 from fastmcp import Client
+from fastmcp.client.client import ElicitationHandler, RootsHandler, SamplingHandler
 from fastmcp.client.transports import (
     ClientTransport,
     StdioTransport,
     StreamableHttpTransport,
 )
 from fastmcp.client.transports.base import SessionKwargs, TransportOptions
+from fastmcp.skills import SkillsClientExtension
 from mcp import ClientSession
+from mcp.client import ClientExtension
 from mcp.types import ServerNotification
 
 from harnessed.tools import ToolError
+
+from .tasks import TaskResults
 
 logger = logging.getLogger(__name__)
 
@@ -59,17 +64,45 @@ class HTTP:
         )
 
 
+@dataclass(frozen=True, kw_only=True)
+class MCPInputHandlers:
+    """Application callbacks for MCP input. Each supplied handler opts in to its kind."""
+
+    elicitation: ElicitationHandler | None = None
+    sampling: SamplingHandler | None = None
+    roots: RootsHandler | None = None
+    max_rounds: int = 5
+
+    def __post_init__(self) -> None:
+        if type(self.max_rounds) is not int or self.max_rounds < 1:
+            raise ValueError("MCP input max_rounds must be a positive integer")
+
+    @property
+    def enabled_rounds(self) -> int:
+        if self.elicitation is None and self.sampling is None and self.roots is None:
+            return 0
+        return self.max_rounds
+
+
 class Connection:
-    def __init__(self, transport: MCPTransport, name: str) -> None:
+    def __init__(
+        self, transport: MCPTransport, name: str, *, skills: bool, handlers: MCPInputHandlers
+    ) -> None:
         self.name = name
         self.closed = asyncio.Event()
         self.closing: asyncio.Task[None] | None = None
+        extensions: list[ClientExtension] = [TaskResults(handlers.enabled_rounds)]
+        if skills:
+            extensions.append(SkillsClientExtension())
         self.client = Client(
             _MonitoredTransport(transport.create(), self.closed),
             name=name,
             message_handler=self._check_message,
-            # Multi-round input is unsupported; never reissue an approved tool call.
-            input_required_max_rounds=0,
+            extensions=extensions,
+            elicitation_handler=handlers.elicitation,
+            sampling_handler=handlers.sampling,
+            roots=handlers.roots,
+            input_required_max_rounds=handlers.enabled_rounds,
         )
 
     async def start(self) -> Client:

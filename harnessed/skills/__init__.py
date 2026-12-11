@@ -7,6 +7,7 @@ from .values import (
     SkillDirectory,
     SkillEntry,
     SkillInfo,
+    SkillReader,
     SkillSource,
 )
 
@@ -19,6 +20,7 @@ __all__ = [
     "SkillDirectory",
     "SkillEntry",
     "SkillInfo",
+    "SkillReader",
     "SkillRegistry",
     "SkillSource",
     "skill_prompt",
