@@ -1,12 +1,13 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
+from importlib.resources.abc import Traversable
 from pathlib import Path
 
 from harnessed.errors import ConfigError, PluginConflict
 from harnessed.kernel import run_sync
 
-from .files import read_skill, require_yaml, skill_directory
-from .values import Skill, SkillDirectory, SkillEntry, SkillSource
+from .files import read_skill, require_yaml, skill_directories, skill_root
+from .values import Skill, SkillCollection, SkillDirectory, SkillEntry, SkillSource
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -19,16 +20,7 @@ class SkillContribution:
 
     def __post_init__(self) -> None:
         for source in self.sources:
-            match source:
-                case Skill():
-                    continue
-                case SkillDirectory(path) | (Path() as path):
-                    self._check_path(path)
-                case _:
-                    raise ConfigError(
-                        f"{self.plugin}.skills() must contain Skill values, "
-                        "Skill.from_dir(...) or folder Paths"
-                    )
+            self._check(source)
 
     def __str__(self) -> str:
         labels = [_label(source) for source in self.sources]
@@ -44,14 +36,23 @@ class SkillContribution:
             raise ConfigError(f"Cannot read the skills of {self}: {error}") from error
         return tuple(entries.values())
 
-    def _check_path(self, path: Path) -> None:
-        # A relative path would depend on the application's working directory.
-        if not path.is_absolute():
-            raise ConfigError(
-                f"{self.plugin}.skills() paths must be absolute, for example "
-                f"Path(__file__).parent / 'skills'; got {path}"
-            )
-        require_yaml()
+    def _check(self, source: object) -> None:
+        match source:
+            case Skill():
+                return
+            case SkillDirectory(root) | SkillCollection(root):
+                # A relative path would depend on the application's working directory.
+                if isinstance(root, Path) and not root.is_absolute():
+                    raise ConfigError(
+                        f"{self.plugin}.skills() paths must be absolute, for example "
+                        f"importlib.resources.files(__package__) / 'skills'; got {root}"
+                    )
+                require_yaml()
+            case _:
+                raise ConfigError(
+                    f"{self.plugin}.skills() must contain Skill values, "
+                    f"Skill.from_dir(...) or Skill.scan(...); got {source!r}"
+                )
 
     def _read(self) -> dict[str, SkillEntry]:
         entries: dict[str, SkillEntry] = {}
@@ -79,44 +80,26 @@ def _label(source: SkillSource) -> str:
     match source:
         case Skill():
             return source.name
-        case SkillDirectory(path) | (Path() as path):
-            return str(path)
+        case SkillDirectory(root) | SkillCollection(root):
+            return str(root)
 
 
 def _shadowed(prior: SkillEntry, later: SkillEntry) -> SkillEntry:
-    origin = "inline" if later.directory is None else str(later.directory)
-    return SkillEntry(
-        prior.info,
-        prior.plugin,
-        directory=prior.directory,
-        inline=prior.inline,
-        shadows=(*prior.shadows, origin),
-    )
+    origin = _label(later.source) if isinstance(later.source, SkillDirectory) else "inline"
+    return SkillEntry(prior.info, prior.plugin, prior.source, shadows=(*prior.shadows, origin))
 
 
 def _source_entries(source: SkillSource, plugin: str) -> list[SkillEntry]:
     match source:
         case Skill():
-            return [SkillEntry(source, plugin, inline=source)]
-        case SkillDirectory(path):
-            root = skill_directory(path)
-            info, _ = read_skill(root)
-            return [SkillEntry(info, plugin, directory=root)]
-        case Path():
-            return _folder_entries(source, plugin)
+            return [SkillEntry(source, plugin, source)]
+        case SkillDirectory(root):
+            return [_directory_entry(skill_root(root), plugin)]
+        case SkillCollection(root):
+            directories = skill_directories(skill_root(root))
+            return [_directory_entry(directory, plugin) for directory in directories]
 
 
-def _folder_entries(folder: Path, plugin: str) -> list[SkillEntry]:
-    root = skill_directory(folder)
-    entries: list[SkillEntry] = []
-    for child in sorted(root.iterdir()):
-        if not child.is_dir():
-            continue
-        resolved = child.resolve()
-        if not resolved.is_relative_to(root):
-            raise ConfigError(f"Skill source escapes its configured directory: {child}")
-        declaration = child / "SKILL.md"
-        if declaration.exists() or declaration.is_symlink():
-            info, _ = read_skill(resolved)
-            entries.append(SkillEntry(info, plugin, directory=resolved))
-    return entries
+def _directory_entry(root: Traversable, plugin: str) -> SkillEntry:
+    info, _ = read_skill(root)
+    return SkillEntry(info, plugin, SkillDirectory(root))

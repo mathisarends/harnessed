@@ -1,5 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.resources.abc import Traversable
+from os import PathLike
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 from unicodedata import normalize
@@ -66,25 +68,45 @@ class SkillInfo(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class SkillDirectory:
-    """One skill folder, read when a session opens."""
+    """One skill: a directory with its ``SKILL.md`` and resource files.
 
-    path: Path
+    ``root`` is a filesystem path or a package resource such as
+    ``importlib.resources.files(__package__) / "skills" / "triage"``. It is read
+    when a session opens.
+    """
+
+    root: Traversable
+
+
+@dataclass(frozen=True, slots=True)
+class SkillCollection:
+    """A folder whose direct child directories with a ``SKILL.md`` are skills.
+
+    ``root`` is a filesystem path or a package resource. It is read when a
+    session opens.
+    """
+
+    root: Traversable
 
 
 class Skill(SkillInfo):
-    """An inline skill, or a deferred directory source via from_dir()."""
+    """A skill written inline; ``from_dir()`` and ``scan()`` describe skill folders."""
 
     __hash__ = None
     instructions: str
 
     @classmethod
-    def from_dir(cls, path: str | Path) -> SkillDirectory:
-        """Describe a single skill folder without reading it before session startup."""
-        return SkillDirectory(Path(path))
+    def from_dir(cls, root: str | PathLike[str] | Traversable) -> SkillDirectory:
+        """Describe one skill directory without reading it before session startup."""
+        return SkillDirectory(_location(root))
+
+    @classmethod
+    def scan(cls, root: str | PathLike[str] | Traversable) -> SkillCollection:
+        """Describe a folder of skill directories without reading it before session startup."""
+        return SkillCollection(_location(root))
 
 
-# A Path names a folder whose direct children are skill directories.
-type SkillSource = Skill | SkillDirectory | Path
+type SkillSource = Skill | SkillDirectory | SkillCollection
 
 
 class SkillReader(Protocol):
@@ -105,22 +127,37 @@ class SkillReader(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class SkillEntry:
-    """One selected skill, the plugin contributing it and the later sources it shadows."""
+    """One selected skill, the plugin contributing it and the later sources it shadows.
+
+    ``source`` is the inline skill, its own directory or an asynchronous reader
+    for resources discovered during activation.
+    """
 
     __hash__ = None
     info: SkillInfo
     plugin: str
-    directory: Path | None = None
-    inline: Skill | None = None
+    source: Skill | SkillDirectory | SkillReader
     shadows: tuple[str, ...] = ()
-    source: SkillReader | None = None
 
 
 class LoadedSkill(BaseModel):
-    """The complete typed result of loading instructions and discovering resources."""
+    """The complete typed result of loading instructions and discovering resources.
+
+    ``files`` are relative to the skill's directory and are read with
+    ``read_skill_file``. ``directory`` is set only for a directory on the
+    filesystem, not for an inline skill or a resource inside an archive.
+    """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     name: SkillName
     instructions: str
     directory: Path | None = None
     files: tuple[str, ...] = ()
+
+
+def _location(root: str | PathLike[str] | Traversable) -> Traversable:
+    match root:
+        case str() | PathLike():
+            return Path(root)
+        case _:
+            return root
