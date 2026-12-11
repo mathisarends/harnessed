@@ -43,7 +43,7 @@ events. Live approval questions need an answer or a configured approver.
 | `SpillExpiredEvent` | `spill.expired` | Yes | Yes | Artifact `ref` expired for the given `reason` |
 | `SubagentLinkedEvent` | `subagent.linked` | Yes | Yes | Child origin: parent session, turn and delegation call, with inherited depth limit |
 | `SubagentStartedEvent` | `subagent.started` | Yes | Yes | Parent reference for `child_session_id`, specialist, task and delegation `call_id` |
-| `SubagentFinishedEvent` | `subagent.finished` | Yes | Yes | Terminal receipt for `child_session_id`, including answer and descendant usage |
+| `SubagentFinishedEvent` | `subagent.finished` | Yes | Yes | Terminal receipt for `child_session_id`, including run ID, answer and usage for that run and its descendants |
 | `SubagentApprovalRequestedEvent` | `subagent.approval.requested` | Yes | Yes | Link a forwarded parent call to the child's original approval request |
 | `SubagentUpdatedEvent` | `subagent.updated` | Yes | Yes | Bounded child runtime state and correlated on-demand report |
 | `SubagentMessageSentEvent` | `subagent.message.sent` | Yes | Yes | Parent-acknowledged guidance for a running or queued child |

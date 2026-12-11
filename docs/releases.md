@@ -58,9 +58,9 @@ upgrade readers before writers. See the
 - Names imported from `harnessed.experimental` are outside this policy. They and
   the session values they store may change or be removed in any release, including
   a patch release. The changelog records each such change.
-- Current conversation state uses format **5**, full recovery documents use
-  format **8**, snapshots use format **2**, journal entries use format **3**,
-  and standalone audit-event envelopes use version **11**. The
+- Current conversation state uses format **6**, full recovery documents use
+  format **9**, snapshots use format **3**, journal entries use format **4**,
+  and standalone audit-event envelopes use version **12**. The
   [session guide](guides/sessions.md#read-compatibility-and-offline-migration)
   lists the readable versions and explains how to migrate older documents.
 - Back up application-owned state and older archives before upgrading.

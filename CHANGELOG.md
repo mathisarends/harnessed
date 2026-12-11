@@ -9,6 +9,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- `Subagents.spawn` and `Subagents.delegate` accept keyword-only `fork=True`.
+  The child sees the conversation at the delegating call, including the current
+  user request. The default starts with the task alone.
+- `followup(child_id, task)` starts a new run in the same child conversation.
+  Allow `SubagentAction.FOLLOWUP` in policies that should permit it. Use
+  `wait(child_id, run_id=...)` for that run and `wait(child_id)` for the first.
 - A plugin can ship its skills as package data. `Skill.scan(root)` selects every
   skill directory in a folder, and `Skill.from_dir(root)` selects one. Both accept
   a package resource such as `importlib.resources.files(__package__) / "skills"`,
@@ -19,6 +25,11 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
+- **Breaking:** Consumers of the `delegate` tool result must read `child_id`
+  in place of `child_session_id`. The result now has the same snapshot shape as
+  `wait`, including `run_id`. Audit events retain `child_session_id`.
+  Custom child factories must honor `ChildSessionRequest.state` on forks and
+  reopen the original conversation when `resume` is set.
 - **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
   `Spill`. Update tool calls, policies and prompts from `read_spill` to
   `read_tool_output`. Existing sessions can read retained output using the
@@ -36,12 +47,16 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Upgrade from 0.36.0
 
-1. In `Plugin.skills()`, wrap a folder path in `Skill.scan(...)`. Replace
+1. Upgrade session and audit readers before writers. The new formats retain
+   per-run receipts. Existing child receipts reopen as the initial run. See
+   [subagents](docs/guides/subagents.md#forks-and-follow-up-runs) and the
+   [session format table](docs/guides/sessions.md#read-compatibility-and-offline-migration).
+2. In `Plugin.skills()`, wrap a folder path in `Skill.scan(...)`. Replace
    `Path(__file__).parent / "skills"` with
    `files(__package__) / "skills"` from `importlib.resources`.
-2. Read `entry.source` instead of `entry.directory` and `entry.inline`. For a
+3. Read `entry.source` instead of `entry.directory` and `entry.inline`. For a
    directory skill, `entry.source.root` is the location `entry.directory` held.
-3. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
+4. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
    or use `Skill.from_dir(...)`.
 
 ## 0.36.0 (2026-12-11)
