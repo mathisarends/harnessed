@@ -11,10 +11,13 @@ from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
 # What a model writes for itself: one ordinary plugin per file.
-WORD_COUNT = '''from harnessed import Plugin, tool
+WORD_COUNT = '''from typing import override
+
+from harnessed import Plugin, tool
 
 
 class WordCount(Plugin):
+    @override
     def instructions(self) -> str:
         return "Use word_count instead of counting words yourself."
 

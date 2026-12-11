@@ -41,14 +41,17 @@ into `skills()`:
 
 ```python
 from importlib.resources import files
+from typing import override
 
 from harnessed import Plugin, Skill, SkillSource, tool
 
 
 class Hue(Plugin):
+    @override
     def instructions(self) -> str:
         return "Use light names exactly as list_lights returns them."
 
+    @override
     def skills(self) -> list[SkillSource]:
         return [Skill.scan(files(__package__) / "skills")]
 
@@ -59,6 +62,7 @@ class Hue(Plugin):
 
 
 class HuePairing(Plugin):
+    @override
     def skills(self) -> list[SkillSource]:
         return [
             Skill(

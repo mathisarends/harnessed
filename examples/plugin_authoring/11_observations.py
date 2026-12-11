@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, override
 
 from harnessed import Agent, Plugin, PluginScope, hook, needs, tool
 from harnessed.hooks import Next, PreStep, StepDecision
@@ -44,6 +44,7 @@ class DemoBrowser:
 
 
 class BrowserBackend(Plugin):
+    @override
     async def setup(self, scope: PluginScope) -> None:
         scope.provide(Browser, DemoBrowser())
 

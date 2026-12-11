@@ -1,6 +1,7 @@
 """Run with: uv run python -m examples.getting_started.02_plugins (offline)."""
 
 import asyncio
+from typing import override
 
 from harnessed import Agent, Plugin, tool
 from harnessed.models import ModelChunk, ToolCall
@@ -8,6 +9,7 @@ from harnessed.testing import ScriptedModel
 
 
 class Calculator(Plugin):
+    @override
     def instructions(self) -> str:
         return "Use add for arithmetic."
 

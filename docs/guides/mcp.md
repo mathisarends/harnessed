@@ -89,6 +89,8 @@ instructions or Python tools. The synchronous method returns configured MCP
 recipes. Each activation connects to the servers after the plugin's own setup.
 
 ```python
+from typing import override
+
 from harnessed import Agent, Plugin, PluginConfig
 from harnessed.plugins.mcp import MCP
 
@@ -98,6 +100,7 @@ class DocsConfig(PluginConfig):
 
 
 class Docs(Plugin[DocsConfig]):
+    @override
     def mcp_servers(self) -> tuple[MCP, ...]:
         return (MCP.http("docs", url=self.config.url, include_tools=("search",)),)
 
