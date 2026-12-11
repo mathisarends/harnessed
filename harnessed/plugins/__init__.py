@@ -6,7 +6,7 @@ from .observations import LatestObservationOnly
 from .rules import Rules, when
 from .shell import BackgroundShell, Shell, ShellAction
 from .skills import Skills
-from .spill import Spill
+from .spill import ToolOutputPreview
 from .subagents import SubagentAction, Subagents
 from .tool_search import ToolSearch
 from .workspace import LocalWorkspace, WorkspaceBackends
@@ -24,9 +24,9 @@ __all__ = [
     "Shell",
     "ShellAction",
     "Skills",
-    "Spill",
     "SubagentAction",
     "Subagents",
+    "ToolOutputPreview",
     "ToolSearch",
     "WorkspaceBackends",
     "when",

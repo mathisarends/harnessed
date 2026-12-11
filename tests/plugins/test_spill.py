@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from harnessed import Agent, Context, Plugin, ToolError, tool
 from harnessed.events import SpillCreatedEvent, SpillExpiredEvent
 from harnessed.models import ImagePart, TextPart, ToolCall, ToolResult, ToolStatus
-from harnessed.plugins import Rules, Spill, when
+from harnessed.plugins import Rules, ToolOutputPreview, when
 from harnessed.plugins.spill import SpillStore
 from harnessed.sessions.files import SessionFiles
 from harnessed.testing import ScriptedModel, call
@@ -36,7 +36,7 @@ async def test_spill_is_owned_by_its_session_and_resumes_with_exact_content(tmp_
     app = configure(
         ScriptedModel([call("source", text=text), "stored"]),
         plugins=[
-            Spill(threshold_tokens=32, preview_tokens=8),
+            ToolOutputPreview(threshold_tokens=32, preview_tokens=8),
             Rules([when(tool=Source.source, result_tokens_over=100).note("Important note.")]),
         ],
     )
@@ -58,7 +58,7 @@ async def test_spill_is_owned_by_its_session_and_resumes_with_exact_content(tmp_
             == events
         )
         state = session.state()
-    app = configure(ScriptedModel([]), plugins=[Spill(threshold_tokens=32)])
+    app = configure(ScriptedModel([]), plugins=[ToolOutputPreview(threshold_tokens=32)])
     async with app.session(state=state) as session:
         assert await session.scope[SpillStore].read(ref.path, limit=16000) == text
     async with app.session() as session:
@@ -70,7 +70,9 @@ async def test_retention_expiration_is_durable_and_cannot_be_reactivated_by_old_
     model = ScriptedModel(
         [call("source", text="a" * 1000), "one", call("source", text="b" * 1000), "two"]
     )
-    app = configure(model, plugins=[Spill(threshold_tokens=8, max_files=1, max_bytes=1200)])
+    app = configure(
+        model, plugins=[ToolOutputPreview(threshold_tokens=8, max_files=1, max_bytes=1200)]
+    )
     async with app.session() as session:
         first = (await session.run("one")).tool_calls[0][1].spill
         second = (await session.run("two")).tool_calls[0][1].spill
@@ -90,13 +92,13 @@ async def test_retention_expiration_is_durable_and_cannot_be_reactivated_by_old_
 async def test_spill_budget_falls_back_to_the_final_output_limit_without_losing_metadata():
     app = configure(
         ScriptedModel([call("source", text="x" * 4000), "done"]),
-        plugins=[Spill(threshold_tokens=1, max_bytes=100)],
+        plugins=[ToolOutputPreview(threshold_tokens=1, max_bytes=100)],
         context=Context(max_tool_output_chars=256),
     )
     async with app.session() as session:
         result = (await session.run("read")).tool_calls[0][1]
         assert result.spill is None and result.truncation
-        assert len(result.text) <= 256 and "Spill budget" in result.text
+        assert len(result.text) <= 256 and "Tool output storage budget" in result.text
         assert result.exit_code == 3 and sum(isinstance(p, ImagePart) for p in result.content) == 1
         assert (
             session.last(SpillCreatedEvent) is None
@@ -104,15 +106,15 @@ async def test_spill_budget_falls_back_to_the_final_output_limit_without_losing_
         )
 
 
-async def test_read_spill_is_readonly_has_bounded_schema_and_never_respills():
+async def test_read_tool_output_is_readonly_has_bounded_schema_and_never_respills():
     model = ScriptedModel([call("source", text="abc" * 1000), "done"])
-    app = configure(model, plugins=[Spill(threshold_tokens=1)])
+    app = configure(model, plugins=[ToolOutputPreview(threshold_tokens=1)])
     async with app.session() as session:
         ref = (await session.run("source")).tool_calls[0][1].spill
-        model.responses.extend([call("read_spill", path=ref.path, offset=1, limit=2), "read"])
+        model.responses.extend([call("read_tool_output", path=ref.path, offset=1, limit=2), "read"])
         result = (await session.run("range")).tool_calls[0][1]
         assert result.text == "bc" and result.spill is None and result.status == ToolStatus.OK
-        schema = next(t for t in model.requests[0].tools if t.name == "read_spill").parameters
+        schema = next(t for t in model.requests[0].tools if t.name == "read_tool_output").parameters
         assert schema["$defs"]["ReadLimit"]["maximum"] == 16000
         assert schema["$defs"]["FileOffset"]["minimum"] == 0
 
@@ -123,7 +125,7 @@ async def test_read_spill_is_readonly_has_bounded_schema_and_never_respills():
 )
 def test_spill_options_are_declarative_and_strict(options):
     with pytest.raises(ValidationError):
-        Spill(**options)
+        ToolOutputPreview(**options)
 
 
 async def test_late_canonical_results_do_not_resurrect_a_durably_expired_reference():
@@ -131,7 +133,7 @@ async def test_late_canonical_results_do_not_resurrect_a_durably_expired_referen
 
     app = configure(
         ScriptedModel([call("source", text="x" * 1000), "done"]),
-        plugins=[Spill(threshold_tokens=8)],
+        plugins=[ToolOutputPreview(threshold_tokens=8)],
     )
     async with app.session() as session:
         result = (await session.run("source")).tool_calls[0][1]

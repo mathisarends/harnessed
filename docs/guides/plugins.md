@@ -106,7 +106,7 @@ instructions alone. Leaving out `Approvals` runs every tool. Leaving out
 `Context` keeps only the default tool output limit and compacts nothing.
 
 `Agent` lists two more plugins. `TokenEstimates()` provides the token counter
-that `Context`, `Spill` and `Rules` need, and `SkillTools()` fills the
+that `Context`, `ToolOutputPreview` and `Rules` need, and `SkillTools()` fills the
 `skill_tools` slot with the tools that load skills. Add them to a harness that
 lists such plugins or plugins with skills. The harness checks their
 requirements when a session opens. See the

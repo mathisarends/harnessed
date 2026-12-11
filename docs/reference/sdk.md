@@ -429,7 +429,7 @@ model names: pass `Model` instances, including `Compaction(llm=model)`.
 
 `TokenEstimates()` provides the session's `TokenCounter`: local estimates that
 each reported input token count calibrates. It claims no slot. `Context`,
-`Spill` and `Rules` need a token counter, so a session that lists one of them
+`ToolOutputPreview` and `Rules` need a token counter, so a session that lists one of them
 without a counter fails to open with `PluginDependencyError`.
 `Service(TokenCounter, value)` provides another counter and, listed after
 `TokenEstimates()`, replaces it. `ContextMeter` measures with the same counter

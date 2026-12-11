@@ -1,4 +1,4 @@
-# Output limits and spill
+# Tool output limits and previews
 
 The loop caps final textual tool output at 32,000 characters; configure it with
 `Agent(context=Context(max_tool_output_chars=...))`.
@@ -9,7 +9,7 @@ metadata survive the transformation.
 
 A tool inherits the session limit by default. An explicit
 `@tool(output_limit=512)` sets its own character budget (at least 256).
-`@tool(output_limit=None)` preserves its complete output and opts out of spill;
+`@tool(output_limit=None)` preserves its complete output and opts out of previews;
 use it for complete instructions that must reach the model intact. Policies are
 captured when the tool batch is planned. Review hooks receive the setting on their event.
 
@@ -17,20 +17,22 @@ captured when the tool batch is planned. Review hooks receive the setting on the
 
 ```python
 from harnessed import Agent, Context
-from harnessed.plugins import Spill
+from harnessed.plugins import ToolOutputPreview
 
-spill = Spill(threshold_tokens=8_000, preview_tokens=256, max_files=128, max_bytes=32 * 1024 * 1024)
+preview = ToolOutputPreview(
+    threshold_tokens=8_000, preview_tokens=256, max_files=128, max_bytes=32 * 1024 * 1024
+)
 agent = Agent(
     model="deepseek:deepseek-chat",
-    plugins=[spill],
+    plugins=[preview],
     context=Context(max_tool_output_chars=16_000),
 )
 ```
 
-Spill moves large text into the current session's file namespace before the final
-limit applies. The model receives a preview, content hash and `read_spill` hint.
+ToolOutputPreview moves large text into the current session's file namespace before the final
+limit applies. The model receives a preview, content hash and `read_tool_output` hint.
 The read-only tool accepts Unicode character offsets and limits of 1-16,000.
-Reading a spill never creates another spill. Exit code, status, images and rule
+Each read returns the requested text directly. Exit code, status, images and rule
 metadata remain attached to the result.
 
 File names are logical, session-relative names, not arbitrary filesystem paths.
@@ -46,16 +48,16 @@ old ToolResult remain unchanged. A read of an expired reference returns an expli
 tool error and asks for smaller source ranges. Old canonical results do not undo
 an expiration during replay.
 
-A single result larger than the spill budget falls back to final truncation with
+A single result larger than the storage budget falls back to final truncation with
 a short reason. Storage failures also preserve the original result and its metadata.
-Snapshot imports validate resource identity and contents. Spill quotas and
+Snapshot imports validate resource identity and contents. Storage quotas and
 expiration remain explicit, including when restoring into a smaller configured quota.
 
-Spill runs inside ordinary review hooks, so a default-priority rule can annotate
+ToolOutputPreview runs inside ordinary review hooks, so a default-priority rule can annotate
 the final preview. Rule conditions inspect the original execution result; their
 match bits are recorded with the canonical result for application-owned audit.
 Rules repetition counters start fresh when a new live session opens.
 
-Run `uv run python -m examples.applications.11_session_spill` for a complete offline example
+Run `uv run python -m examples.applications.11_tool_output_preview` for a complete offline example
 that exports a large failing test result in SessionState and reads a Unicode range
 after importing it into a fresh session.

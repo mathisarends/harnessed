@@ -45,7 +45,7 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
-from harnessed.plugins import Spill
+from harnessed.plugins import ToolOutputPreview
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
@@ -253,7 +253,7 @@ def plugin_configuration_signatures() -> None:
     AppAgent(plugin_validation="ignore")  # ty: ignore[invalid-argument-type]
     loop = StepLimit(max_steps=8)
     assert_type(loop.config.max_steps, int)
-    assert_type(Spill(max_files=4).config.max_files, int)
+    assert_type(ToolOutputPreview(max_files=4).config.max_files, int)
     StepLimit(max_steps="8")  # ty: ignore[invalid-argument-type]
     StepLimit(max_steps=8, max_step=8)  # ty: ignore[unknown-argument]
 
