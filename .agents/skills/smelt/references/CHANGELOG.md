@@ -7,6 +7,25 @@ current configuration and complete rule contracts, see the [README](README.md),
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-03
+
+- Python 3.15 is supported and tested on Linux, Windows and macOS.
+
+## [0.22.0] - 2026-12-02
+
+See [upgrading from 0.21.0](docs/upgrading.md#0210-to-0220) for updated pins and
+how to opt into the new rules.
+
+- Enable [TST017](docs/rules/TST017.md) to review parametrized tests that check
+  an outcome only inside an `if` or `match` on their own parameters.
+- Enable [TST018](docs/rules/TST018.md) to review tests that run cleanup in the
+  `finally` block of their own `try` statement instead of a fixture or context
+  manager.
+- Enable [TYP010](docs/rules/TYP010.md) to review multi-value `Literal` types
+  that repeat the member values of a `StrEnum` in the same root package.
+- Enable [FWK005](docs/rules/FWK005.md) to flag default values on fields of
+  Pydantic `BaseSettings` classes, including subclasses of a project base class.
+
 ## [0.21.0] - 2026-11-28
 
 See [upgrading from 0.20.0](docs/upgrading.md#0200-to-0210) for hook pins,
@@ -1849,7 +1868,9 @@ smelt explain SMT313 --format json
 - Import fanout, match suggestions and missing-assertion checks are review aids;
   their default severities differ. Configure policy and severity deliberately.
 
-[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/mathisarends/smelt/compare/v0.22.0...v0.22.1
+[0.22.0]: https://github.com/mathisarends/smelt/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/mathisarends/smelt/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/mathisarends/smelt/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/mathisarends/smelt/compare/v0.18.0...v0.19.0

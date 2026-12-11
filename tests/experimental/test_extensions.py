@@ -11,12 +11,12 @@ from harnessed.models import ModelRequest, Role
 from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
-WORD_COUNT = '''from harnessed import Plugin, SystemPrompt, tool
+WORD_COUNT = '''from harnessed import Plugin, tool
 
 
 class WordCount(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Count words with word_count.")
+    def instructions(self) -> str:
+        return "Count words with word_count."
 
     @tool(readonly=True)
     async def word_count(self, text: str) -> int:

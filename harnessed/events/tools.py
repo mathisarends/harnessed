@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic.dataclasses import dataclass
 
 from harnessed.models import Decision, ToolCall, ToolCallDelta, ToolCallStart, ToolResult
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models.values import VALUE_CONFIG, NonEmptyText
 
 from .approvals import PolicySource
 from .base import DurableEvent, Identifier, TransientEvent
@@ -13,6 +13,12 @@ from .kinds import EventKind
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolPolicyAppliedEvent(DurableEvent):
+    """Record the final policy decision for one call.
+
+    ``reason`` holds what a ``Denial`` told the model; a denial without one
+    leaves it None.
+    """
+
     __hash__ = None
 
     type: Literal[EventKind.TOOL_POLICY_APPLIED] = field(
@@ -21,10 +27,13 @@ class ToolPolicyAppliedEvent(DurableEvent):
     call_id: Identifier
     decision: Decision
     source: PolicySource = PolicySource.POLICY
+    reason: NonEmptyText | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.decision is Decision.ASK:
             raise ValueError("ToolPolicyAppliedEvent requires a final decision")
+        if self.reason is not None and self.decision is not Decision.DENY:
+            raise ValueError("Only a denial carries a reason")
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)

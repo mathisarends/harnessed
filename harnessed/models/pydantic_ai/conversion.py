@@ -40,8 +40,11 @@ from harnessed.models.model import (
 )
 from harnessed.models.values import to_dict
 
+from .decisions import ask_without_text, hand_off, opening_instructions, output_purpose
+
 if TYPE_CHECKING:
     from pydantic_ai import ImageUrl as NativeImageUrl
+    from pydantic_ai import ModelAPIError
     from pydantic_ai import ModelMessage as NativeMessage
     from pydantic_ai import ModelRequest as NativeRequest
     from pydantic_ai import ModelResponse as NativeResponse
@@ -53,9 +56,23 @@ if TYPE_CHECKING:
     from pydantic_ai.native_tools import AbstractNativeTool
 
 
-def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> list[NativeMessage]:
+def history(
+    request: ModelRequest,
+    info: ModelInfo,
+    *,
+    responses_api: bool,
+    instructions_apart: bool = False,
+) -> list[NativeMessage]:
+    """Translate the request's messages into PydanticAI's history.
+
+    ``instructions_apart`` leaves out the system messages that open the request,
+    for a model that receives them as instructions through ``request_parameters``.
+    """
     from pydantic_ai import messages as native
 
+    messages = request.messages
+    if instructions_apart:
+        messages = messages[len(opening_instructions(request)) :]
     history: list[NativeMessage] = []
     calls: dict[str, str] = {}
     for message in request.messages:
@@ -65,7 +82,7 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
     searches = frozenset(
         call_id for call_id, name in calls.items() if searching and name == _SEARCH_TOOLS
     )
-    for message in request.messages:
+    for message in messages:
         if message.role == Role.ASSISTANT:
             state = message.provider_state
             if state is not None:
@@ -95,7 +112,14 @@ def request_parameters(
     *,
     native_output: bool = False,
     native_tools: Sequence[AbstractNativeTool] = (),
+    text_output: bool = True,
 ) -> ModelRequestParameters:
+    """Translate tools and the output contract into PydanticAI's request parameters.
+
+    ``text_output=False`` is for a model that answers typed questions and writes
+    no text, such as a decision model. Its output type is the only way to end a
+    turn, and it reads the request's opening system messages as instructions.
+    """
     from pydantic_ai import ToolDefinition as NativeToolDefinition
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.output import OutputObjectDefinition
@@ -132,11 +156,14 @@ def request_parameters(
             parameters.output_tools = [
                 NativeToolDefinition(
                     name="final_answer",
+                    description=None if text_output else output_purpose(schema),
                     parameters_json_schema=to_dict(schema.json_schema),
                     kind="output",
                 )
             ]
             parameters.allow_text_output = False
+    if not text_output:
+        ask_without_text(parameters, request)
     return parameters
 
 
@@ -211,6 +238,7 @@ def model_usage(usage: NativeUsage) -> ModelUsage:
         usage.cache_write_tokens,
         usage.details.get("reasoning_tokens"),
         float(usage.cost) if usage.cost is not None else None,
+        cache_write_1h_tokens=usage.cache_write_1h_tokens,
     )
 
 
@@ -219,6 +247,16 @@ def provider_error(error: Exception) -> ProviderError | None:
 
     if not isinstance(error, native.ModelAPIError):
         return None
+    handed_off = hand_off(error)
+    if handed_off is not None:
+        return handed_off
+    return _provider_failure(error)
+
+
+def _provider_failure(error: ModelAPIError) -> ProviderError:
+    """Classify a failed provider request by its native type or HTTP status."""
+    from pydantic_ai import exceptions as native
+
     kind = ProviderError
     match error:
         case native.ModelContextWindowExceededError():

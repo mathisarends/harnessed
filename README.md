@@ -1,4 +1,4 @@
-# Harnessed
+# harnessed
 
 [![PyPI version](https://img.shields.io/pypi/v/harnessed?style=for-the-badge&logo=pypi&logoColor=white&color=3776AB)](https://pypi.org/project/harnessed/)
 [![Python versions](https://img.shields.io/pypi/pyversions/harnessed?style=for-the-badge&logo=python&logoColor=white&color=3776AB)](https://pypi.org/project/harnessed/)
@@ -27,13 +27,13 @@ uv add "harnessed[openai]"
 ```python
 import asyncio
 
-from harnessed import Agent, Plugin, SystemPrompt, hook, tool
+from harnessed import Agent, Plugin, hook, tool
 from harnessed.events import ToolCallFinishedEvent
 
 
 class Calculator(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt("Use add for arithmetic instead of calculating mentally.")
+    def instructions(self) -> str:
+        return "Use add for arithmetic instead of calculating mentally."
 
     @tool(readonly=True)
     async def add(self, a: int, b: int) -> int:
@@ -80,7 +80,14 @@ and hooks:
 
 ```python
 from harnessed import Agent, Approvals
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ShellAction, Skills, Spill
+from harnessed.plugins import (
+    Filesystem,
+    LocalWorkspace,
+    Shell,
+    ShellAction,
+    Skills,
+    ToolOutputPreview,
+)
 
 coder = Agent(
     model="deepseek:deepseek-chat",
@@ -90,7 +97,7 @@ coder = Agent(
         Filesystem(),  # read_file, write_file, edit, grep, ...
         Shell(),  # run_command
         Skills(".agents/skills"),  # SKILL.md folders, loaded on demand
-        Spill(),  # store large tool output, show the model a preview
+        ToolOutputPreview(),  # store large tool output, show the model a preview
     ],
     approvals=Approvals(ask=[ShellAction.EXECUTE]),
 )

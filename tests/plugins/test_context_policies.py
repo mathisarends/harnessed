@@ -38,12 +38,13 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.plugins import LatestObservationOnly
-from harnessed.plugins.spill import Spill, SpillStore
+from harnessed.plugins.spill import SpillStore, ToolOutputPreview
 from harnessed.runtime.hooks import PreStep
 from harnessed.sessions.files import SessionFiles
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel
 from tests._audit import Audit, AuditProjection
+from tests._skills import own_tools
 
 
 async def test_large_results_spill_to_session_files_and_keep_structured_metadata(tmp_path):
@@ -57,7 +58,7 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
     tools = ToolsPlugin(name="large")
 
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("large"))], "done"])
-    spill = Spill(threshold_tokens=100, preview_tokens=8)
+    spill = ToolOutputPreview(threshold_tokens=100, preview_tokens=8)
     app = Application(
         model=model, approvals=Approvals(default=Decision.ALLOW), plugins=[tools, spill]
     )
@@ -72,8 +73,8 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
             for offset in range(0, len(original), 16000)
         ]
         assert "".join(chunks) == original
-        assert "read_spill" in result.content and len(result.content) < len(original)
-        assert {t.name for t in model.requests[0].tools} == {"large", "read_spill"}
+        assert "read_tool_output" in result.content and len(result.content) < len(original)
+        assert {t.name for t in own_tools(model.requests[0].tools)} == {"large", "read_tool_output"}
         assert model.requests[1].messages[-1].text == result.content
         assert result.with_note("extra").spill == result.spill
         events = tuple(
@@ -84,7 +85,7 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
         assert any(isinstance(e, SpillCreatedEvent) for e in events)
         ref = result.spill
         state = agent.state()
-    spill_2 = Spill()
+    spill_2 = ToolOutputPreview()
     async with Application(
         model=ScriptedModel([]),
         plugins=[spill_2],
@@ -93,7 +94,7 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
 
 
 async def test_session_spill_reads_unicode_ranges_reject_escape_and_reuse_content(tmp_path):
-    spill = Spill()
+    spill = ToolOutputPreview()
     async with Application(
         model=ScriptedModel([]),
         plugins=[spill],
@@ -110,9 +111,9 @@ async def test_session_spill_reads_unicode_ranges_reject_escape_and_reuse_conten
             await store.read(first.path, limit=16001)
 
 
-async def test_read_spill_tool_returns_bounded_ranges_without_respilling():
+async def test_read_tool_output_tool_returns_bounded_ranges_without_respilling():
     model = ScriptedModel([])
-    spill_5 = Spill(threshold_tokens=1)
+    spill_5 = ToolOutputPreview(threshold_tokens=1)
     async with Application(
         model=model,
         plugins=[spill_5],
@@ -121,7 +122,11 @@ async def test_read_spill_tool_returns_bounded_ranges_without_respilling():
         ref = await agent.scope[SpillStore].put("x" * 100)
         model.responses.extend(
             [
-                [ModelChunk(tool_call=ToolCall("read_spill", {"path": ref.path, "limit": 40}))],
+                [
+                    ModelChunk(
+                        tool_call=ToolCall("read_tool_output", {"path": ref.path, "limit": 40})
+                    )
+                ],
                 "done",
             ]
         )
@@ -145,7 +150,7 @@ async def test_threshold_compaction_commits_once_and_replays_and_forks(tmp_path)
         approvals=Approvals(default=Decision.ALLOW),
         plugins=[tools],
         context=Context(
-            max_tokens=400,
+            max_tokens=800,
             compaction=Compaction(
                 trigger=at_ratio(0.5),
                 summarizer=ExtractiveSummarizer(),
@@ -264,7 +269,7 @@ async def test_keep_turns_retains_recent_work_and_later_compaction_merges_old_su
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
         context=Context(
-            max_tokens=600,
+            max_tokens=900,
             compaction=Compaction(
                 trigger=every_turns(1),
                 summarizer=ExtractiveSummarizer(),
@@ -297,7 +302,7 @@ async def test_compaction_does_not_commit_a_summary_that_expands_the_request():
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
         context=Context(
-            max_tokens=100,
+            max_tokens=400,
             compaction=Compaction(
                 trigger=at_ratio(0.5),
                 summarizer=Verbose(),
@@ -388,7 +393,7 @@ async def test_model_summarizer_keeps_tool_names_and_arguments_in_summary_input(
         lambda: Compaction(
             trigger=at_ratio(0.8), summarizer=ExtractiveSummarizer(), keep_last_steps=-1
         ),
-        lambda: Spill(threshold_tokens=0),
+        lambda: ToolOutputPreview(threshold_tokens=0),
         lambda: ObservationPolicyAppliedEvent(0),
         lambda: ModelUsage(-1),
     ],

@@ -5,6 +5,166 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
+## Unreleased
+
+- **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
+  `Spill`. Update tool calls, policies and prompts from `read_spill` to
+  `read_tool_output`. Existing sessions can read retained output using the
+  same path, offset and limit with the new tool.
+
+## 0.36.0 (2026-12-11)
+
+### Added
+
+- A session plugin can inject `Turns` from `harnessed` with `needs(Turns)`.
+  `await self.turns.submit(...)` wakes an idle session or queues a separate
+  turn behind the current one and returns a typed run handle. See
+  [submit a turn from a plugin](docs/guides/plugins.md#submit-a-turn-from-a-plugin).
+- `ModelRequest.tool_requirement` lets a `PrepareRequest` hook require a tool
+  call for one step without changing the request's tools, so the cached prompt
+  prefix survives. `ToolRequirement` from `harnessed.models` is `auto()` (the
+  default), `any_tool()`, `no_tool()` or `tool(name)`. The PydanticAI adapter
+  sends it as the provider's tool choice. When PydanticAI or the provider
+  rejects the request because the model cannot force a call, such as Claude
+  Opus 5.5 or an older Claude model with extended thinking, the adapter sends
+  it again without the requirement and logs a warning. The reserved summary
+  step drops the requirement. See
+  [require a tool for the next step](docs/guides/tools.md#require-a-tool-for-the-next-step)
+  and [#271](https://github.com/mathisarends/harnessed/issues/271).
+- `Denial(reason)` from `harnessed.hooks` denies a call from a `ToolPolicy`
+  hook and gives the model the reason as the denied tool result.
+  `ToolPolicyAppliedEvent.reason` records it. `Decision.DENY` still answers
+  `"Denied by policy"`.
+- `ScriptedModel` fails a request with the new `ScriptMismatch` from
+  `harnessed.testing` when a scripted response breaks the request's tool
+  requirement.
+
+### Changed
+
+- **Breaking:** `ToolPolicy` is a `Waterfall[Decision | Denial]`. A handler
+  that awaits `next_()` can receive a `Denial` from a later hook.
+- The `pricing` extra supports genai-prices 0.3. With that version,
+  `live_prices()` fetches data from `genai-prices.pydantic.dev`. See
+  [usage and costs](docs/guides/models.md#usage-and-costs).
+- OpenTelemetry tracing supports SDK 1.46, which drops new attributes when a
+  span reaches its attribute limit. Step and request correlation attributes
+  survive with both the previous and current retention policies. See the
+  [tracing guide](docs/guides/tracing.md).
+
+### Upgrade from 0.35.0
+
+1. In `ToolPolicy` hooks, change `Next[Decision]` to
+   `Next[Decision | Denial]` and widen the return annotation if the hook
+   forwards the downstream result. Import `Denial` from `harnessed.hooks`
+   and handle it before interpreting the result as a `Decision`. Returning
+   `Decision.DENY` still gives the model the generic denial message. See
+   [denial reasons](docs/guides/tools.md#denial-reasons).
+2. Custom model adapters can map `ModelRequest.tool_requirement` to the
+   provider's tool choice while sending the full tool catalog. When a provider
+   cannot force a call, enforce required ordering with `ToolPolicy`. Update
+   `ScriptedModel` fixtures to satisfy any requirement set by a hook or the
+   request fails with `ScriptMismatch`. See
+   [require a tool for the next step](docs/guides/tools.md#require-a-tool-for-the-next-step).
+3. Upgrade session and audit readers before writers. Existing sessions and
+   audit events open directly. Earlier requests default to
+   `ToolRequirement.auto()` and policy events to `reason=None`. New writes
+   use recovery format **8**, journal entry format **3**, and audit envelope
+   version **11**. Retain pre-upgrade data for rollback to 0.35.0. See
+   [read compatibility](docs/guides/sessions.md#read-compatibility-and-offline-migration).
+4. If you allowlist hosts for live pricing and use genai-prices 0.3, allow
+   `genai-prices.pydantic.dev` or configure your own price source. See
+   [usage and costs](docs/guides/models.md#usage-and-costs).
+
+## 0.35.0 (2026-12-08)
+
+### Added
+
+- A decision model fills the model slot. `Agent(model="typesafe:jev-latest")`
+  and any PydanticAI `DecisionModel` answer a step by picking a tool with
+  closed arguments or the turn's output type. The model receives the system
+  prompt as instructions. Install the new `harnessed[typesafe]` extra for
+  TypeSafe models. See [decision models](docs/guides/models.md#decision-models).
+- `HandOffError` reports a step that a decision model left to another model,
+  with the picked `route` and its `probability`.
+- `ToolParameter(choices=...)` closes a `str` tool parameter to a set of values.
+  It takes a sequence of values, a mapping from each value to its description,
+  or a plugin method that returns either from the current state. Each model
+  request carries the current set, and a call with another value is refused
+  before the approval policy and before the tool runs. A decision model can fill
+  such a parameter. See [parameter choices](docs/guides/tools.md#parameter-choices).
+- `Pricing` from `harnessed.integrations.pricing` sets the cost of model usage
+  that has none, such as from a custom `Model`, using genai-prices.
+  `live_prices()` refreshes the price data hourly in the background while it is
+  open. Install the new `harnessed[pricing]` extra. Custom price sources plug
+  into the new `PriceUsage` hook. See
+  [usage and costs](docs/guides/models.md#usage-and-costs) and
+  [#255](https://github.com/mathisarends/harnessed/issues/255).
+- `ModelUsageRecordedEvent.model` names the model of each recorded request,
+  including compaction. `Summary` and `SummaryError` take an optional `model`.
+- `ModelUsage.cache_write_1h_tokens` keeps Anthropic's one-hour cache writes,
+  which are billed higher, apart within `cache_write_tokens`. Tracing exports it
+  as `harnessed.usage.cache_write_1h_tokens`.
+- `ToolRegistry.register_external(reachable=...)` lets an integration hide its
+  tools while their source is gone. MCP uses it for a closed connection.
+
+### Changed
+
+- **Breaking change.** `Plugin.instructions()` now returns text, an `Instructions`
+  value, or a tuple of those. `SystemPrompt` is the application document and
+  sets the format for all sections. See
+  [plugin instructions](docs/guides/context.md#declare-one-instruction-block-per-plugin).
+- A model that writes no text raises `ConfigError` for a request without an
+  output type, before the request is sent.
+- **Breaking:** `@tool(when=...)` replaces `@tool(enabled=...)` and
+  `ToolParameter(when=...)` replaces `ToolParameter(enabled=...)`. Both take a
+  synchronous predicate, not a bool, and evaluate it once per activation. A
+  tool's condition no longer runs before every model request, so the tool
+  catalog stays stable between steps. `ToolRegistry.register()` and
+  `ToolRegistry.tool()` take `when=` as well. See
+  [conditional tools](docs/guides/tools.md#conditional-tools).
+- **Breaking:** `MCP`, `MCP.stdio()` and `MCP.http()` no longer accept
+  `enabled=`. Tools of a closed MCP connection are still hidden.
+- `load_skill` and `read_skill_file` are offered in every request of a session
+  with `SkillTools`, including every `Agent`, even while no plugin brings
+  skills. A runtime mount that adds skills no longer changes the tool catalog.
+  Without skills, a call returns an error that no skills are available.
+
+### Upgrade from 0.34.1
+
+1. Replace `@tool(enabled=predicate)` and `ToolParameter(enabled=predicate)`
+   with `when=predicate`. A condition that must react to state changing during
+   a session belongs in the tool body: raise `ToolError` with what the model
+   should do first. Declare `needs` or `observes` for a service the condition
+   reads, so that a restart evaluates it again. See
+   [conditional tools](docs/guides/tools.md#conditional-tools).
+2. Remove `enabled=True`. Replace `enabled=False` by leaving the tool or
+   parameter undeclared, or by a `when=` method that reads the plugin's
+   configuration.
+3. Leave an `MCP` server you do not want out of the plugin list instead of
+   passing `enabled=`.
+4. Tests that compare a request's complete tool list or token count now also
+   see the two skill tools of `SkillTools`.
+5. In `Plugin.instructions()`, replace `SystemPrompt(text)` with `text`,
+   `SystemPrompt(section)` with the `Instructions` value, and
+   `SystemPrompt(first, second)` with `(first, second)`. Flatten nested
+   documents into that tuple and leave out absent sections. Return `()`
+   for an empty contribution. Choose a format on the application's
+   `SystemPrompt` in `Agent(instructions=...)` or `Harness(...)`.
+6. Sessions and audit events written by 0.34.1 open directly. Upgrade readers
+   before writers and keep pre-upgrade data for rollback. Conversation state,
+   snapshots, journal entries, full recovery documents and audit envelopes use
+   new versions to account for model attribution and one-hour cache usage. See
+   [read compatibility](docs/guides/sessions.md#read-compatibility-and-offline-migration).
+
+## 0.34.1 (2026-12-05)
+
+### Fixed
+
+- Expected tool rejections now log at `INFO` and timeouts at `WARNING`, both
+  without tracebacks. Unexpected exceptions still log at `ERROR` with a
+  traceback. Tool results stay the same. See
+  [#248](https://github.com/mathisarends/harnessed/issues/248).
+
 ## 0.34.0 (2026-12-05)
 
 ### Added
@@ -721,7 +881,7 @@ read directly.
 - `Plugin.with_tool(...)` overrides a declared tool's description and
   model-facing parameter descriptions, defaults and numeric bounds for one
   recipe. Use `Param` from `harnessed.tools` to configure each parameter. See
-  [customize a declared tool](docs/guides/tools.md#customize-a-declared-tool).
+  [customize a declared tool](https://github.com/mathisarends/harnessed/blob/v0.26.0/docs/guides/tools.md#customize-a-declared-tool).
 - `agent.session(on_commit=...)` delivers each `SessionCommit` to an
   application-owned async handler at durability barriers. Commits carry
   `session_id`, so one handler serves a parent and its subagent sessions.

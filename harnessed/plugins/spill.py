@@ -14,7 +14,7 @@ from harnessed.events import SpillCreatedEvent, SpillExpirationReason, SpillExpi
 from harnessed.kernel import PluginScope, Priority, hook, needs
 from harnessed.models import ToolResult
 from harnessed.models.messages import SpillRef
-from harnessed.prompts import Instructions, SystemPrompt
+from harnessed.prompts import Instructions
 from harnessed.runtime.hooks import Next, ReviewToolResult, SessionAppended
 from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.sessions.files import FileOffset, ReadLimit, SessionFiles
@@ -91,14 +91,15 @@ class _SessionSpills:
     async def read(self, path: str, *, offset: int = 0, limit: int = 4000) -> str:
         if path not in self._active:
             raise ToolError(
-                "Spill is expired or does not belong to this session. Use smaller source ranges."
+                "Stored tool output is expired or does not belong to this session. "
+                "Use smaller source ranges."
             )
         try:
             return await self.files.read(path, offset=offset, limit=limit)
         except FileNotFoundError:
             await self._expire(path, reason=SpillExpirationReason.MISSING)
             raise ToolError(
-                "Spill file is unavailable. Rerun the source with smaller ranges."
+                "Stored tool output is unavailable. Rerun the source with smaller ranges."
             ) from None
 
     async def _make_room(self, size: int, *, extra_files: int = 1, exclude: str = "") -> None:
@@ -132,13 +133,13 @@ class SpillConfig(PluginConfig):
 
 _SPILL_INSTRUCTIONS = Instructions(
     text=(
-        "Large tool outputs may be stored by name. Use read_spill with offset and limit for ranges."
+        "Use read_tool_output with the path from a preview and an offset and limit in characters."
     )
 )
 
 
-class Spill(Plugin[SpillConfig], slot="spill"):
-    """Spill large text, preserve images, and expire oldest files within a hard quota."""
+class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
+    """Show a preview of large text results and keep the full text available by range."""
 
     counter = needs(TokenCounter)
     session = needs(SessionLog)
@@ -161,8 +162,8 @@ class Spill(Plugin[SpillConfig], slot="spill"):
             )
         )
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(_SPILL_INSTRUCTIONS)
+    def instructions(self) -> Instructions:
+        return _SPILL_INSTRUCTIONS
 
     async def setup(self, scope: PluginScope) -> None:
         self.store = _SessionSpills(self.files, self.session, self.config)
@@ -187,16 +188,16 @@ class Spill(Plugin[SpillConfig], slot="spill"):
         if (
             tokens <= self.config.threshold_tokens
             or result.spill is not None
-            or event.call.name == "read_spill"
+            or event.call.name == "read_tool_output"
         ):
             return result
         try:
             ref = await self.store.put(result.text)
         except SpillCapacityExceeded:
-            return result.with_note("Spill budget exceeded.")
+            return result.with_note("Storage budget exceeded.")
         except OSError:
             logger.exception("Session spill write failed")
-            return result.with_note("Spill storage unavailable.")
+            return result.with_note("Tool output storage unavailable.")
         await self.session.append(SpillCreatedEvent(event.call.id, ref, tokens))
         preview = truncate(
             result.text, min(self.config.preview_tokens, self.config.threshold_tokens), self.counter
@@ -204,11 +205,13 @@ class Spill(Plugin[SpillConfig], slot="spill"):
         text = (
             f"Tool output stored at {ref.path} ({tokens} estimated tokens; sha256={ref.sha256}).\n"
             f"Preview:\n{preview}\n\n"
-            "Use read_spill(path=..., offset=0, limit=4000) for character ranges."
+            "Use read_tool_output(path=..., offset=0, limit=4000) for character ranges."
         )
         return replace(result.with_text(text), spill=ref)
 
     @tool(readonly=True, parallel=True, resources=("session-spills",), output_limit=None)
-    async def read_spill(self, path: str, offset: FileOffset = 0, limit: ReadLimit = 4000) -> str:
-        """Read a session spill by Unicode character range, up to 16000 characters."""
+    async def read_tool_output(
+        self, path: str, offset: FileOffset = 0, limit: ReadLimit = 4000
+    ) -> str:
+        """Read stored tool output by Unicode character range, up to 16000 characters."""
         return await self.store.read(path, offset=offset, limit=limit)

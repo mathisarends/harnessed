@@ -3,7 +3,7 @@ from typing import assert_type
 from pydantic import BaseModel
 
 from harnessed import Agent as AppAgent
-from harnessed import OutputContract, Plugin, StepLimit, ToolContext, tool
+from harnessed import OutputContract, Plugin, StepLimit, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     AssistantMessageEvent,
@@ -45,7 +45,7 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
-from harnessed.plugins import Spill
+from harnessed.plugins import ToolOutputPreview
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
@@ -93,7 +93,7 @@ class CountingTools(Plugin, needs=(str,)):
         return bool(injected)
 
     @tool(
-        enabled=can_count,
+        when=can_count,
         readonly=True,
         output_limit=None,
         description="Count a value for the selected service.",
@@ -117,22 +117,31 @@ def invalid_tool_description() -> None:
     tool(description=42)  # ty: ignore[invalid-argument-type]
 
 
-def tool_enabled_signatures() -> None:
+def tool_condition_signatures() -> None:
     def ready(*, service: Inject[str]) -> bool:
         return bool(service)
 
     async def async_ready() -> bool:
         return True
 
-    tool(enabled=True)
-    tool(enabled=False)
-    tool(enabled=ready)
-    tool(enabled="yes")  # ty: ignore[invalid-argument-type]
-    tool(enabled=async_ready)  # ty: ignore[invalid-argument-type]
+    tool(when=ready)
+    tool(when=None)
+    tool(when=True)  # ty: ignore[invalid-argument-type]
+    tool(when="yes")  # ty: ignore[invalid-argument-type]
+    tool(when=async_ready)  # ty: ignore[invalid-argument-type]
 
 
 class Triage(BaseModel):
     severity: int
+
+
+class TriagePlugin(Plugin):
+    turns = needs(Turns)
+
+    async def queue_triage(self, contract: OutputContract[Triage]) -> None:
+        assert_type(await self.turns.submit("Review"), RunHandle[None])
+        assert_type(await self.turns.submit("Review", output=Triage), RunHandle[Triage])
+        assert_type(await self.turns.submit("Review", output=contract), RunHandle[Triage])
 
 
 async def structured_consumer(agent: AppAgent, session: Session) -> None:
@@ -244,7 +253,7 @@ def plugin_configuration_signatures() -> None:
     AppAgent(plugin_validation="ignore")  # ty: ignore[invalid-argument-type]
     loop = StepLimit(max_steps=8)
     assert_type(loop.config.max_steps, int)
-    assert_type(Spill(max_files=4).config.max_files, int)
+    assert_type(ToolOutputPreview(max_files=4).config.max_files, int)
     StepLimit(max_steps="8")  # ty: ignore[invalid-argument-type]
     StepLimit(max_steps=8, max_step=8)  # ty: ignore[unknown-argument]
 

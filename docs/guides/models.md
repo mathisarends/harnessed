@@ -60,7 +60,8 @@ asyncio.run(main())
 ```
 
 Install `harnessed[openai]` and set `OPENAI_API_KEY` for this example. Other
-provider extras are `harnessed[anthropic]` and `harnessed[google]`. DeepSeek uses
+provider extras are `harnessed[anthropic]`, `harnessed[google]` and
+`harnessed[typesafe]` for [decision models](#decision-models). DeepSeek uses
 the OpenAI-compatible integration and the `openai` extra.
 
 Choose the configuration form that fits your application:
@@ -206,13 +207,178 @@ response, so they never become harnessed tool calls: no policy, approval or
 message's provider state and replayed unchanged in later requests. Which tools a
 provider supports is decided by PydanticAI and the provider.
 
+## Decision models
+
+A decision model answers typed questions about the text in front of it, each
+with a probability, and writes no text. PydanticAI maps a step onto those
+questions, so a decision model fills the model slot like a language model. The
+loop, tools, approvals and session records stay the same.
+
+```python
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from harnessed import Agent, Plugin, tool
+
+
+class Handling(BaseModel):
+    """Decide how the request was handled."""
+
+    done: bool = Field(description="Was the request carried out?")
+
+
+class Lamp(Plugin):
+    @tool
+    def dim(self, direction: Literal["up", "down"]) -> str:
+        """Change the brightness of the lamp by one level."""
+        return f"dimmed {direction}"
+
+
+agent = Agent(
+    model="typesafe:jev-latest",
+    instructions="Bring the lamp to the state the user describes.",
+    plugins=[Lamp()],
+)
+
+# Inside an async function:
+# result = await agent.run("Make the lamp brighter", output=Handling)
+# print(result.output.done)
+```
+
+Install `harnessed[typesafe]` and set the provider's credentials for this
+example. Any PydanticAI `DecisionModel` works through `PydanticAIModel(native)`.
+The [offline example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_decision_model.py)
+runs the same flow against a rule-based backend.
+
+Each step asks one pick-one question: which tool, or the output type, the text
+calls for. The fields of the picked route are asked beside it.
+
+| Part of the agent | What the decision model receives |
+| --- | --- |
+| Output type passed as `output=` | One question per field: a `bool` is a yes/no, a `Literal` or `Enum` of strings a pick-one. The field description is the question. |
+| Output type docstring | What picking the output means. Without one, the instructions say it. |
+| Tool | One option of the pick, described by its description. Its arguments are filled like output fields. |
+| Tool argument with [`ToolParameter(choices=...)`](tools.md#parameter-choices) | A pick-one among the values the plugin offers at this step, each with its description. |
+| System prompt | Instructions that frame every question. It is not part of the judged text. |
+| Latest user message | The text to judge. Earlier messages and the calls made since go along beside it. |
+
+A turn needs an output type, because the model cannot end it with text. A
+request without one raises `ConfigError` before anything is sent. This also
+applies to a reserved summary step and to compaction summaries, so leave those
+to a text model, for example with `Compaction(llm=...)`.
+
+The model can only fill closed arguments. When it picks a tool with a free-form
+argument such as `str`, the step raises `HandOffError` with the picked `route`
+and its `probability`. To let the model fill a string that is known only while
+the turn runs, such as the ID of a record, close the argument with
+[`ToolParameter(choices=...)`](tools.md#parameter-choices). A set with more
+values than the model accepts in one question cannot be filled either, so keep
+a large set short in the method that returns it. Set
+`GenerationSettings(provider_options={"decision_route_threshold": 0.8})` to
+raise the same error for a pick below that probability. The error ends the turn
+like other [provider failures](#provider-failures-and-retries).
+
+A tool that has returned is not offered again until the next user message. A
+decision model judges the text and does not know it already made a call, so it
+would pick the same tool again. To use a tool repeatedly, show the changed
+state as a user message before each step, for example from a `PreStep` hook as
+the offline example does. This follows PydanticAI's mapping and can change with
+it.
+
+The probabilities of each pick are stored with the assistant message, under
+`provider_state.data["provider_details"]`. To test an agent offline, script
+its replies with `ScriptedModel`, which works for either kind of model.
+
+## Usage and costs
+
+Every result reports the tokens and cost of its turn. `cost` is in US dollars,
+and `None` means it is unknown:
+
+```python
+# Inside an async session:
+# first = await session.run("Summarize the file")
+# print(first.usage.cost, first.usage.total_tokens)
+# print(session.usage.cost)       # every turn of this session
+# print(session.tree_usage.cost)  # including subagent sessions
+```
+
+PydanticAI models report a cost when
+[genai-prices](https://github.com/pydantic/genai-prices) knows the model. Each
+request is recorded as a `ModelUsageRecordedEvent` with the `model` that served it
+and a `purpose` of response or compaction, so costs can be split by model:
+
+```python
+from harnessed.events import ModelUsageRecordedEvent
+
+# result comes from session.run(...).
+for event in result.events:
+    if isinstance(event, ModelUsageRecordedEvent):
+        print(event.model.name if event.model else None, event.purpose, event.usage.cost)
+```
+
+A total is `None` as soon as one of its requests has no cost, so a partial sum
+is never reported as the whole. Two optional tools from the `harnessed[pricing]`
+extra close such gaps and keep prices current:
+
+```python
+from harnessed import Agent
+from harnessed.integrations.pricing import Pricing, live_prices
+
+# my_model is a custom Model whose ModelInfo names a model genai-prices knows.
+agent = Agent(model=my_model, plugins=[Pricing()])
+
+# In the application's lifespan, refresh prices hourly in the background.
+with live_prices():
+    ...
+```
+
+`Pricing()` sets the cost of usage that has none from the current price data.
+It keeps a cost the model reports, starts no thread and makes no network call. A
+model that genai-prices does not know keeps `cost=None`; pricing never fails a
+request. `live_prices()` downloads new prices now and every hour until it exits,
+from the genai-prices default source (`genai-prices.pydantic.dev` since
+genai-prices 0.3).
+Downloads never block a request, and a failed one keeps the last prices. Enter
+it once per application rather than per session. It also updates the costs that
+PydanticAI models report. For another URL or interval, use
+`genai_prices.UpdatePrices` directly.
+
+A cost is set once, when the usage is recorded. Later price changes do not
+change the cost of requests that were already recorded. To use prices of your
+own, such as negotiated rates, write a plugin for the `PriceUsage` hook:
+
+```python
+from dataclasses import replace
+
+from harnessed import Plugin, hook
+from harnessed.hooks import Next, PriceUsage
+from harnessed.models import ModelUsage
+
+
+class NegotiatedRates(Plugin):
+    @hook(PriceUsage)
+    async def price(self, event: PriceUsage, next_: Next[ModelUsage]) -> ModelUsage:
+        usage = await next_()
+        if event.model is None or event.model.name != "in-house":
+            return usage
+        return replace(usage, cost=usage.total_tokens * 0.000_002)
+```
+
+Anthropic bills cache writes with a one-hour lifetime at a higher rate.
+`cache_write_1h_tokens` counts them as part of `cache_write_tokens`.
+
 ## Custom models
 
 Custom `Model` implementations expose `info: ModelInfo`, immutable
 `settings: GenerationSettings`, `request(ModelRequest) -> ModelResponse`, and
 `stream(ModelRequest)` as an asynchronous context manager. The configured object
-selects the model; the request carries messages, tools, resolved settings and an
-optional output schema. See the [offline model example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py).
+selects the model; the request carries messages, tools, resolved settings, an
+optional output schema and a `tool_requirement`. Map the requirement to the
+provider's tool choice and send `tools` unchanged so the cached prefix survives.
+A model that cannot force a call may leave the choice to the model; a
+`ToolPolicy` hook enforces the order. See
+[requiring a tool](tools.md#require-a-tool-for-the-next-step) and the [offline model example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py).
 
 Custom `ModelStream` implementations expose a `usage` property containing the
 cumulative `ModelUsage` snapshot, or `None` while usage is unknown. Keep this
@@ -321,7 +487,9 @@ channel or a final-answer tool according to the model profile.
 See [multimodal tool results](tools.md#multimodal-results) for text/image policies.
 
 Authentication, rate limiting, context overflow, invalid requests and provider
-unavailability map to provider-independent errors in `harnessed.errors`.
+unavailability map to provider-independent errors in `harnessed.errors`. A step
+that a [decision model](#decision-models) leaves to another model maps to
+`HandOffError`.
 Mock-HTTP DeepSeek and Anthropic round trips cover this boundary without
 credentials or live remote calls.
 

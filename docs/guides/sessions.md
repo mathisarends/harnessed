@@ -268,7 +268,7 @@ free of SDK imports and fills plain columns from the typed commit.
 | `state` | The snapshot's terminal `SessionState` |
 | `events` | The journal's records as events, with model requests resolved |
 | `assets` / `files` | Resources held by the snapshot and the journal |
-| `version` | Current recovery format, `Literal[6]` |
+| `version` | Current recovery format, `Literal[8]` |
 
 For example, `recovery.state.history[i].message` is the SDK's typed message
 union. Narrow with `isinstance(message, UserMessage)` from `harnessed.models`.
@@ -330,16 +330,30 @@ the current version of each document.
 
 | Document | Readable versions | Written version |
 | --- | --- | --- |
-| Complete recovery (formerly a full checkpoint) | 5, 6 | 6 |
-| Session snapshot | 1 | 1 |
-| Journal entry | 1 | 1 |
-| Conversation state | 4 | 4 |
+| Complete recovery (formerly a full checkpoint) | 5, 6, 7, 8 | 8 |
+| Session snapshot | 1, 2 | 2 |
+| Journal entry | 1, 2, 3 | 3 |
+| Conversation state | 4, 5 | 5 |
+| Standalone audit-event envelope | 9, 10, 11 | 11 |
 
-Use `from_json()` or `from_dict()` as the compatibility boundary. These readers
+For session documents, use `from_json()` or `from_dict()`. These readers
 apply consecutive upcasters in memory and validate the current result, including
 nested SDK documents. A store that returns snapshot and journal documents via
 `StoredSession` uses the same readers. Opening current-format data takes the
 ordinary typed JSON validation path. Reading performs no storage writes.
+Decode standalone audit envelopes with the session's event registry.
+
+Harnessed 0.36.0 opens sessions and audit events written by 0.35.0 directly.
+Older requests leave tool choice to the model, and older policy events have
+no denial reason. Upgrade session and audit readers before writers, and retain
+pre-upgrade data for rollback. A split store can read supported journal versions
+in the same session. See the [0.36.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0350).
+
+Harnessed 0.35.0 opens sessions and audit events written by 0.34.1 directly.
+Model identity and one-hour cache usage default to unknown in older documents.
+Upgrade readers before writers and retain pre-upgrade data for rollback. Split
+stores can reopen a snapshot and journal entries written by different supported
+versions. See the [0.35.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0341).
 
 Harnessed 0.34.0 reads session and audit data from 0.33.0 using the existing
 document versions. Reopen with `agent.session(state=...)` or with `id=` and
@@ -386,7 +400,7 @@ If you stored a split `SessionExecution` document in 0.28.0, use that version
 to load it and its matching `SessionState`. Export the full checkpoint with
 `SessionCheckpoint.from_parts(state, execution).to_json()` and pass that JSON
 to the current `SessionRecovery` reader. The split execution document and the
-current recovery document both use the number **6** for distinct formats.
+full recovery document introduced in 0.29.0 both used **6** for distinct formats.
 Application event data retains its original payload and is validated by the
 registered event class when the agent reopens the session.
 
@@ -498,7 +512,7 @@ provided for each new turn. Python validators and pending output contracts are
 not imported. Approval grants and plugin counters belong to the live session;
 new sessions evaluate their current approval policy again.
 
-`SessionState.to_json()` and `SessionState.from_json()` use state format **4**.
+`SessionState.to_json()` and `SessionState.from_json()` use state format **5**.
 Unknown versions, unknown fields, incomplete tool pairs and corrupt stored
 resources fail explicitly. Old JSONL event logs are not conversation snapshots
 and are not automatically migrated. The standalone audit-event codec has its own
@@ -532,7 +546,7 @@ remain external references; Harnessed does not download them automatically.
 Explicit `File(path)` and `Image(path)` attachments still read caller-selected
 files. Explicit filesystem or shell tools retain their own I/O behavior.
 
-The optional `Spill` plugin uses session-local memory for large textual outputs.
+The optional `ToolOutputPreview` plugin uses session-local memory for large textual outputs.
 Snapshots include retained spill references and contents. Summaries conservatively
 retain active spill dependencies; their explicit count/byte quotas still apply.
 Expired references remain unavailable. Session-owned text and image resources are

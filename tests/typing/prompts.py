@@ -1,14 +1,14 @@
 from typing import assert_type
 
-from harnessed import Agent, Plugin, Session, SystemPrompt
+from harnessed import Agent, Instructions, Plugin, Session, SystemPrompt
 from harnessed.kernel import PluginScope
-from harnessed.prompts import Instructions, PromptFormat
+from harnessed.prompts import PromptFormat
 from harnessed.prompts.values import PromptPart
 
 
 class PromptFeature(Plugin):
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(Instructions(title="Usage", text="Use this feature."), None)
+    def instructions(self) -> Instructions:
+        return Instructions(title="Usage", text="Use this feature.")
 
 
 class TextFeature(Plugin):
@@ -17,7 +17,7 @@ class TextFeature(Plugin):
 
 
 feature = PromptFeature()
-assert_type(feature.instructions(), SystemPrompt)
+assert_type(feature.instructions(), Instructions)
 assert_type(TextFeature().instructions(), str)
 Agent(plugins=[TextFeature()])
 layout = SystemPrompt(format=PromptFormat.MARKDOWN)

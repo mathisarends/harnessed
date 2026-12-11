@@ -25,7 +25,7 @@ See the [changelog](../CHANGELOG.md) for upgrade steps and earlier releases.
 | Provide instructions, facts or memories | [Context](guides/context.md) |
 | Load task instructions and resources on demand | [Skills](guides/skills.md) |
 | Let the agent write and load its own plugins (experimental) | [Extensions](guides/extensions.md) |
-| Bound or spill large tool results | [Output](guides/output.md) |
+| Limit or preview large tool results | [Output](guides/output.md) |
 | Summarize context within token budgets | [Compaction](guides/compaction.md) |
 | Continue conversations and control live work | [Sessions](guides/sessions.md) |
 | Approve side effects without a UI | [Approvals](guides/approvals.md) |

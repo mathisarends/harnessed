@@ -167,6 +167,17 @@ async def test_runtime_tree_usage_and_backend_attributes(telemetry):
     assert trace.get_current_span().get_span_context().is_valid is False
 
 
+async def test_one_hour_cache_writes_are_exported_on_model_and_aggregate_spans(telemetry):
+    provider, exporter = telemetry
+    usage = ModelUsage(30, 5, cache_write_tokens=20, cache_write_1h_tokens=12)
+    model = ScriptedModel([reply("answer", usage=usage)])
+    await Agent(model=model, plugins=[OpenTelemetryTracer(tracer_provider=provider)]).run("Go")
+    spans = {span.name: span for span in exporter.get_finished_spans()}
+    for name in ("model", "step", "turn"):
+        attributes = spans[f"harnessed.{name}"].attributes
+        assert attributes["harnessed.usage.cache_write_1h_tokens"] == 12
+
+
 async def test_turn_summaries_are_redacted_and_scoped_to_each_turn(telemetry):
     provider, exporter = telemetry
     tracer = OpenTelemetryTracer(
@@ -494,7 +505,9 @@ async def test_identity_survives_a_provider_limit_below_the_configured_budget():
 
 async def test_images_of_omitted_messages_remain_unclaimed():
     provider, exporter = limited_telemetry(64)
-    plugin = OpenTelemetryTracer(tracer_provider=provider, capture_content=True)
+    plugin = OpenTelemetryTracer(
+        tracer_provider=provider, capture_content=True, max_span_attributes=64
+    )
     screen = inline(b"old screen")
     old = UserMessage((TextPart("old"), screen))
     async with Agent(model=ScriptedModel([]), plugins=[plugin]).session() as session:
@@ -509,6 +522,7 @@ async def test_images_of_omitted_messages_remain_unclaimed():
     provider.shutdown()
 
     first, second = exporter.get_finished_spans()
+    assert first.dropped_attributes == 0
     assert image_parts(first) == []
     assert first.attributes["harnessed.input_messages.omitted"] > 0
     assert image_parts(second) == [("image", screen.url)]

@@ -7,7 +7,7 @@ from typing import Annotated
 from pydantic import Field
 
 from harnessed.kernel import needs
-from harnessed.prompts import Instructions, SystemPrompt
+from harnessed.prompts import Instructions
 from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.tools import tool
 from harnessed.tools.workspace import FileStat, FileSystemBackend, SearchResult
@@ -45,8 +45,8 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     files = needs(FileSystemBackend)
 
-    def instructions(self) -> SystemPrompt:
-        return SystemPrompt(_FILESYSTEMTOOLS_INSTRUCTIONS)
+    def instructions(self) -> Instructions:
+        return _FILESYSTEMTOOLS_INSTRUCTIONS
 
     @tool(action=FilesystemAction.READ, readonly=True, parallel=True)
     async def read_file(

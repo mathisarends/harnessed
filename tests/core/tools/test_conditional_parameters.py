@@ -11,6 +11,7 @@ from harnessed.kernel import Inject, PluginScope, PluginState, Scope, needs
 from harnessed.models import ToolCall
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolChain, ToolParameter, ToolRegistry
+from tests._skills import own_tools
 
 
 @dataclass
@@ -22,8 +23,16 @@ def supports_multiple(capability: Inject[Capability]) -> bool:
     return capability.multiple
 
 
+def never() -> bool:
+    return False
+
+
+def always() -> bool:
+    return True
+
+
 type NewTab = Annotated[
-    bool, Field(description="Open a new tab."), ToolParameter(enabled=supports_multiple)
+    bool, Field(description="Open a new tab."), ToolParameter(when=supports_multiple)
 ]
 
 
@@ -47,7 +56,7 @@ async def test_model_request_inspection_and_execution_share_the_effective_contra
     ).session() as session:
         before = session.tools["navigate"]
         result = await session.run("Navigate")
-        assert model.requests[0].tools == (before,)
+        assert own_tools(model.requests[0].tools) == (before,)
         schema = before.parameters
         assert schema["required"] == ("url",)
         assert schema["additionalProperties"] is False
@@ -67,7 +76,7 @@ async def test_explicit_disabled_values_never_reach_the_callback(value):
 
     class Tools(Plugin):
         @tool(readonly=True)
-        def action(self, flag: Annotated[bool, ToolParameter(enabled=False)] = False) -> str:
+        def action(self, flag: Annotated[bool, ToolParameter(when=never)] = False) -> str:
             seen.append(flag)
             return "called"
 
@@ -102,7 +111,7 @@ class LocalTools(Plugin[LocalConfig], provides=True):
         return self.config.multiple
 
     @tool(readonly=True)
-    def action(self, flag: Annotated[bool, ToolParameter(enabled=can_open)] = False) -> bool:
+    def action(self, flag: Annotated[bool, ToolParameter(when=can_open)] = False) -> bool:
         return flag
 
 
@@ -147,7 +156,7 @@ async def test_sessions_restart_disposal_and_prepared_calls_keep_activation_owne
 
 @pytest.mark.parametrize("enabled", [False, True])
 def test_conditional_parameters_always_require_a_default(enabled):
-    def action(flag: Annotated[bool, ToolParameter(enabled=enabled)]) -> bool:
+    def action(flag: Annotated[bool, ToolParameter(when=lambda: enabled)]) -> bool:
         return flag
 
     with pytest.raises(TypeError, match=r"flag.*requires a default"):
@@ -157,7 +166,7 @@ def test_conditional_parameters_always_require_a_default(enabled):
 def test_field_without_a_default_is_not_a_usable_conditional_default():
     required = Field(description="Required")
 
-    def action(flag: Annotated[bool, ToolParameter(enabled=False)] = required) -> bool:
+    def action(flag: Annotated[bool, ToolParameter(when=never)] = required) -> bool:
         return flag
 
     with pytest.raises(TypeError, match=r"flag.*requires a default"):
@@ -171,7 +180,7 @@ async def test_disabled_defaults_still_use_existing_validation_and_per_call_fact
         registry = ToolRegistry(scope)
 
         @registry.tool
-        def collect(values: Annotated[list[int], ToolParameter(enabled=False)] = defaults) -> int:
+        def collect(values: Annotated[list[int], ToolParameter(when=never)] = defaults) -> int:
             values.append(1)
             return len(values)
 
@@ -180,7 +189,7 @@ async def test_disabled_defaults_still_use_existing_validation_and_per_call_fact
         assert first.text == second.text == "1"
 
         @registry.tool
-        def invalid(flag: Annotated[bool, ToolParameter(enabled=False)] = "bad") -> str:
+        def invalid(flag: Annotated[bool, ToolParameter(when=never)] = "bad") -> str:
             pytest.fail("Invalid default reached callback")
 
         result = await registry.execute(ToolCall("invalid"))
@@ -198,11 +207,11 @@ async def test_required_and_optional_predicate_injection_and_missing_services(pr
         registry = ToolRegistry(scope)
 
         @registry.tool
-        def required(flag: Annotated[bool, ToolParameter(enabled=supports_multiple)] = False):
+        def required(flag: Annotated[bool, ToolParameter(when=supports_multiple)] = False):
             return flag
 
         @registry.tool
-        def optional_tool(flag: Annotated[bool, ToolParameter(enabled=optional)] = False):
+        def optional_tool(flag: Annotated[bool, ToolParameter(when=optional)] = False):
             return flag
 
         definitions = {
@@ -212,13 +221,13 @@ async def test_required_and_optional_predicate_injection_and_missing_services(pr
         assert "flag" in definitions["optional_tool"]["properties"]
         # Availability is fixed even when the registry scope later gains a service.
         scope.provide(Capability, Capability(not present))
-        assert registry.definitions[0].parameters == definitions["required"]
+        assert own_tools(registry.definitions)[0].parameters == definitions["required"]
 
 
-@pytest.mark.parametrize("predicate", [None, 1, "yes", lambda: 1, lambda: None])
+@pytest.mark.parametrize("predicate", [False, True, 1, "yes", lambda: 1, lambda: None])
 def test_invalid_predicates_fail_at_metadata_or_registration(predicate):
     with pytest.raises(TypeError, match="bool"):
-        marker = ToolParameter(enabled=predicate)
+        marker = ToolParameter(when=predicate)
 
         def action(flag: Annotated[bool, marker] = False) -> bool:
             return flag
@@ -247,7 +256,7 @@ def test_invalid_predicate_signatures_exceptions_and_awaitable_results_fail_acti
         "awaitable": (awaitable, TypeError, "synchronous"),
     }[case]
     with pytest.raises(error, match=match):
-        marker = ToolParameter(enabled=predicate)
+        marker = ToolParameter(when=predicate)
 
         def action(flag: Annotated[bool, marker] = False) -> bool:
             return flag
@@ -257,7 +266,8 @@ def test_invalid_predicate_signatures_exceptions_and_awaitable_results_fail_acti
 
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_enabled_constraints_aliases_and_whole_tool_conditions_are_preserved(enabled):
-    type Count = Annotated[int, Field(ge=1, description="Count"), ToolParameter(enabled=enabled)]
+    condition = always if enabled else never
+    type Count = Annotated[int, Field(ge=1, description="Count"), ToolParameter(when=condition)]
 
     async with Scope() as scope:
         registry = ToolRegistry(scope)
@@ -274,15 +284,15 @@ async def test_enabled_constraints_aliases_and_whole_tool_conditions_are_preserv
         assert valid.text == ("3" if enabled else "2")
         invalid = await registry.execute(ToolCall("action", {"model_dump": 0}))
         assert invalid.is_error
-        registry.register(action, name="hidden", enabled=False)
-        assert [definition.name for definition in registry.definitions] == ["action"]
+        registry.register(action, name="hidden", when=never)
+        assert [definition.name for definition in own_tools(registry.definitions)] == ["action"]
         assert (await registry.execute(ToolCall("hidden"))).status == "unavailable"
 
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_params_models_reject_markers_including_nested_aliased_fields(nested):
     class Inner(BaseModel):
-        flag: Annotated[bool, ToolParameter(enabled=False)] = Field(False, alias="flagAlias")
+        flag: Annotated[bool, ToolParameter(when=never)] = Field(False, alias="flagAlias")
 
     class Outer(BaseModel):
         inner: Inner
@@ -303,7 +313,7 @@ async def test_envelopes_cannot_claim_disabled_arguments_before_or_after_registr
     class Label(BaseModel):
         action_label: str
 
-    def action(flag: Annotated[bool, ToolParameter(enabled=False)] = False) -> bool:
+    def action(flag: Annotated[bool, ToolParameter(when=never)] = False) -> bool:
         return flag
 
     async with Scope() as scope:
@@ -330,9 +340,9 @@ async def test_envelopes_cannot_claim_disabled_arguments_before_or_after_registr
 
 
 def test_duplicate_nested_and_injected_markers_are_rejected_clearly():
-    type Hidden = Annotated[bool, ToolParameter(enabled=False)]
+    type Hidden = Annotated[bool, ToolParameter(when=never)]
 
-    def duplicate(flag: Annotated[Hidden, ToolParameter(enabled=True)] = False) -> bool:
+    def duplicate(flag: Annotated[Hidden, ToolParameter(when=always)] = False) -> bool:
         return flag
 
     default_flags = Field(default_factory=list)
@@ -340,7 +350,7 @@ def test_duplicate_nested_and_injected_markers_are_rejected_clearly():
     def nested(flags: list[Hidden] = default_flags) -> list[bool]:
         return flags
 
-    def injected(flag: Annotated[Inject[bool], ToolParameter(enabled=False)]) -> bool:
+    def injected(flag: Annotated[Inject[bool], ToolParameter(when=never)]) -> bool:
         return flag
 
     registry = ToolRegistry(Scope())
@@ -360,11 +370,11 @@ def test_per_call_context_and_async_callable_predicates_cannot_configure_paramet
         async def __call__(self) -> bool:
             return True
 
-    def contextual(flag: Annotated[bool, ToolParameter(enabled=per_call)] = False) -> bool:
+    def contextual(flag: Annotated[bool, ToolParameter(when=per_call)] = False) -> bool:
         return flag
 
     def asynchronous(
-        flag: Annotated[bool, ToolParameter(enabled=AsyncPredicate())] = False,
+        flag: Annotated[bool, ToolParameter(when=AsyncPredicate())] = False,
     ) -> bool:
         return flag
 
@@ -379,7 +389,7 @@ def test_params_model_parameter_itself_cannot_be_hidden():
     class Params(BaseModel):
         query: str
 
-    def search(request: Annotated[Params, ToolParameter(enabled=False)]) -> str:
+    def search(request: Annotated[Params, ToolParameter(when=never)]) -> str:
         return request.query
 
     with pytest.raises(TypeError, match="not params models"):

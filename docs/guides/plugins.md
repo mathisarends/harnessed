@@ -106,7 +106,7 @@ instructions alone. Leaving out `Approvals` runs every tool. Leaving out
 `Context` keeps only the default tool output limit and compacts nothing.
 
 `Agent` lists two more plugins. `TokenEstimates()` provides the token counter
-that `Context`, `Spill` and `Rules` need, and `SkillTools()` fills the
+that `Context`, `ToolOutputPreview` and `Rules` need, and `SkillTools()` fills the
 `skill_tools` slot with the tools that load skills. Add them to a harness that
 lists such plugins or plugins with skills. The harness checks their
 requirements when a session opens. See the
@@ -508,6 +508,30 @@ Use `PrepareRequest` hooks for changing runtime facts.
 See [system prompt composition](context.md#instructions-of-runtime-mounts) for ordering,
 rendering and the effect on provider prompt caches. [Extensions](extensions.md) let the
 agent itself mount plugins it writes.
+
+## Submit a turn from a plugin
+
+A session plugin can submit a prompt from a timer callback, tool or hook. Declare
+`Turns` as a dependency to target the session that activated the plugin.
+
+```python
+from harnessed import Plugin, Turns, needs
+
+
+class Reminders(Plugin):
+    turns = needs(Turns)
+
+    async def reminder_due(self, prompt: str) -> None:
+        await self.turns.submit(prompt)
+```
+
+Submission wakes an idle session. If a turn is running, the prompt queues for a
+separate turn. The returned handle tracks that turn. A hook or tool in the same
+session should return after admission so the driver can finish its current work.
+Outside the driver, use `await handle.result()` to await the answer.
+
+Host plugins that start work choose the target conversation themselves or open a
+session through [a bound agent](../reference/sdk.md#host).
 
 ## Test one activation without an agent
 

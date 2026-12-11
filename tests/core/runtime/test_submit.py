@@ -3,7 +3,8 @@ import asyncio
 import pytest
 from pydantic import BaseModel, field_validator
 
-from harnessed import Agent, Plugin, hook, tool
+from harnessed import Agent, Plugin, PluginState, Turns, hook, needs, tool
+from harnessed.errors import SessionClosed
 from harnessed.events import (
     ControlState,
     InboxAddedEvent,
@@ -20,6 +21,45 @@ from harnessed.sessions import SessionCommit
 from harnessed.testing import CallbackModel, ScriptedModel, call
 from tests._audit import Audit
 from tests._commits import CommitRecorder, Writes
+
+_TURN_TIMEOUT_SECONDS = 5
+
+
+class Reminders(Plugin):
+    turns = needs(Turns)
+    queued = PluginState(list[RunHandle[None]])
+
+    @tool
+    async def remind(self, prompt: str) -> str:
+        handle = await self.turns.submit(prompt)
+        self.queued.append(handle)
+        return "Reminder queued"
+
+
+async def test_plugin_tool_submits_a_separate_turn_while_its_turn_runs() -> None:
+    model = ScriptedModel([call(Reminders.remind, prompt="Tea is ready"), "Scheduled", "Tea time"])
+    async with Agent(model=model, plugins=[Reminders()]).session() as session:
+        audit = Audit(session)
+        async with asyncio.timeout(_TURN_TIMEOUT_SECONDS):
+            first = await session.submit("Remind me about tea")
+            assert (await first.result()).text == "Scheduled"
+            (reminder,) = session.plugin(Reminders).queued
+            assert (await reminder.result()).text == "Tea time"
+        assert [turn.start.input_id for turn in audit.turns] == [first.id, reminder.id]
+
+
+async def test_plugin_turns_wake_only_the_owning_session_and_expire_on_close() -> None:
+    agent = Agent(model=ScriptedModel(["Reminder"]), plugins=[Reminders()])
+    async with agent.session() as sibling:
+        async with agent.session() as owner:
+            turns = owner.plugin(Reminders).turns
+            async with asyncio.timeout(_TURN_TIMEOUT_SECONDS):
+                handle = await turns.submit("Tea is ready")
+                assert (await handle.result()).text == "Reminder"
+            assert [message.text for message in owner.messages] == ["Tea is ready", "Reminder"]
+        with pytest.raises(SessionClosed):
+            await turns.submit("Too late")
+        assert sibling.messages == ()
 
 
 async def test_submitted_handle_has_no_live_iteration_or_observation_to_close() -> None:

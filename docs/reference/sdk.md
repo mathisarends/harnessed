@@ -47,6 +47,13 @@ is a full trace ingestion URL; None uses exporter environment configuration.
 Headers, timeouts and sampling remain configured through standard OTel settings.
 Shutdown attempts to drain batches and does not confirm destination ingestion.
 
+`harnessed.integrations.pricing.Pricing()` requires `harnessed[pricing]`. It is a
+`PriceUsage` plugin that sets the cost of usage without one from the current
+genai-prices data and keeps reported costs. Unknown models keep `cost=None`.
+`harnessed.integrations.pricing.live_prices()` is a context manager that refreshes
+that data hourly in a shared background thread until it exits. Neither starts a
+thread or makes a network call outside `live_prices()`.
+
 `harnessed.integrations.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None,
 capture_content=False, max_content_length=16384, max_image_bytes=5242880,
 full_input_messages=False, content_filter=None, trace_hooks=False)` replaces the `tracer` slot and
@@ -117,7 +124,7 @@ HTTP through FastMCP. `auth` accepts a bearer-token string, `"oauth"` or an
 `httpx.Auth` instance. `MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)`
 connects to an installed stdio MCP server, managing its subprocess for the client.
 Both accept `include_tools=None`, `readonly_tools=()`,
-`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`, `enabled=True`
+`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`
 and `deferred=False`; `deferred=True` holds back every schema of the server until
 [tool search](../guides/tool-search.md) reveals it.
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
@@ -422,7 +429,7 @@ model names: pass `Model` instances, including `Compaction(llm=model)`.
 
 `TokenEstimates()` provides the session's `TokenCounter`: local estimates that
 each reported input token count calibrates. It claims no slot. `Context`,
-`Spill` and `Rules` need a token counter, so a session that lists one of them
+`ToolOutputPreview` and `Rules` need a token counter, so a session that lists one of them
 without a counter fails to open with `PluginDependencyError`.
 `Service(TokenCounter, value)` provides another counter and, listed after
 `TokenEstimates()`, replaces it. `ContextMeter` measures with the same counter
@@ -492,6 +499,12 @@ or adapter options; wrap a native
 PydanticAI model when configuring its provider or client. See
 [model configuration](../guides/models.md#choose-a-model).
 
+A [decision model](../guides/models.md#decision-models), such as
+`"typesafe:jev-latest"`, fills the same slot. It picks a tool with closed
+arguments or the turn's output type instead of writing text, so each of its
+turns needs `output=`. A step it leaves to another model raises `HandOffError`
+from `harnessed.errors`.
+
 Model generation defaults live on `model.settings: GenerationSettings`, exported
 from `harnessed.models`. Configure `PydanticAIModel(..., settings=GenerationSettings(...))`
 and optionally override concrete values with `session.run(..., settings=...)`.
@@ -502,9 +515,9 @@ these settings once, and `ModelRequestedEvent.model` records the selected
 
 ## System prompt composition
 
-`Plugin.instructions() -> str | SystemPrompt` is the single plugin instruction
-contract. Text is one untitled section, the same as `SystemPrompt(text)`. The
-base method returns an empty document. Overrides synchronously derive actual
+`Plugin.instructions()` returns a string for an untitled section, an
+`Instructions` value with optional metadata, or a tuple of either for multiple
+sections. The base method returns an empty tuple. Overrides synchronously derive
 content from recipe configuration, without services or activation state.
 
 `SystemPrompt(*parts, format=PromptFormat.PLAIN)` is an immutable content document.
@@ -626,12 +639,26 @@ when the run requested structured output. See [reserved summaries](../guides/ses
 
 `ModelRequest.append_message(message)` returns an extended request without
 mutating it or adding to conversation history. Transform requests through
-`PrepareRequest`; `ConfigureRequest` is removed. There is no `context=` run option,
+`PrepareRequest`; `ConfigureRequest` is removed.
+`ModelRequest.tool_requirement` takes a `ToolRequirement` from `harnessed.models`:
+`auto()` (the default), `any_tool()`, `no_tool()` or `tool(name)`, with its
+`mode` as a `ToolRequirementMode`. The PydanticAI adapter sends it as the
+provider's tool choice and keeps `tools` unchanged. When PydanticAI or the
+provider rejects a request because the model cannot force a call, the adapter
+sends it again without the requirement and logs a warning. See
+[require a tool for the next step](../guides/tools.md#require-a-tool-for-the-next-step). There is no `context=` run option,
 `ContextValue` helper, or public `DynamicContext` service.
+
+## Turns
+
+Import `Turns` from `harnessed`. A session plugin declares `turns = needs(Turns)`.
+`await self.turns.submit(content, **options)` admits a separate turn on that
+session, with the same options and typed `RunHandle[T]` as `session.submit()`.
+See [submitting from a plugin](../guides/plugins.md#submit-a-turn-from-a-plugin).
 
 ## RunHandle and RunStream
 
-Import both from `harnessed`. `await session.submit(...)` returns a
+Import both from `harnessed.runtime.handles`. `await session.submit(...)` returns a
 `RunHandle[T]` for one queued, executing or completed run. The session owns its
 execution; the handle provides its identity, result and targeted cancellation.
 `async with session.stream(...) as run` yields a `RunStream[T]`, a specialized
@@ -685,7 +712,9 @@ approval requests, status and one terminal result; raw log subscriptions are sep
 StopReason includes END, MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, STOPPED, ABORTED and DISCARDED.
 
 `ModelUsage` keeps input/output, cache-read/write, optional reasoning tokens and
-optional cost separate. Unknown optional counters remain unknown when combined.
+optional cost separate. `input_tokens` includes the cache counters, and
+`cache_write_1h_tokens` is the one-hour part of `cache_write_tokens`. `cost` is in
+US dollars. Unknown optional counters remain unknown when combined.
 Frozen values can be compared structurally; mapping values are deliberately
 unhashable. See [values and record versions](../concepts/values.md).
 
@@ -708,9 +737,10 @@ Each name has one import home:
 | --- | --- |
 | Plugin / @tool | Class-based reusable capability |
 | @tool(description="...") | Explicit model-facing description; None falls back to the docstring |
-| @tool(enabled=True \| False \| predicate) | Per-tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
+| @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |
-| Annotated[T, ToolParameter(enabled=True \| False \| predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
+| Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
+| Annotated[str, ToolParameter(choices=values \| method)] | Closes a string parameter to a set of values, optionally described; a method is read for every request and again before a call runs. See [parameter choices](../guides/tools.md#parameter-choices) |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |
 | ToolResult(..., break_chain=True) | Request the same boundary dynamically; already-started parallel calls finish |
@@ -721,7 +751,7 @@ Each name has one import home:
 | name = observes(T) | Nonblocking service-or-None binding; provider changes restart the activation |
 | class Capability(Plugin, provides=True) | Publish the mount under the declaring class; provides=Key selects another key |
 | Plugin.create_instance() | Customize fresh instance construction; defaults to replaying explicit constructor arguments |
-| Plugin.instructions() | Synchronous provider of a `SystemPrompt` derived from configuration. An empty document contributes no block |
+| Plugin.instructions() | Synchronous provider of text, `Instructions`, or a tuple of sections derived from configuration. An empty tuple contributes no block |
 | Plugin.skills() | Synchronous provider of `SkillSource` values, derived from configuration. Folder paths must be absolute |
 | Plugin.mcp_servers() | Synchronous provider of MCP recipes. Each activation owns its connections and remote tools. See the [MCP guide](../guides/mcp.md#bring-servers-with-a-plugin) |
 | Plugin.setup(scope: PluginScope) / teardown(scope: PluginScope) | Async activation lifecycle; dependencies bind first and cleanup remains framework-owned |
@@ -769,6 +799,9 @@ See [parameter objects](../guides/tools.md#pydantic-parameter-objects),
 [tools and hooks](../guides/tools.md) and
 [composition](../guides/plugins.md).
 
+`ToolPolicy` is a `Waterfall[Decision | Denial]`. `Denial(reason)` from
+`harnessed.hooks` denies a call and sends `reason` to the model as the denied
+tool result; `ToolPolicyAppliedEvent.reason` records it.
 `ToolPolicy`, `ExecuteTool` and `ReviewToolResult` expose the captured
 `ToolInfo | None` as `event.tool`; `event.tool.metadata.get(T)` returns `T | None`.
 `event.matches(selector)` and `ToolInfo.matches(selector)` compare the captured
@@ -813,6 +846,13 @@ It runs after request admission, budget checks and image resolution; use
 usage, diagnostics and assistant/tool event handling. Standalone model calls and
 compaction requests bypass this hook. See
 [stream middleware](../guides/models.md#wrap-or-replace-an-agent-model-stream).
+
+`PriceUsage` from `harnessed.hooks` is a `Waterfall[ModelUsage]` dispatched before
+each agent-loop or compaction request's usage is recorded, including partial
+usage of an interrupted request. It exposes `usage: ModelUsage`,
+`model: ModelInfo | None` and `purpose: UsagePurpose`. Return the usage from
+`next_()` or a copy with a `cost`; the recorded cost stays fixed. `model` is `None`
+when a custom summarizer reports no model in its `Summary`.
 
 ## Event classes and data
 

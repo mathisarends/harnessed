@@ -110,6 +110,51 @@ class OutputSchema:
     mode: OutputMode = OutputMode.AUTO
 
 
+class ToolRequirementMode(StrEnum):
+    AUTO = "auto"
+    ANY = "any"
+    NONE = "none"
+    TOOL = "tool"
+
+
+@dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
+class ToolRequirement:
+    """Whether the response to one request must call a tool, independent of the provider.
+
+    ``auto()`` leaves the choice to the model. ``any_tool()`` requires a call to
+    one of the request's tools and rules out plain text and the final answer of
+    an output type. ``no_tool()`` rules out tool calls; the final answer of an
+    output type stays possible. ``tool(name)`` requires a call to that tool.
+
+    Model adapters translate the requirement into the provider's tool choice and
+    send the request's tools unchanged, so the tool definitions stay in the
+    cached prompt prefix.
+    """
+
+    mode: ToolRequirementMode = ToolRequirementMode.AUTO
+    name: NonEmptyText | None = None
+
+    def __post_init__(self) -> None:
+        if (self.mode is ToolRequirementMode.TOOL) != (self.name is not None):
+            raise ValueError("A tool requirement names a tool exactly when its mode is TOOL")
+
+    @classmethod
+    def auto(cls) -> Self:
+        return cls()
+
+    @classmethod
+    def any_tool(cls) -> Self:
+        return cls(ToolRequirementMode.ANY)
+
+    @classmethod
+    def no_tool(cls) -> Self:
+        return cls(ToolRequirementMode.NONE)
+
+    @classmethod
+    def tool(cls, name: str) -> Self:
+        return cls(ToolRequirementMode.TOOL, name)
+
+
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelRequest:
     __hash__ = None
@@ -117,6 +162,10 @@ class ModelRequest:
     tools: tuple[ToolDefinition, ...] = ()
     settings: GenerationSettings = field(default_factory=GenerationSettings)
     output_schema: OutputSchema | None = None
+    tool_requirement: ToolRequirement = field(default_factory=ToolRequirement, kw_only=True)
+
+    def __post_init__(self) -> None:
+        _check_requirement(self.tool_requirement, self.tools)
 
     @property
     def tool_search(self) -> ToolDefinition | None:
@@ -158,6 +207,16 @@ class ModelRequest:
         return replace(self, messages=(*self.messages, message))
 
 
+def _check_requirement(requirement: ToolRequirement, tools: tuple[ToolDefinition, ...]) -> None:
+    """Reject a requirement that no response to these tools could meet."""
+    if requirement.mode is ToolRequirementMode.ANY and not tools:
+        raise ValueError("A request that requires a tool call needs tools")
+    if requirement.mode is ToolRequirementMode.TOOL and all(
+        tool.name != requirement.name for tool in tools
+    ):
+        raise ValueError(f"The required tool {requirement.name!r} is not among the request's tools")
+
+
 def resolve_request_settings(request: ModelRequest, defaults: GenerationSettings) -> ModelRequest:
     """Resolve defaults before compaction, budgeting, audit and execution."""
     return replace(request, settings=defaults.override(request.settings))
@@ -165,7 +224,13 @@ def resolve_request_settings(request: ModelRequest, defaults: GenerationSettings
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelUsage:
-    """Provider-neutral counters; cache writes are distinct from uncached input."""
+    """Provider-neutral counters of one or more model requests.
+
+    ``input_tokens`` counts all input, including cache reads and writes; the cache
+    counters are subsets of it, and ``cache_write_1h_tokens`` is the part of
+    ``cache_write_tokens`` written with a one-hour lifetime. ``cost`` is in US
+    dollars. ``None`` marks a counter or cost that is unknown.
+    """
 
     input_tokens: Annotated[int, Field(ge=0)]
     output_tokens: Annotated[int, Field(ge=0)] = 0
@@ -173,6 +238,13 @@ class ModelUsage:
     cache_write_tokens: Annotated[int, Field(ge=0)] | None = None
     reasoning_tokens: Annotated[int, Field(ge=0)] | None = None
     cost: Annotated[float, Field(ge=0)] | None = None
+    cache_write_1h_tokens: Annotated[int, Field(ge=0)] | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.cache_write_1h_tokens is not None and (
+            self.cache_write_tokens is None or self.cache_write_1h_tokens > self.cache_write_tokens
+        ):
+            raise ValueError("cache_write_1h_tokens must be part of cache_write_tokens")
 
     @property
     def cache_hit_rate(self) -> float | None:
@@ -208,6 +280,7 @@ def sum_usage(usages: Iterable[ModelUsage]) -> ModelUsage:
         optional(value.cache_write_tokens for value in values),
         optional(value.reasoning_tokens for value in values),
         optional(value.cost for value in values),
+        cache_write_1h_tokens=optional(value.cache_write_1h_tokens for value in values),
     )
 
 

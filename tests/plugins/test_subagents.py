@@ -49,6 +49,7 @@ from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit, AuditProjection
 from tests._commits import CommitRecorder
 from tests._recovery import snapshot
+from tests._skills import own_tools
 
 
 def delegate(agent="review", task="Review this task", *, id=None):
@@ -139,7 +140,8 @@ async def test_isolated_sessions_progress_receipts_and_usage():
     assert "Secret parent prompt" not in rendered
     assert "Private parent instructions" not in rendered
     assert "Private additive parent context" not in rendered
-    assert {tool.name for tool in child_model.requests[0].tools} == {"inspect", "answer_status"}
+    child_tools = {tool.name for tool in own_tools(child_model.requests[0].tools)}
+    assert child_tools == {"inspect", "answer_status"}
 
 
 async def test_parent_stream_exposes_child_lifecycle_and_routes_approvals():

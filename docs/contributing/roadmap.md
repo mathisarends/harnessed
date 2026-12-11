@@ -16,10 +16,9 @@ candidates for discussion, not committed APIs or release dates.
 The public `harnessed.tracing` facade, ambient library tracing and opt-in hook
 invocation spans are implemented; see the [tracing guide](../guides/tracing.md).
 The neutral Kernel instrumentation boundary preserves the standalone Kernel's
-dependency rules. The repository-root `change.md` retains follow-up design for
-automatic hook source-location caching and optional duration filtering in the OTel export
-pipeline, preserving parents of visible children. Those follow-ups remain
-proposals rather than implemented API contracts.
+dependency rules. Automatic hook source-location caching and optional duration
+filtering in the OTel export pipeline, preserving parents of visible children,
+remain proposals.
 Library function tracing via `@traced` and `record(...)`, including source
 metadata cached at decoration, is implemented in the public facade.
 
@@ -106,6 +105,19 @@ Candidates:
 Tool visibility and tool execution stay hooks (`PrepareRequest`, `ExecuteTool`),
 because replacing the executor would also replace approval checks and tool
 records.
+
+## Decision model follow-ups
+
+A decision model fills the model slot and answers a step by picking a tool or
+the output type. Candidates:
+
+- A model behind a decision model. A step that raises `HandOffError` ends the
+  turn today. A model slot that lists several models could give the step to the
+  next one and record which model answered and why the first one left it.
+- A choice that stands for a value other than its string, so a tool receives
+  the object a plugin offered instead of looking it up.
+- A turn without an output type. The model would need a way to end the turn
+  without text, such as an option that declines every tool.
 
 ## Application-level scope
 

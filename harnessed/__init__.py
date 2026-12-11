@@ -19,7 +19,7 @@ from .runtime.loop import ActiveTurn, Loop
 from .runtime.options import StepSettings
 from .runtime.plugin import Plugin, PluginConfig, Service
 from .runtime.react_loop import ReActLoop
-from .runtime.session import Session
+from .runtime.session import Session, Turns
 from .runtime.step_limit import StepLimit
 from .sessions.result import RunResult
 from .skills import Skill, SkillSource
@@ -68,6 +68,7 @@ __all__ = [
     "TokenEstimates",
     "ToolContext",
     "ToolError",
+    "Turns",
     "events",
     "hook",
     "needs",

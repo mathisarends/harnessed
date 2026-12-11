@@ -263,14 +263,15 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
     ``full_input_messages`` exports the whole request instead. Turn and tool
     spans export one JSON value per field, bounded by ``max_content_length``.
 
-    The OpenTelemetry SDK evicts a span's oldest attributes once it reaches its
-    attribute count limit. Model spans therefore export only the newest input
-    messages that fit within ``max_span_attributes``, omitting older messages
-    whole and marking the input as truncated. The limit defaults to the SDK's
-    environment-configured span limit (``OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT``,
-    otherwise 128); set it when the provider uses explicit ``SpanLimits``.
-    Correlation attributes such as ``harnessed.step`` and
-    ``harnessed.request_id`` are restored if a span still overflows.
+    The OpenTelemetry SDK loses attributes beyond a span's attribute count limit:
+    from version 1.46 it drops new ones, before that it evicted the oldest. Model
+    spans therefore export only the newest input messages that fit within
+    ``max_span_attributes``, omitting older messages whole and marking the input
+    as truncated. The limit defaults to the SDK's environment-configured span
+    limit (``OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT``, otherwise 128); set it when the
+    provider uses explicit ``SpanLimits``. Correlation attributes such as
+    ``harnessed.step`` and ``harnessed.request_id`` survive either policy if a
+    span still overflows.
     """
 
     def __init__(
@@ -467,11 +468,13 @@ class _Span:
 
         The provider's actual limit is not public and may be below the configured
         budget, so identity is restored whenever the span grew past its identity.
+        Identity is set first, which keeps it when the SDK drops new attributes
+        (OpenTelemetry 1.46 and later).
         """
         if not self._native.is_recording() or len(self._keys) == len(self._identity):
             return
-        # Setting a key again moves it to the newest position, so the SDK evicts
-        # older content instead of correlation metadata.
+        # Before OpenTelemetry 1.46 the SDK evicts the oldest attributes. Setting a
+        # key again moves it to the newest position, so older content goes instead.
         for name, value in self._identity.items():
             self._native.set_attribute(name, value)
 
@@ -505,6 +508,8 @@ class _Span:
             "llm.token_count.total": usage.total_tokens,
             "llm.token_count.prompt_details.cache_read": usage.cache_read_tokens,
             "llm.token_count.prompt_details.cache_write": usage.cache_write_tokens,
+            # OpenInference has no one-hour cache key; Anthropic bills these writes higher.
+            "harnessed.usage.cache_write_1h_tokens": usage.cache_write_1h_tokens,
             "llm.token_count.completion_details.reasoning": usage.reasoning_tokens,
             "gen_ai.usage.input_tokens": usage.input_tokens,
             "gen_ai.usage.output_tokens": usage.output_tokens,
@@ -700,6 +705,7 @@ class _Span:
             "total_tokens": usage.total_tokens,
             "cache_read_tokens": usage.cache_read_tokens,
             "cache_write_tokens": usage.cache_write_tokens,
+            "cache_write_1h_tokens": usage.cache_write_1h_tokens,
             "reasoning_tokens": usage.reasoning_tokens,
             "cost": usage.cost,
         }.items():

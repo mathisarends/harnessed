@@ -54,9 +54,9 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 08 | [Skills](#skills) | Folder, inline and plugin skills with resources |
 | 09 | [MCP](#mcp-tools) | Tools from an existing MCP endpoint |
 | 10 | [Tool output limits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/10_tool_output_limits.py) | Truncating large results and reading in ranges |
-| 11 | [Session spill](https://github.com/mathisarends/harnessed/blob/main/examples/applications/11_session_spill.py) | Storing full output beside a short preview |
+| 11 | [Tool output preview](https://github.com/mathisarends/harnessed/blob/main/examples/applications/11_tool_output_preview.py) | Storing full output beside a short preview |
 | 12 | [Compaction policies](https://github.com/mathisarends/harnessed/blob/main/examples/applications/12_compaction_policies.py) | Ratio and turn-based compaction compared |
-| 13 | [Context strategies](https://github.com/mathisarends/harnessed/blob/main/examples/applications/13_context_strategies.py) | Combining observations, spill and compaction |
+| 13 | [Context strategies](https://github.com/mathisarends/harnessed/blob/main/examples/applications/13_context_strategies.py) | Combining observations, tool output previews and compaction |
 | 14 | [Session state](https://github.com/mathisarends/harnessed/blob/main/examples/applications/14_session_state.py) | Snapshot export and independent continuations |
 | 15 | [External state](https://github.com/mathisarends/harnessed/blob/main/examples/applications/15_external_state.py) | Application-owned persistence |
 | 16 | [Session commits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/16_session_commits.py) | A snapshot file and an append-only JSONL journal per session, with a persisted pause |
@@ -68,6 +68,7 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 22 | [Reviewing approvals](#reviewing-approvals) | Review shell calls with a separate model and pass uncertain decisions to a UI responder |
 | 23 | [Journal commits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_journal_commits.py) | Append journal entries per commit and replace the snapshot once per turn |
 | 24 | [Extensions](https://github.com/mathisarends/harnessed/blob/main/examples/applications/24_extensions.py) | An agent that writes, loads, replaces and unloads its own plugin |
+| 25 | [Decision model](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_decision_model.py) | A model that answers typed questions picks closed tool calls and a typed result |
 
 ### UI streaming
 
@@ -131,7 +132,7 @@ The proposed calls and command execution remain simulated in both modes.
 | 01 | [Explicit composition](#explicit-composition) | Sharing plugin lists through functions, and slots |
 | 02 | [Tool context](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/02_tool_context.py) | `needs()` for a backend and progress through `Inject[ToolContext]` |
 | 03 | [Validated forms](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/03_validated_forms.py) | Pydantic tool arguments and validation feedback |
-| 04 | [Conditional tools](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py) | Tools enabled by session state |
+| 04 | [Conditional tools](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py) | Tools offered by plugin configuration, refused by session state |
 | 05 | [Conditional parameters](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/05_conditional_parameters.py) | Parameters enabled by plugin configuration |
 | 06 | [System prompts](#system-prompt-composition) | Configuration-dependent prompt blocks and formats |
 | 07 | [Class plugins](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/07_class_plugins.py) | A plugin owning its tools, services and hooks |
@@ -146,6 +147,7 @@ The proposed calls and command execution remain simulated in both modes.
 | 16 | [Temporal needs](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/16_temporal_needs.py) | A dependency arriving and being replaced after a plugin starts |
 | 17 | [Layered SDK](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/17_layered_sdk.py) | Plugin status following a service in a standalone `Scope` |
 | 18 | [Models](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py) | Implementing the structural `Model` contract |
+| 19 | [Parameter choices](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/19_parameter_choices.py) | A tool argument closed to the values the plugin's state offers at each step |
 
 Examples 01 to 15 extend an `Agent`. Examples 16 and 17 use a standalone `Scope`
 to show service lifetimes and temporal composition; example 18 implements a model

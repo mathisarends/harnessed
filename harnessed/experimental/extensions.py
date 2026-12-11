@@ -16,7 +16,7 @@ from typing import Annotated, NamedTuple, override
 from pydantic import BaseModel, ConfigDict, Field
 
 from harnessed.kernel import PluginScope, PluginState, hook, needs, run_sync
-from harnessed.prompts import Instructions, SystemPrompt
+from harnessed.prompts import Instructions
 from harnessed.runtime.hooks import SessionOpened
 from harnessed.runtime.mounts import SessionMounts
 from harnessed.runtime.plugin import Plugin, PluginConfig, plugin_events
@@ -102,33 +102,31 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     def __init__(self, directory: str | Path) -> None:
         super().__init__(config=ExtensionsConfig(directory=Path(directory)))
 
-    def instructions(self) -> SystemPrompt:
+    def instructions(self) -> Instructions:
         directory = self.config.directory.as_posix()
-        return SystemPrompt(
-            Instructions(
-                title="Extensions",
-                text=(
-                    "You can give yourself new tools while you work. Write a Python file "
-                    f"<name>.py into {directory}, then call load_extension with that name. "
-                    "The file must define exactly one harnessed.Plugin subclass whose "
-                    "constructor takes no arguments and which declares no custom events. "
-                    "Its @tool methods are your tools from the next step on, and the "
-                    "text its instructions() method returns is added to your "
-                    "instructions. Loading a name again replaces the loaded version; a file "
-                    "that fails to import leaves the loaded version in place. Call "
-                    "unload_extension to remove an extension you no longer need. Start "
-                    "the file with a one-line docstring that says what it gives you. "
-                    "Files left by earlier sessions stay in the directory and are not "
-                    "loaded; list_extensions shows each file's name, path and description.\n\n"
-                    '"""Count the words in a text."""\n\n'
-                    "from harnessed import Plugin, tool\n\n\n"
-                    "class WordCount(Plugin):\n"
-                    "    @tool(readonly=True)\n"
-                    "    async def word_count(self, text: str) -> int:\n"
-                    '        """Count the words in a text."""\n'
-                    "        return len(text.split())"
-                ),
-            )
+        return Instructions(
+            title="Extensions",
+            text=(
+                "You can give yourself new tools while you work. Write a Python file "
+                f"<name>.py into {directory}, then call load_extension with that name. "
+                "The file must define exactly one harnessed.Plugin subclass whose "
+                "constructor takes no arguments and which declares no custom events. "
+                "Its @tool methods are your tools from the next step on, and the "
+                "text its instructions() method returns is added to your "
+                "instructions. Loading a name again replaces the loaded version; a file "
+                "that fails to import leaves the loaded version in place. Call "
+                "unload_extension to remove an extension you no longer need. Start "
+                "the file with a one-line docstring that says what it gives you. "
+                "Files left by earlier sessions stay in the directory and are not "
+                "loaded; list_extensions shows each file's name, path and description.\n\n"
+                '"""Count the words in a text."""\n\n'
+                "from harnessed import Plugin, tool\n\n\n"
+                "class WordCount(Plugin):\n"
+                "    @tool(readonly=True)\n"
+                "    async def word_count(self, text: str) -> int:\n"
+                '        """Count the words in a text."""\n'
+                "        return len(text.split())"
+            ),
         )
 
     @override

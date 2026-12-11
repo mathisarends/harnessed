@@ -1,10 +1,18 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import assert_type
 
-from harnessed import FinalStepPolicy, Plugin, StepLimit, tool
-from harnessed.hooks import ExecuteTool, Next, PreStep, ReviewToolResult, ToolPolicy
+from harnessed import Decision, FinalStepPolicy, Plugin, StepLimit, tool
+from harnessed.hooks import (
+    Denial,
+    ExecuteTool,
+    Next,
+    PrepareRequest,
+    PreStep,
+    ReviewToolResult,
+    ToolPolicy,
+)
 from harnessed.kernel import hook
-from harnessed.models import ToolResult
+from harnessed.models import ModelRequest, ToolRequirement, ToolRequirementMode, ToolResult
 from harnessed.tools import (
     ToolAnnotations,
     ToolChain,
@@ -12,6 +20,7 @@ from harnessed.tools import (
     ToolInfo,
     ToolMetadata,
     ToolPresentation,
+    tool_name,
 )
 
 
@@ -61,3 +70,21 @@ def inspect_hooks(policy: ToolPolicy, review: ReviewToolResult, step: PreStep) -
     assert_type(step.budget.remaining_steps, int)
     assert_type(step.budget.is_last_step, bool)
     assert_type(step.budget.is_final_step, bool)
+
+
+class Ordering(Plugin):
+    @hook(ToolPolicy)
+    async def order(self, event: ToolPolicy, next_: Next[Decision | Denial]) -> Decision | Denial:
+        if event.matches(Tools.switch):
+            return Denial("Switch the workspace only after reading it.")
+        decision = await next_()
+        assert_type(decision, Decision | Denial)
+        return decision
+
+    @hook(PrepareRequest)
+    async def require(self, event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        assert_type(request.tool_requirement, ToolRequirement)
+        assert_type(request.tool_requirement.mode, ToolRequirementMode)
+        assert_type(request.tool_requirement.name, str | None)
+        return replace(request, tool_requirement=ToolRequirement.tool(tool_name(Tools.switch)))

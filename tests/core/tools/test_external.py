@@ -8,6 +8,7 @@ from harnessed.kernel import Scope
 from harnessed.models import ToolCall, ToolDefinition, ToolResult
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolAvailability, ToolContext, ToolRegistry, ToolSpec
+from tests._skills import own_tools
 
 
 async def test_external_registration_owns_definition_execution_and_planning():
@@ -29,7 +30,7 @@ async def test_external_registration_owns_definition_execution_and_planning():
         )
         call = ToolCall("remote", {"value": [1, 2]})
         plan = registry.plan(call)
-        assert registry.definitions == (definition,)
+        assert own_tools(registry.definitions) == (definition,)
         assert registry.is_readonly("remote")
         assert plan.scheduling.parallel and plan.scheduling.resources == ("connection",)
         assert (await registry.execute(call, _expected=plan.binding)).text == "remote result"
@@ -37,7 +38,7 @@ async def test_external_registration_owns_definition_execution_and_planning():
         with pytest.raises(ToolNameConflict):
             registry.register_external(definition, handler, owner=session.scope)
         await dispose()
-        assert registry.definitions == ()
+        assert own_tools(registry.definitions) == ()
         replacement = registry.register_external(definition, handler, owner=session.scope)
         assert (await registry.execute(call, _expected=plan.binding)).is_error
         assert len(received) == 1

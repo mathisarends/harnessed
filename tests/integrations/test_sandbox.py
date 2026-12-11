@@ -30,6 +30,7 @@ from harnessed.plugins.filesystem import FileStat, FileSystemBackend, search_fil
 from harnessed.plugins.shell import ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
+from tests._skills import own_tools
 
 
 class MemoryServices:
@@ -160,7 +161,7 @@ async def test_same_workspace_backend_and_explicit_binary_export(tmp_path):
         await sandbox.export(session, source="result.bin", destination=destination)
         assert destination.read_bytes() == b"\x00\xff\x10"
         registry = session.scope[ToolRegistry]
-        assert {d.name for d in registry.definitions} == {
+        assert {d.name for d in own_tools(registry.definitions)} == {
             "run_command",
             "read_file",
             "write_file",

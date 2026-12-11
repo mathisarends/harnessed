@@ -27,6 +27,12 @@ async def check_calculator():
 `assert_tool_called` returns the matching `(ToolCall, ToolResult)` pair. Supplied
 arguments are matched structurally, including nested JSON lists and objects.
 
+`ScriptedModel` answers like a provider that honors `ModelRequest.tool_requirement`.
+A scripted response that breaks the requirement of its request, such as text
+where a tool call is required, fails the request with `ScriptMismatch`. Running
+out of responses raises `ScriptExhausted`. `CallbackModel` leaves the requirement
+to its callback. See [requiring a tool](tools.md#require-a-tool-for-the-next-step).
+
 For cancellation, concurrency and controlled failures, `CallbackModel(chunks)`
 accepts an asynchronous chunk-generator function. It implements both `request`
 and the managed `stream` context, records requests, and closes the generator when

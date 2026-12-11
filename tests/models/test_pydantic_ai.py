@@ -21,7 +21,7 @@ from tests._audit import Audit, AuditProjection
 
 pytest.importorskip("pydantic_ai")
 
-from pydantic_ai import direct
+from pydantic_ai import RequestUsage, direct
 from pydantic_ai import messages as native
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
@@ -49,6 +49,7 @@ from harnessed.models import (
 from harnessed.models.pydantic_ai import PydanticAIModel
 from harnessed.plugins import ToolSearch
 from harnessed.testing import ScriptedModel
+from tests._skills import SKILL_TOOLS
 
 
 async def test_agent_resolves_named_compaction_model_independently_of_turn_model():
@@ -105,7 +106,7 @@ async def test_response_contracts_use_native_schema_or_output_tools_and_repair_i
     else:
         assert parameters.allow_text_output is False
         assert [tool.name for tool in parameters.output_tools] == ["final_answer"]
-        assert parameters.function_tools == []
+        assert [tool.name for tool in parameters.function_tools] == sorted(SKILL_TOOLS)
 
 
 class Calculator(Plugin):
@@ -705,6 +706,19 @@ async def test_aborting_a_native_stream_closes_its_generator():
     assert errors == [asyncio.CancelledError]
 
 
+async def test_native_one_hour_cache_writes_keep_their_own_counter():
+    def answer(messages, info):
+        usage = RequestUsage(
+            input_tokens=100, output_tokens=5, cache_write_tokens=40, cache_write_1h_tokens=30
+        )
+        return native.ModelResponse([native.TextPart("ok")], usage=usage)
+
+    response = await PydanticAIModel(FunctionModel(answer)).request(
+        ModelRequest((UserMessage("hi"),))
+    )
+    assert (response.usage.cache_write_tokens, response.usage.cache_write_1h_tokens) == (40, 30)
+
+
 @pytest.mark.parametrize("outcome", ["failure", "abort", "success"])
 async def test_native_stream_usage_is_recorded_once_even_when_interrupted(outcome):
     started = asyncio.Event()
@@ -1189,7 +1203,10 @@ async def test_anthropic_reveals_deferred_tools_through_tool_references_with_sta
     assert first == after_search == after_call
     deferred = {tool["name"] for tool in first if tool.get("defer_loading")}
     assert deferred == {"tide_table", "weather_forecast"}
-    assert {tool["name"] for tool in first} == deferred | {"local_time", "search_tools"}
+    assert {tool["name"] for tool in first} == deferred | {
+        "local_time",
+        "search_tools",
+    } | SKILL_TOOLS
     reveal = next(
         part
         for message in requests[2]["messages"]

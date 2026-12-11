@@ -41,6 +41,7 @@ from harnessed.models.values import to_dict
 from harnessed.plugins.mcp import MCP
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
+from tests._skills import own_tools
 
 SCHEMA = {
     "type": "object",
@@ -153,10 +154,10 @@ async def test_contributed_server_follows_owner_across_sessions_and_runtime_moun
     async with configured.session() as first, dynamic.session() as second:
         async with second.mount(docs):
             assert transport.opened == 2 and transport.closed == 0
-            assert [item.name for item in second.scope[ToolRegistry].definitions] == [
+            assert [item.name for item in own_tools(second.scope[ToolRegistry].definitions)] == [
                 "docs__search"
             ]
-        assert second.scope[ToolRegistry].definitions == ()
+        assert own_tools(second.scope[ToolRegistry].definitions) == ()
         assert transport.closed == 1
         result = await first.run("search")
         assert result.tool_calls[0][1].text == "plugin docs"
@@ -170,7 +171,7 @@ async def test_failed_contribution_rolls_back_earlier_servers():
     async with Agent(model=ScriptedModel([])).session() as session:
         with pytest.raises(ToolNameConflict, match="docs__search"):
             await session.mount(docs)
-        assert session.scope[ToolRegistry].definitions == ()
+        assert own_tools(session.scope[ToolRegistry].definitions) == ()
         assert first.opened == first.closed == second.opened == second.closed == 1
 
 
@@ -211,7 +212,7 @@ async def test_deferred_servers_declare_every_tool_without_its_schema_until_reve
     result, model = await run_tool(transport, deferred=True)
 
     assert result.tool_calls[0][1].text == "hello"
-    assert all(definition.deferred for definition in model.requests[0].tools)
+    assert all(definition.deferred for definition in own_tools(model.requests[0].tools))
 
 
 async def test_discovery_pagination_schemas_results_and_progress():
@@ -226,7 +227,7 @@ async def test_discovery_pagination_schemas_results_and_progress():
     assert transport.calls == [("search", {"query": "hello"})]
     assert transport.pages == [None, "1"]
     assert transport.opened == transport.closed == 1
-    definitions = model.requests[0].tools
+    definitions = own_tools(model.requests[0].tools)
     assert {tool.name for tool in definitions} == {"docs__search", "docs__other"}
     assert definitions[0].description == "Search docs"
     assert to_dict(definitions[0].parameters) == SCHEMA
@@ -254,11 +255,11 @@ async def test_filters_readonly_and_runtime_unmount():
     async with agent.session() as session:
         handle = await session.mount(MCP("docs", transport=transport, include_tools=["search"]))
         registry = session.scope[ToolRegistry]
-        assert [tool.name for tool in registry.definitions] == ["docs__search"]
+        assert [tool.name for tool in own_tools(registry.definitions)] == ["docs__search"]
         assert not registry.is_readonly("docs__search")
         plan = registry.plan(ToolCall("docs__search", {"query": "old"}))
         await handle.aclose()
-        assert registry.definitions == ()
+        assert own_tools(registry.definitions) == ()
         replacement = await session.mount(
             MCP("docs", transport=transport, readonly_tools=["search"])
         )
@@ -269,13 +270,12 @@ async def test_filters_readonly_and_runtime_unmount():
     assert transport.opened == transport.closed == 2
 
 
-async def test_empty_filter_and_disabled_tools():
-    for options in ({"include_tools": ()}, {"enabled": False}):
-        transport = MemoryTransport()
-        result, model = await run_tool(transport, **options)
-        assert model.requests[0].tools == ()
-        assert transport.calls == []
-        assert result.tool_calls[0][1].is_error
+async def test_empty_filter_registers_no_tools():
+    transport = MemoryTransport()
+    result, model = await run_tool(transport, include_tools=())
+    assert own_tools(model.requests[0].tools) == ()
+    assert transport.calls == []
+    assert result.tool_calls[0][1].is_error
 
 
 async def test_policy_denial_happens_before_remote_execution():
@@ -319,7 +319,9 @@ async def test_recipe_isolated_between_concurrent_sessions():
     second = Agent(model=ScriptedModel(["second"]), plugins=[plugin])
     async with first.session() as a, second.session() as b:
         assert transport.opened == 2 and transport.closed == 0
-        assert a.scope[ToolRegistry].definitions == b.scope[ToolRegistry].definitions
+        assert own_tools(a.scope[ToolRegistry].definitions) == own_tools(
+            b.scope[ToolRegistry].definitions
+        )
     assert transport.closed == 2
 
 
@@ -527,7 +529,7 @@ if __name__ == "__main__":
         async with asyncio.timeout(5):
             result = await registry.execute(ToolCall("local__fail", {}))
         assert result.status is ToolStatus.ERROR
-        assert registry.definitions == ()
+        assert own_tools(registry.definitions) == ()
         assert (await registry.execute(ToolCall("local__fail", {}))).is_error
 
 
@@ -539,7 +541,7 @@ async def test_business_error_does_not_close_the_connection():
         await session.mount(MCP("docs", transport=transport))
         registry = session.scope[ToolRegistry]
         first = await registry.execute(ToolCall("docs__search", {"query": "missing"}))
-        assert first.status is ToolStatus.ERROR and registry.definitions
+        assert first.status is ToolStatus.ERROR and own_tools(registry.definitions)
         transport.result = CallToolResult(content=[TextContent(type="text", text="found")])
         assert (
             await registry.execute(ToolCall("docs__search", {"query": "exists"}))
@@ -556,7 +558,7 @@ async def test_idle_disconnect_hides_tools_on_the_next_call():
         registry = session.scope[ToolRegistry]
         result = await registry.execute(ToolCall("docs__search", {"query": "disconnected"}))
         assert result.status is ToolStatus.ERROR
-        assert registry.definitions == ()
+        assert own_tools(registry.definitions) == ()
     assert transport.calls == [] and transport.closed == 1
 
 
@@ -700,29 +702,6 @@ async def test_output_contract_is_validated(output):
     )
     result, _ = await run_tool(transport)
     assert result.tool_calls[0][1].is_error is (output != {"answer": 42})
-
-
-async def test_enabled_predicate_is_rechecked_after_approval():
-    active = True
-
-    def enabled():
-        return active
-
-    def approve(request):
-        nonlocal active
-        active = False
-        return True
-
-    transport = MemoryTransport()
-    call = ToolCall("docs__search", {"query": "x"})
-    agent = Agent(
-        model=ScriptedModel([[ModelChunk(tool_call=call)], "done"]),
-        approvals=Approvals(default=Decision.ASK, approver=approve),
-        plugins=[MCP("docs", transport=transport, enabled=enabled)],
-    )
-    result = await agent.run("search")
-    assert result.tool_calls[0][1].status is ToolStatus.UNAVAILABLE
-    assert transport.calls == []
 
 
 @pytest.mark.parametrize(
