@@ -29,7 +29,7 @@ def test_canonical_tags_roundtrip_with_discriminated_schema():
     assert set(EventRegistry().schema()["discriminator"]["mapping"]) == set(SESSION_EVENT_TYPES)
     event = TurnStartedEvent("one")
     assert builtin_codec().encode(event) == {
-        "version": 11,
+        "version": 12,
         "type": "turn.started",
         "data": {
             "turn_id": "one",
@@ -43,7 +43,7 @@ def test_canonical_tags_roundtrip_with_discriminated_schema():
     assert builtin_codec().decode(builtin_codec().encode(event)) == event
 
 
-@pytest.mark.parametrize("version", [8, 12])
+@pytest.mark.parametrize("version", [8, 13])
 def test_unsupported_audit_versions_are_rejected(version):
     record = builtin_codec().encode(TurnStartedEvent("one"))
     record["version"] = version
@@ -51,7 +51,7 @@ def test_unsupported_audit_versions_are_rejected(version):
         builtin_codec().decode(record)
 
 
-def test_v9_audit_record_from_0341_decodes_and_reencodes_as_v11():
+def test_v9_audit_record_from_0341_decodes_and_reencodes_in_current_format():
     fixture = Path(__file__).with_name("fixtures") / "audit-v9-usage.json"
     old = json.loads(fixture.read_bytes())
     codec = builtin_codec()
@@ -60,7 +60,7 @@ def test_v9_audit_record_from_0341_decodes_and_reencodes_as_v11():
     assert event.model is None
     assert event.usage == ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
     latest = codec.encode(event)
-    assert latest["version"] == 11
+    assert latest["version"] == 12
     assert codec.decode(latest) == event
 
 

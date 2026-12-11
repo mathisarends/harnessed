@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import AsyncExitStack
 from dataclasses import replace
 
 import pytest
@@ -35,8 +36,11 @@ from harnessed.hooks import SessionOpened
 from harnessed.models import (
     ApprovalResponse,
     ApprovalSource,
+    AssistantMessage,
+    ImageReference,
     ModelChunk,
     ModelUsage,
+    ProviderState,
     ToolCall,
     ToolMessage,
     ToolStatus,
@@ -119,7 +123,8 @@ async def test_isolated_sessions_progress_receipts_and_usage():
         assert session.parent is None
         assert result.text == "Parent answer"
         receipt = json.loads(result.tool_calls[0][1].text)
-        assert receipt["child_session_id"] == snapshot.id
+        assert receipt["child_id"] == snapshot.id
+        assert receipt["run_id"] == snapshot.run_id
         assert receipt["status"] == "completed"
         assert any(
             isinstance(event, ToolProgressEvent) and "Inspecting" in event.text
@@ -829,3 +834,96 @@ async def test_start_and_receipt_are_committed_before_crossing_session_boundarie
         result = await session.run("Delegate")
         assert result.text == "Parent answer"
         assert result.state.children[0].status is SubagentStatus.COMPLETED
+
+
+@pytest.mark.parametrize("reopen", [False, True])
+async def test_fork_and_followup_keep_conversation_and_independent_run_receipts(reopen):
+    specialist = ScriptedModel(
+        [
+            [ModelChunk(text="First finding", usage=ModelUsage(3))],
+            [ModelChunk(text="Windows finding", usage=ModelUsage(5))],
+        ]
+    )
+    calls = []
+    first_call = ToolCall(
+        "delegate", {"agent": "review", "task": "Check B", "fork": True}, id="first"
+    )
+
+    async def respond(request):
+        if calls:
+            yield ModelChunk(tool_call=calls.pop(0))
+        else:
+            yield ModelChunk(text="Parent finished")
+
+    parent = Agent(
+        model=CallbackModel(respond),
+        instructions="Parent configuration",
+        plugins=[
+            Subagents({"review": Agent(model=specialist, instructions="Child configuration")})
+        ],
+        approvals=Approvals(default=Decision.ALLOW),
+    )
+    store = CommitRecorder(documents=True) if reopen else None
+    async with AsyncExitStack() as stack:
+        session = await stack.enter_async_context(parent.session(id="source", store=store))
+        await session.run("Earlier discussion")
+        calls.append(first_call)
+        result = await session.run("Current constraints")
+        receipt = json.loads(result.tool_calls[0][1].text)
+        child_id = receipt["child_id"]
+        assert receipt["run_id"] == "first"
+        before = [m.text for m in specialist.requests[0].messages]
+        assert "Earlier discussion" in before and "Current constraints" in before
+        assert "Child configuration" in str(before) and "Parent configuration" not in str(before)
+        assert before[-1] == "Check B"
+        if reopen:
+            await stack.aclose()
+            session = await stack.enter_async_context(parent.session(id="source", store=store))
+        follow = ToolCall("followup", {"child_id": child_id, "task": "Check Windows"}, id="second")
+        calls.extend(
+            [
+                follow,
+                ToolCall("wait", {"child_id": child_id, "run_id": "second"}),
+                ToolCall("wait", {"child_id": child_id}),
+                follow,
+                ToolCall("wait", {"child_id": child_id, "run_id": "unknown"}),
+            ]
+        )
+        result = await session.run("Only the parent sees this")
+        admitted, second, first, replay, unknown = [r for _, r in result.tool_calls]
+        assert json.loads(admitted.text)["run_id"] == "second"
+        assert json.loads(second.text)["text"] == "Windows finding"
+        assert json.loads(first.text)["text"] == "First finding"
+        assert json.loads(replay.text)["run_id"] == "second"
+        assert unknown.status is ToolStatus.ERROR
+        assert len(specialist.requests) == 2
+        after = [m.text for m in specialist.requests[1].messages]
+        assert "First finding" in after and after[-1] == "Check Windows"
+        assert "Only the parent sees this" not in after
+        assert session.tree_usage.total_tokens == 8
+        runs = SessionState.from_json(result.state.to_json()).children[0].runs
+        assert [(r.run_id, r.text) for r in runs] == [
+            ("first", "First finding"),
+            ("second", "Windows finding"),
+        ]
+
+
+async def test_fork_carries_referenced_assets_and_model_neutral_assistant_messages():
+    replay = ProviderState(format="test", version=1, provider="parent", model="parent", data={})
+    answer = AssistantMessage(
+        "Previous answer", reasoning="Private reasoning", provider_state=replay
+    )
+    inherited = SessionState.from_messages([UserMessage("Earlier question"), answer])
+    specialist = ScriptedModel(["Inspected"])
+    call = ToolCall("delegate", {"agent": "review", "task": "Inspect image", "fork": True})
+    parent = coordinator(Agent(model=specialist), [call])
+    store = CommitRecorder()
+    async with parent.session(state=inherited, store=store) as session:
+        image = await session.assets.put(b"picture", media_type="image/png")
+        result = await session.run(UserMessage((ImageReference(image),)))
+        (child,) = result.state.children
+    state = store.latest(child.id).state
+    assert [(asset.ref, asset.data) for asset in state.assets] == [(image, b"picture")]
+    (forked,) = [entry.message for entry in state.history if entry.message.id == answer.id]
+    assert forked == replace(answer, reasoning="", provider_state=None)
+    assert inherited.history[-1].message == answer

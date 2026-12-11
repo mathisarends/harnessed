@@ -106,9 +106,10 @@ class SessionRunner:
 
     @asynccontextmanager
     async def child_session(self, request: ChildSessionRequest) -> AsyncGenerator[Session]:
-        """Open a fresh isolated session for a parent-owned delegation."""
+        """Open the isolated child conversation for its initial run or a follow-up."""
         opening = SessionOpening(
             id=request.session_id,
+            state=request.state,
             store=request.store,
             commit_timeout_seconds=request.commit_timeout_seconds,
             child=request,
