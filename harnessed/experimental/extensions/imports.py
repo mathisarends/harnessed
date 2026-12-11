@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import override
 
-from .extension_sources import SHARED_MODULES, ExtensionSources, ModuleSource
+from .sources import SHARED_MODULES, ExtensionSources, ModuleSource
 
 _LOADS = count(1)
 

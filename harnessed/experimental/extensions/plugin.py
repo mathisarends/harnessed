@@ -21,8 +21,8 @@ from harnessed.runtime.plugin import Plugin, PluginConfig, plugin_events
 from harnessed.sessions import SessionContext, SessionValue
 from harnessed.tools import ToolError, tool
 
-from .extension_imports import ExtensionImports
-from .extension_sources import ExtensionSources
+from .imports import ExtensionImports
+from .sources import ExtensionSources
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +79,10 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     Each ``<name>.py`` defines one ``Plugin``. A loaded extension is mounted like
     any other plugin: its tools reach the next model request and its instructions
     join the system prompt, which can affect provider prompt caching.
-    Extension code runs in this process with the application's
-    privileges; gate ``ExtensionAction.LOAD`` with approvals where that matters.
+
+    The extension and its imports execute with the host application's privileges.
+    Approvals for ``ExtensionAction.LOAD`` govern explicit loads. Reopening a saved
+    session executes its remembered extensions from the current files without a new approval.
     """
 
     mounts = needs(SessionMounts)

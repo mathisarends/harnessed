@@ -7,8 +7,12 @@ file tools and controls it with three tools that never change.
 
 `Extensions` is experimental. It is imported from `harnessed.experimental`, and
 its API, tools and stored session value may change or be removed in any release;
-see the [compatibility policy](../releases.md#compatibility-policy). Nothing in
-a session changes unless you add the plugin.
+see the [compatibility policy](../releases.md#compatibility-policy).
+
+Enable `Extensions` only for code you trust to run with the host application's
+privileges. This includes the Python files an extension imports. Reopening a
+saved session loads its remembered extensions from the current files without a
+new approval, even if those files have changed.
 
 ```python
 from pathlib import Path
