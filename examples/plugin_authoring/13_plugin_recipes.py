@@ -3,7 +3,7 @@
 import asyncio
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Literal, Protocol, override
 
 from harnessed import (
     Agent,
@@ -59,6 +59,7 @@ class FileTools(Plugin[FileToolsConfig]):
     workspace_name = observes(str)
     reads = PluginState(list[str])
 
+    @override
     def instructions(self) -> Instructions:
         return Instructions(
             title="Workspace documents",

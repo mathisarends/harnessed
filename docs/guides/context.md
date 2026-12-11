@@ -11,10 +11,13 @@ A configured plugin supplies its content through one synchronous method.
 Return a string for an untitled section.
 
 ```python
+from typing import override
+
 from harnessed import Plugin
 
 
 class Calculator(Plugin):
+    @override
     def instructions(self) -> str:
         return "Use add for arithmetic instead of calculating mentally."
 ```
@@ -23,6 +26,8 @@ Return an `Instructions` value for a titled section, file, or session factory.
 Return a tuple of strings and `Instructions` to contribute several sections.
 
 ```python
+from typing import override
+
 from harnessed import Instructions, Plugin, PluginConfig
 
 
@@ -31,6 +36,7 @@ class ObserveConfig(PluginConfig):
 
 
 class Observe(Plugin[ObserveConfig], slot="browser.observe"):
+    @override
     def instructions(self) -> tuple[str | Instructions, ...]:
         state = Instructions(title="Page state", text="Use the latest observation.")
         if self.config.screenshots:

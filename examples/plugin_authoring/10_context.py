@@ -34,6 +34,7 @@ class DemoMemory(Memory):
 
 
 class MemoryBackend(Plugin):
+    @override
     async def setup(self, scope: PluginScope) -> None:
         scope.provide(Memory, DemoMemory())
 

@@ -6,19 +6,28 @@ instance: constructors describe configuration, `setup()` acquires resources, and
 instance; use `mount_plugin()` in plugin tests. Post-construction recipe attribute
 assignments are not replayed into activations.
 
-Pass `name=` and typed `config=` to the SDK base constructor as needed. Declare
-static tools and hooks on methods with `@tool` and `@hook`. Register dynamically
-in `setup(scope)` so the activation owns cleanup. Use `field = needs(T)` for
-a service the plugin reads throughout activation. A class-level `needs=(T,)`
-can express an activation prerequisite without a corresponding field.
-`observes(T)` tracks an optional service across restarts. `Inject[T]` on a
-method parameter resolves a value at call time, such as the current `ToolContext`.
+Pass `name=` and typed `config=` to the SDK base constructor as needed.
+
+- Use `@tool` and `@hook` on methods the framework calls as tools and hooks.
+  Register additional tools and hooks in `setup(scope)` so the activation owns
+  their cleanup.
+- Mark implementations of `instructions()`, `skills()`, `mcp_servers()`,
+  `setup()` and `teardown()` with `@override` from `typing`. These methods fill
+  slots inherited from `Plugin`, so a type checker can catch misspelled names.
+- Declare dependencies and state as fields with `needs(T)`, `observes(T)`,
+  `PluginState` or `SessionValue`.
+
+A class-level `needs=(T,)` expresses an activation prerequisite without a
+corresponding field. `observes(T)` tracks an optional service across restarts.
+`Inject[T]` on a method parameter resolves a value at call time, such as the
+current `ToolContext`.
 
 Class lifecycle methods have one signature: `async def setup(self, scope:
 PluginScope) -> None` and `async def teardown(self, scope: PluginScope) -> None`.
 Import `PluginScope` from `harnessed`. It is the resource and registration
 view for this activation; the framework owns composition and closure. See the
-[activation contract](#activation-scope-and-lifecycle-contract) below.
+[activation contract](#activation-scope-and-lifecycle-contract) below. Generator
+setup and `@lifecycle` are not part of this API.
 
 An agent mounts the `Plugin` instances in `plugins=` in the supplied order.
 Choose a model with `model=`, supply text or a structured document through
@@ -324,18 +333,25 @@ its own acquisition must unwind that incomplete acquisition itself.
 For a Stage-style API returning an undo callback, keep installation explicit:
 
 ```python
-async def setup(self, scope: PluginScope) -> None:
-    stop_presenting = self.browser.input.present(Stage())
-    scope.effect(stop_presenting)
+from typing import override
 
-    renderer = self.renderer
-    if renderer is not None:
-        view = renderer.create()
-        self.state.view = view
-        scope.effect(view.close)
-        scope.on(LiveEvent, self._render)
-        scope.on(BrowserEvent, self._browser_event)
-        scope.effect(self._stop_activities)
+from harnessed import Plugin, PluginScope
+
+
+class StagePlugin(Plugin):
+    @override
+    async def setup(self, scope: PluginScope) -> None:
+        stop_presenting = self.browser.input.present(Stage())
+        scope.effect(stop_presenting)
+
+        renderer = self.renderer
+        if renderer is not None:
+            view = renderer.create()
+            self.state.view = view
+            scope.effect(view.close)
+            scope.on(LiveEvent, self._render)
+            scope.on(BrowserEvent, self._browser_event)
+            scope.effect(self._stop_activities)
 ```
 
 These are library-specific resource APIs, not additional Harnessed operations.
@@ -387,9 +403,6 @@ Plugins cannot install other plugins, extend composition, settle dependencies or
 close the owner through this view. Applications and standalone kernel integrations
 keep `Scope`, `session.scope` and function-plugin composition. This is an API
 boundary for ordinary plugin code, not a sandbox for arbitrary Python execution.
-Use `@override` from `typing` to make the inherited lifecycle contract visible and
-let a type checker catch misspelled methods. Generator setup and `@lifecycle` are
-not part of this API.
 
 `scope.dispatch()` delivers kernel hooks. Session `emit()` validates declared
 session events and either records durable events or publishes transient events.
@@ -400,9 +413,11 @@ surfaces.
 
 ## Dependencies and provided services
 
-Declare plugin services once with `needs` and `observes` from the public kernel facade:
+Declare plugin dependencies with `needs` and `observes`.
 
 ```python
+from typing import override
+
 from harnessed import Plugin, PluginScope, needs, observes
 from harnessed.sessions.log import SessionLog
 
@@ -411,6 +426,7 @@ class Activity(Plugin, provides=True):
     log = needs(SessionLog)
     label = observes(str)
 
+    @override
     async def setup(self, scope: PluginScope) -> None:
         self.session_id = self.log.id
 ```
