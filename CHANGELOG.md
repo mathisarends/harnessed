@@ -5,10 +5,14 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
-## Unreleased
+## 0.36.0 (Unreleased)
 
 ### Added
 
+- A session plugin can inject `Turns` from `harnessed` with `needs(Turns)`.
+  `await self.turns.submit(...)` wakes an idle session or queues a separate
+  turn behind the current one and returns a typed run handle. See
+  [submit a turn from a plugin](docs/guides/plugins.md#submit-a-turn-from-a-plugin).
 - `ModelRequest.tool_requirement` lets a `PrepareRequest` hook require a tool
   call for one step without changing the request's tools, so the cached prompt
   prefix survives. `ToolRequirement` from `harnessed.models` is `auto()` (the
@@ -30,17 +34,39 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
-- `ToolPolicy` is a `Waterfall[Decision | Denial]`. Annotate handlers with
-  `Next[Decision | Denial]`; a handler that awaits `next_()` can receive a
-  `Denial` from a later hook.
+- **Breaking:** `ToolPolicy` is a `Waterfall[Decision | Denial]`. A handler
+  that awaits `next_()` can receive a `Denial` from a later hook.
+- The `pricing` extra supports genai-prices 0.3. With that version,
+  `live_prices()` fetches data from `genai-prices.pydantic.dev`. See
+  [usage and costs](docs/guides/models.md#usage-and-costs).
+- OpenTelemetry tracing supports SDK 1.46, which drops new attributes when a
+  span reaches its attribute limit. Step and request correlation attributes
+  survive with both the previous and current retention policies. See the
+  [tracing guide](docs/guides/tracing.md).
 
 ### Upgrade from 0.35.0
 
-- Existing persisted sessions need no migration and keep their format
-  versions. Requests and policy records written before this release decode
-  with `ToolRequirement.auto()` and no reason. Upgrade readers before writers
-  in a staged rollout: `0.35.0` rejects the new fields in stored requests and
-  policy records.
+1. In `ToolPolicy` hooks, change `Next[Decision]` to
+   `Next[Decision | Denial]` and widen the return annotation if the hook
+   forwards the downstream result. Import `Denial` from `harnessed.hooks`
+   and handle it before interpreting the result as a `Decision`. Returning
+   `Decision.DENY` still gives the model the generic denial message. See
+   [denial reasons](docs/guides/tools.md#denial-reasons).
+2. Custom model adapters can map `ModelRequest.tool_requirement` to the
+   provider's tool choice while sending the full tool catalog. When a provider
+   cannot force a call, enforce required ordering with `ToolPolicy`. Update
+   `ScriptedModel` fixtures to satisfy any requirement set by a hook or the
+   request fails with `ScriptMismatch`. See
+   [require a tool for the next step](docs/guides/tools.md#require-a-tool-for-the-next-step).
+3. Upgrade session and audit readers before writers. Existing sessions and
+   audit events open directly. Earlier requests default to
+   `ToolRequirement.auto()` and policy events to `reason=None`. New writes
+   use recovery format **8**, journal entry format **3**, and audit envelope
+   version **11**. Retain pre-upgrade data for rollback to 0.35.0. See
+   [read compatibility](docs/guides/sessions.md#read-compatibility-and-offline-migration).
+4. If you allowlist hosts for live pricing and use genai-prices 0.3, allow
+   `genai-prices.pydantic.dev` or configure your own price source. See
+   [usage and costs](docs/guides/models.md#usage-and-costs).
 
 ## 0.35.0 (2026-12-08)
 

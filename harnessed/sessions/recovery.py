@@ -42,7 +42,7 @@ class SessionRecovery:
 
     snapshot: SessionSnapshot
     journal: tuple[JournalEntry, ...] = ()
-    version: Annotated[Literal[7], integer_version] = 7
+    version: Annotated[Literal[8], integer_version] = 8
 
     def __post_init__(self) -> None:
         sequences = [entry.sequence for entry in self.journal]

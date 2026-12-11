@@ -1,0 +1,377 @@
+{
+  "snapshot": {
+    "session_id": "released-tool-policy",
+    "sequence": 1,
+    "state": {
+      "version": 5,
+      "history": [],
+      "plugin_values": {},
+      "turns": [],
+      "steps": [],
+      "turns_since_compaction": 0,
+      "compacted_through": 0,
+      "preserved_turns": [],
+      "observation_limit": null,
+      "assets": [],
+      "files": [],
+      "children": [],
+      "parent": null
+    },
+    "control": {
+      "type": "session.control.changed",
+      "state": "active",
+      "keep_inbox": false
+    },
+    "seed": [
+      {
+        "type": "inbox.added",
+        "message": {
+          "content": "Look it up",
+          "id": "ad8c94f1d61b4948be058d8715e0383c",
+          "role": "user"
+        },
+        "target": "next_turn",
+        "mode": "followup",
+        "settings": {
+          "max_tokens": null,
+          "temperature": null,
+          "provider_options": {}
+        },
+        "created_at": 1796975465.5535321,
+        "output_schema": null,
+        "limits": {
+          "max_steps": null,
+          "token_budget": null
+        }
+      }
+    ],
+    "assets": [],
+    "files": [],
+    "version": 2
+  },
+  "journal": [
+    {
+      "sequence": 1,
+      "record": {
+        "type": "turn.started",
+        "turn_id": "0f17a5c5cb5d415b86b2d234242cf2fb",
+        "input_id": "ad8c94f1d61b4948be058d8715e0383c",
+        "settings": {
+          "max_tokens": null,
+          "temperature": null,
+          "provider_options": {}
+        },
+        "output_schema": null,
+        "limits": {
+          "max_steps": null,
+          "token_budget": null
+        },
+        "final_step": "none"
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 2,
+      "record": {
+        "type": "step.started",
+        "turn_id": "0f17a5c5cb5d415b86b2d234242cf2fb",
+        "step": 1
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 3,
+      "record": {
+        "type": "system.message",
+        "content": ""
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 4,
+      "record": {
+        "type": "user.message",
+        "message": {
+          "content": "Look it up",
+          "id": "ad8c94f1d61b4948be058d8715e0383c",
+          "role": "user"
+        }
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 5,
+      "record": {
+        "event": {
+          "type": "model.requested",
+          "request": {
+            "messages": [],
+            "tools": [
+              {
+                "name": "lookup",
+                "description": "",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "title": "lookupArguments",
+                  "type": "object"
+                },
+                "deferred": false,
+                "kind": "function"
+              },
+              {
+                "name": "load_skill",
+                "description": "Load a skill's complete instructions, directory and resource file names.",
+                "parameters": {
+                  "$defs": {
+                    "SkillName": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/SkillName"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "title": "load_skillArguments",
+                  "type": "object"
+                },
+                "deferred": false,
+                "kind": "function"
+              },
+              {
+                "name": "read_skill_file",
+                "description": "Read a complete UTF-8 resource inside the named skill; never execute it.",
+                "parameters": {
+                  "$defs": {
+                    "SkillName": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/SkillName"
+                    },
+                    "path": {
+                      "title": "Path",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "path"
+                  ],
+                  "title": "read_skill_fileArguments",
+                  "type": "object"
+                },
+                "deferred": false,
+                "kind": "function"
+              }
+            ],
+            "settings": {
+              "max_tokens": null,
+              "temperature": null,
+              "provider_options": {}
+            },
+            "output_schema": null
+          },
+          "model": {
+            "name": "scripted",
+            "provider": null,
+            "context_window": 128000,
+            "max_output": null,
+            "supports_images": false,
+            "supports_structured_output": false
+          },
+          "request_id": "5df46e3252c0474cad4fc9f5ae900466",
+          "retry_group_id": null,
+          "retry_kind": null,
+          "attempt": 1,
+          "max_retries": null
+        },
+        "messages": [
+          {
+            "content": "Look it up",
+            "id": "ad8c94f1d61b4948be058d8715e0383c",
+            "role": "user"
+          }
+        ],
+        "type": "journal.request"
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 6,
+      "record": {
+        "type": "observations.included",
+        "request_id": "5df46e3252c0474cad4fc9f5ae900466",
+        "observations": []
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 7,
+      "record": {
+        "type": "model.usage.recorded",
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": null,
+          "cache_write_tokens": null,
+          "reasoning_tokens": null,
+          "cost": null,
+          "cache_write_1h_tokens": null
+        },
+        "purpose": "response",
+        "request_id": "5df46e3252c0474cad4fc9f5ae900466",
+        "model": {
+          "name": "scripted",
+          "provider": null,
+          "context_window": 128000,
+          "max_output": null,
+          "supports_images": false,
+          "supports_structured_output": false
+        }
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 8,
+      "record": {
+        "type": "assistant.message",
+        "message": {
+          "content": "",
+          "tool_calls": [
+            {
+              "name": "lookup",
+              "arguments": {},
+              "id": "0e11f140b43b49b2b1ab90ae1d64f5f0",
+              "malformed": null
+            }
+          ],
+          "reasoning": "",
+          "id": "64e14f748f2f466c93eb836167645f4f",
+          "provider_state": null,
+          "role": "assistant"
+        },
+        "request_id": "5df46e3252c0474cad4fc9f5ae900466",
+        "interrupted": false,
+        "stop_reason": "tool_calls"
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 9,
+      "record": {
+        "type": "tool.call.requested",
+        "call": {
+          "name": "lookup",
+          "arguments": {},
+          "id": "0e11f140b43b49b2b1ab90ae1d64f5f0",
+          "malformed": null
+        }
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 10,
+      "record": {
+        "type": "session.control.changed",
+        "state": "pausing",
+        "keep_inbox": false
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 11,
+      "record": {
+        "type": "tool.policy.applied",
+        "call_id": "0e11f140b43b49b2b1ab90ae1d64f5f0",
+        "decision": "deny",
+        "source": "policy"
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 12,
+      "record": {
+        "type": "tool.call.finished",
+        "call": {
+          "name": "lookup",
+          "arguments": {},
+          "id": "0e11f140b43b49b2b1ab90ae1d64f5f0",
+          "malformed": null
+        },
+        "result": {
+          "content": "Denied by policy",
+          "status": "denied",
+          "exit_code": null,
+          "spill": null,
+          "truncation": null,
+          "denied_by": "policy",
+          "rule_matches": [],
+          "break_chain": false,
+          "revealed_tools": []
+        }
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 13,
+      "record": {
+        "type": "step.ended",
+        "turn_id": "0f17a5c5cb5d415b86b2d234242cf2fb",
+        "step": 1,
+        "reason": "completed"
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    },
+    {
+      "sequence": 14,
+      "record": {
+        "type": "session.control.changed",
+        "state": "paused",
+        "keep_inbox": false
+      },
+      "assets": [],
+      "files": [],
+      "version": 2
+    }
+  ],
+  "version": 7
+}
