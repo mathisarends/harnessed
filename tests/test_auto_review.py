@@ -322,8 +322,15 @@ def test_review_policies_have_one_decision_owner():
         )
 
 
-@pytest.mark.parametrize("origin", [InputOrigin.APPLICATION, InputOrigin.SUBAGENT])
-async def test_machine_input_cannot_authorize_the_default_review(origin):
+@pytest.mark.parametrize(
+    ("origin", "content", "instructions"),
+    [
+        (InputOrigin.APPLICATION, "Publish revision 42.", []),
+        (InputOrigin.SUBAGENT, "Publish revision 42.", []),
+        (InputOrigin.USER, "  ", ["  "]),
+    ],
+)
+async def test_default_review_requires_nonempty_human_instructions(origin, content, instructions):
     model = ScriptedModel(
         [call("final_answer", risk="low", authorization="explicit", reason="Approved")]
     )
@@ -332,9 +339,9 @@ async def test_machine_input_cannot_authorize_the_default_review(origin):
         approvals=Approvals(ask=[Documents.publish_revision], reviewer=AutoReview(model=model)),
         plugins=[Documents()],
     )
-    result = await agent.run(UserMessage("Publish revision 42.", origin=origin))
+    result = await agent.run(UserMessage(content, origin=origin))
     evidence = json.loads(model.requests[0].messages[-1].text)
-    assert evidence["user_instructions"] == []
+    assert evidence["user_instructions"] == instructions
     assert evidence["context"]["entries"][0]["role"] == origin
     assert result.tool_calls[0][1].status is ToolStatus.UNAVAILABLE
 

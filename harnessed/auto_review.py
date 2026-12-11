@@ -85,7 +85,9 @@ class AutoReview:
     ) -> Decision:
         if self._policy is None:
             decision = assessment.default_decision()
-            if decision is Decision.ALLOW and not request.user_instructions:
+            if decision is Decision.ALLOW and not any(
+                text.strip() for text in request.user_instructions
+            ):
                 return Decision.ASK
             return decision
         answer = self._policy(request, assessment)
