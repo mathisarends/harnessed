@@ -29,7 +29,8 @@ Its immutable mappings and tuples are detached from mutable runtime containers.
 Old JSONL archives are not accepted as conversation state. Unknown fields,
 invalid versions and incomplete tool pairs fail validation.
 
-Standalone audit-event envelopes use version 10 and dotted tags. Readers also accept version 9.
+Standalone audit-event envelopes use version 11 and dotted tags. Readers also
+accept versions 9 and 10.
 Applications can encode events while executing a turn; these records are not an
 implicit session archive. [Application events](../guides/events.md) use a
 session-local catalog assembled before runtime startup. Frozen dataclasses remain

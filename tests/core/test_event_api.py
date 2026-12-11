@@ -121,7 +121,7 @@ async def test_direct_public_event_imports_observe_the_canonical_runtime_events(
 
 def test_current_record_format_roundtrips_the_turn_end_payload():
     record = {
-        "version": 10,
+        "version": 11,
         "type": "turn.ended",
         "data": {
             "turn_id": "turn",
@@ -161,7 +161,7 @@ def test_data_notifications_roundtrip_through_a_discriminated_union():
 def test_namespaced_log_events_use_canonical_tags_only():
     event = events.TurnStartedEvent("turn")
     record = builtin_codec().encode(event)
-    assert record["type"] == "turn.started" and record["version"] == 10
+    assert record["type"] == "turn.started" and record["version"] == 11
     record.update(type="TurnStartedEvent", version=4)
     with pytest.raises(ValueError):
         builtin_codec().decode(record)

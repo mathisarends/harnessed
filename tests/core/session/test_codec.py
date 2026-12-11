@@ -8,19 +8,28 @@ from harnessed.events import (
     ModelRequestedEvent,
     ModelUsageRecordedEvent,
     ToolCallRequestedEvent,
+    ToolPolicyAppliedEvent,
     TurnStartedEvent,
 )
 from harnessed.events.codec import builtin_codec
 from harnessed.events.registry import EventRegistry
 from harnessed.events.unions import SESSION_EVENT_TYPES
-from harnessed.models import ModelInfo, ModelRequest, ModelUsage, ToolCall, UserMessage
+from harnessed.models import (
+    Decision,
+    ModelInfo,
+    ModelRequest,
+    ModelUsage,
+    ToolCall,
+    ToolRequirement,
+    UserMessage,
+)
 
 
 def test_canonical_tags_roundtrip_with_discriminated_schema():
     assert set(EventRegistry().schema()["discriminator"]["mapping"]) == set(SESSION_EVENT_TYPES)
     event = TurnStartedEvent("one")
     assert builtin_codec().encode(event) == {
-        "version": 10,
+        "version": 11,
         "type": "turn.started",
         "data": {
             "turn_id": "one",
@@ -34,7 +43,7 @@ def test_canonical_tags_roundtrip_with_discriminated_schema():
     assert builtin_codec().decode(builtin_codec().encode(event)) == event
 
 
-@pytest.mark.parametrize("version", [8, 11])
+@pytest.mark.parametrize("version", [8, 12])
 def test_unsupported_audit_versions_are_rejected(version):
     record = builtin_codec().encode(TurnStartedEvent("one"))
     record["version"] = version
@@ -42,7 +51,7 @@ def test_unsupported_audit_versions_are_rejected(version):
         builtin_codec().decode(record)
 
 
-def test_v9_audit_record_from_0341_decodes_and_reencodes_as_v10():
+def test_v9_audit_record_from_0341_decodes_and_reencodes_as_v11():
     fixture = Path(__file__).with_name("fixtures") / "audit-v9-usage.json"
     old = json.loads(fixture.read_bytes())
     codec = builtin_codec()
@@ -51,8 +60,20 @@ def test_v9_audit_record_from_0341_decodes_and_reencodes_as_v10():
     assert event.model is None
     assert event.usage == ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
     latest = codec.encode(event)
-    assert latest["version"] == 10
+    assert latest["version"] == 11
     assert codec.decode(latest) == event
+
+
+def test_v10_audit_records_from_0350_decode_with_tool_policy_defaults():
+    fixture = Path(__file__).with_name("fixtures") / "audit-v10-tool-policy.jsonl"
+    records = [json.loads(line) for line in fixture.read_text(encoding="utf-8").splitlines()]
+    codec = builtin_codec()
+    request, policy = (codec.decode(record) for record in records)
+
+    assert isinstance(request, ModelRequestedEvent)
+    assert request.request.tool_requirement == ToolRequirement.auto()
+    assert isinstance(policy, ToolPolicyAppliedEvent)
+    assert (policy.decision, policy.reason) == (Decision.DENY, None)
 
 
 def test_model_request_fixture_uses_the_canonical_codec():

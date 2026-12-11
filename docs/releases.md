@@ -4,6 +4,13 @@ Harnessed 0.x is alpha software. The [changelog](../CHANGELOG.md) records the
 version history and upgrade instructions. Published artifacts are listed in
 [GitHub releases](https://github.com/mathisarends/harnessed/releases).
 
+## 0.36.0 (Unreleased)
+
+Plugins can queue turns in the session that activated them. Request hooks can
+ask a provider to require a tool call, and policy hooks can explain a denial
+to the model. Existing sessions open directly. Upgrade session and audit readers
+before writers. See the [upgrade guide from 0.35.0](../CHANGELOG.md#upgrade-from-0350).
+
 ## 0.35.0 (2026-12-08)
 
 Decision models can select tools with closed parameter choices and return
@@ -52,8 +59,8 @@ upgrade readers before writers. See the
   the session values they store may change or be removed in any release, including
   a patch release. The changelog records each such change.
 - Current conversation state uses format **5**, full recovery documents use
-  format **7**, snapshots and journal entries use format **2**, and standalone
-  audit-event envelopes use version **10**. The
+  format **8**, snapshots use format **2**, journal entries use format **3**,
+  and standalone audit-event envelopes use version **11**. The
   [session guide](guides/sessions.md#read-compatibility-and-offline-migration)
   lists the readable versions and explains how to migrate older documents.
 - Back up application-owned state and older archives before upgrading.

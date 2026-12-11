@@ -61,9 +61,9 @@ def test_checkpoint_has_typed_messages_and_nested_pydantic_roundtrip():
     assert message.message.id == "user-id" and message.message.text == "hello"
     assert restored.snapshot.control.state is ControlState.PAUSED
     schema = BackendEnvelope.model_json_schema()["$defs"]
-    assert schema["SessionRecovery"]["properties"]["version"]["const"] == 7
+    assert schema["SessionRecovery"]["properties"]["version"]["const"] == 8
     assert schema["SessionSnapshot"]["properties"]["version"]["const"] == 2
-    assert schema["JournalEntry"]["properties"]["version"]["const"] == 2
+    assert schema["JournalEntry"]["properties"]["version"]["const"] == 3
     assert "UserMessageEvent" in schema
 
 

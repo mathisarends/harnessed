@@ -6,10 +6,15 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel
 
-from harnessed import Agent, Plugin, tool
+from harnessed import Agent, Decision, Plugin, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import ModelRequestedEvent, ModelUsageRecordedEvent, SessionStatus
-from harnessed.models import ModelUsage, ToolMessage
+from harnessed.events import (
+    ModelRequestedEvent,
+    ModelUsageRecordedEvent,
+    SessionStatus,
+    ToolPolicyAppliedEvent,
+)
+from harnessed.models import ModelUsage, ToolMessage, ToolRequirement
 from harnessed.sessions import JournalExtension, SessionRecovery, StoredSession
 from harnessed.sessions.upcasting import DocumentFormat
 from harnessed.testing import ScriptedModel
@@ -56,8 +61,8 @@ async def test_reopen_v6_checkpoint_with_model_and_child_usage_from_0341():
     payload = (_FIXTURES / "recovery-v6-usage.json").read_bytes()
     raw = json.loads(payload)
     value = SessionRecovery.from_json(payload)
-    assert (value.version, value.snapshot.version, value.state.version) == (7, 2, 5)
-    assert {entry.version for entry in value.journal} == {2}
+    assert (value.version, value.snapshot.version, value.state.version) == (8, 2, 5)
+    assert {entry.version for entry in value.journal} == {3}
     assert SessionRecovery.from_json(value.to_json()) == value
 
     mixed_journal = [*raw["journal"][:-1], value.journal[-1].to_dict()]
@@ -73,7 +78,35 @@ async def test_reopen_v6_checkpoint_with_model_and_child_usage_from_0341():
         assert child.usage == ModelUsage(19, 3, cost=0.25)
 
 
-@pytest.mark.parametrize("version", [0, 3, True, "1", 1.0])
+async def test_reopen_v7_checkpoint_with_a_denied_tool_from_0350():
+    payload = (_FIXTURES / "recovery-v7-tool-policy.json").read_bytes()
+    raw = json.loads(payload)
+    recovery = SessionRecovery.from_json(payload)
+    assert recovery.version == 8
+    assert {entry.version for entry in recovery.journal} == {3}
+    assert SessionRecovery.from_json(recovery.to_json()) == recovery
+    mixed_journal = [*raw["journal"][:-1], recovery.journal[-1].to_dict()]
+    assert StoredSession(raw["snapshot"], mixed_journal).recovery() == recovery
+
+    (request,) = [event for event in recovery.events if isinstance(event, ModelRequestedEvent)]
+    (policy,) = [event for event in recovery.events if isinstance(event, ToolPolicyAppliedEvent)]
+    assert request.request.tool_requirement == ToolRequirement.auto()
+    assert (policy.decision, policy.reason) == (Decision.DENY, None)
+
+    model = ScriptedModel(["continued"])
+    async with Agent(model=model).session(state=recovery) as session:
+        assert session.status is SessionStatus.PAUSED
+        await session.resume()
+        await asyncio.wait_for(session.wait_until_idle(), timeout=5)
+        assert session.messages[-1].text == "continued"
+    assert len(model.requests) == 1
+    (denial,) = [
+        message for message in model.requests[0].messages if isinstance(message, ToolMessage)
+    ]
+    assert (denial.tool_call_id, denial.text) == (policy.call_id, "Denied by policy")
+
+
+@pytest.mark.parametrize("version", [0, 4, True, "1", 1.0])
 def test_embedded_journal_versions_use_their_own_window(version):
     raw = json.loads(_RECOVERY.read_bytes())
     raw["journal"][0]["version"] = version
@@ -92,7 +125,7 @@ def test_old_extension_payload_is_opaque_and_offline_conversion_is_repeatable():
     assert value.events[-1] == JournalExtension("work.receipt", data)
     assert SessionRecovery.from_json(value.to_json()) == value
     assert json.dumps(raw) == original
-    assert value.version == 7
+    assert value.version == 8
 
 
 def test_checkpoint_final_control_takes_effect_after_its_recorded_transitions():

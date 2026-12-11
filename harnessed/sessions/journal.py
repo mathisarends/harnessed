@@ -198,7 +198,7 @@ class JournalEntry:
     record: JournalRecord
     assets: tuple[AssetValue, ...] = ()
     files: tuple[TextValue, ...] = ()
-    version: Annotated[Literal[2], integer_version] = 2
+    version: Annotated[Literal[3], integer_version] = 3
 
     def __post_init__(self) -> None:
         match self.record:
