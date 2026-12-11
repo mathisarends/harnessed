@@ -35,7 +35,7 @@ from harnessed.events import (
     ToolProgressEvent,
     TurnEndedEvent,
 )
-from harnessed.models import ApprovalResponse, ModelUsage, ToolCall, UserMessage
+from harnessed.models import ApprovalResponse, InputOrigin, ModelUsage, ToolCall, UserMessage
 from harnessed.models.model import sum_usage
 from harnessed.models.values import to_dict
 from harnessed.runtime.hooks import SessionAppended
@@ -90,7 +90,7 @@ class ChildParent:
         return min(4096, self._scope[ToolOutputLimit].max_chars // 2)
 
     async def steer(self, content: str) -> None:
-        await self._inbox.steer(content)
+        await self._inbox.steer(UserMessage(content, origin=InputOrigin.SUBAGENT))
 
 
 class ParentApprover:
@@ -113,6 +113,7 @@ class ParentApprover:
             f"Subagent {self.agent} ({self._child_id}): {request.reason}",
             scope=f"subagent:{self._child_id}:{request.scope}",
             identity=request.identity,
+            execution=request.execution,
         )
         # Grants remain parent-owned so revocation takes effect on the next request.
         return replace(response, remember=False)
@@ -247,7 +248,8 @@ class ChildExecution:
                                 "Then continue the original task. "
                                 "This request is not a new task and must not end your task.",
                             }
-                        )
+                        ),
+                        origin=InputOrigin.SUBAGENT,
                     )
                 )
         try:
@@ -372,7 +374,7 @@ class ChildExecution:
     async def _delegate(self, child: Session) -> tuple[SubagentStatus, str]:
         await self._update(replace(self.runtime, activity=ChildActivity.IDLE))
         handle = await child.submit(
-            self.started.task,
+            UserMessage(self.started.task, origin=InputOrigin.SUBAGENT),
             max_steps=self.limits.max_steps,
             token_budget=self.limits.token_budget,
         )

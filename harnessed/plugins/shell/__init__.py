@@ -10,7 +10,8 @@ from pydantic import Field, model_validator
 from pydantic.fields import FieldInfo
 
 from harnessed.kernel import PluginScope, needs
-from harnessed.models import ToolResult, ToolStatus
+from harnessed.models import ShellExecution, ToolResult, ToolStatus
+from harnessed.models.execution import ShellExecutionProvider
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 from harnessed.prompts import Instructions
@@ -88,6 +89,11 @@ class Shell(Plugin[ShellConfig], slot="shell"):
             )
         )
 
+    def review_execution(self, action: StrEnum | None) -> ShellExecution | None:
+        if action is ShellAction.EXECUTE and isinstance(self.backend, ShellExecutionProvider):
+            return self.backend.shell_execution(self.cwd)
+        return None
+
     def instructions(self) -> Instructions:
         return _SHELL_INSTRUCTIONS
 
@@ -150,6 +156,11 @@ class BackgroundShell(Plugin[BackgroundShellConfig]):
                 max_background_commands=max_background_commands,
             )
         )
+
+    def review_execution(self, action: StrEnum | None) -> ShellExecution | None:
+        if action is ShellAction.START and isinstance(self.backend, ShellExecutionProvider):
+            return self.backend.shell_execution(self.cwd)
+        return None
 
     def instructions(self) -> Instructions:
         return _BACKGROUNDSHELL_INSTRUCTIONS

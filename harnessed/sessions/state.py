@@ -104,6 +104,7 @@ class SessionState:
 
     version: Annotated[Literal[6], integer_version] = 6
     history: tuple[HistoryEntry, ...] = ()
+    user_instructions: tuple[str, ...] = field(default=(), kw_only=True)
     plugin_values: JSONMapping = field(default_factory=dict)
     turns: tuple[HistoryTurn, ...] = ()
     steps: tuple[HistoryStep, ...] = ()

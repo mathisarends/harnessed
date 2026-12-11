@@ -9,6 +9,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- `AutoReview(model=...)` assesses risk and user authorization for pending
+  approvals. Python policies receive the original user instructions and the
+  execution target. New user instructions invalidate an automatic approval
+  before dispatch. See [model review](docs/guides/approvals.md#review-an-approval-with-a-model).
 - MCP recipes can discover server skills, include server instructions, consume
   background tasks and handle application-configured input requests. See the
   [MCP guide](docs/guides/mcp.md).

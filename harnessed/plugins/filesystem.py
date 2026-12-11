@@ -7,6 +7,8 @@ from typing import Annotated
 from pydantic import Field
 
 from harnessed.kernel import needs
+from harnessed.models import FilesystemExecution
+from harnessed.models.execution import FilesystemExecutionProvider
 from harnessed.prompts import Instructions
 from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.tools import tool
@@ -44,6 +46,13 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
     """Expose workspace tools through a separately owned FileSystemBackend service."""
 
     files = needs(FileSystemBackend)
+
+    def review_execution(self, action: StrEnum | None) -> FilesystemExecution | None:
+        if isinstance(action, FilesystemAction) and isinstance(
+            self.files, FilesystemExecutionProvider
+        ):
+            return self.files.filesystem_execution()
+        return None
 
     def instructions(self) -> Instructions:
         return _FILESYSTEMTOOLS_INSTRUCTIONS

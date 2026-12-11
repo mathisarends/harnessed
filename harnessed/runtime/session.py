@@ -31,6 +31,7 @@ from harnessed.models import (
     ModelRequest,
     ModelUsage,
     UserMessage,
+    user,
 )
 from harnessed.models.assets import AssetStore
 from harnessed.models.model import resolve_request_settings
@@ -96,7 +97,9 @@ class Turns:
         **options: Unpack[RunOptions],
     ) -> RunHandle[Any]:
         """Queue a separate turn and return its handle as soon as the input is admitted."""
-        return await self._session.submit(content, output=output, **options)
+        return await self._session.submit(
+            UserMessage(content) if isinstance(content, str) else content, output=output, **options
+        )
 
 
 class Session:
@@ -301,7 +304,9 @@ class Session:
         self, content: str | UserMessage, *, attachments: Iterable[Attachment] = ()
     ) -> InboxItem:
         """Add input to the running turn's next step, or start a turn while idle."""
-        return await self.inbox.steer(content, attachments=attachments)
+        return await self.inbox.steer(
+            user(content) if isinstance(content, str) else content, attachments=attachments
+        )
 
     async def append_message(self, message: UserMessage) -> None:
         """Append a user message to history without starting a turn.

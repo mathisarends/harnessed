@@ -18,7 +18,7 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.kernel import Priority, Scope
-from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ToolCall
+from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ExecutionContext, ToolCall
 from harnessed.runtime.control import SessionControl
 from harnessed.runtime.hooks import RequestApproval, SessionAppended
 from harnessed.sessions import SessionContext
@@ -26,6 +26,7 @@ from harnessed.sessions.log import SessionLog
 from harnessed.tools import suspend_tool_execution
 from harnessed.tracing import span
 
+from .freshness import ReviewValidity, review_scope, validate_reviews
 from .policy import DEFAULT_APPROVALS, Approval, ApprovalsConfig, validate_approval_timeout
 from .responders import PARENT_APPROVER, ApprovalReviewer, ApprovalReviewRequest, Approver
 
@@ -280,6 +281,7 @@ class SessionApprovals:
         *,
         scope: str = "tool-policy",
         identity: str | None = None,
+        execution: ExecutionContext | None = None,
         approver: Approver | None = None,
         timeout_seconds: float | None = None,
     ) -> Decision:
@@ -294,6 +296,7 @@ class SessionApprovals:
             reason,
             scope=scope,
             identity=identity,
+            execution=execution,
             approver=approver,
             timeout_seconds=timeout_seconds,
         )
@@ -306,6 +309,7 @@ class SessionApprovals:
         *,
         scope: str = "tool-policy",
         identity: str | None = None,
+        execution: ExecutionContext | None = None,
         approver: Approver | None = None,
         timeout_seconds: float | None = None,
     ) -> ApprovalResponse:
@@ -318,26 +322,34 @@ class SessionApprovals:
             identity if identity is not None else call.name, scope=scope
         )
         request = ApprovalRequestedEvent(
-            uuid4().hex, call, reason, scope, grant.request_id if grant else None, identity
+            uuid4().hex,
+            call,
+            reason,
+            scope,
+            grant.request_id if grant else None,
+            identity,
+            execution=execution,
         )
         await self.log.append(request)
         try:
-            if grant is not None:
-                decision = ApprovalResponse(Decision.ALLOW, remember=True)
-            else:
-                decision = await self._answer_request(
-                    request, approver, timeout_seconds=timeout_seconds
+            with review_scope(inherit=True):
+                if grant is not None:
+                    decision = ApprovalResponse(Decision.ALLOW, remember=True)
+                else:
+                    decision = await self._answer_request(
+                        request, approver, timeout_seconds=timeout_seconds
+                    )
+                await self.log.append(
+                    ApprovalResolvedEvent(
+                        request.request_id,
+                        decision.decision,
+                        remember=decision.remember,
+                        source=decision.source,
+                        reason=decision.reason,
+                    )
                 )
-            await self.log.append(
-                ApprovalResolvedEvent(
-                    request.request_id,
-                    decision.decision,
-                    remember=decision.remember,
-                    source=decision.source,
-                    reason=decision.reason,
-                )
-            )
-            return decision
+                validate_reviews()
+                return decision
         except BaseException as exc:
             # A failed resolution never reaches the responder's admission listener.
             failure = (
@@ -456,11 +468,15 @@ class SessionApprovals:
             return await self.scope[PARENT_APPROVER].ask(request)
         reviewer = self.scope.get(ApprovalReviewer)
         if reviewer is not None:
-            review = ApprovalReviewRequest(request, self.log.history_entries())
+            instructions = self.log.review_instructions()
+            review = ApprovalReviewRequest(request, self.log.history_entries(), instructions)
             answer = await reviewer.review(review)
             if answer is not None:
                 if not isinstance(answer, ApprovalResponse):
                     raise TypeError("Reviewers must return an ApprovalResponse or None")
+                if answer.decision is Decision.ALLOW:
+                    validity = ReviewValidity(instructions, self.log.review_instructions)
+                    validity.retain()
                 return replace(answer, source=ApprovalSource.REVIEWER)
         selected = approver if approver is not None else self.scope.get(Approver)
         if selected is not None:

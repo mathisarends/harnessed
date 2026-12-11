@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from harnessed.events import DurableEvent, ToolProgressEvent, TransientEvent
-from harnessed.models import Decision, ToolCall
+from harnessed.models import Decision, ExecutionContext, ToolCall
 
 if TYPE_CHECKING:
     from harnessed.approvals.session import SessionApprovals
@@ -24,6 +24,7 @@ class ToolContext:
     signal: asyncio.Event = field(default_factory=asyncio.Event)
 
     approval_identity: str | None = None
+    execution: ExecutionContext | None = None
 
     @property
     def cancelled(self) -> bool:
@@ -53,6 +54,7 @@ class ToolContext:
             scope=scope,
             timeout_seconds=timeout_seconds,
             identity=self.approval_identity,
+            execution=self.execution,
         )
         return answer is Decision.ALLOW
 

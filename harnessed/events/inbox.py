@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import GenerationSettings, OutputSchema, UserMessage
+from harnessed.models import GenerationSettings, InputOrigin, OutputSchema, UserMessage
 from harnessed.models.values import VALUE_CONFIG
 
 from .base import DurableEvent, Identifier
@@ -49,9 +49,12 @@ class InboxAddedEvent(DurableEvent):
     settings: GenerationSettings = field(default_factory=GenerationSettings)
     created_at: Annotated[float, Field(ge=0)] = field(default=0.0, kw_only=True)
     output_schema: OutputSchema | None = field(default=None, kw_only=True)
+    user_instruction: str | None = field(default=None, kw_only=True)
     limits: TurnLimits = field(default_factory=TurnLimits, kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.user_instruction is not None and self.message.origin is not InputOrigin.USER:
+            raise ValueError("Only user-origin input may carry a user instruction")
         if self.target != _INBOX_ROUTES[self.mode]:
             raise ValueError(f"Inbox routing does not match {self.mode!r}")
         if self.output_schema is not None and self.mode != InboxMode.FOLLOWUP:
@@ -68,6 +71,7 @@ class InboxAddedEvent(DurableEvent):
         settings: GenerationSettings | None = None,
         output_schema: OutputSchema | None = None,
         limits: TurnLimits | None = None,
+        user_instruction: str | None = None,
     ) -> Self:
         if mode not in _INBOX_ROUTES:
             raise ValueError(f"Unknown inbox mode: {mode!r}")
@@ -77,6 +81,7 @@ class InboxAddedEvent(DurableEvent):
             mode,
             settings if settings is not None else GenerationSettings(),
             created_at=time(),
+            user_instruction=user_instruction,
             output_schema=output_schema,
             limits=limits if limits is not None else TurnLimits(),
         )
