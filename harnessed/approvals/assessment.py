@@ -1,23 +1,9 @@
-from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from harnessed.models import Decision
-
-
-class RiskLevel(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-    CRITICAL = "critical"
-
-
-class UserAuthorization(StrEnum):
-    UNKNOWN = "unknown"
-    IMPLIED = "implied"
-    EXPLICIT = "explicit"
-    DENIED = "denied"
+from harnessed.models.messages import RiskLevel, UserAuthorization
 
 
 class ReviewAssessment(BaseModel):

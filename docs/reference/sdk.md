@@ -177,15 +177,28 @@ the supplied scope. See [method declarations](../guides/plugins.md#third-party-m
 
 ## Approval policy
 
-Pass `approvals=Approvals(...)` to `Agent`. Omitting `allow` permits unmatched
+Pass `approvals=Approvals.auto(model=review_model)` to `Agent` to review
+unmatched calls automatically. This combines `default=Decision.ASK` with
+`AutoReview`. The shortcut accepts `allow`, `human`, `deny`, `guard`,
+`max_risk`, `approver` and `timeout_seconds`. Its fallback stays `ASK` even
+when `allow` is supplied.
+
+With the full `Approvals(...)` constructor, omitting `allow` permits unmatched
 tools by default. Supplying an allowlist makes the default denial, including for
-read-only tools. `ask` and `deny` can restrict individual actions. `default`
+read-only tools. `ask`, `human` and `deny` can restrict individual actions. `default`
 sets an explicit fallback. Rules take `StrEnum` action keys and decorated methods.
 MCP clients bind remote names to the same action keys using `actions=`.
+An optional `guard(plan)` can tighten any matching rule or fallback.
+`Decision.HUMAN` and `human=True` on individual questions require a fresh
+answer through the trusted approver or live UI. Remembered approvals match
+exact arguments and execution context unless `grant_key(call)` explicitly
+groups arguments. Target matching still applies.
 Callbacks answer with `request.allow(remember=True)`, `request.allow()` or
 `request.deny()`. The corresponding session operations accept a request ID.
 Use `reviewer=AutoReview(model=...)` to assess the risk and user authorization
-of each pending call. Pass a sync or async `policy(request, assessment) -> Decision` for a Python
+of each pending call. Set `max_risk=` to require a human above a risk ceiling.
+`ApprovalResolvedEvent.review` keeps the recommendation across handoffs.
+Pass a sync or async `policy(request, assessment) -> Decision` for a Python
 decision rule. Import `ApprovalReviewRequest`, `ReviewAssessment`, `RiskLevel`
 and `UserAuthorization` from `harnessed.approvals`. Alternatively, pass
 `instructions=` to have the model apply a written policy. Custom reviewers
