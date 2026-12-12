@@ -11,7 +11,7 @@ Pass `name=` and typed `config=` to the SDK base constructor as needed.
 - Use `@tool` and `@hook` on methods the framework calls as tools and hooks.
   Register additional tools and hooks in `setup(scope)` so the activation owns
   their cleanup.
-- Mark implementations of `instructions()`, `skills()`, `mcp_servers()`,
+- Mark implementations of `instructions()`, `skills()`, `installables()`, `mcp_servers()`,
   `setup()` and `teardown()` with `@override` from `typing`. These methods fill
   slots inherited from `Plugin`, so a type checker can catch misspelled names.
 - Declare dependencies and state as fields with `needs(T)`, `observes(T)`,
@@ -86,6 +86,8 @@ and run `uv run python -m examples.plugin_authoring.01_explicit_composition` for
 
 A plugin can bring task-specific procedures as skills that the model loads on
 demand. See [skills a plugin brings](skills.md#skills-a-plugin-brings).
+Declare the [sandbox packages](installables.md) those skills need with
+`installables()`. The application chooses when to install them.
 
 ### Build the list without Agent
 

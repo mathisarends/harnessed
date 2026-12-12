@@ -9,6 +9,10 @@ There is no additional Python dependency or mandatory container runtime in the
 base installation. Import integrations explicitly. Native executables, kernel
 features and container images remain application-managed requirements.
 
+Plugins can [declare package requirements](installables.md) for installation on
+demand or at activation. The application opts in and provides the package
+managers inside the sandbox.
+
 ## Docker
 
 Install and start Docker with Linux-container support, and explicitly pull an

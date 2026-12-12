@@ -9,6 +9,11 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- Plugins and extensions can override `installables()` to declare sandbox
+  requirements with the experimental [`Installable`](docs/guides/installables.md)
+  factories for uv, pip, npm, apt, Go, Cargo, bundled files, verified downloads,
+  PATH checks and custom callbacks. `Installables()` installs on demand.
+  `Installables(on_mount=True)` authorizes installation before plugin setup.
 - `Approvals.auto(model=review_model)` sends unmatched calls through automatic
   review. Explicit allow, deny and human confirmation rules still apply.
 - Combine automatic review and one-off human confirmation with
