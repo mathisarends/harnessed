@@ -9,6 +9,8 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- `Approvals.auto(model=review_model)` sends unmatched calls through automatic
+  review. Explicit allow, deny and human confirmation rules still apply.
 - Combine automatic review and one-off human confirmation with
   `Approvals(human=..., guard=...)`, `Decision.HUMAN` and
   `context.approve(reason, human=True)`. Structured reviews support a

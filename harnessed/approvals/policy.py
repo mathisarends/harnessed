@@ -3,7 +3,7 @@ import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Protocol, Self
 
 from pydantic import ConfigDict, Field, TypeAdapter
 
@@ -15,7 +15,8 @@ from harnessed.events import (
     DurableEvent,
 )
 from harnessed.kernel import PluginScope
-from harnessed.models import ApprovalSource, Decision, ExecutionContext, ToolCall
+from harnessed.models import ApprovalSource, Decision, ExecutionContext, Model, ToolCall
+from harnessed.models.messages import RiskLevel
 from harnessed.models.values import to_dict
 from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.tools import PreparedToolCall, ToolRegistry
@@ -144,12 +145,20 @@ class ApprovalsConfig(PluginConfig):
 DEFAULT_APPROVALS = ApprovalsConfig()
 
 
+class _ReviewerFactory(Protocol):
+    def __call__(self, *, model: Model | str, max_risk: RiskLevel | None) -> ApprovalReviewer:
+        """Build the SDK reviewer without coupling the engine to an Agent or model adapter."""
+        ...
+
+
 class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)):
     """Authorize prepared actions. Explicit defaults apply to every unmatched tool.
 
     A session publishes the configured recipe itself, so rules and responders
     keep the identity the application passed in.
     """
+
+    reviewer_factory: ClassVar[_ReviewerFactory]
 
     def __init__(
         self,
@@ -196,6 +205,36 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
                 )
             for item in items:
                 self._add(tool_selector(item), decision)
+
+    @classmethod
+    def auto(
+        cls,
+        *,
+        model: Model | str,
+        allow: Iterable[ToolSelector] = (),
+        human: Iterable[ToolSelector] = (),
+        deny: Iterable[ToolSelector] = (),
+        max_risk: RiskLevel | None = None,
+        approver: Approver | ApprovalCallback | None = None,
+        guard: Callable[[PreparedToolCall], Decision] | None = None,
+        timeout_seconds: float = DEFAULT_APPROVALS.timeout_seconds,
+    ) -> Self:
+        """Review unmatched calls automatically, even when an allow list is supplied.
+
+        The model assesses risk and authorization. The built-in policy may allow,
+        deny or defer to the application approver or live UI. A deferred call
+        stays blocked if nobody can answer.
+        """
+        return cls(
+            default=Decision.ASK,
+            reviewer=cls.reviewer_factory(model=model, max_risk=max_risk),
+            allow=allow,
+            human=human,
+            deny=deny,
+            approver=approver,
+            guard=guard,
+            timeout_seconds=timeout_seconds,
+        )
 
     def _add(self, selector: StrEnum | ToolReference, decision: Decision) -> None:
         for existing, configured in self.rules:

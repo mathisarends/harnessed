@@ -119,7 +119,7 @@ console mode remains offline.
 
 ### Reviewing approvals
 
-`uv run python -m examples.applications.22_review_approvals` demonstrates an
+`uv run python -m examples.applications.22_review_approvals` uses `Approvals.auto()` to demonstrate an
 allow, a denial and a handoff to a simulated human. Both models are scripted by
 default and the shell backend records the commands it would execute.
 Pass `--review-model provider:model` to use a configured model for review.

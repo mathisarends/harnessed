@@ -4,11 +4,11 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from harnessed import Agent, Approvals, AutoReview, Decision
+from harnessed import Agent, Approvals, Decision
 from harnessed.approvals import RiskLevel
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, ShellExecution
-from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
+from harnessed.plugins import Shell, WorkspaceBackends
 from harnessed.plugins.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
 
@@ -70,10 +70,9 @@ async def main(model_name: str | None) -> None:
                 "Done.",
             ]
         ),
-        approvals=Approvals(
-            default=Decision.DENY,
-            ask=[ShellAction.EXECUTE],
-            reviewer=AutoReview(model=review_model, max_risk=RiskLevel.LOW),
+        approvals=Approvals.auto(
+            model=review_model,
+            max_risk=RiskLevel.LOW,
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
         plugins=[WorkspaceBackends(shell=demo), Shell(cwd=_WORKSPACE)],

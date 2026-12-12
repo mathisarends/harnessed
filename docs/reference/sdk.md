@@ -176,7 +176,13 @@ the supplied scope. See [method declarations](../guides/plugins.md#third-party-m
 
 ## Approval policy
 
-Pass `approvals=Approvals(...)` to `Agent`. Omitting `allow` permits unmatched
+Pass `approvals=Approvals.auto(model=review_model)` to `Agent` to review
+unmatched calls automatically. This combines `default=Decision.ASK` with
+`AutoReview`. The shortcut accepts `allow`, `human`, `deny`, `guard`,
+`max_risk`, `approver` and `timeout_seconds`. Its fallback stays `ASK` even
+when `allow` is supplied.
+
+With the full `Approvals(...)` constructor, omitting `allow` permits unmatched
 tools by default. Supplying an allowlist makes the default denial, including for
 read-only tools. `ask`, `human` and `deny` can restrict individual actions. `default`
 sets an explicit fallback. Rules take `StrEnum` action keys and decorated methods.

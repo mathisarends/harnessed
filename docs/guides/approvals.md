@@ -36,6 +36,7 @@ agent = Agent(
 | `Approvals(human=[action])` | Require fresh human confirmation | Run |
 | `Approvals(deny=[action])` | Denied | Run |
 | `Approvals(default=Decision.ASK)` | Ask about every call | Ask |
+| `Approvals.auto(model=review_model)` | Apply explicit rules first | Request automatic review |
 
 `default=` explicitly chooses the fallback. A custom `policy(call)` may decide
 unmatched calls before that fallback. Explicit rules must agree whenever they
@@ -52,8 +53,44 @@ The runtime checks the captured registration when it executes the scheduled call
 
 ## Combine automatic review and human confirmation
 
-Choose which calls reach a reviewer with `ask=` or `default=Decision.ASK`.
+Use `Approvals.auto(model=review_model)` to send unmatched calls through the
+approval flow. A separate model assesses risk and user authorization. The
+built-in policy can allow, deny or ask a person. Without a responder, a
+handoff leaves the action blocked.
+
+```python
+from harnessed import Agent, Approvals
+
+agent = Agent(
+    model=worker_model,
+    plugins=plugins,
+    approvals=Approvals.auto(model=review_model),
+)
+```
+
+This is shorthand for `Approvals(default=Decision.ASK, reviewer=AutoReview(model=review_model))`.
+You can add exceptions without changing that fallback. Here reads run
+directly, deletes always require a person, and other calls go through
+review unless an existing grant matches.
+
+```python
+from harnessed import Approvals
+from harnessed.approvals import RiskLevel
+from harnessed.plugins import FilesystemAction
+
+approvals = Approvals.auto(
+    model=review_model,
+    allow=[FilesystemAction.READ],
+    human=[FilesystemAction.DELETE],
+    max_risk=RiskLevel.LOW,
+    approver=confirm_with_user,
+)
+```
+
+The shortcut also accepts `deny=`, `guard=` and `timeout_seconds=`.
+For a different fallback or a custom reviewer, use the full constructor.
 Setting `reviewer=` alone leaves the default allow policy in place.
+The following policy denies unmatched actions and reviews only selected tools.
 
 ```python
 from harnessed import Approvals, AutoReview, Decision
