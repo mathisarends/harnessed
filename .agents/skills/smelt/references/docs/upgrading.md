@@ -1,5 +1,55 @@
 # Upgrading Smelt
 
+## 0.22.1 to 0.23.0
+
+1. Update your [hook and CI pins](integrations.md) to 0.23.0 and refresh the
+   bundled agent reference with `smelt skill install --force`.
+2. Optionally move the rules and conventions you repeat in every repository
+   into one [installed policy package](configuration.md#policy-from-an-installed-package).
+   Create a package that holds a `base.yml`, install it beside `smelt-cli` in
+   the dependency group, hook and CI, and replace the copied entries with:
+
+   ```yaml
+   extends: [pkg:house_policy/base.yml]
+   ```
+
+   Keep project-specific architecture and deviations in the project's file.
+   `smelt config show --sources` lists the files a project loads. An existing
+   `extends: ../smelt.base.yml` needs no change.
+3. A declared policy now enables the rule that checks it. If 0.22 reported the
+   configuration warning `... is not enabled; add "<rule>: <severity>" under
+   rules`, that rule now runs at its catalog severity instead:
+
+   ```yaml
+   tests:
+     layout: mirror      # 0.22: warning about tests/misplaced-test
+                         # 0.23: tests/misplaced-test reports errors
+   ```
+
+   Run `smelt check` once after upgrading. For each rule that starts to report,
+   fix the findings, record them with `smelt debt`, or keep the policy
+   unchecked as before:
+
+   ```yaml
+   rules:
+     tests/misplaced-test: off
+   ```
+
+   A configuration without that warning behaves as before. Entries that only
+   repeat a declared policy at the catalog severity, such as
+   `architecture/layer-boundary: error` beside `architecture.layers`, are no
+   longer needed; keep them when you want the list in one place.
+   `smelt rules` shows which rules the configuration enables.
+4. Optionally replace a committed `.smelt.schema.json` with the published
+   schema. Change the modeline and delete the file:
+
+   ```yaml
+   # yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.23.0/smelt.schema.json
+   ```
+
+   Keep the local file if your editor works offline; `smelt init --schema-file`
+   still writes it.
+
 ## 0.22.0 to 0.22.1
 
 1. Update your [hook and CI pins](integrations.md) to 0.22.1 and refresh the
@@ -265,8 +315,9 @@ with its new code. Prefer rule names in suppressions; they do not change. Existi
 
 ### Enable the rules your policies used to enable
 
-A declared policy no longer enables its rule. Name every rule you want checked
-under `rules`:
+Version 0.23.0 [enables the rule of a declared policy](#0221-to-0230) again;
+this step applies to 0.14 through 0.22. A declared policy no longer enables its
+rule. Name every rule you want checked under `rules`:
 
 ```yaml
 # before: layers and the mirror layout enabled their rules implicitly

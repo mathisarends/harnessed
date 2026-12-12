@@ -1,8 +1,8 @@
 # Smelt policy and adoption feedback
 
-Harnessed pins `smelt-cli` 0.22.1 in the development group. The executable
+Harnessed pins `smelt-cli` 0.23.0 in the development group. The executable
 policy in `smelt.yaml` complements Ruff, ty, runtime tests and the architecture
-suite. [Smelt 0.22.1 release](https://github.com/mathisarends/smelt/releases/tag/v0.22.1)
+suite. [Smelt 0.23.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.23.0)
 
 ## Architecture policy
 
@@ -58,8 +58,9 @@ aggregation stays disabled because it does not prove a concrete module cycle.
 ## Source and test conventions
 
 The config declares package APIs under `architecture.packages` and dependency
-analysis under `architecture.import_graph`. Rule entries declare activation,
-severity and numeric limits. Shared conventions live under `style`, with
+analysis under `architecture.import_graph`. Smelt enables the checks for each
+declared policy. Use `rules` for additional checks, severity changes and
+numeric limits. Shared conventions live under `style`, with
 package-specific settings under `style.overrides`. Rule selectors use canonical
 `family/finding` names.
 
@@ -117,7 +118,7 @@ The catalog review leaves these rules inactive for the current project.
 | `LAY006` | Methods are grouped by lifecycle and protocol. Definition order covers the outer structure. |
 | `IDM003` | Approvers, summarizers and responders have named protocol methods. |
 | `MOD006`, `MOD007`, `MOD008` | Dataclass options follow ownership and runtime requirements. Plugin configs, provider data, and kernel and SDK exceptions have distinct contracts. |
-| `FWK001`, `FWK002` | The project has no Pydantic Settings models or Dishka providers. |
+| `FWK001` through `FWK005` | The project has no Pydantic Settings models, Dishka providers or FastAPI routers. |
 | `TST001`, `TST012` | Tests are grouped by behavior, with separate consumer typing contracts, rather than mirrored module paths. |
 
 ## Reviewed exceptions
@@ -161,16 +162,36 @@ edits by hand: they can change evaluation order or every call site.
 
 The local Git hook runs Smelt through prek and always checks the whole project
 with the locked tool. CI invokes that same hook. Checking only changed filenames
-could miss effects on importers. Regenerate the ignored editor schema after
-installing/updating Smelt:
+could miss effects on importers.
+
+When upgrading Smelt, update the version in the schema URL at the top of
+`smelt.yaml` to match the CLI pin. Refresh the bundled skill and review the
+remaining rules by finding count.
 
 ```bash
-uv run smelt config schema > .smelt.schema.json
+uv run smelt skill install --force
+uv run smelt rules --unconfigured --counts
 ```
 
-The bundled Smelt agent skill is vendored under `.agents/skills/smelt`. Refresh
-it with `uv run smelt skill install --force` after each Smelt upgrade so its
-reference matches the pinned version.
+For offline editing, generate a local copy with
+`uv run smelt config schema > .smelt.schema.json` and associate it with
+`smelt.yaml` in your editor.
+
+## Review after the 0.23.0 upgrade
+
+The declared policies now activate their own checks. Keep the explicit import
+rule in the `harnessed.plugins` override so its scope stays local. The existing
+checks keep their severities. The following additions are hints.
+
+| Rules | What to review |
+| --- | --- |
+| `TST014`, `TST015`, `TST016` | Look for repeated test doubles, mocks without a spec and fixtures that shadow shared setup. |
+| `TST017`, `TST018` | Pass expected outcomes as parameters when cases share a scenario. Move repeated cleanup into fixtures when the test does not exercise cleanup itself. |
+| `TYP009`, `TYP010` | Consider a named record for fixed dictionary keys and reuse an existing enum when a literal union repeats its values. Preserve serialized payloads. |
+| `CPX010` | Review long constructor signatures for related options while preserving public keyword arguments. |
+| `VIS012` | Check ownership before adding a cross-package re-export. Existing SDK import paths are compatibility commitments. |
+
+[Upstream upgrade guide](https://github.com/mathisarends/smelt/blob/v0.23.0/docs/upgrading.md)
 
 ## Review after the 0.20.0 upgrade
 

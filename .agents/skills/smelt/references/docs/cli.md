@@ -18,7 +18,8 @@ checks by name or by stable code, such as `VIS001`.
 smelt init                           # draft smelt.yml from the code (also uv workspaces)
 smelt init --maintainability         # write source/test reviews by individual name
 smelt init --member packages/new    # draft one member under an existing uv workspace root
-smelt init --config other.yml       # write a config and editor schema in that directory
+smelt init --config other.yml       # write the config in that directory
+smelt init --schema-file            # also write .smelt.schema.json for offline editors
 smelt check                          # whole project
 smelt check --changed                # only what the working tree introduced since HEAD
 smelt check --staged --fail-on warning  # review the actual commit, including new warnings
@@ -37,6 +38,7 @@ smelt context user                   # what applies to a feature, module or path
 smelt context app/orders/refund.py --guide  # how to write it: one instruction per active rule
 smelt explain ARC001                 # how to enable it, options, status, rationale and examples
 smelt rules                          # full catalog with project status and severity
+smelt rules --unconfigured --counts  # undecided rules, fewest findings first
 smelt debt                           # record today's violations as known debt
 smelt debt --prune                   # drop debt entries that were fixed
 smelt debt --show src/app            # inspect stored debt for a file/directory

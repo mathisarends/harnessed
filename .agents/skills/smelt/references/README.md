@@ -44,8 +44,9 @@ src/shop/application/checkout.py:2:42  ARC001 architecture/layer-boundary  [erro
 
 ## Why Smelt?
 
-- **The config is the style guide.** A rule runs only when `smelt.yml` names it,
-  so the file is the complete, reviewable list of your conventions.
+- **The config is the style guide.** A rule runs only when `smelt.yml` names it
+  or declares the policy it checks, so the file is the complete, reviewable
+  list of your conventions.
 - **Architecture, tests and code style.** Layers, features, package APIs,
   mirrored tests, test quality, typing, visibility and modeling conventions.
 - **Built for agents.** `smelt context` tells an agent the rules for a file
@@ -61,7 +62,7 @@ smelt init                  # draft smelt.yml from your layout
 smelt check                 # enforce it
 ```
 
-Upgrading to 0.22.1? See the [upgrade guide](docs/upgrading.md#0220-to-0221).
+Upgrading to 0.23.0? See the [upgrade guide](docs/upgrading.md#0221-to-0230).
 
 | You want to… | Command |
 | --- | --- |
@@ -70,7 +71,7 @@ Upgrading to 0.22.1? See the [upgrade guide](docs/upgrading.md#0220-to-0221).
 | Check the commit | `smelt check --staged --fail-on warning` |
 | Get the rules for a file before writing it | `smelt context src/shop/application/refunds.py --guide` |
 | Understand a finding | `smelt explain ARC001` |
-| Find rules you haven't decided on | `smelt rules --unconfigured` |
+| Find rules you haven't decided on, cheapest first | `smelt rules --unconfigured --counts` |
 | Accept existing findings | `smelt debt` |
 | Give agents the offline reference | `smelt skill install` |
 
@@ -87,7 +88,7 @@ repos:
         name: smelt
         entry: smelt check --staged --fail-on warning
         language: python
-        additional_dependencies: [smelt-cli==0.22.1]
+        additional_dependencies: [smelt-cli==0.23.0]
         pass_filenames: false
         always_run: true
         require_serial: true

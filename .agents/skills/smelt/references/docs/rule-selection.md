@@ -1,7 +1,8 @@
 # Rule activation and migration
 
-`rules` is the only switch that enables a rule. Each named setting records a
-policy decision:
+A rule runs when a `rules` entry names it or when the configuration declares
+the [policy it checks](#activation-and-precedence). Each named setting records a
+decision:
 
 ```yaml
 rules:
@@ -19,8 +20,8 @@ name or stable code. The value `on` uses its catalog severity.
 
 Use `smelt check --select typing` or `smelt check --select ALL` to explore the
 catalog. In YAML, families and `ALL` can turn rules `off` or cap the
-severity of rules already enabled by an individual entry. A broad severity with
-no enabled matching rule is a configuration error.
+severity of rules already enabled by an individual entry or a declared policy.
+A broad severity with no enabled matching rule is a configuration error.
 
 ```yaml
 rules:
@@ -91,37 +92,41 @@ owns its target. See [member architecture](configuration.md#member-architecture)
 
 ## Activation and precedence
 
-The catalog distinguishes two modes, independently of severity:
+The catalog distinguishes three modes, independently of severity:
 
 | Mode | Activation |
 | --- | --- |
 | `default` | ARC011, suppression/debt hygiene MET001–MET003, and missing required rule policy MET004 |
+| `policy` | A rule that checks a declared policy, such as ARC001 for `architecture.layers`; declaring the policy enables it |
 | `explicit` | Every other rule; enable it with `rules` or CLI selection |
 
-A policy describes what a rule checks; it never enables the rule. Declaring
-layer dependencies and enabling `architecture/layer-boundary` are two separate
-decisions:
+A policy describes what a rule checks, and declaring it enables that rule at
+its catalog severity. A `rules` entry is needed only to change the severity or
+to turn the rule off:
 
 ```yaml
 architecture:
-  layers:
+  layers:                                # enables architecture/layer-boundary
     domain: {modules: [app.domain]}
     adapters: {modules: [app.adapters], may_depend_on: [domain]}
 tests:
-  layout: mirror
+  layout: mirror                         # enables tests/misplaced-test
 rules:
-  architecture/layer-boundary: error
-  tests/misplaced-test: error
+  tests/misplaced-test: warning          # report the declared layout as warnings
+  # architecture/layer-boundary: off     # would leave the layers unchecked
 ```
 
-Two configuration diagnostics keep policy and rules in step:
-
+- A named entry wins over the policy, in the root `rules`, a workspace member
+  or a style override. `off` keeps a declared policy unchecked, also through a
+  family or `ALL`. Families and `ALL` cap the severity like for any other rule.
+- An option set only in a style override, such as `navigation`, enables its
+  rule in the matching packages when the rule also runs on built-in defaults.
+  Other policies enable their rule for the project; the rule reports nothing
+  where its policy is missing.
 - Enabling a rule whose policy is required but missing is a configuration
   error, for example `architecture/layer-boundary` without `architecture.layers`.
-  `smelt explain` names each rule's policy.
-- A declared policy whose rule no `rules` entry names is a configuration
-  warning, so `--fail-on warning` fails until you enable the rule or set it to
-  `off` to keep the policy unchecked.
+  `smelt explain` names each rule's policy, and `smelt rules` lists what the
+  configuration enables.
 
 Some rules have built-in defaults and run without their option, for example a
 limit of 5 for CPX003. Set under `style`, an option covers the project; a style
@@ -166,8 +171,8 @@ the current explicit policy on both sides.
 Use `smelt init --maintainability` to write a visible selection of source/test
 reviews by individual name, with optional hints commented out. Use
 `smelt rules --unconfigured` to discover rules to review. Plain `init` infers architecture,
-enables the rules that check the inferred policy and leaves conventions opt-in;
-both commands write an editor schema beside the YAML. The complete small-project
+enables the rules that check the inferred policy and leaves conventions opt-in.
+Both report how many rules run beyond the baseline. The complete small-project
 API, package exceptions, editor setup and removed-field/name mapping are in
 [configuration and migration](configuration.md). See the
 [generated catalog](rules/README.md) for every rule's activation decision.
