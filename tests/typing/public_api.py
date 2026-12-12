@@ -47,7 +47,14 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.output.result import RunResult
-from harnessed.plugins import Rules, ToolOutputPreview
+from harnessed.plugins import Introspection, Rules, ToolOutputPreview
+from harnessed.plugins.introspection import (
+    PluginDetails,
+    PluginList,
+    ServiceList,
+    ToolReport,
+    UnknownMount,
+)
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
@@ -191,6 +198,14 @@ async def unstructured_stream(session: Session) -> None:
                     assert_type(rule, str)
                 case ToolOutputPreview.SpillCreatedEvent(tokens=tokens):
                     assert_type(tokens, int)
+
+
+async def typed_introspection(session: Session, mount_id: str) -> None:
+    inspector = session.plugin(Introspection)
+    assert_type(await inspector.list_plugins(), PluginList)
+    assert_type(await inspector.inspect_plugin(mount_id), PluginDetails | UnknownMount)
+    assert_type(await inspector.list_services(), ServiceList)
+    assert_type(await inspector.explain_tool("work"), ToolReport)
 
 
 async def typed_stream(session: Session) -> None:

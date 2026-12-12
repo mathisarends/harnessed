@@ -2,11 +2,26 @@ import json
 from typing import Annotated
 
 import pytest
+from pydantic import TypeAdapter, ValidationError
 
 from harnessed import Agent, Approvals, Inject, Plugin, PluginScope, Service, hook, observes, tool
 from harnessed.hooks import SessionClosing
 from harnessed.models import ToolStatus
 from harnessed.plugins import Introspection, Shell
+from harnessed.plugins.introspection import (
+    AvailableTool,
+    BoundService,
+    DisabledTool,
+    MissingToolServices,
+    PluginDetails,
+    PluginList,
+    ServiceList,
+    ToolReport,
+    UnboundService,
+    UnknownAvailability,
+    UnknownMount,
+    UnregisteredTool,
+)
 from harnessed.shell import ShellBackend
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolParameter, ToolRegistry
@@ -47,6 +62,9 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
         first = await session.run("Why can't I run commands?")
         waiting = json.loads(first.tool_calls[0][1].text)
         assert waiting["availability"] == "not_registered"
+        assert "cause" not in waiting
+        reports = TypeAdapter(ToolReport)
+        assert isinstance(reports.validate_json(first.tool_calls[0][1].text), UnregisteredTool)
         (candidate,) = waiting["candidates"]
         assert candidate["mount_id"] == shell.mount_id
         assert candidate["missing"] == ["ShellBackend"]
@@ -56,8 +74,13 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
         backend = await session.mount(Backend())
         second = await session.run("Check again")
         available, disabled, services = [json.loads(result.text) for _, result in second.tool_calls]
-        assert available["availability"] == "available"
-        assert available["mount_id"] == shell.mount_id
+        assert available == {
+            "name": "run_command",
+            "availability": "available",
+            "mount_id": shell.mount_id,
+        }
+        assert isinstance(reports.validate_json(second.tool_calls[0][1].text), AvailableTool)
+        assert isinstance(reports.validate_json(second.tool_calls[1][1].text), DisabledTool)
         assert disabled["availability"] == "disabled"
         assert disabled["cause"] == "condition"
         assert any(
@@ -186,14 +209,39 @@ async def test_call_dependencies_and_availability_reader_failures_are_distinct()
     async with agent.session() as session:
         inspector = session.plugin(Introspection)
         details = await inspector.list_plugins()
-        assert details["plugins"] and reads == []
+        assert isinstance(details, PluginList) and details.plugins
+        assert reads == []
         missing = await inspector.explain_tool("lookup")
-        assert missing["availability"] == "missing_services"
-        assert missing["missing"] == ["float"]
+        assert isinstance(missing, MissingToolServices)
+        assert missing.missing == ("float",)
         assert reads == []
         unknown = await inspector.explain_tool("choose")
-        assert unknown == {"availability": "unknown", "cause": "unknown"}
+        assert isinstance(unknown, UnknownAvailability)
+        assert unknown.model_dump(mode="json") == {"availability": "unknown", "cause": "unknown"}
         assert reads == ["choices"]
+
+
+async def test_typed_details_separate_unbound_services_and_reject_unexpected_fields():
+    async with Agent(model=ScriptedModel([]), plugins=[Introspection()]).session() as session:
+        inspector = session.plugin(Introspection)
+        shell = await session.mount(Shell())
+        waiting = await inspector.inspect_plugin(shell.mount_id)
+        assert isinstance(waiting, PluginDetails)
+        backend = next(item for item in waiting.needs if item.key == "ShellBackend")
+        assert isinstance(backend, UnboundService)
+        assert "provider" not in backend.model_dump()
+        with pytest.raises(ValidationError, match="extra_forbidden"):
+            PluginDetails.model_validate({**waiting.model_dump(), "config": "private"})
+        with pytest.raises(ValidationError, match="frozen_instance"):
+            waiting.name = "changed"
+
+        services = await inspector.list_services()
+        assert isinstance(services, ServiceList)
+        registry = next(item for item in services.services if item.key == "ToolRegistry")
+        assert isinstance(registry, BoundService) and registry.bound
+        await shell.aclose()
+        stale = await inspector.inspect_plugin(shell.mount_id)
+        assert isinstance(stale, UnknownMount)
 
 
 async def test_introspection_is_opt_in_and_subject_to_approvals():

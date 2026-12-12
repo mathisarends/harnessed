@@ -684,6 +684,12 @@ usual tool policies and approvals.
 | `list_services()` | Visible keys and providers, including inherited bindings |
 | `explain_tool(name)` | Availability, a known reason or candidate mounts, or `unknown` when attribution is unavailable |
 
+Direct Python calls on `session.plugin(Introspection)` return frozen Pydantic
+models. Import `PluginList`, `PluginDetails`, `UnknownMount`, `ServiceList` and
+`ToolReport` from `harnessed.plugins.introspection`. For `inspect_plugin`, check
+for `UnknownMount` before reading the details. For `explain_tool`, use
+`report.availability` to identify the result variant. The model receives JSON.
+
 Lists contain up to 40 entries, detail fields up to 12 and candidate lists up
 to four. A `truncated` flag marks omitted entries. Labels longer than 80
 characters end in an ellipsis. Keep names and slot labels safe to share with
