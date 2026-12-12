@@ -14,6 +14,7 @@ from harnessed.hooks import ReviewToolResult, ToolPolicy
 from harnessed.models import Decision, ModelChunk, ToolCall, ToolResult, ToolStatus
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolChain
+from tests._coordination import release_on_exit
 
 
 @pytest.mark.parametrize("failure", [False, True])
@@ -121,10 +122,8 @@ async def test_dynamic_parallel_break_drains_started_calls_and_prevents_further_
     ).session() as s:
         s.scope.on(ToolExecutionFinishedEvent, lambda event: break_recorded.set())
         task = asyncio.create_task(s.run("go"))
-        try:
+        with release_on_exit(release_second):
             await asyncio.wait_for(break_recorded.wait(), 3)
-        finally:
-            release_second.set()
         result = await asyncio.wait_for(task, 3)
     # Authorization holds no slot, so every call is authorized; only two start.
     assert executed == [0, 1] and sorted(policies) == [0, 1, 2, 3, 4]

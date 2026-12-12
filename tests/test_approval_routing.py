@@ -113,8 +113,11 @@ async def test_human_request_ignores_an_existing_grant_and_cannot_create_one():
             assert len(session.approvals.grants) == 1
 
 
-@pytest.mark.parametrize("in_tool", [False, True])
-async def test_human_confirmation_uses_live_ui_even_with_automatic_hooks(in_tool):
+@pytest.mark.parametrize(
+    "in_tool,status,text",
+    [(False, ToolStatus.DENIED, "User declined this action"), (True, ToolStatus.OK, "held")],
+)
+async def test_human_confirmation_uses_live_ui_even_with_automatic_hooks(in_tool, status, text):
     reviews = ScriptedModel([])
     approvals = Approvals(
         human=[Publication.publish],
@@ -129,20 +132,21 @@ async def test_human_confirmation_uses_live_ui_even_with_automatic_hooks(in_tool
         session.scope.on(RequestApproval, lambda event: Decision.ALLOW)
         if not in_tool:
             session.scope.on(ToolPolicy, lambda event, next_: Decision.ASK)
+        questions = []
         async with session.stream("Publish") as stream:
             async for event in stream:
                 if isinstance(event, ApprovalNeededEvent):
+                    questions.append(event.request_id)
                     assert event.human
                     with pytest.raises(ValueError, match="cannot be remembered"):
                         await session.approvals.allow(event.request_id, remember=True)
                     await session.approvals.deny(event.request_id)
             result = await stream.result()
         assert not session.approvals.grants
-    output = result.tool_calls[0][1]
-    if in_tool:
-        assert output.text == "held"
-    else:
-        assert output.status is ToolStatus.DENIED
+    assert len(questions) == 1
+    ((_, output),) = result.tool_calls
+    assert output.status is status
+    assert output.text == text
     assert not reviews.requests
 
 

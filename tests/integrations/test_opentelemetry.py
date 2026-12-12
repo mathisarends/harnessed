@@ -1255,9 +1255,10 @@ async def test_dropped_or_failed_filters_omit_content_and_preserve_original_fail
     assert all("exception.message" not in span.events[0].attributes for span in spans)
     assert all(span.status.status_code == trace.StatusCode.ERROR for span in spans)
     assert "secret" not in str([(span.attributes, span.events) for span in spans])
-    if fail_filter:
-        assert spans[0].attributes["harnessed.input.filter_error"] is True
-        assert all(span.attributes["harnessed.exception.filter_error"] for span in spans)
+    expected_error = True if fail_filter else None
+    assert spans[0].attributes.get("harnessed.input.filter_error") is expected_error
+    for span in spans:
+        assert span.attributes.get("harnessed.exception.filter_error") is expected_error
 
 
 async def test_filter_runs_before_serialization_and_truncation(telemetry):
@@ -1403,8 +1404,13 @@ async def test_redaction_is_literal_and_covers_overlapping_values(
     assert exported_messages(model.attributes, "output")[0]["content"] == expected
 
 
-@pytest.mark.parametrize("include_exception_messages", [False, True])
-async def test_redacted_exception_text_is_separately_enabled(telemetry, include_exception_messages):
+@pytest.mark.parametrize(
+    "include_exception_messages,expected",
+    [(False, None), (True, "Authorization: Bearer [redacted]")],
+)
+async def test_redacted_exception_text_is_separately_enabled(
+    telemetry, include_exception_messages, expected
+):
     provider, exporter = telemetry
     capture = ContentCapture.redacted(
         "token-xyz", include_exception_messages=include_exception_messages
@@ -1420,10 +1426,8 @@ async def test_redacted_exception_text_is_separately_enabled(telemetry, include_
     attributes = span.events[0].attributes
     assert attributes["exception.type"] == "builtins.RuntimeError"
     assert span.status.status_code == trace.StatusCode.ERROR
-    if include_exception_messages:
-        assert attributes["exception.message"] == "Authorization: Bearer [redacted]"
-    else:
-        assert "exception.message" not in attributes
+    assert ("exception.message" in attributes) is include_exception_messages
+    assert attributes.get("exception.message") == expected
 
 
 async def test_redaction_covers_filter_output_and_runs_before_limits(telemetry):

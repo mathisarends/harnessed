@@ -10,9 +10,21 @@ from harnessed.events import InboxAddedEvent, InboxMode, TextDeltaEvent
 from harnessed.events.codec import builtin_codec
 from harnessed.events.stream import TurnResultEvent
 from harnessed.events.turn import TurnLimits
-from harnessed.models import ModelChunk, ModelUsage, StopReason, TokenLimitBehavior, ToolCall, user
+from harnessed.models import (
+    AssistantMessage,
+    ModelChunk,
+    ModelResponse,
+    ModelUsage,
+    StopReason,
+    TokenLimitBehavior,
+    ToolCall,
+    user,
+)
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
+from tests._coordination import release_on_exit
+
+_TURN_TIMEOUT_SECONDS = 5
 
 
 class TwoTurns(CallbackModel):
@@ -44,20 +56,17 @@ async def test_concurrent_runs_return_their_own_text_usage_and_turn_without_wait
                 queued.set()
 
         first = asyncio.create_task(session.run("first"))
-        await model.started[0].wait()
-        second = asyncio.create_task(session.run("second"))
-        try:
-            await asyncio.wait_for(queued.wait(), timeout=5)
+        with release_on_exit(*model.release):
+            await asyncio.wait_for(model.started[0].wait(), timeout=_TURN_TIMEOUT_SECONDS)
+            second = asyncio.create_task(session.run("second"))
+            await asyncio.wait_for(queued.wait(), timeout=_TURN_TIMEOUT_SECONDS)
             model.release[0].set()
-            await model.started[1].wait()
+            await asyncio.wait_for(model.started[1].wait(), timeout=_TURN_TIMEOUT_SECONDS)
             one = await asyncio.wait_for(asyncio.shield(first), timeout=1)
             assert not second.done()
             assert one.text == "reply 1" and one.usage.total_tokens == 12
             assert one.stop_reason == "end"
             assert [message.text for message in one.messages] == ["first", "reply 1"]
-        finally:
-            model.release[0].set()
-            model.release[1].set()
         two = await asyncio.wait_for(second, timeout=5)
         assert two.text == "reply 2" and two.usage.total_tokens == 13
         assert two.turn_id != one.turn_id
@@ -74,11 +83,11 @@ async def test_stream_ends_with_its_turn_and_does_not_emit_the_following_turn():
                 return [event async for event in run_stream]
 
         streaming = asyncio.create_task(collect())
-        await model.started[0].wait()
-        await session.submit("second")
-        try:
+        with release_on_exit(*model.release):
+            await asyncio.wait_for(model.started[0].wait(), timeout=_TURN_TIMEOUT_SECONDS)
+            await session.submit("second")
             model.release[0].set()
-            await model.started[1].wait()
+            await asyncio.wait_for(model.started[1].wait(), timeout=_TURN_TIMEOUT_SECONDS)
             events = await asyncio.wait_for(asyncio.shield(streaming), timeout=1)
             assert (
                 "".join(event.text for event in events if isinstance(event, TextDeltaEvent))
@@ -86,45 +95,43 @@ async def test_stream_ends_with_its_turn_and_does_not_emit_the_following_turn():
             )
             assert isinstance(events[-1], TurnResultEvent)
             assert events[-1].result.text == "reply 1"
-        finally:
-            model.release[1].set()
-        await session.control.join()
+        await asyncio.wait_for(session.control.join(), timeout=_TURN_TIMEOUT_SECONDS)
 
 
-@pytest.mark.parametrize("policy", tuple(TokenLimitBehavior))
-async def test_public_max_token_policies_return_typed_stop_reasons_or_fail(
-    policy: TokenLimitBehavior,
+@pytest.mark.parametrize(
+    "policy,reason,text,requests",
+    [
+        (TokenLimitBehavior.ACCEPT, StopReason.MAX_TOKENS, "partial", 1),
+        (TokenLimitBehavior.CONTINUE, StopReason.END, "complete", 2),
+    ],
+)
+async def test_max_token_policy_accepts_partial_output_or_continues(
+    policy: TokenLimitBehavior, reason: StopReason, text: str, requests: int
 ) -> None:
-    import pytest
-
-    from harnessed import Agent
-    from harnessed.models import AssistantMessage, ModelResponse, StopReason
-    from harnessed.testing import ScriptedModel
-
     partial = ModelResponse(AssistantMessage("partial"), stop_reason=StopReason.MAX_TOKENS)
     model = ScriptedModel([partial, "complete"])
-    async with Agent(model=model, loop=ReActLoop(on_max_tokens=policy)).session() as session:
+    result = await Application(model=model, loop=ReActLoop(on_max_tokens=policy)).run("task")
+    assert result.stop_reason is reason
+    assert result.completed is (reason is StopReason.END)
+    assert result.text == text
+    assert len(model.requests) == requests
+
+
+async def test_max_token_failure_closes_the_turn_without_retrying() -> None:
+    partial = ModelResponse(AssistantMessage("partial"), stop_reason=StopReason.MAX_TOKENS)
+    model = ScriptedModel([partial, "unexpected retry"])
+    loop = ReActLoop(on_max_tokens=TokenLimitBehavior.FAIL)
+    async with Application(model=model, loop=loop).session() as session:
         session_audit = Audit(session)
-        if policy == "fail":
-            with pytest.raises(OutputTokenLimit, match="output token limit"):
-                await session.run("task")
-            assert session_audit.turns[-1].closed
-        else:
-            result = await session.run("task")
-            expected = StopReason.MAX_TOKENS if policy == "accept" else StopReason.END
-            assert result.stop_reason is expected
-            assert result.completed is (expected is StopReason.END)
-            assert result.text == ("partial" if policy == "accept" else "complete")
-            assert len(model.requests) == (1 if policy == "accept" else 2)
+        with pytest.raises(OutputTokenLimit, match="output token limit"):
+            await session.run("task")
+        assert session_audit.turns[-1].closed
+        assert len(model.requests) == 1
 
 
 async def test_step_limit_takes_precedence_over_the_last_model_finish_reason():
-    from harnessed import Agent
-    from harnessed.models import AssistantMessage, ModelResponse, StopReason
-    from harnessed.testing import ScriptedModel
-
     partial = ModelResponse(AssistantMessage("partial"), stop_reason=StopReason.MAX_TOKENS)
-    result = await Agent(
+    result = await Application(
         model=ScriptedModel([partial]),
         plugins=[StepLimit(max_steps=1)],
         loop=ReActLoop(on_max_tokens=TokenLimitBehavior.CONTINUE),

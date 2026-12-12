@@ -1,10 +1,22 @@
 import asyncio
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
 
 from harnessed import Agent as Application
-from harnessed import Approvals, Inject, Plugin, PluginScope, ReActLoop, ToolContext, hook, tool
+from harnessed import (
+    Approvals,
+    Inject,
+    Plugin,
+    PluginScope,
+    ReActLoop,
+    Session,
+    ToolContext,
+    hook,
+    tool,
+)
 from harnessed.events import (
     ToolCallFinishedEvent,
     ToolCallRequestedEvent,
@@ -15,10 +27,26 @@ from harnessed.events.codec import builtin_codec
 from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.models import Decision, ModelChunk, Role, ToolCall, ToolStatus
 from harnessed.plugins import Filesystem
+from harnessed.runtime.handles import RunHandle
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from harnessed.tools.hooks import ReviewToolResult
 from tests._audit import Audit, AuditProjection
+from tests._coordination import release_on_exit
+
+_RUN_TIMEOUT_SECONDS = 5
+
+
+@asynccontextmanager
+async def blocked_run(session: Session, *gates: asyncio.Event) -> AsyncIterator[RunHandle[None]]:
+    """Release every blocked tool before waiting for the session driver to finish."""
+    run = await session.submit("go")
+    try:
+        with release_on_exit(*gates):
+            yield run
+    finally:
+        await asyncio.wait_for(session.control.join(), timeout=_RUN_TIMEOUT_SECONDS)
+    assert run.done()
 
 
 async def test_parallel_execution_overlaps_but_reviews_results_and_history_keep_model_order():
@@ -56,17 +84,12 @@ async def test_parallel_execution_overlaps_but_reviews_results_and_history_keep_
         plugins=[tools],
     ).session() as agent:
         agent_audit = Audit(agent)
-        running = asyncio.create_task(agent.run("go"))
-        try:
+        async with asyncio.timeout(_RUN_TIMEOUT_SECONDS), blocked_run(agent, *release) as run:
             await asyncio.wait_for(all_started.wait(), 2)
             for index in (2, 1, 0):
                 release[index].set()
                 await asyncio.wait_for(done[index].wait(), 2)
-            await asyncio.wait_for(running, timeout=5)
-        finally:
-            for event in release:
-                event.set()
-            await agent.control.join()
+        assert (await run.result()).text == "done"
         assert finished == [2, 1, 0] and reviews == [0, 1, 2]
         events = agent_audit.events
         assert [e.call.id for e in events if isinstance(e, ToolCallRequestedEvent)] == [
@@ -125,12 +148,10 @@ async def test_resource_dependencies_are_fifo_and_do_not_hold_slots_while_waitin
     ).session() as agent:
         agent_audit = Audit(agent)
         running = asyncio.create_task(agent.run("go"))
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(first_started.wait(), 2)
             await asyncio.wait_for(independent_started.wait(), 2)
             assert 1 not in order and 4 not in order
-        finally:
-            release.set()
         await asyncio.wait_for(running, 2)
         assert order.index(0) < order.index(1) < order.index(4)
         assert all(
@@ -199,15 +220,12 @@ async def test_builtin_writes_are_barriers_between_read_groups_and_same_file_ali
     ).session() as agent:
         agent_audit = Audit(agent)
         running = asyncio.create_task(agent.run("go"))
-        try:
+        with release_on_exit(release_reads, release_write):
             await asyncio.wait_for(readers_started.wait(), 2)
             assert writes == []
             release_reads.set()
             await asyncio.wait_for(first_write_started.wait(), 2)
             assert writes == ["FIRST"]
-        finally:
-            release_reads.set()
-            release_write.set()
         await asyncio.wait_for(running, 2)
         results = [e for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert all(not event.result.is_error for event in results)
@@ -353,7 +371,7 @@ async def test_fast_execution_is_durable_before_slow_sibling_review_and_safe_to_
         session_audit = Audit(session)
         session.scope.on(ToolExecutionFinishedEvent, lambda event: receipt.set())
         handle = await session.submit("go")
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(receipt.wait(), 2)
             prefix = session_audit.events
             assert not reviews
@@ -361,8 +379,6 @@ async def test_fast_execution_is_durable_before_slow_sibling_review_and_safe_to_
             raw = [e for e in prefix if isinstance(e, ToolExecutionFinishedEvent)]
             assert len(raw) == 1 and raw[0].call_id == calls[1].id
             assert executions == [0, 1]
-        finally:
-            release.set()
         result = await asyncio.wait_for(handle.result(), 2)
         assert reviews == [0, 1]
         assert [result.content for _, result in result.tool_calls] == ["reviewed", "reviewed"]
@@ -468,12 +484,10 @@ async def test_sync_timeout_keeps_resource_until_the_worker_finishes():
     ).session() as agent:
         agent_audit = Audit(agent)
         running = asyncio.create_task(agent.run("go"))
-        try:
+        with release_on_exit(release):
             assert await asyncio.to_thread(entered.wait, 2)
             await asyncio.wait_for(context[0].signal.wait(), 2)
             assert order == ["first-enter"] and (not running.done())
-        finally:
-            release.set()
         await asyncio.wait_for(running, 2)
         assert order == ["first-enter", "first-exit", "second-enter"]
         results = [e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
@@ -587,17 +601,11 @@ async def test_calls_waiting_for_approval_do_not_hold_parallel_slots():
         plugins=[tools],
     ).session() as session:
         session_audit = Audit(session)
-        running = asyncio.create_task(session.run("go"))
-        try:
-            async with asyncio.timeout(5):
-                await all_asked.wait()
-                await allowed_ran.wait()
-                assert executed == []
-                release.set()
-                await running
-        finally:
-            release.set()
-            await session.control.join()
+        async with asyncio.timeout(_RUN_TIMEOUT_SECONDS), blocked_run(session, release) as run:
+            await all_asked.wait()
+            await allowed_ran.wait()
+            assert executed == []
+        assert (await run.result()).text == "done"
         assert sorted(executed) == [0, 1]
         finished = [e for e in session_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert [event.call_id for event in finished] == [call.id for call in calls]
@@ -630,13 +638,7 @@ async def test_more_approval_questions_than_slots_are_pending_together():
         approvals=Approvals(ask=[tools.publish], approver=approver),
         plugins=[tools],
     ).session() as session:
-        running = asyncio.create_task(session.run("go"))
-        try:
-            async with asyncio.timeout(5):
-                await all_asked.wait()
-                assert len(session.approvals.pending) == slots + 1
-                release.set()
-                assert (await running).text == "done"
-        finally:
-            release.set()
-            await session.control.join()
+        async with asyncio.timeout(_RUN_TIMEOUT_SECONDS), blocked_run(session, release) as run:
+            await all_asked.wait()
+            assert len(session.approvals.pending) == slots + 1
+        assert (await run.result()).text == "done"

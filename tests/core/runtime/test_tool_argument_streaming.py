@@ -23,6 +23,10 @@ from harnessed.models import (
 )
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
+from tests._coordination import release_on_exit
+from tests._events import read_through_first_preview
+
+_STREAM_TIMEOUT_SECONDS = 5
 
 
 class Add(Plugin):
@@ -37,7 +41,7 @@ class Add(Plugin):
 
 
 async def test_previews_arrive_before_stream_completion_and_do_not_execute_arguments():
-    release, seen = asyncio.Event(), asyncio.Event()
+    release = asyncio.Event()
     effects = []
 
     async def chunks(request):
@@ -52,28 +56,15 @@ async def test_previews_arrive_before_stream_completion_and_do_not_execute_argum
 
     async with Agent(model=CallbackModel(chunks), plugins=[Add(effects)]).session() as session:
         session_audit = Audit(session)
-        notifications = []
-
-        async def consume():
-            async with session.stream("add") as run_stream:
-                async for event in run_stream:
-                    notifications.append(event)
-                    if isinstance(event, events.ToolArgumentsDeltaEvent):
-                        seen.set()
-
-        task = asyncio.create_task(consume())
-        try:
-            await asyncio.wait_for(seen.wait(), 3)
-            assert not task.done() and effects == []
-            assert not any(
-                isinstance(e, AssistantMessageEvent | ToolCallRequestedEvent)
-                for e in session_audit.events
-            )
-            release.set()
-            await asyncio.wait_for(task, 3)
-        finally:
-            release.set()
-            await asyncio.gather(task, return_exceptions=True)
+        async with asyncio.timeout(_STREAM_TIMEOUT_SECONDS), session.stream("add") as stream:
+            with release_on_exit(release):
+                notifications = await read_through_first_preview(stream)
+                assert not stream.done() and effects == []
+                assert not any(
+                    isinstance(e, AssistantMessageEvent | ToolCallRequestedEvent)
+                    for e in session_audit.events
+                )
+            notifications += [event async for event in stream]
         assert effects == [(1, 2)]
         start = next(
             e for e in notifications if isinstance(e, events.ToolCallGenerationStartedEvent)
@@ -174,16 +165,13 @@ async def test_large_argument_previews_coalesce_for_a_slow_consumer_instead_of_o
         Agent(model=model, plugins=[Add(effects)]).session() as session,
         session.stream("add", buffer_size=32) as stream,
     ):
-        try:
-            notifications = []
-            async for event in stream:
-                notifications.append(event)
-                if isinstance(event, events.ToolArgumentsDeltaEvent):
-                    break
-            await session.wait_until_idle()  # read nothing while the model streams
-            notifications += [event async for event in stream]
-        finally:
-            await stream.aclose()
+        notifications = []
+        async for event in stream:
+            notifications.append(event)
+            if isinstance(event, events.ToolArgumentsDeltaEvent):
+                break
+        await session.wait_until_idle()  # read nothing while the model streams
+        notifications += [event async for event in stream]
     deltas = [e for e in notifications if isinstance(e, events.ToolArgumentsDeltaEvent)]
     assert len(deltas) < len(fragments)
     assert "".join(e.delta.arguments for e in deltas) == "".join(fragments)

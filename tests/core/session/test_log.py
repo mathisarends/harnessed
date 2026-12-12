@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import aclosing
 
 import pytest
 
@@ -29,12 +30,13 @@ from tests._audit import AuditProjection
 
 async def test_slow_subscription_disconnects_without_affecting_other_consumers_or_the_log():
     session = SessionLog("subscribers")
-    slow = session.subscribe(buffer_size=2)
-    fast = session.subscribe(buffer_size=2)
-    slow_first = asyncio.create_task(anext(slow))
-    fast_next = asyncio.create_task(anext(fast))
-    await asyncio.sleep(0)
-    try:
+    async with (
+        aclosing(session.subscribe(buffer_size=2)) as slow,
+        aclosing(session.subscribe(buffer_size=2)) as fast,
+    ):
+        slow_first = asyncio.create_task(anext(slow))
+        fast_next = asyncio.create_task(anext(fast))
+        await asyncio.sleep(0)
         for index in range(4):
             event = UserMessageEvent(UserMessage(str(index)))
             await session.append(event)
@@ -49,9 +51,6 @@ async def test_slow_subscription_disconnects_without_affecting_other_consumers_o
         assert len(session.events) == 4
         assert len(session._observers) == 1  # smelt: ignore[TST002] -- Ownership invariant.
         assert [message.text for message in session.messages] == ["0", "1", "2", "3"]
-    finally:
-        await slow.aclose()
-        await fast.aclose()
     assert not session._observers  # smelt: ignore[TST002] -- Ownership invariant.
 
 

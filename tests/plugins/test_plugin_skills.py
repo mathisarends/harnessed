@@ -1,7 +1,7 @@
 import asyncio
 import json
 import sys
-from contextlib import nullcontext
+from contextlib import AsyncExitStack, nullcontext
 from importlib.resources import files
 from pathlib import Path
 from zipfile import Path as ZipPath
@@ -426,10 +426,9 @@ async def test_skills_follow_their_plugin_through_a_dependency_restart():
             return [SCENES]
 
     agent = Agent(model=ScriptedModel([]), plugins=[BridgeHue()], plugin_validation="warn")
-    with pytest.warns(UserWarning):
-        manager = agent.session()
-        session = await manager.__aenter__()
-    try:
+    async with AsyncExitStack() as stack:
+        with pytest.warns(UserWarning):
+            session = await stack.enter_async_context(agent.session())
         fixed = await session.prompt.render()
         assert "Set the lights to a scene." in fixed
         assert names(session) == [] and tool_names(session) == SKILL_TOOLS
@@ -444,8 +443,6 @@ async def test_skills_follow_their_plugin_through_a_dependency_restart():
         with pytest.raises(PluginConflict, match="both BridgeHue and HueScenes"):
             await session.mount(HueScenes())
         assert await session.prompt.render() == fixed
-    finally:
-        await manager.__aexit__(None, None, None)
 
 
 async def test_a_failed_setup_publishes_no_skills():

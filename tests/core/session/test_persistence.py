@@ -21,6 +21,8 @@ from harnessed.sessions.values import PluginValues
 from harnessed.testing import ScriptedModel, call
 from tests._commits import CommitRecorder, Writes
 
+_CLOSE_TIMEOUT_SECONDS = 5
+
 
 @pytest.fixture(params=["typed", "documents"])
 def recorder(request) -> CommitRecorder:
@@ -280,23 +282,20 @@ async def test_commit_deadline_fails_a_hung_handler_and_releases_abort_and_close
             hung.set()
             await gate.wait()
 
-    opening = Agent(model=ScriptedModel(["hi"])).session(
-        store=Writes(handler), commit_timeout_seconds=0.2
-    )
-    session = await opening.__aenter__()
-    try:
+    async with (
+        asyncio.timeout(_CLOSE_TIMEOUT_SECONDS),
+        Agent(model=ScriptedModel(["hi"])).session(
+            store=Writes(handler), commit_timeout_seconds=0.2
+        ) as session,
+    ):
         run = asyncio.create_task(session.run("x"))
-        async with asyncio.timeout(5):
-            await hung.wait()
-            with pytest.raises(CommitTimeout, match=r"within 0.2 seconds"):
-                await session.abort()
-            with pytest.raises(CommitTimeout):
-                await run
-            with pytest.raises(CommitTimeout):
-                await session.append_message(UserMessage("rejected"))
-    finally:
-        async with asyncio.timeout(5):
-            await opening.__aexit__(None, None, None)
+        await hung.wait()
+        with pytest.raises(CommitTimeout, match=r"within 0.2 seconds"):
+            await session.abort()
+        with pytest.raises(CommitTimeout):
+            await run
+        with pytest.raises(CommitTimeout):
+            await session.append_message(UserMessage("rejected"))
     assert not gate.is_set()
 
 
@@ -467,8 +466,8 @@ async def test_images_and_spilled_text_survive_a_paused_turn(recorder):
         assert restored.messages[-1].text == "finished"
 
 
-@pytest.mark.parametrize("boundary", ["flush", "close"])
-async def test_intermediate_changes_wait_for_the_requested_boundary(boundary):
+@pytest.mark.parametrize("boundary,commits_before_close", [("flush", 1), ("close", 0)])
+async def test_intermediate_changes_wait_for_the_requested_boundary(boundary, commits_before_close):
     recorder = CommitRecorder()
     agent = Agent(model=ScriptedModel([]))
     async with agent.session(id="batch", store=recorder) as session:
@@ -479,7 +478,7 @@ async def test_intermediate_changes_wait_for_the_requested_boundary(boundary):
         assert len(recorder.commits) == before
         if boundary == "flush":
             await session.flush()
-            assert len(recorder.commits) == before + 1
+        assert len(recorder.commits) == before + commits_before_close
     assert len(recorder.commits) == before + 1
     assert len(recorder.commits[-1].journal) == 2
     async with agent.session(state=recorder.latest("batch")) as restored:

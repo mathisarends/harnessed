@@ -33,6 +33,7 @@ from harnessed.hooks import SessionClosing, SessionOpened
 from harnessed.models import ModelChunk
 from harnessed.plugins import Subagents
 from harnessed.testing import CallbackModel, ScriptedModel, call
+from tests._coordination import release_on_exit
 
 
 class Cache:
@@ -216,11 +217,9 @@ async def test_cancelling_session_caller_during_host_shutdown_preserves_startup_
         opening = asyncio.create_task(runner.run("work"))
         await started.wait()
         shutdown = asyncio.create_task(stack.aclose())
-        try:
+        with release_on_exit(release):
             await rolling_back.wait()
             opening.cancel()
-        finally:
-            release.set()
         with pytest.raises(asyncio.CancelledError):
             await opening
         await shutdown

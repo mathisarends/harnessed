@@ -24,6 +24,7 @@ from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.values import PluginValues
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._commits import CommitRecorder
+from tests._coordination import release_on_exit
 from tests._recovery import snapshot
 
 
@@ -64,7 +65,7 @@ async def test_token_deltas_are_live_without_entering_commits():
         session.scope.on(ReasoningDeltaEvent, observe)
         session.scope.on(ToolArgumentsDeltaEvent, observe)
         handle = await session.submit("Stream")
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(entered.wait(), timeout=5)
             # Settle request/observation metadata before measuring token-only traffic.
             await session.flush()
@@ -82,8 +83,6 @@ async def test_token_deltas_are_live_without_entering_commits():
                 for entry in commit.journal
             )
             assert "x" * 1000 not in store.latest("stream").to_json()
-        finally:
-            release.set()
         result = await asyncio.wait_for(handle.result(), timeout=5)
         assert result.text == "x" * 1000
         assert store.latest("stream").state.history[-1].message.text == result.text

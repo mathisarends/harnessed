@@ -1,4 +1,5 @@
 import asyncio
+from collections import Counter
 
 import pytest
 
@@ -114,8 +115,19 @@ async def test_mounted_instructions_suspend_and_restart_with_the_plugin():
         assert len(calls) == 2
 
 
-@pytest.mark.parametrize("failure", ["provider", "factory", "file", "setup", "cancel"])
-async def test_delivery_failures_roll_back_tools_context_and_owned_effects(failure, tmp_path):
+@pytest.mark.parametrize(
+    "failure,error,expected_cleanup",
+    [
+        ("setup", ValueError, ["setup cleaned"]),
+        ("provider", ValueError, ["setup cleaned", "teardown"]),
+        ("factory", ValueError, ["setup cleaned", "factory cleaned", "teardown"]),
+        ("file", FileNotFoundError, ["setup cleaned", "factory cleaned", "teardown"]),
+        ("cancel", asyncio.CancelledError, ["setup cleaned", "factory cleaned", "teardown"]),
+    ],
+)
+async def test_delivery_failures_roll_back_tools_context_and_owned_effects(
+    failure, error, expected_cleanup, tmp_path
+):
     effects = []
 
     async def factory(scope: PluginScope) -> str:
@@ -145,24 +157,14 @@ async def test_delivery_failures_roll_back_tools_context_and_owned_effects(failu
 
     model = ScriptedModel(["after failure"])
     async with Agent(model=model).session() as session:
-        error = (
-            asyncio.CancelledError
-            if failure == "cancel"
-            else FileNotFoundError
-            if failure == "file"
-            else ValueError
-        )
         with pytest.raises(error):
             await session.mount(Broken())
         assert session.state().plugin_values == {}
-        assert "setup cleaned" in effects
-        if failure != "setup":
-            assert "teardown" in effects
-        if failure in ("factory", "file", "cancel"):
-            assert "factory cleaned" in effects
+        assert Counter(effects) == Counter(expected_cleanup)
         await session.run("No leaked capability")
         assert own_tools(model.requests[-1].tools) == ()
         assert all("rules." not in m.text for m in model.requests[-1].messages)
+    assert Counter(effects) == Counter(expected_cleanup)
 
 
 async def test_factory_runs_once_per_mount_activation_and_cleanup_belongs_to_mount():

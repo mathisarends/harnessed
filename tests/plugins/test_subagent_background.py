@@ -21,6 +21,7 @@ from harnessed.sessions import SessionCommit, SessionState
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._commits import CommitRecorder, Writes
+from tests._coordination import release_on_exit
 
 
 def _spawn(task="Review the code", *, id=None):
@@ -599,11 +600,9 @@ async def test_background_timeout_or_parent_failure_drains_children(ending, noti
                 await asyncio.wait_for(session.run("Start"), 2)
             assert session.children[0].status is SubagentStatus.CANCELLED
         else:
-            try:
+            with release_on_exit(parent_finished):
                 await session.run("Start")
                 assert notified.is_set() == (notification_timing == "during_turn")
-            finally:
-                parent_finished.set()
             await asyncio.wait_for(notified.wait(), 2)
             assert session.children[0].status is SubagentStatus.TIMED_OUT
         assert cleaned.is_set() == started.is_set()

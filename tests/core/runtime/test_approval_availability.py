@@ -28,6 +28,8 @@ from harnessed.testing import ScriptedModel
 from harnessed.tools.hooks import ToolPolicy
 from tests._audit import Audit, AuditProjection
 
+_ANSWER_DELAY_SECONDS = 0.05
+
 
 async def test_removing_an_approver_never_removes_the_scoped_guard():
     from harnessed import Plugin, Service, tool
@@ -304,34 +306,31 @@ async def test_invalid_request_timeout_does_not_record_a_question(timeout_second
         assert session.approvals.records == ()
 
 
-@pytest.mark.parametrize("default,override", [(0.01, 1.0), (1.0, 0.01)])
-async def test_request_timeout_replaces_the_default_in_either_direction(default, override):
+async def test_shorter_request_timeout_cancels_the_responder_and_preserves_the_default():
+    cancelled = asyncio.Event()
+
     async def respond(request):
-        await asyncio.sleep(0.05)
+        try:
+            await asyncio.sleep(_ANSWER_DELAY_SECONDS)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
         return Decision.ALLOW
 
     async with Application(
         model=ScriptedModel([]),
-        approvals=Approvals(default=Decision.ASK, approver=respond, timeout_seconds=default),
+        approvals=Approvals(default=Decision.ASK, approver=respond, timeout_seconds=1),
     ).session() as session:
-        if override > default:
-            assert (
-                await session.approvals.request(
-                    ToolCall("work"), "permission", timeout_seconds=override
-                )
-                is Decision.ALLOW
-            )
-        else:
-            with pytest.raises(ApprovalUnavailable, match=r"timed out after 0.01 seconds"):
-                await session.approvals.request(
-                    ToolCall("work"), "permission", timeout_seconds=override
-                )
+        with pytest.raises(ApprovalUnavailable, match=r"timed out after 0\.01 seconds"):
+            await session.approvals.request(ToolCall("work"), "permission", timeout_seconds=0.01)
+        assert cancelled.is_set()
         assert not session.approvals.pending
+        assert await session.approvals.request(ToolCall("work"), "permission") is Decision.ALLOW
 
 
-async def test_none_inherits_the_default_and_an_override_does_not_change_the_next_question():
+async def test_longer_request_timeout_allows_the_answer_and_none_restores_the_default():
     async def respond(request):
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(_ANSWER_DELAY_SECONDS)
         return Decision.ALLOW
 
     async with Application(
@@ -342,7 +341,8 @@ async def test_none_inherits_the_default_and_an_override_does_not_change_the_nex
             await session.approvals.request(ToolCall("work"), "permission", timeout_seconds=1)
             is Decision.ALLOW
         )
-        with pytest.raises(ApprovalUnavailable, match=r"timed out after 0.01 seconds"):
+        assert not session.approvals.pending
+        with pytest.raises(ApprovalUnavailable, match=r"timed out after 0\.01 seconds"):
             await session.approvals.request(ToolCall("work"), "permission", timeout_seconds=None)
         assert not session.approvals.pending
 

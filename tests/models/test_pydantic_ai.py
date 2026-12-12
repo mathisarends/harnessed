@@ -18,6 +18,8 @@ from harnessed.models import (
     UserMessage,
 )
 from tests._audit import Audit, AuditProjection
+from tests._coordination import release_on_exit
+from tests._events import read_through_first_preview
 
 pytest.importorskip("pydantic_ai")
 
@@ -50,6 +52,8 @@ from harnessed.models.pydantic_ai import PydanticAIModel
 from harnessed.plugins import ToolSearch
 from harnessed.testing import ScriptedModel
 from tests._skills import SKILL_TOOLS
+
+_STREAM_TIMEOUT_SECONDS = 5
 
 
 async def test_agent_resolves_named_compaction_model_independently_of_turn_model():
@@ -148,7 +152,7 @@ async def test_direct_stream_preserves_thinking_signature_tools_and_replay_state
 
 
 async def test_native_tool_argument_previews_arrive_while_the_provider_is_still_generating():
-    seen, release = asyncio.Event(), asyncio.Event()
+    release = asyncio.Event()
     effects = []
 
     class Tools(Plugin):
@@ -167,24 +171,11 @@ async def test_native_tool_argument_previews_arrive_while_the_provider_is_still_
 
     app = Agent(model=PydanticAIModel(FunctionModel(stream_function=chunks)), plugins=[Tools()])
     async with app.session() as session:
-        notifications = []
-
-        async def consume():
-            async with session.stream("add") as run_stream:
-                async for event in run_stream:
-                    notifications.append(event)
-                    if isinstance(event, events.ToolArgumentsDeltaEvent):
-                        seen.set()
-
-        task = asyncio.create_task(consume())
-        try:
-            await asyncio.wait_for(seen.wait(), 3)
-            assert effects == [] and not task.done()
-            release.set()
-            await asyncio.wait_for(task, 3)
-        finally:
-            release.set()
-            await asyncio.gather(task, return_exceptions=True)
+        async with asyncio.timeout(_STREAM_TIMEOUT_SECONDS), session.stream("add") as stream:
+            with release_on_exit(release):
+                notifications = await read_through_first_preview(stream)
+                assert effects == [] and not stream.done()
+            notifications += [event async for event in stream]
         start = next(
             e for e in notifications if isinstance(e, events.ToolCallGenerationStartedEvent)
         )

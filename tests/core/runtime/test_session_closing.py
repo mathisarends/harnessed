@@ -8,6 +8,9 @@ from harnessed.hooks import SessionClosing
 from harnessed.models import ModelChunk
 from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
+from tests._coordination import release_on_exit
+
+_CLOSE_TIMEOUT_SECONDS = 5
 
 
 @pytest.mark.parametrize("cancel_first", [False, True])
@@ -28,19 +31,19 @@ async def test_concurrent_close_waits_for_shared_resource_cleanup(cancel_first):
             scope.on(SessionClosing, closing)
 
     async with Agent(model=ScriptedModel([]), plugins=[Resources()]).session() as session:
-        first = asyncio.create_task(session.aclose())
-        await asyncio.wait_for(started.wait(), 2)
-        if cancel_first:
-            first.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await asyncio.wait_for(first, timeout=5)
-        second = asyncio.create_task(session.aclose())
-        try:
-            await asyncio.sleep(0)
-            assert not second.done()
-        finally:
-            release.set()
-            await asyncio.gather(first, second, return_exceptions=True)
+        async with asyncio.timeout(_CLOSE_TIMEOUT_SECONDS), asyncio.TaskGroup() as tasks:
+            with release_on_exit(release):
+                first = tasks.create_task(session.aclose())
+                await started.wait()
+                if cancel_first:
+                    first.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await first
+                second = tasks.create_task(session.aclose())
+                await asyncio.sleep(0)
+                assert not second.done()
+        assert first.cancelled() is cancel_first
+        assert second.result() is None
         assert finished.is_set()
         assert observed == [SessionStatus.CLOSED]
 

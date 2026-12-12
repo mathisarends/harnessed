@@ -18,6 +18,7 @@ from harnessed.kernel import (
 )
 from harnessed.models import ToolCall, ToolResult
 from harnessed.tools import ToolRegistry
+from tests._coordination import release_on_exit
 
 
 class Ping(Emit):
@@ -100,15 +101,13 @@ async def test_setup_publishes_atomically_and_dependents_stop_before_resource_cl
     async with asyncio.timeout(5), Scope() as root:
         consumer = await root.plugin(Consumer())
         starting = asyncio.create_task(root.plugin(Provider()))
-        try:
+        with release_on_exit(release):
             await started.wait()
             assert Connection not in root
             assert not registrations[0].active
             await root.dispatch(Ping())
             assert heard == []
             assert consumer.status is PluginStatus.WAITING
-        finally:
-            release.set()
         provider = await starting
         await root.settle()
         connection = root[Connection]

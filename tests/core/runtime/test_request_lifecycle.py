@@ -17,6 +17,8 @@ from harnessed.models import ModelChunk, ModelRequest, ModelUsage, ToolCall, Too
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
 
+_EXECUTION_TIMEOUT_SECONDS = 3
+
 
 def completions(events, request_id):
     return [
@@ -73,8 +75,13 @@ async def test_model_failure_closes_the_request(error, outcome):
         assert session.model_request_count == 1
 
 
-@pytest.mark.parametrize("partial", [False, True])
-async def test_abort_closes_request_once_with_or_without_partial_output(partial):
+@pytest.mark.parametrize(
+    "partial,terminal_type,expected_usage",
+    [(False, ModelRequestFailedEvent, []), (True, AssistantMessageEvent, [ModelUsage(5)])],
+)
+async def test_abort_closes_request_once_with_or_without_partial_output(
+    partial, terminal_type, expected_usage
+):
     entered = asyncio.Event()
 
     async def respond(request: ModelRequest):
@@ -92,12 +99,13 @@ async def test_abort_closes_request_once_with_or_without_partial_output(partial)
         assert session.model_request_count == 1
         requested = session.last(ModelRequestedEvent)
         (terminal,) = completions(session_audit.events, requested.request_id)
-        if partial:
-            assert isinstance(terminal, AssistantMessageEvent)
-            assert terminal.interrupted
-            assert session.last(ModelUsageRecordedEvent).request_id == requested.request_id
+        assert isinstance(terminal, terminal_type)
+        usage = [e for e in session_audit.events if isinstance(e, ModelUsageRecordedEvent)]
+        assert [e.usage for e in usage] == expected_usage
+        assert all(e.request_id == requested.request_id for e in usage)
+        if isinstance(terminal, AssistantMessageEvent):
+            assert terminal.interrupted and terminal.message.text == "partial"
         else:
-            assert isinstance(terminal, ModelRequestFailedEvent)
             assert terminal.outcome is ModelRequestOutcome.CANCELLED
 
 
@@ -116,12 +124,17 @@ async def test_request_observer_failure_closes_committed_request():
         assert terminal.outcome is ModelRequestOutcome.FAILED
 
 
-@pytest.mark.parametrize("cancel", [False, True])
-async def test_tool_timeout_and_cancel_always_write_one_execution_receipt(cancel):
+@pytest.mark.parametrize(
+    "timeout_seconds,expected",
+    [(0.01, ToolStatus.TIMEOUT), (None, ToolStatus.CANCELLED)],
+)
+async def test_tool_timeout_and_cancel_always_write_one_execution_receipt(
+    timeout_seconds, expected
+):
     entered = asyncio.Event()
 
     class Tools(Plugin):
-        @tool(timeout_seconds=None if cancel else 0.01)
+        @tool(timeout_seconds=timeout_seconds)
         async def wait(self) -> str:
             entered.set()
             await asyncio.Event().wait()
@@ -132,14 +145,14 @@ async def test_tool_timeout_and_cancel_always_write_one_execution_receipt(cancel
         model=model, approvals=Approvals(default=Decision.ALLOW), plugins=[Tools()]
     ).session() as session:
         session_audit = Audit(session)
-        if cancel:
-            await session.submit("start")
-            await asyncio.wait_for(entered.wait(), 3)
-            await session.abort()
-        else:
-            await session.run("start")
+        async with asyncio.timeout(_EXECUTION_TIMEOUT_SECONDS):
+            run = await session.submit("start")
+            await entered.wait()
+            if timeout_seconds is None:
+                await session.abort()
+            await run.result()
         started = [e for e in session_audit.events if isinstance(e, ToolExecutionStartedEvent)]
         finished = [e for e in session_audit.events if isinstance(e, ToolExecutionFinishedEvent)]
         assert len(started) == len(finished) == 1
         assert started[0].call_id == finished[0].call_id
-        assert finished[0].result.status is (ToolStatus.CANCELLED if cancel else ToolStatus.TIMEOUT)
+        assert finished[0].result.status is expected

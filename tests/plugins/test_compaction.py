@@ -33,6 +33,7 @@ from harnessed.models.model import UsagePurpose
 from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel, reply
 from tests._audit import Audit, AuditProjection
+from tests._coordination import release_on_exit
 
 
 class Brief:
@@ -371,12 +372,10 @@ async def test_new_model_calls_and_close_wait_for_manual_compaction(operation):
         following = asyncio.create_task(
             session.run("next") if operation == "run" else session.aclose()
         )
-        try:
+        with release_on_exit(release):
             await asyncio.sleep(0)
             await asyncio.sleep(0)
             assert not following.done() and len(model.requests) == 3
-        finally:
-            release.set()
         assert await asyncio.wait_for(compacting, 3) is not None
         await asyncio.wait_for(following, 3)
         if operation == "run":
