@@ -1,6 +1,7 @@
 from .filesystem import FileStat, FileSystemBackend, LocalFileSystem, SearchResult, search_files
 from .local import LocalShell
 from .process import (
+    SANDBOX_SHELL,
     BackgroundShellBackend,
     ProcessSnapshot,
     ProcessState,
@@ -18,6 +19,7 @@ __all__ = [
     "ProcResult",
     "ProcessSnapshot",
     "ProcessState",
+    "SANDBOX_SHELL",
     "SearchResult",
     "ShellBackend",
     "ShellProcess",

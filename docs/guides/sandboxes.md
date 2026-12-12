@@ -10,6 +10,10 @@ There is no additional Python dependency or mandatory container runtime in the
 base installation. Import integrations explicitly. Native executables, kernel
 features and container images remain application-managed requirements.
 
+Plugins can [declare CLI requirements](installables.md) for on-demand installation
+with uv. This experimental feature requires the application to opt in and
+provide uv in the sandbox.
+
 ## Docker
 
 Install and start Docker with Linux-container support, and explicitly pull an

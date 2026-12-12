@@ -9,6 +9,9 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- Experimental [`Installables`](docs/guides/installables.md) lets plugins and
+  extensions declare sandbox CLIs with `@installables` and `UvTool`. The model
+  can list requirements and explicitly request installation in a live sandbox.
 - `AutoReview(model=...)` assesses risk and user authorization for pending
   approvals. Python policies receive the original user instructions and the
   execution target. New user instructions invalidate an automatic approval

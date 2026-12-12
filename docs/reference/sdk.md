@@ -5,7 +5,8 @@ examples live in the topic guides. Optional features are imported from
 `harnessed.plugins`; model contracts and message types come from `harnessed.models`,
 and SDK errors from `harnessed.errors`. `harnessed.experimental` holds features
 outside the [compatibility policy](../releases.md#compatibility-policy), currently
-[`Extensions`](../guides/extensions.md).
+[`Extensions`](../guides/extensions.md) and
+[`Installables`](../guides/installables.md).
 
 ## Tracing
 

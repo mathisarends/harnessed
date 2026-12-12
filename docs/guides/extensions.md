@@ -80,6 +80,10 @@ arguments. It may declare tools, hooks, `needs`, `PluginState` and `setup` or
 `teardown`. It cannot declare custom events: an event tag stays registered for
 the session, so a second version of the class could not be loaded.
 
+An extension can [declare sandbox CLIs](installables.md) alongside its skills
+with `@installables`. The application must supply a sandbox and opt in with
+`Installables()`. Loading or restoring the extension runs no installer.
+
 ## What loading does
 
 A loaded extension is mounted like any other plugin. Its tools reach the model

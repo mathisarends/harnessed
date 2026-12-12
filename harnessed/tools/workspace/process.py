@@ -3,6 +3,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from harnessed.kernel import Key
+
 
 @dataclass(frozen=True, slots=True)
 class ProcResult:
@@ -22,6 +24,10 @@ class ShellBackend(Protocol):
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
         """Run argv within timeout seconds; drain owned cleanup before returning or raising."""
         ...
+
+
+# Operations that require isolation must never follow a local ShellBackend binding.
+SANDBOX_SHELL = Key[ShellBackend]("sandbox shell")
 
 
 class ProcessState(StrEnum):

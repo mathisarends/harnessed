@@ -11,6 +11,7 @@ from harnessed.kernel import Key, PluginScope, run_sync
 from harnessed.plugins.filesystem import FileSystemBackend
 from harnessed.plugins.shell import ShellBackend
 from harnessed.runtime.plugin import Plugin
+from harnessed.tools.workspace import SANDBOX_SHELL
 
 from .process import finish
 from .types import (
@@ -85,6 +86,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         # Every session mount of one recipe shares the recipe's private service key.
         scope.provide(self.recipe._services_key, services)  # noqa: SLF001
         scope.provide(ShellBackend, services.shell)
+        scope.provide(SANDBOX_SHELL, services.shell)
         scope.provide(FileSystemBackend, services.file_system)
 
     def services(self, session: Session) -> SandboxServices:
