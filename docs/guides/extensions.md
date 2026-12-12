@@ -80,6 +80,12 @@ arguments. It may declare tools, hooks, `needs`, `PluginState` and `setup` or
 `teardown`. It cannot declare custom events: an event tag stays registered for
 the session, so a second version of the class could not be loaded.
 
+An extension can [declare sandbox packages](installables.md) alongside its
+skills by overriding `installables()`. With `Installables()` the model requests
+each installation. With `Installables(on_mount=True)` loading or
+restoring the extension prepares its packages before setup, without another
+tool approval. Both modes require a sandbox.
+
 ## What loading does
 
 A loaded extension is mounted like any other plugin. Its tools reach the model

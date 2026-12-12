@@ -1,4 +1,5 @@
 from .contracts import (
+    SANDBOX_SHELL,
     BackgroundShellBackend,
     ProcessSnapshot,
     ProcessState,
@@ -14,6 +15,7 @@ __all__ = [
     "ProcResult",
     "ProcessSnapshot",
     "ProcessState",
+    "SANDBOX_SHELL",
     "ShellBackend",
     "ShellProcess",
 ]

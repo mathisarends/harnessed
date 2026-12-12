@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from harnessed.filesystem import FilesystemBackend
 from harnessed.kernel import Key, PluginScope, run_sync
 from harnessed.plugin import Plugin
-from harnessed.shell import ShellBackend
+from harnessed.shell import SANDBOX_SHELL, ShellBackend
 
 from .process import finish
 from .types import (
@@ -85,6 +85,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         # Every session mount of one recipe shares the recipe's private service key.
         scope.provide(self.recipe._services_key, services)  # noqa: SLF001
         scope.provide(ShellBackend, services.shell)
+        scope.provide(SANDBOX_SHELL, services.shell)
         scope.provide(FilesystemBackend, services.filesystem)
 
     def services(self, session: Session) -> SandboxServices:
