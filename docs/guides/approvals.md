@@ -186,6 +186,10 @@ configured responders together. Mounting a replacement `Approvals` applies to
 new questions. Independently installed reviewer and approver services remain
 fallbacks for omitted settings. Without a responder, headless runs never wait.
 
+A plugin that declares a responder through `needs(...)` requires an explicit
+service registration. The `reviewer=` and `approver=` options configure
+the policy itself.
+
 ## Review an approval with a model
 
 Use `reviewer=AutoReview(...)` to give a model the first chance to answer an
@@ -270,8 +274,7 @@ subagent origin. Plugin-submitted strings and background notifications are
 application data. Use `request.user_instructions` for the original human text
 in admission order, including pending steering for this turn. File attachments,
 tool output and application messages do not enter this collection. The session
-persists this text across compaction and checkpoint restore. Older checkpoints
-have no verified instructions from before the upgrade.
+persists this text across compaction and checkpoint restore.
 
 If the instructions change while a reviewer is approving a call or while the
 call waits to execute, the SDK blocks the stale approval. A new call gets a

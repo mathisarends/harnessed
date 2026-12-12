@@ -213,16 +213,12 @@ request; it does not enter session history or a conversation snapshot.
 `await next_()` runs downstream hooks and returns their result. Appending after
 that call composes contributions as the chain returns, from the inner hook to
 the outer hook. Use the kernel's explicit priority rules when ordering matters.
-`PrepareRequest` is the single request transformation hook; `ConfigureRequest`
-has been removed. The SDK applies output constraints, compaction and token checks
-after preparation and records the final request before calling the model.
+After `PrepareRequest`, the SDK applies output constraints, compaction and
+token checks, then records the final request before calling the model.
 
-Use `event.session` to inspect the restricted plugin view. Services still belong
-in dependency injection, rather than model input. A plugin can keep its own
-runtime state when computing a contribution. Removing or suspending the plugin
-also removes its request hook, so future requests stop receiving its contribution.
-`ContextValue`, the public `DynamicContext` service and `context_description`
-have been removed; no named context registry or implicit XML rendering is needed.
+Use `event.session` for session data and dependency injection for services.
+A plugin can use activation state to compute a contribution. Suspending or
+removing the plugin stops its hook from contributing to future requests.
 
 ## Append a message without running the agent
 
@@ -247,8 +243,7 @@ input instead of reusing a queued message or its ID.
 
 Subsequent requests see the message until ordinary history compaction replaces
 or removes it. It survives state export and stored-session reopening. It does
-not change the system prompt or an already assembled request. The old
-`add_context()` name is removed without an alias.
+not change the system prompt or an already assembled request.
 
 ## Steering, observations and retrieval
 
@@ -272,9 +267,8 @@ event.session.observe(
 
 `observe(message: UserMessage, *, source: str, refs: Iterable[str] = ())` buffers
 the latest pending snapshot for each source. Text, image-only content and mixed
-content use the same message type. Source and refs stay outside the message;
-they are SDK provenance, not provider fields, attachment locations or generated
-prompt markup. The separate `Observation` input container has been removed.
+content use the same message type. The SDK records source and refs separately
+from the message content.
 
 The next step records the message with its source, refs, turn and step. Its
 message ID is preserved. Inline images are stored as asset references before
