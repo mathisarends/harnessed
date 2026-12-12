@@ -15,9 +15,9 @@ from harnessed.events import (
 )
 from harnessed.hooks import PreStep, StepDecision
 from harnessed.models import ModelChunk, StopReason, UserMessage
-from harnessed.runtime.control import SessionStatus
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.sessions import SessionCommit
+from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel, call
 from tests._audit import Audit
 from tests._commits import CommitRecorder, Writes

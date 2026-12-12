@@ -8,8 +8,8 @@ from harnessed.events import DurableEvent, ToolProgressEvent, TransientEvent
 from harnessed.models import Decision, ExecutionContext, ToolCall
 
 if TYPE_CHECKING:
-    from harnessed.approvals.session import SessionApprovals
-    from harnessed.runtime.inbox import SessionInbox
+    from harnessed.sessions import ApprovalRequests
+    from harnessed.sessions.inbox import SessionInbox
     from harnessed.sessions.log import SessionLog
 
 
@@ -20,7 +20,7 @@ class ToolContext:
     call: ToolCall
     log: SessionLog
     inbox: SessionInbox
-    approvals: SessionApprovals
+    approvals: ApprovalRequests
     signal: asyncio.Event = field(default_factory=asyncio.Event)
 
     approval_identity: str | None = None
@@ -75,7 +75,7 @@ class ToolContexts(Protocol):
 class BoundToolContexts:
     log: SessionLog
     inbox: SessionInbox
-    approvals: SessionApprovals
+    approvals: ApprovalRequests
 
     def create(self, call: ToolCall) -> ToolContext:
         return ToolContext(call, self.log, self.inbox, self.approvals)

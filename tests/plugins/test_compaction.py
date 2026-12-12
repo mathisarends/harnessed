@@ -17,6 +17,7 @@ from harnessed.events import (
     TurnOutcome,
 )
 from harnessed.events.codec import builtin_codec
+from harnessed.hooks import PrepareRequest
 from harnessed.models import (
     AssistantMessage,
     Model,
@@ -29,8 +30,7 @@ from harnessed.models import (
     ToolCall,
 )
 from harnessed.models.model import UsagePurpose
-from harnessed.runtime.control import SessionStatus
-from harnessed.runtime.hooks import PrepareRequest
+from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel, reply
 from tests._audit import Audit, AuditProjection
 

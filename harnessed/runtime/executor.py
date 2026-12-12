@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from harnessed.approvals import Approvals
-from harnessed.approvals.freshness import review_scope, validate_reviews
 from harnessed.approvals.session import SessionApprovals
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.errors import ApprovalUnavailable
@@ -17,6 +16,7 @@ from harnessed.events import (
     ToolExecutionStartedEvent,
     ToolPolicyAppliedEvent,
 )
+from harnessed.hooks import Denial, ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.kernel import Scope
 from harnessed.models import ApprovalSource, Decision, ToolCall, ToolResult, ToolStatus
 from harnessed.models.messages import DenialSource
@@ -32,14 +32,9 @@ from harnessed.tools import (
     ToolScheduling,
     format_tool_error,
 )
+from harnessed.tools.freshness import review_scope, validate_reviews
 from harnessed.tracing import span
 
-from .hooks import (
-    Denial,
-    ExecuteTool,
-    ReviewToolResult,
-    ToolPolicy,
-)
 from .options import StepSettings
 
 

@@ -5,7 +5,7 @@ from pydantic import Field
 
 from harnessed.models import ToolResult
 from harnessed.models.messages import OutputTruncation
-from harnessed.runtime.plugin import PluginConfig
+from harnessed.plugin import PluginConfig
 
 
 class ToolOutputLimitConfig(PluginConfig):

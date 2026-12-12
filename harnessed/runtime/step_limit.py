@@ -3,8 +3,7 @@ from typing import Annotated
 from pydantic import Field
 
 from harnessed.events.turn import FinalStepPolicy
-
-from .plugin import Plugin, PluginConfig
+from harnessed.plugin import Plugin, PluginConfig
 
 
 class StepLimitConfig(PluginConfig):

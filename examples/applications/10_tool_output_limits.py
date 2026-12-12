@@ -6,16 +6,16 @@ from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Context, Plugin, needs, tool
 from harnessed.events import ToolCallFinishedEvent
+from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Role, ToolResult, ToolStatus
-from harnessed.plugins import LocalWorkspace
-from harnessed.plugins.filesystem import Filesystem, FileSystemBackend
+from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
 MAX_TOOL_OUTPUT_CHARS = 1024
 
 
 class LargeResultsTools(Plugin):
-    fs = needs(FileSystemBackend)
+    fs = needs(FilesystemBackend)
 
     @tool
     async def cat_log(self) -> ToolResult:

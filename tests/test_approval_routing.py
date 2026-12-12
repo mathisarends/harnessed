@@ -10,8 +10,8 @@ from harnessed.events import ApprovalNeededEvent, ApprovalRequestedEvent, Approv
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import RequestApproval, ToolPolicy
 from harnessed.models import ApprovalResponse, ApprovalSource, ShellExecution, ToolCall, ToolStatus
-from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
-from harnessed.plugins.shell import ProcResult
+from harnessed.plugins import CustomWorkspace, Shell, ShellAction
+from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
 from tests._commits import CommitRecorder
 
@@ -55,7 +55,7 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
     )
     agent = Agent(
         model=model,
-        plugins=[WorkspaceBackends(shell=backend), Shell()],
+        plugins=[CustomWorkspace(shell=backend), Shell()],
         approvals=Approvals(
             ask=[ShellAction.EXECUTE],
             reviewer=AutoReview(model=reviews, instructions="Keep it local"),
@@ -269,7 +269,7 @@ async def test_shell_grant_without_backend_metadata_stays_with_its_activation():
 
     agent = Agent(
         model=ScriptedModel([call(Shell.run_command, argv=["pwd"]), "ok"] * 2),
-        plugins=[WorkspaceBackends(shell=backend)],
+        plugins=[CustomWorkspace(shell=backend)],
         approvals=Approvals(default=Decision.ASK, approver=answer),
     )
     async with agent.session() as session:

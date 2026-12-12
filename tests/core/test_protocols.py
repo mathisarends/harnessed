@@ -9,18 +9,19 @@ from harnessed.approvals.responders import Approver
 from harnessed.context import TokenCounter
 from harnessed.context.compaction import Summarizer
 from harnessed.events import ToolCallFinishedEvent
+from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Decision, Model, ModelChunk, ToolCall
-from harnessed.plugins.filesystem import Filesystem, FileSystemBackend
-from harnessed.plugins.shell import ProcResult, Shell, ShellBackend
+from harnessed.plugins import Filesystem, Shell
 from harnessed.plugins.spill import SpillStore
-from harnessed.runtime.hooks import ToolPolicy
+from harnessed.shell import ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel
+from harnessed.tools.hooks import ToolPolicy
 
 
 @pytest.mark.parametrize(
     "contract",
     [
-        FileSystemBackend,
+        FilesystemBackend,
         Model,
         ShellBackend,
         Approver,
@@ -70,7 +71,7 @@ async def test_foreign_fs_and_model_work_through_di_without_framework_inheritanc
 
     class FilesProvider(Plugin):
         async def setup(self, scope: PluginScope) -> None:
-            scope.provide(FileSystemBackend, files)
+            scope.provide(FilesystemBackend, files)
 
     assert ForeignFiles.__bases__ == (object,)
     assert ForeignModel.__bases__ == (object,)

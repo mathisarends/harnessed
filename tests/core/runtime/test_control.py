@@ -7,7 +7,7 @@ from harnessed import Agent, Approvals, Inject, Plugin, ToolContext, tool
 from harnessed.errors import SessionClosed
 from harnessed.events import ControlState, SessionControlChangedEvent, ToolCallFinishedEvent
 from harnessed.models import Decision, ModelChunk, StopReason, ToolCall
-from harnessed.runtime.control import SessionControl, SessionStatus
+from harnessed.sessions.control import SessionControl, SessionStatus
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
 

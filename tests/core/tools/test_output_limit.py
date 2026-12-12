@@ -10,10 +10,10 @@ from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent
 from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus
 from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ToolOutputPreview
-from harnessed.runtime.hooks import ReviewToolResult
 from harnessed.sessions.files import SessionFiles
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
+from harnessed.tools.hooks import ReviewToolResult
 from tests._audit import Audit, AuditProjection
 
 

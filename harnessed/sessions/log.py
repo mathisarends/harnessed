@@ -4,7 +4,6 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from typing import cast
 
-from harnessed.approvals.policy import Approval, ApprovalState
 from harnessed.errors import RunUnavailable, SessionFormatError, SessionStateError
 from harnessed.events import (
     ApprovalResolvedEvent,
@@ -54,18 +53,20 @@ from harnessed.models.assets import AssetStore, MemoryAssets
 from harnessed.models.messages import SpillRef
 from harnessed.models.model import sum_usage
 from harnessed.models.values import JSONValue
-from harnessed.runtime.hooks import SessionAppended
+from harnessed.sessions.projections.approvals import Approval, ApprovalProjection, ApprovalState
+from harnessed.sessions.projections.children import ChildProjection, ChildSession
+from harnessed.sessions.projections.control import RunControl
+from harnessed.sessions.projections.inbox import Inbox, InboxProjection
+from harnessed.sessions.projections.requests import RequestProjection
+from harnessed.sessions.projections.turns import Turn, TurnProjection, recorded_usage
 
-from .approvals import ApprovalProjection
-from .children import ChildProjection, ChildSession
 from .commit import CommitCapture, CommitDelivery
-from .control import RunControl
 from .files import MemoryFiles
 from .history import WorkingHistory
 from .history import derive_messages as derive_messages
 from .history import derive_requests as derive_requests
+from .hooks import SessionAppended, SessionPublished
 from .images import SessionImages
-from .inbox import Inbox, InboxProjection
 from .journal import (
     JournalEntry,
     JournalExtension,
@@ -78,10 +79,8 @@ from .journal import (
     attach_resources,
 )
 from .observers import LogObservers
-from .publishing import SessionPublished
 from .recovery import SessionRecovery
 from .repair import InterruptedActivity
-from .requests import RequestProjection
 from .state import (
     HistoryEntry,
     HistoryStep,
@@ -91,7 +90,6 @@ from .state import (
     validate_conversation_message_id,
 )
 from .store import SessionStore
-from .turns import Turn, TurnProjection, recorded_usage
 
 
 class SessionLog:

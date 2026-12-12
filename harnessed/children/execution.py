@@ -38,17 +38,16 @@ from harnessed.events import (
 from harnessed.models import ApprovalResponse, InputOrigin, ModelUsage, ToolCall, UserMessage
 from harnessed.models.model import sum_usage
 from harnessed.models.values import to_dict
-from harnessed.runtime.hooks import SessionAppended
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.tools import ToolError
 
-from .contracts import ChildLimits, ChildSessionFactory, ChildSessionRequest
+from .contracts import ChildLimits, ChildRuntime, ChildSessionFactory, ChildSessionRequest
 
 if TYPE_CHECKING:
     from harnessed.events import SubagentLinkedEvent
     from harnessed.kernel import PluginScope, Scope
-    from harnessed.runtime.control import SessionControl
-    from harnessed.runtime.session import Session
     from harnessed.sessions import ChildSession, SessionContext, SessionState
+    from harnessed.sessions.control import SessionControl
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +152,7 @@ class ChildExecution:
         self.admitted: asyncio.Future[Exception | None] = loop.create_future()
         self.completion: asyncio.Future[SubagentFinishedEvent | Exception] = loop.create_future()
         self.task: asyncio.Task[None] | None = None
-        self.child: Session | None = None
+        self.child: ChildRuntime | None = None
         self.runtime = ChildRuntimeState(step_limit=limits.max_steps)
         self.request: StatusRequest | None = None
         self._messages: list[UserMessage] = []
@@ -280,7 +279,7 @@ class ChildExecution:
         self,
         status: SubagentStatus,
         text: str,
-        child: Session | None,
+        child: ChildRuntime | None,
     ) -> None:
         try:
             visible = any(
@@ -372,7 +371,7 @@ class ChildExecution:
                 if self.parent.log.store is None:
                     self.state = child.log.state()
 
-    async def _delegate(self, child: Session) -> tuple[SubagentStatus, str]:
+    async def _delegate(self, child: ChildRuntime) -> tuple[SubagentStatus, str]:
         await self._update(replace(self.runtime, activity=ChildActivity.IDLE))
         handle = await child.submit(
             UserMessage(self.started.task, origin=InputOrigin.SUBAGENT),
@@ -386,7 +385,7 @@ class ChildExecution:
         status = SubagentStatus.COMPLETED if result.completed else SubagentStatus.LIMITED
         return status, result.text
 
-    def _usage(self, child: Session) -> ModelUsage:
+    def _usage(self, child: ChildRuntime) -> ModelUsage:
         descendants = (
             run.usage
             for item in child.children

@@ -16,8 +16,8 @@ imports (`from ..` and `from ...`, including deeper forms) are not allowed.
 Use single-dot relative imports for re-exports from the same package.
 
 ```python
-from harnessed.plugins.shell import LocalShell, ProcResult, ShellBackend
 from harnessed.kernel import Scope, Inject, hook
+from harnessed.shell import LocalShell, ProcResult, ShellBackend
 ```
 
 Consumer-facing code, meaning examples, documentation snippets and applications,
@@ -40,8 +40,21 @@ Kernel implementation modules may use sibling imports to avoid import cycles.
 Keep imports pointed at their owning layer. From lowest to highest, the layers
 are the standard-library-only `kernel`, model contracts and errors, the event
 vocabulary, the execution engine, optional features, and the application SDK.
-The engine includes `runtime`, `context`, `children`, `approvals`, `output`,
-`sessions`, `tools`, `skills`, `prompts` and event stream and persistence modules. Features never import another plugin.
+The engine has layers of its own, from lowest to highest: session state
+(`sessions`, `tools`, `prompts`, `skills`, `output` and the event codec, registry
+and stream modules), the plugin base in `harnessed/plugin.py`, the built-in
+features (`approvals`, `children`, `context`, `filesystem`, `shell`), the hook catalog in
+`harnessed/hooks.py` and the `runtime` that drives turns. `sessions` and `tools`
+share a layer because they reference each other in annotations only. A lower
+layer that needs a service of a higher one declares a Protocol for what it uses,
+as `SessionContext.approvals` and `ChildSessionFactory` do. Each domain defines
+its hook points beside its types (`sessions/hooks.py`, `tools/hooks.py`,
+`models/hooks.py`, `approvals/hooks.py`, the compaction modules);
+`harnessed/hooks.py` defines the agent loop's own and catalogs all of them.
+Modules above the hooks layer import public hook points from `harnessed.hooks`.
+Session read models live in `sessions/projections/`; the live session services
+they back (`SessionControl`, `SessionInbox`) live in `sessions/`. Features never
+import another plugin.
 Only `models/pydantic_ai/` imports PydanticAI; only `skills/files.py` imports
 YAML. Internal modules import their owning layer, not the root facade.
 
@@ -121,8 +134,14 @@ Schema-defined remote tools use `ToolRegistry.register_external()` as an explici
 integration boundary, with validation in the owning integration.
 Use module-level configuration models. Class-level `needs=` and `slot=` metadata
 are supported; do not introduce a second decorator-based plugin class system.
-The filesystem backend protocol is `FileSystemBackend`, its local implementation
-is `LocalFileSystem`, and the application plugin remains `Filesystem`.
+A workspace plugin (`LocalWorkspace`, `CustomWorkspace`, a sandbox) decides where
+work happens; the `Filesystem` and `Shell` plugins decide what the model may do
+there and never supply a backend themselves. `FilesystemBackend` and `ShellBackend`
+are the service protocols between them, in `harnessed.filesystem` and
+`harnessed.shell` with `LocalFilesystem` and `LocalShell`. Extend one of these
+plugins with a constructor option and `@tool(when=...)`, not with a second plugin.
+`harnessed.plugins` exports what an application lists in `plugins=` and the action
+keys and helpers that configure it; it does not re-export domain types.
 
 Place `logger = logging.getLogger(__name__)` immediately after the imports.
 Write independent attribute assignments on separate lines. Only package initializers and the

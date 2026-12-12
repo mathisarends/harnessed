@@ -4,8 +4,8 @@ from typing import override
 from harnessed.events import ModelRequestedEvent, ModelUsageRecordedEvent
 from harnessed.kernel import PluginScope, PluginSpec, hook
 from harnessed.models.model import UsagePurpose
-from harnessed.runtime.hooks import SessionAppended
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
+from harnessed.sessions.hooks import SessionAppended
 
 from .tokens import CalibratedTokenCounter, TokenCounter
 

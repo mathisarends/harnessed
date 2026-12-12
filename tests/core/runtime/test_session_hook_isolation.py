@@ -18,8 +18,8 @@ from harnessed.hooks import (
 )
 from harnessed.models import ModelChunk, ModelRequest, ToolCall, ToolResult
 from harnessed.plugins import Subagents
-from harnessed.runtime.hooks import SessionAppended
 from harnessed.sessions import SessionContext
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import CallbackModel, ScriptedModel
 
 _BACKGROUND_DEADLINE_SECONDS = 5.0

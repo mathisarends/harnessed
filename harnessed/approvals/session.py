@@ -26,17 +26,18 @@ from harnessed.models import (
     ReviewOutcome,
     ToolCall,
 )
-from harnessed.runtime.control import SessionControl
-from harnessed.runtime.hooks import RequestApproval, SessionAppended
 from harnessed.sessions import SessionContext
+from harnessed.sessions.control import SessionControl
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.projections.approvals import Approval
 from harnessed.tools import suspend_tool_execution
+from harnessed.tools.freshness import ReviewValidity, review_scope, validate_reviews
 from harnessed.tracing import span
 
-from .freshness import ReviewValidity, review_scope, validate_reviews
+from .hooks import RequestApproval
 from .policy import (
     DEFAULT_APPROVALS,
-    Approval,
     Approvals,
     ApprovalsConfig,
     grant_identity,

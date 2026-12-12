@@ -1,24 +1,16 @@
 import hashlib
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Annotated, ClassVar, Protocol, Self
 
 from pydantic import ConfigDict, Field, TypeAdapter
 
-from harnessed.events import (
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    ApprovalRevokedEvent,
-    ApprovalStatus,
-    DurableEvent,
-)
 from harnessed.kernel import PluginScope
-from harnessed.models import ApprovalSource, Decision, ExecutionContext, Model, ToolCall
+from harnessed.models import Decision, ExecutionContext, Model, ToolCall
 from harnessed.models.messages import RiskLevel
 from harnessed.models.values import to_dict
-from harnessed.runtime.plugin import Plugin, PluginConfig
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.tools import PreparedToolCall, ToolRegistry
 from harnessed.tools.references import ToolReference, ToolSelector, tool_selector
 
@@ -34,108 +26,6 @@ _APPROVAL_TIMEOUT = TypeAdapter(
 
 def validate_approval_timeout(value: float) -> None:
     _APPROVAL_TIMEOUT.validate_python(value)
-
-
-@dataclass(frozen=True)
-class Approval:
-    request: ApprovalRequestedEvent
-    resolution: ApprovalResolvedEvent | None = None
-    revoked: bool = False
-
-    @property
-    def request_id(self) -> str:
-        return self.request.request_id
-
-    @property
-    def pending(self) -> bool:
-        return self.resolution is None
-
-    @property
-    def decision(self) -> Decision | None:
-        return self.resolution.decision if self.resolution is not None else None
-
-    @property
-    def is_grant(self) -> bool:
-        return (
-            not self.revoked
-            and self.resolution is not None
-            and self.resolution.remember
-            and self.request.grant_id is None
-        )
-
-
-@dataclass(frozen=True, init=False)
-class ApprovalState:
-    records: tuple[Approval, ...]
-
-    @classmethod
-    def from_records(cls, records: Iterable[Approval]) -> Self:
-        snapshot = object.__new__(cls)
-        object.__setattr__(snapshot, "records", tuple(records))
-        return snapshot
-
-    def __init__(self, events: Iterable[DurableEvent]) -> None:
-        records: dict[str, Approval] = {}
-        for event in events:
-            record = approval_transition(records, event)
-            if record is not None:
-                records[record.request_id] = record
-        object.__setattr__(self, "records", tuple(records.values()))
-
-    @property
-    def pending(self) -> tuple[Approval, ...]:
-        return tuple(record for record in self.records if record.pending)
-
-    @property
-    def grants(self) -> tuple[Approval, ...]:
-        return tuple(record for record in self.records if record.is_grant)
-
-    def grant_for(self, tool: str, *, scope: str) -> Approval | None:
-        return next(
-            (
-                record
-                for record in reversed(self.grants)
-                if record.request.call.name == tool and record.request.scope == scope
-            ),
-            None,
-        )
-
-
-def approval_transition(records, event: DurableEvent) -> Approval | None:
-    match event:
-        case ApprovalRequestedEvent():
-            if event.request_id in records:
-                raise ValueError("Duplicate approval request_id")
-            if event.grant_id is not None:
-                grant = records.get(event.grant_id)
-                if (
-                    grant is None
-                    or not grant.is_grant
-                    or grant.request.scope != event.scope
-                    or grant.request.identity != event.identity
-                    or (event.identity is None and grant.request.call.name != event.call.name)
-                ):
-                    raise ValueError(
-                        "Cached approval must reference an active grant for its tool and scope"
-                    )
-            return Approval(event)
-        case ApprovalResolvedEvent():
-            record = records.get(event.request_id)
-            if record is None or not record.pending:
-                raise ValueError("Approval resolution requires a pending request")
-            if record.request.human and (event.remember or event.source is ApprovalSource.REVIEWER):
-                raise ValueError("Human confirmation requires a one-off user answer")
-            if record.request.grant_id is not None and event.status == ApprovalStatus.ANSWERED:
-                grant = records[record.request.grant_id]
-                if not grant.is_grant or not event.remember:
-                    raise ValueError("Cached approval grant is no longer active")
-            return replace(record, resolution=event)
-        case ApprovalRevokedEvent():
-            record = records.get(event.request_id)
-            if record is None or not record.is_grant:
-                raise ValueError("Approval revocation requires an active remembered grant")
-            return replace(record, revoked=True)
-    return None
 
 
 class ApprovalsConfig(PluginConfig):

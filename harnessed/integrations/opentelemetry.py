@@ -29,9 +29,9 @@ from harnessed.models import (
     ToolResult,
     ToolStatus,
 )
-from harnessed.runtime.control import StopAtBoundary
-from harnessed.runtime.plugin import Plugin, PluginConfig
-from harnessed.sessions.turns import Step, Turn, recorded_usage
+from harnessed.plugin import Plugin, PluginConfig
+from harnessed.sessions.control import StopAtBoundary
+from harnessed.sessions.projections.turns import Step, Turn, recorded_usage
 from harnessed.tracing import HookTracing, Span, Tracer
 
 from .openinference import (

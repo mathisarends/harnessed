@@ -9,9 +9,16 @@ from harnessed import Agent, Plugin, ToolContext, hook, tool
 from harnessed.events import ToolCallRequestedEvent
 from harnessed.hooks import ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.models import ToolCall, ToolDefinition, ToolResult
-from harnessed.plugins import CallEnvelope, EnvelopePosition, InvalidEnvelope
+from harnessed.plugins import CallEnvelope
 from harnessed.testing import ScriptedModel, call
-from harnessed.tools import ToolEnvelope, ToolInfo, ToolRegistry, envelope_value
+from harnessed.tools import (
+    EnvelopePosition,
+    InvalidEnvelope,
+    ToolEnvelope,
+    ToolInfo,
+    ToolRegistry,
+    envelope_value,
+)
 
 
 class ActionLabel(BaseModel):

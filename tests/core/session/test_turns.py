@@ -18,8 +18,8 @@ from harnessed.events import (
     UserMessageEvent,
 )
 from harnessed.events.codec import builtin_codec
+from harnessed.hooks import PreStep, StepDecision
 from harnessed.models import ModelChunk, ModelInfo, ModelRequest, ToolCall
-from harnessed.runtime.hooks import PreStep, StepDecision
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit, AuditProjection, derive_turns
 

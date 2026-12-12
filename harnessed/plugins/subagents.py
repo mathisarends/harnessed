@@ -8,14 +8,14 @@ from pydantic import Field
 from harnessed.children.contracts import ChildLimits, ChildSessionFactory
 from harnessed.children.execution import ChildParent
 from harnessed.children.supervisor import ChildSessionSupervisor
+from harnessed.hooks import SessionAborting, SessionClosing
 from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import ToolResult
-from harnessed.runtime.control import SessionControl
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.runtime.harness import Harness
-from harnessed.runtime.hooks import SessionAborting, SessionClosing
 from harnessed.runtime.host import AgentBinder
-from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.sessions import SessionContext
+from harnessed.sessions.control import SessionControl
 from harnessed.tools import ToolContext, tool
 
 
