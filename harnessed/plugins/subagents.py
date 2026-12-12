@@ -3,9 +3,9 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, PositiveInt
 
-from harnessed.children.contracts import ChildLimits, ChildSessionFactory
+from harnessed.children.contracts import ChildLimits, ChildSessionFactory, DelegationRequest
 from harnessed.children.execution import ChildParent
 from harnessed.children.supervisor import ChildSessionSupervisor
 from harnessed.hooks import SessionAborting, SessionClosing
@@ -37,7 +37,7 @@ class SubagentsConfig(PluginConfig):
     max_depth: Annotated[int, Field(ge=1)] = 1
     timeout_seconds: Annotated[float, Field(gt=0, le=3600)] = 180.0
     max_steps: Annotated[int, Field(ge=1)] = 8
-    token_budget: Annotated[int, Field(ge=1)] | None = None
+    token_budget: PositiveInt | None = None
 
 
 _DEFAULTS = SubagentsConfig()
@@ -87,6 +87,8 @@ class Subagents(Plugin[SubagentsConfig]):
             "Set fork=true on spawn or delegate to copy the conversation. "
             "Use followup(child_id, task) after completion and "
             "wait(child_id, run_id=run_id) for that answer. "
+            "On spawn, delegate or followup, set token_budget to limit input plus output "
+            "tokens for that run. The configured limit still applies. "
             f"Available agents: {', '.join(self.agents)}."
         )
 
@@ -117,24 +119,48 @@ class Subagents(Plugin[SubagentsConfig]):
 
     @tool(action=SubagentAction.DELEGATE, timeout_seconds=3600.0, parallel=True)
     async def delegate(
-        self, agent: str, task: str, *, fork: bool = False, context: Inject[ToolContext]
+        self,
+        agent: str,
+        task: str,
+        *,
+        fork: bool = False,
+        token_budget: PositiveInt | None = None,
+        context: Inject[ToolContext],
     ) -> ToolResult:
         """Wait for the result. Set fork to include the parent conversation at this call."""
-        return await self._supervisor.delegate(agent, task, context, fork=fork)
+        request = DelegationRequest(
+            call_id=context.call.id, task=task, fork=fork, token_budget=token_budget
+        )
+        return await self._supervisor.delegate(agent, request)
 
     @tool(action=SubagentAction.SPAWN, parallel=True)
     async def spawn(
-        self, agent: str, task: str, *, fork: bool = False, context: Inject[ToolContext]
+        self,
+        agent: str,
+        task: str,
+        *,
+        fork: bool = False,
+        token_budget: PositiveInt | None = None,
+        context: Inject[ToolContext],
     ) -> ToolResult:
         """Return child_id and run_id. Set fork to include the parent conversation at this call."""
-        return await self._supervisor.spawn(agent, task, context, fork=fork)
+        request = DelegationRequest(
+            call_id=context.call.id, task=task, fork=fork, token_budget=token_budget
+        )
+        return await self._supervisor.spawn(agent, request)
 
     @tool(action=SubagentAction.FOLLOWUP, parallel=True)
     async def followup(
-        self, child_id: str, task: str, *, context: Inject[ToolContext]
+        self,
+        child_id: str,
+        task: str,
+        *,
+        token_budget: PositiveInt | None = None,
+        context: Inject[ToolContext],
     ) -> ToolResult:
         """Start another run in a finished child's conversation and return both IDs."""
-        return await self._supervisor.followup(child_id, task, context)
+        request = DelegationRequest(call_id=context.call.id, task=task, token_budget=token_budget)
+        return await self._supervisor.followup(child_id, request)
 
     @tool(action=SubagentAction.STATUS, timeout_seconds=3600.0, parallel=True, readonly=True)
     async def status(self, child_id: str, timeout_seconds: float = 10.0) -> ToolResult:

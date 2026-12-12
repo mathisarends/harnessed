@@ -17,6 +17,7 @@ from .prompts import Instructions, SystemPrompt
 from .runtime.composition import PluginValidation
 from .runtime.harness import Harness, SessionRunner
 from .runtime.host import AgentBinder, Host
+from .runtime.limits import Limits
 from .runtime.loop import ActiveTurn, Loop
 from .runtime.options import StepSettings
 from .runtime.react_loop import ReActLoop
@@ -50,6 +51,7 @@ __all__ = [
     "Image",
     "Inject",
     "Instructions",
+    "Limits",
     "Loop",
     "OutputContract",
     "Plugin",

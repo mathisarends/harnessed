@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from pydantic import BaseModel
 
+from harnessed.children import ChildSessionRequest
 from harnessed.events import Turn, TurnOutcome
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
@@ -11,11 +12,13 @@ from harnessed.kernel import Scope
 from harnessed.models import GenerationSettings
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext
+from harnessed.sessions.budgets import BudgetThresholds, TokenLedger
 from harnessed.sessions.control import SessionControl
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.projections.turns import Step, recorded_usage
 from harnessed.tracing import span
 
+from .limits import Limits
 from .options import StepSettings
 from .step_limit import StepLimit
 from .stepper import StepRunner
@@ -73,9 +76,16 @@ class ActiveTurn:
         previous = self._log.open_turn
         if previous is None:
             start = self._queued_start()
+            self._begin_budget(start)
             await self._log.append(start)
         else:
             start = previous.start
+            spent = start.prior_tokens + self.spent_tokens
+            for child in self._log.children:
+                spent += sum(
+                    run.usage.total_tokens for run in child.runs if run.turn_id == start.turn_id
+                )
+            self._begin_budget(start, spent=spent)
             self._next_step = len(previous.steps) + 1
             if (
                 previous.steps
@@ -97,7 +107,7 @@ class ActiveTurn:
         budget = StepBudget.for_step(start, step)
         await self._control.checkpoint()
         await self._scope.settle()
-        outcome = await self._step_outcome(start, step, budget=budget)
+        outcome = await self._step_outcome(step, budget=budget)
         if outcome is not None:
             await self.end(outcome)
             return None
@@ -129,35 +139,59 @@ class ActiveTurn:
         await self._log.append(Turn.EndedEvent(self.id, outcome))
         self._ended = True
 
-    async def _step_outcome(
-        self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None
-    ) -> TurnOutcome | None:
+    async def _step_outcome(self, step: int, *, budget: StepBudget | None) -> TurnOutcome | None:
         if budget is not None and budget.remaining_steps == 0:
             return TurnOutcome.MAX_STEPS
-        token_budget = start.limits.token_budget
-        if token_budget is not None and self.spent_tokens >= token_budget:
-            return TurnOutcome.TOKEN_BUDGET
         if step == 1:
             return None
+        tokens = self._context.token_budget
+        if tokens is not None and tokens.spent >= tokens.limit:
+            return TurnOutcome.TOKEN_BUDGET
         return await self._scope.dispatch(BeforeNextStep(self._context, step, budget))
+
+    def _begin_budget(self, start: Turn.StartedEvent, *, spent: int = 0) -> None:
+        continuation = self._log.notification_budget(start.input_id)
+        if continuation is not None:
+            self._log.budget = continuation
+            return
+        child = self._scope.get(ChildSessionRequest)
+        thresholds = self._scope.get(BudgetThresholds)
+        self._log.budget = TokenLedger(
+            start.limits.token_budget,
+            parent=child.parent_budget if child is not None else None,
+            parallelism=child.parallelism if child is not None else 1,
+            spent=spent,
+            summarize_at=thresholds.summarize_at if thresholds is not None else None,
+            estimate_input=Limits in self._scope or thresholds is not None,
+        )
 
     def _queued_start(self) -> Turn.StartedEvent:
         candidates = self._log.inbox.next_turn or self._log.inbox.next_step
         first = candidates[0] if candidates else None
         limits = first.limits if first is not None else TurnLimits()
         policy = self._scope.get(StepLimit)
+        ceilings = self._scope.get(Limits)
         final_step = FinalStepPolicy.NONE
-        if policy is not None:
+        if ceilings is not None:
+            limits = ceilings.resolve(limits)
+            final_step = ceilings.config.final_step
+        elif policy is not None:
             final_step = policy.config.final_step
             if limits.max_steps is None:
                 limits = replace(limits, max_steps=policy.config.max_steps)
+        input_id = first.message.id if first is not None else None
+        continuation = self._log.notification_budget(input_id)
+        prior = continuation.snapshot if continuation is not None else None
+        if prior is not None:
+            limits = replace(limits, token_budget=prior.limit)
         return Turn.StartedEvent(
             self.id,
-            first.message.id if first is not None else None,
+            input_id,
             first.settings if first is not None else GenerationSettings(),
             output_schema=first.output_schema if first is not None else None,
             limits=limits,
             final_step=final_step,
+            prior_tokens=prior.spent if prior is not None else 0,
         )
 
     @contextmanager

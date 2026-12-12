@@ -436,6 +436,89 @@ async def test_child_turn_limits_are_reported(limit):
         assert session.tree_usage.total_tokens == 5
 
 
+@pytest.mark.parametrize(
+    "configured, requested, effective",
+    [(None, 5, 5), (10, 5, 5), (5, 20, 5), (5, None, 5)],
+)
+async def test_spawn_enforces_the_tighter_token_budget(configured, requested, effective):
+    child_model = ScriptedModel(
+        [
+            [ModelChunk(tool_call=ToolCall("inspect")), ModelChunk(usage=ModelUsage(3, 2))],
+            "Over budget",
+        ]
+    )
+
+    async def drive(request):
+        replies = [m for m in request.messages if isinstance(m, ToolMessage)]
+        if not replies:
+            arguments = {"agent": "review", "task": "Check", "token_budget": requested}
+            yield ModelChunk(tool_call=ToolCall("spawn", arguments))
+        elif len(replies) == 1:
+            child_id = json.loads(replies[0].text)["child_id"]
+            yield ModelChunk(tool_call=ToolCall("wait", {"child_id": child_id}))
+        else:
+            yield ModelChunk(text="Done")
+
+    child = Agent(model=child_model, plugins=[Progress()])
+    parent = Agent(
+        model=CallbackModel(drive),
+        approvals=Approvals(allow=[Subagents.spawn, Subagents.wait]),
+        plugins=[Subagents({"review": child}, token_budget=configured)],
+    )
+    result = await parent.run("Review")
+    admission, receipt = [json.loads(reply.text) for _, reply in result.tool_calls]
+    assert admission["token_budget"] == receipt["token_budget"] == effective
+    assert receipt["status"] == "limited"
+    assert receipt["stop_reason"] == "token_budget"
+    assert len(child_model.requests) == 1
+    (run,) = result.state.children
+    assert run.requested_token_budget == requested
+    assert run.runtime.token_budget == effective
+    assert run.usage.total_tokens == 5
+
+
+async def test_parallel_delegations_keep_independent_token_budgets():
+    async def work(request):
+        if isinstance(request.messages[-1], ToolMessage):
+            yield ModelChunk(text="Finished")
+        else:
+            yield ModelChunk(tool_call=ToolCall("inspect"))
+            yield ModelChunk(usage=ModelUsage(5))
+
+    child = Agent(model=CallbackModel(work), plugins=[Progress()])
+    small = ToolCall("delegate", {"agent": "review", "task": "Brief", "token_budget": 3})
+    parent = coordinator(child, [small, delegate(task="Full")], token_budget=10)
+    result = await parent.run("Review both")
+    brief, full = [json.loads(reply.text) for _, reply in result.tool_calls]
+    assert (brief["token_budget"], brief["status"]) == (3, "limited")
+    assert (full["token_budget"], full["status"]) == (10, "completed")
+
+
+@pytest.mark.parametrize("invalid", [0, -1, True, 1.5, "5"])
+async def test_invalid_token_budget_does_not_admit_a_child(invalid):
+    call = ToolCall("spawn", {"agent": "review", "task": "Check", "token_budget": invalid})
+    parent = coordinator(Agent(model=ScriptedModel([])), [call])
+    result = await parent.run("Review")
+    assert result.tool_calls[0][1].status is ToolStatus.ERROR
+    assert result.state.children == ()
+
+
+async def test_budget_replay_checks_the_original_request_even_if_both_values_are_capped():
+    arguments = {"agent": "review", "task": "Check", "token_budget": 20}
+    original = ToolCall("delegate", arguments, id="stable")
+    child_model = ScriptedModel(["Original answer"])
+    child = Agent(model=child_model)
+    first = await coordinator(child, [original], token_budget=10).run("First")
+    restored = SessionState.from_json(first.state.to_json())
+    changed = ToolCall("delegate", {**arguments, "token_budget": 30}, id="stable")
+    parent = coordinator(child, [changed], token_budget=10)
+    result = await parent.run("Replay", state=restored)
+    assert result.tool_calls[0][1].status is ToolStatus.ERROR
+    assert "token budget" in result.tool_calls[0][1].text
+    assert result.state.children == first.state.children
+    assert len(child_model.requests) == 1
+
+
 async def test_persistent_parent_and_child_are_replayable_without_running_models():
     store = CommitRecorder(documents=True)
     child = Agent(model=ScriptedModel(["Child answer"]))
@@ -868,7 +951,11 @@ async def test_fork_and_followup_keep_conversation_and_independent_run_receipts(
         if reopen:
             await stack.aclose()
             session = await stack.enter_async_context(parent.session(id="source", store=store))
-        follow = ToolCall("followup", {"child_id": child_id, "task": "Check Windows"}, id="second")
+        follow = ToolCall(
+            "followup",
+            {"child_id": child_id, "task": "Check Windows", "token_budget": 12},
+            id="second",
+        )
         calls.extend(
             [
                 follow,
@@ -881,6 +968,8 @@ async def test_fork_and_followup_keep_conversation_and_independent_run_receipts(
         result = await session.run("Only the parent sees this")
         admitted, second, first, replay, unknown = [r for _, r in result.tool_calls]
         assert json.loads(admitted.text)["run_id"] == "second"
+        assert json.loads(second.text)["token_budget"] == 12
+        assert json.loads(first.text)["token_budget"] is None
         assert json.loads(second.text)["text"] == "Windows finding"
         assert json.loads(first.text)["text"] == "First finding"
         assert json.loads(replay.text)["run_id"] == "second"
@@ -891,6 +980,7 @@ async def test_fork_and_followup_keep_conversation_and_independent_run_receipts(
         assert "Only the parent sees this" not in after
         assert session.tree_usage.total_tokens == 8
         runs = SessionState.from_json(result.state.to_json()).children[0].runs
+        assert [run.runtime.token_budget for run in runs] == [None, 12]
         assert [(r.run_id, r.text) for r in runs] == [
             ("first", "First finding"),
             ("second", "Windows finding"),

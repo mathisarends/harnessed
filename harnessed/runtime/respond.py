@@ -132,6 +132,7 @@ class ModelResponder:
     ) -> ModelUsage:
         """Price the usage through PriceUsage hooks and record it with its model."""
         priced = await self.scope.dispatch(PriceUsage(usage, model.info), default=lambda: usage)
+        self.log.budget.record(priced.total_tokens)
         await self.log.append(
             ModelEvents.UsageRecordedEvent(priced, request_id=request_id, model=model.info)
         )

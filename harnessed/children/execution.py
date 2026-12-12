@@ -25,9 +25,17 @@ from harnessed.events import (
     Tool,
     Turn,
 )
-from harnessed.models import ApprovalResponse, InputOrigin, ModelUsage, ToolCall, UserMessage
+from harnessed.models import (
+    ApprovalResponse,
+    InputOrigin,
+    ModelUsage,
+    StopReason,
+    ToolCall,
+    UserMessage,
+)
 from harnessed.models.model import sum_usage
 from harnessed.models.values import to_dict
+from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.tools import ToolError
 
@@ -77,8 +85,10 @@ class ChildParent:
         """Notification preview size, following the currently selected output limit."""
         return min(4096, self._scope[ToolOutputLimit].max_chars // 2)
 
-    async def steer(self, content: str) -> None:
-        await self._inbox.steer(UserMessage(content, origin=InputOrigin.SUBAGENT))
+    async def steer(self, content: str, budget: TokenLedger) -> None:
+        message = UserMessage(content, origin=InputOrigin.SUBAGENT)
+        self.log.bind_notification(message.id, budget)
+        await self._inbox.steer(message)
 
 
 class ParentApprover:
@@ -131,6 +141,8 @@ class ChildExecution:
     ) -> None:
         self.parent = parent
         self.factory = factory
+        # A queued child can open after its parent has already begun a new turn.
+        self._parent_budget = parent.log.budget
         self.started = started
         self.limits = limits
         self.origin = origin
@@ -142,7 +154,9 @@ class ChildExecution:
         self.completion: asyncio.Future[Subagent.FinishedEvent | Exception] = loop.create_future()
         self.task: asyncio.Task[None] | None = None
         self.child: ChildRuntime | None = None
-        self.runtime = ChildRuntimeState(step_limit=limits.max_steps)
+        self.runtime = ChildRuntimeState(
+            step_limit=limits.max_steps, token_budget=limits.token_budget
+        )
         self.request: StatusRequest | None = None
         self._messages: list[UserMessage] = []
         self._tools: dict[str, str] = {}
@@ -152,6 +166,7 @@ class ChildExecution:
         self._running = False
         self._ready = False
         self._run_id: str | None = None
+        self._stop_reason: StopReason | None = None
         self._accepting = True
         self._cancelled = False
         self._notify = started.background
@@ -169,6 +184,7 @@ class ChildExecution:
             text = "Delegation cancelled"
         except TimeoutError:
             status = SubagentStatus.TIMED_OUT
+            self._stop_reason = StopReason.TIMEOUT
             text = "Delegation timed out"
         except Exception as exc:
             # Report arbitrary model or plugin failures in the child's terminal receipt.
@@ -288,6 +304,7 @@ class ChildExecution:
                     text,
                     self._usage(child) if child is not None else ModelUsage(0),
                     run_id=self.started.call_id,
+                    stop_reason=self._stop_reason,
                 )
                 await self.parent.log.append(receipt)
                 await self.parent.log.flush()
@@ -345,6 +362,8 @@ class ChildExecution:
             commit_timeout_seconds=self.parent.log.commit_timeout_seconds,
             state=self.state,
             resume=self.started.followup,
+            parent_budget=self._parent_budget,
+            parallelism=self.limits.max_parallel,
         )
         async with self.factory.child_session(request) as child:
             self._previous_runs = {run.call_id for item in child.children for run in item.runs}
@@ -371,6 +390,9 @@ class ChildExecution:
         self._ready = True
         await self._deliver_queued()
         result = await handle.result()
+        self._stop_reason = result.stop_reason
+        if result.stop_reason is StopReason.TIMEOUT:
+            return SubagentStatus.TIMED_OUT, result.text
         status = SubagentStatus.COMPLETED if result.completed else SubagentStatus.LIMITED
         return status, result.text
 
@@ -418,6 +440,8 @@ class ChildExecution:
         """Track a child record; None when it does not change the observed runtime."""
         state = self.runtime
         match record:
+            case Turn.StartedEvent(limits=limits):
+                state = replace(state, token_budget=limits.token_budget)
             case Model.RequestedEvent():
                 state = replace(state, activity=ChildActivity.MODEL)
             case Step.EndedEvent():
@@ -476,5 +500,6 @@ class ChildExecution:
                     "run_id": self.started.call_id,
                     "data": payload,
                 }
-            )
+            ),
+            self._parent_budget,
         )

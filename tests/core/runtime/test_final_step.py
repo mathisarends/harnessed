@@ -14,9 +14,10 @@ from harnessed.models import (
     StopReason,
     ToolCall,
     ToolDefinition,
+    ToolRequirement,
     ToolStatus,
 )
-from harnessed.testing import ScriptedModel, call
+from harnessed.testing import CallbackModel, ScriptedModel, call
 from tests._audit import Audit
 
 
@@ -24,7 +25,7 @@ class Answer(BaseModel):
     value: int
 
 
-async def test_final_step_reserves_one_step_and_runtime_blocks_unadvertised_calls():
+async def test_final_step_reserves_one_step_and_blocks_calls_even_if_the_model_ignores_no_tool():
     executed = []
     policies = []
     progress = []
@@ -57,15 +58,12 @@ async def test_final_step_reserves_one_step_and_runtime_blocks_unadvertised_call
         async def keep_going(self, event) -> bool:
             pytest.fail("A forced summary cannot be reopened by TurnStopping")
 
-    model = ScriptedModel(
-        [
-            call("work"),
-            [
-                ModelChunk(text="Some progress; more work remains."),
-                ModelChunk(tool_call=ToolCall("work")),
-            ],
-        ]
-    )
+    async def respond(request):
+        if request.tool_requirement == ToolRequirement.no_tool():
+            yield ModelChunk(text="Some progress; more work remains.")
+        yield ModelChunk(tool_call=ToolCall("work"))
+
+    model = CallbackModel(respond)
     result = await Agent(
         model=model,
         plugins=[Tools(), StepLimit(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)],
@@ -75,8 +73,11 @@ async def test_final_step_reserves_one_step_and_runtime_blocks_unadvertised_call
     assert result.text == "Some progress; more work remains."
     assert result.stop_reason is StopReason.MAX_STEPS and not result.completed
     assert len(model.requests) == 2
-    assert model.requests[0].tools and model.requests[1].tools == ()
-    assert "final available step" in model.requests[1].messages[-1].text
+    first, final = model.requests
+    assert first.tools and final.tools == first.tools
+    assert final.tool_requirement == ToolRequirement.no_tool()
+    assert final.messages[: len(first.messages)] == first.messages
+    assert "final available step" in final.messages[-1].text
     assert [value.status for _, value in result.tool_calls] == [ToolStatus.OK, ToolStatus.SKIPPED]
     assert sum(isinstance(e, Tool.ExecutionStartedEvent) for e in result.events) == 1
 
@@ -89,22 +90,21 @@ async def test_single_reserved_step_returns_text_without_validating_a_structured
             request = await next_()
             return replace(request, tools=(ToolDefinition("injected", "Injected tool", {}),))
 
-    model = ScriptedModel(
-        [
-            [
-                ModelChunk(text="Incomplete: no data yet."),
-                ModelChunk(tool_call=ToolCall("final_answer", {"value": 42})),
-                ModelChunk(tool_call=ToolCall("injected")),
-            ],
-        ],
-        info=ModelInfo("test", supports_structured_output=native),
-    )
+    async def respond(request):
+        yield ModelChunk(text="Incomplete: no data yet.")
+        yield ModelChunk(tool_call=ToolCall("final_answer", {"value": 42}))
+        yield ModelChunk(tool_call=ToolCall("injected"))
+
+    model = CallbackModel(respond, info=ModelInfo("test", supports_structured_output=native))
     result = await Agent(
         model=model,
         plugins=[Reconfigure(), StepLimit(max_steps=1, final_step=FinalStepPolicy.SUMMARIZE)],
     ).run("go", output=Answer)
     assert result.text == "Incomplete: no data yet." and not result.completed
-    assert model.requests[0].tools == () and model.requests[0].output_schema is None
+    request = model.requests[0]
+    assert [tool.name for tool in request.tools] == ["injected"]
+    assert request.tool_requirement == ToolRequirement.no_tool()
+    assert request.output_schema is None
     assert not any(
         isinstance(e, Output.ValidatedEvent | Output.ValidationFailedEvent) for e in result.events
     )
@@ -202,10 +202,11 @@ async def test_request_hooks_see_turn_progress_and_the_last_tool_step(policy):
         async def work(self) -> str:
             return "worked"
 
-    model = ScriptedModel([call("work"), call("work"), call("work"), "done"])
+    summarize = policy is FinalStepPolicy.SUMMARIZE
+    last = "summary" if summarize else call("work")
+    model = ScriptedModel([call("work"), call("work"), last])
     agent = Agent(model=model, plugins=[Progress(), StepLimit(max_steps=3, final_step=policy)])
     result = await agent.run("go")
-    summarize = policy is FinalStepPolicy.SUMMARIZE
     assert {progress.turn_id for progress in seen} == {result.turn_id}
     assert {progress.last_tool_step for progress in seen} == {2 if summarize else 3}
     assert [(p.step, p.remaining_steps, p.is_final_step) for p in seen] == [
@@ -213,5 +214,5 @@ async def test_request_hooks_see_turn_progress_and_the_last_tool_step(policy):
         (2, 2, False),
         (3, 1, summarize),
     ]
-    offered = [bool(request.tools) for request in model.requests]
-    assert offered == [True, True, not summarize]
+    enabled = [request.tool_requirement != ToolRequirement.no_tool() for request in model.requests]
+    assert enabled == [True, True, not summarize]

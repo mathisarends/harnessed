@@ -8,7 +8,14 @@ from harnessed import Agent, FinalStepPolicy, Plugin, PluginScope, ReActLoop, St
 from harnessed.errors import OutputUnavailable, OutputValidationError
 from harnessed.events import ControlState, Output, Session, Text, Tool, Turn
 from harnessed.hooks import Next, OutputDecision, PrepareOutput, TurnStopping
-from harnessed.models import ModelChunk, ModelInfo, ModelUsage, StopReason, ToolStatus
+from harnessed.models import (
+    ModelChunk,
+    ModelInfo,
+    ModelUsage,
+    StopReason,
+    ToolRequirement,
+    ToolStatus,
+)
 from harnessed.testing import CallbackModel, ScriptedModel, call, reply
 from tests._commits import CommitRecorder
 from tests._coordination import release_on_exit
@@ -123,11 +130,14 @@ async def test_failed_startup_leaves_no_output_policy() -> None:
 
 
 @pytest.mark.parametrize(
-    "policy,expected_tools",
-    [(FinalStepPolicy.NONE, {"done", *SKILL_TOOLS}), (FinalStepPolicy.SUMMARIZE, set())],
+    "policy,requirement",
+    [
+        (FinalStepPolicy.NONE, ToolRequirement.auto()),
+        (FinalStepPolicy.SUMMARIZE, ToolRequirement.no_tool()),
+    ],
 )
 async def test_step_limits_remain_incomplete_without_validated_output(
-    policy: FinalStepPolicy, expected_tools: set[str]
+    policy: FinalStepPolicy, requirement: ToolRequirement
 ) -> None:
     model = ScriptedModel(["Still working", "Summary"])
     result = await Agent(
@@ -139,7 +149,8 @@ async def test_step_limits_remain_incomplete_without_validated_output(
     with pytest.raises(OutputUnavailable):
         result.require_output()
     assert model.requests[-1].output_schema is None
-    assert {tool.name for tool in model.requests[-1].tools} == expected_tools
+    assert {tool.name for tool in model.requests[-1].tools} == {"done", *SKILL_TOOLS}
+    assert model.requests[-1].tool_requirement == requirement
 
 
 async def test_paused_finalization_restores_the_declared_output_contract() -> None:

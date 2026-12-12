@@ -154,7 +154,8 @@ recorded step. It returns `None` when a policy ends the turn or a `PreStep` hook
 or a plugin's `TurnStopping` hook continues the turn. `turn.end(outcome)`
 records the end. A loop that returns without ending its turn fails the run.
 
-Mount `StepLimit(max_steps=50)` to bound turns. A limit passed to
+Use [`Agent(limits=Limits(max_steps=50))`](sessions.md#set-limits-on-an-agent)
+for a ceiling. Mount `StepLimit(max_steps=50)` for a default. A limit passed to
 `run(max_steps=...)` overrides the mounted limit for that turn. With neither,
 the default loop runs until completion, cancellation or another stopping
 condition. `turn.steps` and `turn.spent_tokens` describe the recorded work.

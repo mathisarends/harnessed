@@ -2,7 +2,7 @@ from dataclasses import field
 from enum import StrEnum
 from typing import Literal, TypeAlias
 
-from pydantic import PositiveInt
+from pydantic import NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
 from harnessed.models import GenerationSettings, ModelUsage, OutputSchema
@@ -23,6 +23,7 @@ class TurnOutcome(StrEnum):
     STOPPED = "stopped"
     MAX_STEPS = "max_steps"
     TOKEN_BUDGET = "token_budget"
+    TIMEOUT = "timeout"
     REJECTED = "rejected"
     ABORTED = "aborted"
     DISCARDED = "discarded"
@@ -37,7 +38,7 @@ class StepOutcome(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class TurnLimits:
-    """Queued overrides; turn-start records store the resolved step limit."""
+    """Queued overrides. Turn-start records store the resolved ceilings."""
 
     max_steps: PositiveInt | None = None
     token_budget: PositiveInt | None = None
@@ -54,6 +55,7 @@ class TurnStartedEvent(DurableEvent):
     output_schema: OutputSchema | None = field(default=None, kw_only=True)
     limits: TurnLimits = field(default_factory=TurnLimits, kw_only=True)
     final_step: FinalStepPolicy = field(default=FinalStepPolicy.NONE, kw_only=True)
+    prior_tokens: NonNegativeInt = field(default=0, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)

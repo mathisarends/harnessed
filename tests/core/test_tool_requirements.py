@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from harnessed import Agent, FinalStepPolicy, Plugin, StepLimit, hook, tool
+from harnessed import Agent, ContextStrategy, FinalStepPolicy, Plugin, StepLimit, hook, tool
 from harnessed.events import Model
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
@@ -105,7 +105,13 @@ def test_recorded_requests_keep_their_requirement_through_the_codec():
     )
 
 
-async def test_the_reserved_summary_step_offers_no_tools_and_drops_the_requirement():
+async def test_the_reserved_summary_keeps_definitions_and_overrides_a_forced_call():
+    class ForceAfterPreparation(ContextStrategy):
+        async def prepare(self, request, *, model):
+            if request.tool_requirement == ToolRequirement.no_tool():
+                return replace(request, tool_requirement=ToolRequirement.tool("lookup"))
+            return request
+
     class RequireAnyTool(Plugin):
         @hook(PrepareRequest)
         async def _always(self, event, next_):
@@ -115,6 +121,7 @@ async def test_the_reserved_summary_step_offers_no_tools_and_drops_the_requireme
     model = ScriptedModel([call("lookup"), "summary"])
     result = await Agent(
         model=model,
+        context=ForceAfterPreparation(),
         plugins=[
             Lookup(),
             RequireAnyTool(),
@@ -124,5 +131,5 @@ async def test_the_reserved_summary_step_offers_no_tools_and_drops_the_requireme
 
     assert result.text == "summary"
     assert model.requests[0].tool_requirement == ToolRequirement.any_tool()
-    assert model.requests[1].tools == ()
-    assert model.requests[1].tool_requirement == ToolRequirement.auto()
+    assert model.requests[1].tools == model.requests[0].tools
+    assert model.requests[1].tool_requirement == ToolRequirement.no_tool()

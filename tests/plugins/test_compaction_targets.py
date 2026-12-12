@@ -28,6 +28,7 @@ from harnessed.models import (
     ModelResponse,
     ModelUsage,
     StopReason,
+    ToolRequirement,
     UserMessage,
 )
 from harnessed.sessions import SessionState
@@ -72,6 +73,8 @@ class TaskMemory(Plugin):
 
     @hook(PrepareCompaction)
     def _handover(self, event: PrepareCompaction) -> None:
+        if event.request.tool_requirement == ToolRequirement.no_tool():
+            return
         if any(tool.name == "read_file" for tool in event.request.tools):
             event.add_note(key=_NOTE_KEY, text=_NOTE, min_summary_tokens=10)
 

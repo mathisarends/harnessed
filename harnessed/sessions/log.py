@@ -53,6 +53,7 @@ from harnessed.sessions.projections.inbox import Inbox, InboxProjection
 from harnessed.sessions.projections.requests import RequestProjection
 from harnessed.sessions.projections.turns import Turn, TurnProjection, recorded_usage
 
+from .budgets import TokenLedger
 from .commit import CommitCapture, CommitDelivery
 from .files import MemoryFiles
 from .history import WorkingHistory
@@ -119,6 +120,8 @@ class SessionLog:
         self._lock = asyncio.Lock()
         self._repair_lock = asyncio.Lock()
         self._inbox = InboxProjection()
+        self.budget = TokenLedger(None)
+        self._notification_budgets: dict[str, TokenLedger] = {}
         self._approvals = ApprovalProjection()
         self._control = RunControl(())
         self._requests = RequestProjection()
@@ -454,6 +457,20 @@ class SessionLog:
             (self.usage, *(run.usage for child in self.children for run in child.runs))
         )
 
+    @property
+    def active_budget(self) -> TokenLedger | None:
+        """Manual compaction between turns never spends the previous turn's allowance."""
+        if self.open_turn is None or self.budget.snapshot is None:
+            return None
+        return self.budget
+
+    def bind_notification(self, message_id: str, budget: TokenLedger) -> None:
+        """An idle wakeup continues the budget of the run that spawned the child."""
+        self._notification_budgets[message_id] = budget
+
+    def notification_budget(self, message_id: str | None) -> TokenLedger | None:
+        return self._notification_budgets.get(message_id) if message_id is not None else None
+
     def _release_turn(self) -> None:
         """Release execution buffers after publishing the terminal result."""
         self._events.clear()
@@ -699,7 +716,9 @@ class SessionLog:
         self, input_id: str | None, outcome: TurnOutcome
     ) -> SessionAppended | None:
         # Replay follows the stored journal. Only a live rejection can create a new record.
-        if self._restoring or outcome is not TurnOutcome.REJECTED or input_id is None:
+        if self._restoring or input_id is None:
+            return None
+        if outcome not in (TurnOutcome.REJECTED, TurnOutcome.TIMEOUT):
             return None
         pending = self._inbox.get(input_id)
         snapshot = self._turn_snapshot
@@ -751,14 +770,20 @@ class SessionLog:
             raise TypeError("emit requires a durable or transient event")
 
     async def repair_interrupted(
-        self, *, children: bool = True, discard_inbox: bool = False
+        self,
+        *,
+        children: bool = True,
+        discard_inbox: bool = False,
+        outcome: TurnOutcome | None = None,
     ) -> None:
         """Close unfinished activity and answer tool calls after cancellation or resume.
 
         discard_inbox also discards every queued input, as after a driver failure.
         """
         async with self._repair_lock:
-            await self._repair_interrupted(children=children, discard_inbox=discard_inbox)
+            await self._repair_interrupted(
+                children=children, discard_inbox=discard_inbox, outcome=outcome
+            )
 
     def _check_preconditions(
         self,
@@ -826,6 +851,8 @@ class SessionLog:
         self._snapshot = None
         self._turns.apply(event)
         self._children.apply(event)
+        if isinstance(event, InboxEvents.RemovedEvent):
+            self._notification_budgets.pop(event.message_id, None)
         if isinstance(event, TurnEvents.StartedEvent):
             self._known_turns.add(event.turn_id)
         elif isinstance(event, TurnEvents.EndedEvent):
@@ -836,6 +863,7 @@ class SessionLog:
             self._closed_count += 1
             self._uncompacted_turns += 1
         if isinstance(event, MessageEvents.UserEvent):
+            self._notification_budgets.pop(event.message.id, None)
             original = self._inbox.get(event.message.id)
             if original is not None and original.user_instruction is not None:
                 self._user_instructions.append(original.user_instruction)
@@ -868,7 +896,9 @@ class SessionLog:
         if not self._restoring:
             self._retain_resources()
 
-    async def _repair_interrupted(self, *, children: bool, discard_inbox: bool) -> None:
+    async def _repair_interrupted(
+        self, *, children: bool, discard_inbox: bool, outcome: TurnOutcome | None
+    ) -> None:
         control = self.control
         for child in self.children:
             if children and child.latest.status is SubagentStatus.RUNNING:
@@ -893,6 +923,8 @@ class SessionLog:
                 ApprovalEvents.ResolvedEvent(approval.request_id, status=ApprovalStatus.INTERRUPTED)
             )
         for record in InterruptedActivity.scan(self._events).repairs(control):
+            if isinstance(record, TurnEvents.EndedEvent) and outcome is not None:
+                record = replace(record, reason=outcome)
             await self.append(record)
         if control.state == ControlState.PAUSING:
             await self.append(Session.ControlChangedEvent(ControlState.PAUSED))

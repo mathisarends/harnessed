@@ -11,9 +11,9 @@ from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage
 from harnessed.models.values import to_dict
 from harnessed.sessions import ChildRun, ChildSession, SessionState
 from harnessed.sessions.hooks import SessionAborting, SessionClosing
-from harnessed.tools import ToolContext, ToolError
+from harnessed.tools import ToolError
 
-from .contracts import ChildLimits, ChildSessionFactory
+from .contracts import ChildLimits, ChildSessionFactory, DelegationRequest
 from .execution import ChildExecution, ChildParent
 
 
@@ -36,10 +36,8 @@ class ChildSessionSupervisor:
         self._drivers: set[ChildExecution] = set()
         self._draining = False
 
-    async def delegate(
-        self, agent: str, task: str, context: ToolContext, *, fork: bool
-    ) -> ToolResult:
-        child = await self._start(agent, task, context, background=False, fork=fork)
+    async def delegate(self, agent: str, request: DelegationRequest) -> ToolResult:
+        child = await self._start(agent, request, background=False)
         execution = self._executions.get(child.id)
         if child.status is not SubagentStatus.RUNNING or execution is None:
             return _result(child)
@@ -52,15 +50,13 @@ class ChildSessionSupervisor:
             raise receipt
         return _result(self._run(child.id, child.call_id))
 
-    async def spawn(self, agent: str, task: str, context: ToolContext, *, fork: bool) -> ToolResult:
-        child = await self._start(agent, task, context, background=True, fork=fork)
+    async def spawn(self, agent: str, request: DelegationRequest) -> ToolResult:
+        child = await self._start(agent, request, background=True)
         return _view(child)
 
-    async def followup(self, child_id: str, task: str, context: ToolContext) -> ToolResult:
+    async def followup(self, child_id: str, request: DelegationRequest) -> ToolResult:
         child = self._child(child_id)
-        run = await self._start(
-            child.agent, task, context, background=True, fork=False, previous=child
-        )
+        run = await self._start(child.agent, request, background=True, previous=child)
         return _view(run)
 
     async def status(self, child_id: str, timeout_seconds: float) -> ToolResult:
@@ -115,36 +111,32 @@ class ChildSessionSupervisor:
     async def _start(
         self,
         agent: str,
-        task: str,
-        context: ToolContext,
+        request: DelegationRequest,
         *,
         background: bool,
-        fork: bool,
         previous: ChildSession | None = None,
     ) -> ChildRun:
         if self.closed or self._draining:
             raise ToolError("Subagents is closed or aborting")
         if agent not in self.agents:
             raise ToolError(f"Unknown subagent {agent!r}; choose from {', '.join(self.agents)}")
-        if not task.strip():
+        if not request.task.strip():
             raise ToolError("A subagent task must not be empty")
-        started, origin = self._identify(
-            agent, task, context, background=background, fork=fork, previous=previous
-        )
+        started, origin = self._identify(agent, request, background=background, previous=previous)
         existing = self._replayed(started)
         if existing is not None:
             return existing
-        if context.call.id in self.calls:
+        if request.call_id in self.calls:
             raise ToolError("This delegation is already starting")
         if len(self.calls) >= self.limits.max_calls:
             raise ToolError("Subagent call limit reached for this session")
         state = self._initial_state(started, previous)
-        self.calls.add(context.call.id)
+        self.calls.add(request.call_id)
         execution = ChildExecution(
             self.parent,
             self.agents[agent],
             started,
-            self.limits,
+            self.limits.for_run(started.requested_token_budget),
             self.slots,
             origin=origin,
             state=state,
@@ -168,11 +160,9 @@ class ChildSessionSupervisor:
     def _identify(
         self,
         agent: str,
-        task: str,
-        context: ToolContext,
+        request: DelegationRequest,
         *,
         background: bool,
-        fork: bool,
         previous: ChildSession | None,
     ) -> tuple[Subagent.StartedEvent, Subagent.LinkedEvent]:
         parent = self.parent.link
@@ -185,19 +175,20 @@ class ChildSessionSupervisor:
         turn = self.parent.log.open_turn
         if turn is None:
             raise ToolError("Delegation requires an active parent turn")
-        call_id = context.call.id
+        call_id = request.call_id
         digest = sha256(f"{self.parent.id}:{call_id}".encode()).hexdigest()
         child_id = previous.id if previous is not None else f"child-{digest[:48]}"
         started = Subagent.StartedEvent(
             child_id,
             agent,
-            task,
+            request.task,
             turn.id,
             call_id,
             depth,
             background=background,
-            fork=fork,
+            fork=request.fork,
             followup=previous is not None,
+            requested_token_budget=request.token_budget,
         )
         origin = Subagent.LinkedEvent(
             self.parent.id,
@@ -234,12 +225,14 @@ class ChildSessionSupervisor:
                     run.agent != started.agent
                     or run.task != started.task
                     or run.fork != started.fork
+                    or run.requested_token_budget != started.requested_token_budget
                     or run.background != started.background
                     or (run is not child) != started.followup
                     or (started.followup and run.id != started.child_session_id)
                 ):
                     raise ToolError(
-                        "Delegation call ID was already used with a different agent or task"
+                        "Delegation call ID was already used with a different agent or task, "
+                        "run mode or token budget"
                     )
                 if not started.background and run.status is SubagentStatus.RUNNING:
                     raise ToolError("This delegation is already running; inspect its child session")

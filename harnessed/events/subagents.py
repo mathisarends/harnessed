@@ -2,9 +2,10 @@ from dataclasses import field
 from enum import StrEnum
 from typing import Literal, TypeAlias
 
+from pydantic import PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import ModelUsage, UserMessage
+from harnessed.models import ModelUsage, StopReason, UserMessage
 from harnessed.models.values import VALUE_CONFIG
 
 from .base import DurableEvent, Identifier, StepNumber
@@ -51,6 +52,7 @@ class SubagentStartedEvent(DurableEvent):
     background: bool = False
     fork: bool = field(default=False, kw_only=True)
     followup: bool = field(default=False, kw_only=True)
+    requested_token_budget: PositiveInt | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
@@ -86,6 +88,7 @@ class SubagentFinishedEvent(DurableEvent):
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0))
 
     run_id: Identifier | None = field(default=None, kw_only=True)
+    stop_reason: StopReason | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.status is SubagentStatus.RUNNING:

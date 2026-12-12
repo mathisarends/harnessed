@@ -301,19 +301,24 @@ requirement.
 | `ToolRequirement.tool(name)` | calls the named tool |
 
 `replace()` raises `ValueError` when the named tool is not among
-`request.tools`, or when `any_tool()` meets a request without tools. The
-reserved summary step of a turn with `FinalStepPolicy.SUMMARIZE` offers no tools
-and resets the requirement.
+`request.tools`, or when `any_tool()` meets a request without tools.
+Reserved summaries from `FinalStepPolicy.SUMMARIZE` and `BudgetHints` override
+the requirement with `ToolRequirement.no_tool()`. Even if a provider returns
+a call, the runtime skips it before tool policy or execution.
 
 ### Prompt caching
 
-The requirement leaves `request.tools` as it is. Removing every other tool in
-`PrepareRequest` would also force the call, but the tool definitions open the
-prompt, so each such step would invalidate the whole cached prefix. A changed
-requirement costs less: OpenAI reuses the cached prefix, and Anthropic keeps the
-cached tools and system prompt but reads the messages anew for that one step.
-With a long history on Anthropic, the policy alone can cost less, because the
-refused step and the next one both read the cache.
+Keep application tool definitions and their order stable across steps.
+Use `request.tool_requirement` to change which calls the model may make.
+Budget reminders and final instructions go at the end of the request.
+The final request asks for text, so an output schema or the synthetic
+`final_answer` tool can still change the prefix.
+
+[OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching)
+recommends keeping tool definitions and using `tool_choice="none"` to
+disable calls. On [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching),
+changing `tool_choice` preserves cache eligibility for tools and the system
+prompt, but invalidates the message cache.
 
 ### Denial reasons
 

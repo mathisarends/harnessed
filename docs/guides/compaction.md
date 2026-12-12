@@ -175,11 +175,14 @@ agent request and offer text to prepend to the committed summary.
 ```python
 from harnessed import Plugin, hook
 from harnessed.hooks import PrepareCompaction
+from harnessed.models import ToolRequirement
 
 
 class TaskMemory(Plugin):
     @hook(PrepareCompaction)
     def _handover(self, event: PrepareCompaction) -> None:
+        if event.request.tool_requirement == ToolRequirement.no_tool():
+            return
         if any(tool.name == "read_file" for tool in event.request.tools):
             event.add_note(
                 key="my-plugin.task-memory",
