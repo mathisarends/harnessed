@@ -48,6 +48,9 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
+- `PluginConfig` now validates field defaults and values from default factories
+  when constructing a model. Update any defaults that violate their field
+  constraints to avoid a `ValidationError` when callers omit those fields.
 - Remembered approvals now match exact arguments and execution context by
   default. Earlier broad grants remain readable but require fresh authorization.
   Supply `grant_key(call)` to group equivalent arguments explicitly.
