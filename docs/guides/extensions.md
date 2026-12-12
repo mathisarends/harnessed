@@ -82,7 +82,7 @@ the session, so a second version of the class could not be loaded.
 
 An extension can [declare sandbox packages](installables.md) alongside its
 skills by overriding `installables()`. With `Installables()` the model requests
-each installation. With `Installables(mode=InstallMode.ON_MOUNT)` loading or
+each installation. With `Installables(on_mount=True)` loading or
 restoring the extension prepares its packages before setup, without another
 tool approval. Both modes require a sandbox.
 

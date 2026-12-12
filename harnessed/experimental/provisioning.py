@@ -13,16 +13,12 @@ from harnessed.kernel import PluginScope, PluginState, RegistrationState, needs
 from harnessed.models import ShellExecution
 from harnessed.models.execution import ShellExecutionProvider
 from harnessed.models.values import VALUE_CONFIG, NonEmptyText
-from harnessed.plugin import Installable, InstallableRegistry, Plugin, PluginConfig
+from harnessed.plugin import InstallableRegistry, InstallableSpec, Plugin, PluginConfig
 from harnessed.shell import SANDBOX_SHELL
 from harnessed.tools import ToolError, tool
 
-
-class InstallMode(StrEnum):
-    """Choose whether activation may install packages without a model tool call."""
-
-    ON_DEMAND = "on_demand"
-    ON_MOUNT = "on_mount"
+from .installable import Installable
+from .packages import Recipe
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
@@ -38,13 +34,24 @@ class InstallableInfo:
         return package if self.version is None else f"{package}=={self.version}"
 
 
+class _Destination(NamedTuple):
+    manager: str
+    name: str
+
+
 class _Entry(NamedTuple):
     info: InstallableInfo
-    recipe: Installable
+    recipe: Recipe
+
+    @property
+    def key(self) -> _Destination:
+        # Both sources publish to the same executable directory.
+        manager = self.info.manager
+        return _Destination("binary" if manager == "bundled" else manager, self.info.name)
 
 
 class _Config(PluginConfig):
-    mode: InstallMode
+    on_mount: bool
     allow: tuple[InstanceOf[Installable], ...] | None
     timeout_seconds: float = Field(gt=0, le=600)
 
@@ -58,25 +65,34 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
 
     _shell = needs(SANDBOX_SHELL)
     _declarations = PluginState[dict[RegistrationState, tuple[_Entry, ...]]](dict)
+    _allowed = PluginState[dict[InstallableInfo, Recipe]](dict)
     _lock = PluginState(asyncio.Lock)
 
     def __init__(
         self,
         *,
-        mode: InstallMode = InstallMode.ON_DEMAND,
+        on_mount: bool = False,
         allow: Sequence[Installable] | None = None,
         timeout_seconds: float = 120.0,
     ) -> None:
         allowed = None if allow is None else tuple(allow)
-        super().__init__(config=_Config(mode=mode, allow=allowed, timeout_seconds=timeout_seconds))
+        super().__init__(
+            config=_Config(on_mount=on_mount, allow=allowed, timeout_seconds=timeout_seconds)
+        )
 
     @override
     async def setup(self, scope: PluginScope) -> None:
+        if self.config.allow is not None:
+            for item in self.config.allow:
+                recipe = await item.resolve(None)
+                info = _identity(recipe)
+                if self._allowed.setdefault(info, recipe) != recipe:
+                    raise PluginConflict(f"Ambiguous allowlist for {info}")
         scope.provide(InstallableRegistry, self)
 
     @override
     def instructions(self) -> str:
-        if self.config.mode is InstallMode.ON_MOUNT:
+        if self.config.on_mount:
             policy = "The sandbox prepares declared packages automatically at plugin activation."
         else:
             policy = (
@@ -85,8 +101,9 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
             )
         return (
             f"{policy} To declare sandbox packages, override the synchronous installables() "
-            "method on your plugin. Return a list of UvTool, NpmTool or AptPackage values from "
-            "harnessed.experimental, each with a package name and optional exact version."
+            "method on your plugin. Import Installable from harnessed.experimental and return "
+            "a list of requirements such as Installable.uv('yt-dlp'). Available factories are "
+            "uv, pip, npm, apt, go, cargo, binary, bundled, require and custom."
         )
 
     def review_execution(self, action: StrEnum | None) -> ShellExecution | None:
@@ -94,18 +111,26 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
             return self._shell.shell_execution(Path())
         return None
 
-    async def register(self, items: Sequence[Installable], *, owner: PluginScope) -> None:
+    async def register(
+        self, items: Sequence[InstallableSpec], *, owner: PluginScope, plugin: type[Plugin]
+    ) -> None:
         """Validate the entire batch before running commands or publishing declarations."""
-        if self.config.mode is InstallMode.ON_MOUNT:
+        recipes: list[Recipe] = []
+        for item in items:
+            if not isinstance(item, Installable):
+                raise TypeError("installables() must return Installable values")
+            recipe = await item.resolve(plugin)
+            recipes.append(recipe)
+        if self.config.on_mount:
             async with self._lock:
-                entries = self._prepare(items)
+                entries = self._prepare(recipes)
                 active = self._available()
                 for entry in entries:
                     if entry.info not in active:
                         await self._ensure(entry)
         else:
             # A declaration alone must not wait for a running installation.
-            entries = self._prepare(items)
+            entries = self._prepare(recipes)
 
         declarations = self._declarations
 
@@ -138,32 +163,24 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
             await self._ensure(entry)
             return f"{requested} is installed in the sandbox."
 
-    def _prepare(self, items: Sequence[Installable]) -> tuple[_Entry, ...]:
+    def _prepare(self, items: Sequence[Recipe]) -> tuple[_Entry, ...]:
         existing = chain.from_iterable(self._declarations.values())
-        claimed = {(entry.info.manager, entry.info.name): entry for entry in existing}
+        claimed = {entry.key: entry for entry in existing}
         selected: dict[InstallableInfo, _Entry] = {}
         for item in items:
             info = _identity(item)
-            recipe = self._allowed(item, info)
-            if recipe is None:
-                if self.config.mode is InstallMode.ON_MOUNT:
+            recipe = item if self.config.allow is None else self._allowed.get(info)
+            # For custom callbacks run the application's implementation of that identity.
+            if recipe is None or (info.manager != "custom" and recipe != item):
+                if self.config.on_mount:
                     raise ToolError(f"Installation of {info} is not allowed")
                 continue
             entry = _Entry(info, recipe)
-            previous = claimed.setdefault((info.manager, info.name), entry)
+            previous = claimed.setdefault(entry.key, entry)
             if previous != entry:
                 raise PluginConflict(f"Conflicting installables: {previous.info} and {info}")
             selected[info] = entry
         return tuple(selected.values())
-
-    def _allowed(self, item: Installable, info: InstallableInfo) -> Installable | None:
-        if self.config.allow is None:
-            return item
-        # Run the application's recipe, even if a contributor supplies a lookalike.
-        for allowed in self.config.allow:
-            if type(allowed) is type(item) and _identity(allowed) == info:
-                return allowed
-        return None
 
     def _available(self) -> dict[InstallableInfo, _Entry]:
         active = (entries for state, entries in self._declarations.items() if state.active)
@@ -187,7 +204,5 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
         raise ToolError(f"{argv[0]} failed ({result.returncode}): {result.stderr.strip()}")
 
 
-def _identity(item: Installable) -> InstallableInfo:
-    if not isinstance(item, Installable):
-        raise TypeError("installables() must return Installable recipes")
+def _identity(item: Recipe) -> InstallableInfo:
     return InstallableInfo(item.manager, item.name, item.version)

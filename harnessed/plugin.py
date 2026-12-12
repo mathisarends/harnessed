@@ -48,18 +48,8 @@ class MCPServerContribution(Protocol):
         ...
 
 
-class InstallCommand(Protocol):
-    async def __call__(self, argv: list[str], *, absent_code: int | None = None) -> str:
-        """Run argv in the sandbox and return stdout, or empty text for an absent package.
-
-        A nonzero exit other than the specified absence code fails the installation.
-        """
-        ...
-
-
-@runtime_checkable
-class Installable(Protocol):
-    """A package recipe identified by its manager, package name and optional exact version."""
+class InstallableSpec(Protocol):
+    """The package identity contributed by a plugin."""
 
     @property
     def manager(self) -> str:
@@ -76,13 +66,11 @@ class Installable(Protocol):
         """Return the exact release, or None to accept any installed release."""
         ...
 
-    async def ensure(self, run: InstallCommand) -> None:
-        """Use the supplied sandbox runner to satisfy this requirement idempotently."""
-        ...
-
 
 class InstallableRegistry(Protocol):
-    async def register(self, items: Sequence[Installable], *, owner: PluginScope) -> None:
+    async def register(
+        self, items: Sequence[InstallableSpec], *, owner: PluginScope, plugin: type[Plugin]
+    ) -> None:
         """Apply the installation policy before the contributor's setup can run."""
         ...
 
@@ -209,7 +197,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         name = as_plugin_spec(self).name
         return SkillContribution(self, name, tuple(self.skills()))
 
-    def installables(self) -> Sequence[Installable]:
+    def installables(self) -> Sequence[InstallableSpec]:
         """Declare sandbox packages from configuration for the lifetime of this activation.
 
         Mark subclass implementations with ``@override`` from ``typing``. The application's
@@ -333,7 +321,9 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     async def _setup(self, scope: Scope) -> None:
         if type(self).installables is not Plugin.installables:
-            await scope[InstallableRegistry].register(self.installables(), owner=scope.plugin_scope)
+            await scope[InstallableRegistry].register(
+                self.installables(), owner=scope.plugin_scope, plugin=type(self)
+            )
         await self.setup(scope.plugin_scope)
         registry = scope.get(SkillRegistry)
         # Isolated test mounts have no prompt and therefore no skills.

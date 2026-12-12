@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import override
 
@@ -9,16 +10,7 @@ from pydantic import ValidationError
 from harnessed import Agent, Approvals, Decision, Plugin, ToolError
 from harnessed.errors import PluginConflict, PluginDependencyError
 from harnessed.events import ApprovalRequestedEvent
-from harnessed.experimental import (
-    AptPackage,
-    Extensions,
-    Installable,
-    InstallableInfo,
-    Installables,
-    InstallMode,
-    NpmTool,
-    UvTool,
-)
+from harnessed.experimental import Extensions, Installable, Installables
 from harnessed.filesystem import LocalFilesystem
 from harnessed.integrations.sandbox import Sandbox, Workspace
 from harnessed.models import ShellExecution, ToolStatus
@@ -29,13 +21,13 @@ from harnessed.testing import ScriptedModel, call
 TUBE = """from typing import override
 
 from harnessed import Plugin, Skill, tool
-from harnessed.experimental import Installable, UvTool
+from harnessed.experimental import Installable
 
 
 class Tube(Plugin):
     @override
     def installables(self) -> list[Installable]:
-        return [UvTool("yt-dlp")]
+        return [Installable.uv("yt-dlp")]
 
     @override
     def skills(self) -> list[Skill]:
@@ -79,6 +71,11 @@ class RecordingBackend:
         pass
 
 
+async def catalog(installer):
+    records = await installer.list_installables()
+    return tuple(map(asdict, records))
+
+
 def sandbox(root, backend):
     return Sandbox(backend=lambda: backend, workspace=Workspace.copy_from(root))
 
@@ -91,12 +88,12 @@ async def test_on_mount_prepares_before_setup_and_shares_active_requirements(tmp
         async def setup(self, scope):
             seen.append(len(backend.calls))
 
-    package = UvTool("yt-dlp")
+    package = Installable.uv("yt-dlp")
     app = Agent(
         model=ScriptedModel([]),
         plugins=[
             Dependent(package, package),
-            Installables(mode=InstallMode.ON_MOUNT),
+            Installables(on_mount=True),
             sandbox(tmp_path, backend),
         ],
     )
@@ -116,7 +113,7 @@ async def test_extension_failure_does_not_publish_tools_skills_or_declarations(t
         model=model,
         plugins=[
             sandbox(tmp_path, backend),
-            Installables(mode=InstallMode.ON_MOUNT),
+            Installables(on_mount=True),
             Extensions(tmp_path),
         ],
     )
@@ -138,7 +135,7 @@ async def test_on_mount_restores_extensions_into_a_fresh_sandbox_without_tool_ca
     isolated = Sandbox(backend=RecordingBackend, workspace=Workspace.copy_from(tmp_path))
     app = Agent(
         model=ScriptedModel([call("load_extension", name="tube"), "done"]),
-        plugins=[isolated, Installables(mode=InstallMode.ON_MOUNT), Extensions(tmp_path)],
+        plugins=[isolated, Installables(on_mount=True), Extensions(tmp_path)],
     )
     async with app.session() as session:
         await session.run("Load Tube")
@@ -153,16 +150,18 @@ async def test_on_mount_restores_extensions_into_a_fresh_sandbox_without_tool_ca
 
 async def test_on_mount_validates_all_requirements_before_running_any_command(tmp_path):
     backend = RecordingBackend()
-    first = UvTool("ruff")
+    first = Installable.uv("ruff")
     installer = Installables(
-        mode=InstallMode.ON_MOUNT, allow=[first, UvTool("yt-dlp"), UvTool("yt-dlp", "1")]
+        on_mount=True, allow=[first, Installable.uv("yt-dlp"), Installable.uv("yt-dlp", "1")]
     )
     app = Agent(model=ScriptedModel([]), plugins=[sandbox(tmp_path, backend), installer])
     async with app.session() as session:
         with pytest.raises(ToolError, match="not allowed"):
-            await session.mount(Programs(first, NpmTool("ruff")))
+            await session.mount(Programs(first, Installable.npm("ruff")))
         with pytest.raises(PluginConflict, match="Conflicting"):
-            await session.mount(Programs(first, UvTool("yt-dlp"), UvTool("yt-dlp", "1")))
+            await session.mount(
+                Programs(first, Installable.uv("yt-dlp"), Installable.uv("yt-dlp", "1"))
+            )
         assert backend.calls == []
         assert await session.scope[Installables].list_installables() == ()
 
@@ -177,8 +176,8 @@ async def test_npm_and_apt_install_missing_or_mismatched_packages_in_order(tmp_p
         model=ScriptedModel([]),
         plugins=[
             sandbox(tmp_path, backend),
-            Installables(mode=InstallMode.ON_MOUNT),
-            Programs(NpmTool("@acme/cli", "1.2.3"), AptPackage("ffmpeg", "7:6.1-1")),
+            Installables(on_mount=True),
+            Programs(Installable.npm("@acme/cli", "1.2.3"), Installable.apt("ffmpeg", "7:6.1-1")),
         ],
     )
     async with app.session():
@@ -224,7 +223,9 @@ async def test_demand_call_selects_manager_and_reuses_installed_versions(tmp_pat
         plugins=[
             sandbox(tmp_path, backend),
             Installables(),
-            Programs(NpmTool("demo", "1.2.3"), AptPackage("demo"), UvTool("demo")),
+            Programs(
+                Installable.npm("demo", "1.2.3"), Installable.apt("demo"), Installable.uv("demo")
+            ),
         ],
     )
     result = await app.run("Prepare the npm and apt packages")
@@ -233,28 +234,23 @@ async def test_demand_call_selects_manager_and_reuses_installed_versions(tmp_pat
 
 
 async def test_application_can_supply_its_own_manager_and_restrict_the_recipe(tmp_path):
-    class Vendor:
-        manager = "vendor"
-        name = "analyze"
-        version = None
+    async def trusted(run: Installable.Run) -> None:
+        await run(["trusted", "ensure", "analyze"])
 
-        def __init__(self, executable):
-            self.executable = executable
-
-        async def ensure(self, run):
-            await run([self.executable, "ensure", self.name])
+    async def other(run: Installable.Run) -> None:
+        pytest.fail("Only the application callback may run")
 
     backend = RecordingBackend()
     app = Agent(
         model=ScriptedModel([]),
         plugins=[
             sandbox(tmp_path, backend),
-            Installables(allow=[Vendor("trusted")]),
-            Programs(Vendor("other")),
+            Installables(allow=[Installable.custom("analyze", ensure=trusted)]),
+            Programs(Installable.custom("analyze", ensure=other)),
         ],
     )
     async with app.session() as session:
-        await session.scope[Installables].ensure_installable("analyze", manager="vendor")
+        await session.scope[Installables].ensure_installable("analyze", manager="custom")
         assert [args for args, _, _ in backend.calls] == [["trusted", "ensure", "analyze"]]
 
 
@@ -269,13 +265,17 @@ def test_installables_is_a_synchronous_provider():
 @pytest.mark.parametrize(
     ("recipe", "name", "version"),
     [
-        (NpmTool, "../tmp", None),
-        (NpmTool, "--force", None),
-        (NpmTool, "@org/tool", "latest"),
-        (NpmTool, "cli", "1.2"),
-        (AptPackage, "curl-", None),
-        (AptPackage, "ffmpeg", "1/unstable"),
-        (AptPackage, "foo.*", None),
+        (Installable.cargo, "--path", None),
+        (Installable.cargo, "ripgrep", ">=12"),
+        (Installable.pip, "file:///local", None),
+        (Installable.pip, "pkg", "1.0.*"),
+        (Installable.npm, "../tmp", None),
+        (Installable.npm, "--force", None),
+        (Installable.npm, "@org/tool", "latest"),
+        (Installable.npm, "cli", "1.2"),
+        (Installable.apt, "curl-", None),
+        (Installable.apt, "ffmpeg", "1/unstable"),
+        (Installable.apt, "foo.*", None),
     ],
 )
 def test_managers_reject_paths_flags_ranges_and_patterns(recipe, name, version):
@@ -319,8 +319,8 @@ async def test_extension_skill_and_restore_only_declare_until_the_model_asks(tmp
     async with app.session(state=state) as session:
         fresh = isolated.services(session).shell
         assert fresh is not backend and fresh.calls == []
-        assert await session.scope[Installables].list_installables() == (
-            InstallableInfo("uv", "yt-dlp", None),
+        assert await catalog(session.scope[Installables]) == (
+            {"manager": "uv", "name": "yt-dlp", "version": None},
         )
         source.write_text(TUBE.replace("yt-dlp", "other"), encoding="utf-8")
         result = await session.run("Reload, try the old requirement, then unload")
@@ -336,7 +336,7 @@ async def test_installation_requires_explicit_opt_in_and_a_sandbox(tmp_path):
     async with Agent(model=ScriptedModel([])).session() as session:
         assert "ensure_installable" not in session.tools
         assert "list_installables" not in session.tools
-    agent = Agent(model=ScriptedModel([]), plugins=[Programs(UvTool("ruff"))])
+    agent = Agent(model=ScriptedModel([]), plugins=[Programs(Installable.uv("ruff"))])
     with pytest.raises(PluginDependencyError, match="requires InstallableRegistry"):
         async with agent.session():
             pytest.fail("A contributor must have an installer")
@@ -353,7 +353,7 @@ async def test_installations_follow_the_sandbox_even_with_a_separate_shell_bindi
     other = RecordingBackend()
     async with Agent(model=ScriptedModel([])).session() as session:
         await session.mount(Installables())
-        await session.mount(Programs(UvTool("ruff")))
+        await session.mount(Programs(Installable.uv("ruff")))
         async with session.mount(sandbox(tmp_path, first)):
             remove = session.scope.provide(ShellBackend, other)
             await session.scope.settle()
@@ -363,7 +363,7 @@ async def test_installations_follow_the_sandbox_even_with_a_separate_shell_bindi
         assert "ensure_installable" not in session.tools
         async with session.mount(sandbox(tmp_path, second)):
             installer = session.scope[Installables]
-            assert await installer.list_installables() == (InstallableInfo("uv", "ruff", None),)
+            assert await catalog(installer) == ({"manager": "uv", "name": "ruff", "version": None},)
             assert second.calls == []
             await installer.ensure_installable("ruff")
         assert first.calls == second.calls and len(first.calls) == 1
@@ -378,7 +378,7 @@ async def test_missing_uv_reports_the_prerequisite_to_the_model(tmp_path):
     model = ScriptedModel([call("ensure_installable", name="ruff"), "done"])
     app = Agent(
         model=model,
-        plugins=[sandbox(tmp_path, NoUv()), Installables(), Programs(UvTool("ruff"))],
+        plugins=[sandbox(tmp_path, NoUv()), Installables(), Programs(Installable.uv("ruff"))],
     )
     result = await app.run("Install ruff")
     assert result.tool_calls[0][1].is_error
@@ -392,7 +392,11 @@ async def test_approval_exposes_the_target_and_denial_runs_no_command(tmp_path):
     app = Agent(
         model=model,
         approvals=policy,
-        plugins=[Programs(UvTool("ruff", "1.2")), Installables(), sandbox(tmp_path, backend)],
+        plugins=[
+            Programs(Installable.uv("ruff", "1.2")),
+            Installables(),
+            sandbox(tmp_path, backend),
+        ],
     )
     result = await app.run("Install ruff")
     assert result.tool_calls[0][1].status is ToolStatus.DENIED
@@ -403,18 +407,18 @@ async def test_approval_exposes_the_target_and_denial_runs_no_command(tmp_path):
 
 async def test_only_exact_active_and_allowed_requirements_reach_uv(tmp_path):
     backend = RecordingBackend()
-    pinned = UvTool("ruff", "1.2")
+    pinned = Installable.uv("ruff", "1.2")
     app = Agent(
         model=ScriptedModel([]),
         plugins=[
             sandbox(tmp_path, backend),
-            Installables(allow=[pinned, UvTool("missing")], timeout_seconds=17),
-            Programs(pinned, UvTool("denied")),
+            Installables(allow=[pinned, Installable.uv("missing")], timeout_seconds=17),
+            Programs(pinned, Installable.uv("denied")),
         ],
     )
     async with app.session() as session:
         installer = session.scope[Installables]
-        assert await installer.list_installables() == (InstallableInfo("uv", "ruff", "1.2"),)
+        assert await catalog(installer) == ({"manager": "uv", "name": "ruff", "version": "1.2"},)
         with pytest.raises(ToolError, match="not available"):
             await installer.ensure_installable("denied")
         with pytest.raises(ToolError, match="not available"):
@@ -449,14 +453,16 @@ async def test_identical_requirements_share_the_catalog_and_conflicts_are_atomic
     )
     async with app.session() as session:
         installer = session.scope[Installables]
-        item = UvTool("ruff")
+        item = Installable.uv("ruff")
         async with session.mount(Programs(item)):
             first = await session.mount(Programs(item))
-            assert await installer.list_installables() == (InstallableInfo("uv", "ruff", None),)
+            assert await catalog(installer) == ({"manager": "uv", "name": "ruff", "version": None},)
             await first.aclose()
             with pytest.raises(PluginConflict, match=r"ruff==1\.2"):
-                await session.mount(Programs(UvTool("other"), UvTool("ruff", "1.2")))
-            assert await installer.list_installables() == (InstallableInfo("uv", "ruff", None),)
+                await session.mount(
+                    Programs(Installable.uv("other"), Installable.uv("ruff", "1.2"))
+                )
+            assert await catalog(installer) == ({"manager": "uv", "name": "ruff", "version": None},)
         assert await installer.list_installables() == ()
 
 
@@ -475,13 +481,13 @@ async def test_waiting_ensure_checks_its_declaration_again_after_a_failed_instal
     app = Agent(model=ScriptedModel([]), plugins=[sandbox(tmp_path, backend), Installables()])
     async with app.session() as session, asyncio.timeout(DEADLINE_SECONDS):
         installer = session.scope[Installables]
-        async with session.mount(Programs(UvTool("ruff"))):
+        async with session.mount(Programs(Installable.uv("ruff"))):
             active = asyncio.create_task(installer.ensure_installable("ruff"))
             await asyncio.wait_for(started.wait(), DEADLINE_SECONDS)
             waiting = asyncio.create_task(installer.ensure_installable("ruff"))
             await asyncio.sleep(0)
             assert not waiting.done()
-        async with session.mount(Programs(UvTool("ruff", "1.2"))):
+        async with session.mount(Programs(Installable.uv("ruff", "1.2"))):
             release.set()
             with pytest.raises(ToolError, match="index unavailable"):
                 await active
@@ -507,4 +513,84 @@ async def test_waiting_ensure_checks_its_declaration_again_after_a_failed_instal
 )
 def test_uv_tool_rejects_non_registry_inputs(name, version):
     with pytest.raises(ValidationError):
-        UvTool(name, version)
+        Installable.uv(name, version)
+
+
+async def test_factories_use_sandbox_managers_and_split_go_versions(tmp_path):
+    backend = RecordingBackend()
+    app = Agent(
+        model=ScriptedModel([]),
+        plugins=[
+            sandbox(tmp_path, backend),
+            Installables(on_mount=True),
+            Programs(
+                Installable.go("example.com/cli@v1.2.3"),
+                Installable.go("example.com/linter"),
+                Installable.cargo("ripgrep", "14.1.1"),
+                Installable.cargo("bat"),
+                Installable.pip("pandas", "2.2.3"),
+            ),
+        ],
+    )
+    async with app.session() as session:
+        entries = await catalog(session.scope[Installables])
+        assert entries[0] == {"manager": "go", "name": "example.com/cli", "version": "v1.2.3"}
+        assert [args for args, _, _ in backend.calls] == [
+            ["go", "install", "example.com/cli@v1.2.3"],
+            ["go", "install", "example.com/linter@latest"],
+            ["cargo", "install", "--version", "=14.1.1", "ripgrep"],
+            ["cargo", "install", "bat"],
+            [
+                "python3",
+                "-P",
+                "-m",
+                "pip",
+                "install",
+                "--no-input",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                "--",
+                "pandas==2.2.3",
+            ],
+        ]
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "./cmd",
+        "example.com/...",
+        "example.com/x@main",
+        "example.com/x@",
+        "example.com/x@v1.2.3@v1.2.4",
+    ],
+)
+def test_go_requires_a_single_package_and_optional_exact_release(spec):
+    with pytest.raises(ValueError):
+        Installable.go(spec)
+
+
+async def test_custom_ensure_runs_only_when_requested_and_gets_a_sandbox_runner(tmp_path):
+    async def ensure(run: Installable.Run) -> None:
+        installed = await run(["vendor", "which", "tool"], absent_code=1)
+        if not installed:
+            await run(["vendor", "install", "tool"])
+
+    backend = RecordingBackend(ProcResult(1, "", "missing"))
+    app = Agent(
+        model=ScriptedModel([]),
+        plugins=[
+            sandbox(tmp_path, backend),
+            Installables(),
+            Programs(Installable.custom("tool", ensure=ensure, version="v1")),
+        ],
+    )
+    async with app.session() as session:
+        installer = session.scope[Installables]
+        assert await catalog(installer) == ({"manager": "custom", "name": "tool", "version": "v1"},)
+        assert not backend.calls
+        await installer.ensure_installable("tool", "v1", manager="custom")
+        assert [args for args, _, _ in backend.calls] == [
+            ["vendor", "which", "tool"],
+            ["vendor", "install", "tool"],
+        ]

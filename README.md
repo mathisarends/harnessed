@@ -159,13 +159,13 @@ the experimental [`Installables`](https://github.com/mathisarends/harnessed/blob
 from typing import override
 
 from harnessed import Plugin, Skill
-from harnessed.experimental import Installable, Installables, InstallMode, UvTool
+from harnessed.experimental import Installable, Installables
 
 
 class Tube(Plugin):
     @override
     def installables(self) -> list[Installable]:
-        return [UvTool("yt-dlp")]
+        return [Installable.uv("yt-dlp")]
 
     @override
     def skills(self) -> list[Skill]:
@@ -178,7 +178,7 @@ class Tube(Plugin):
         ]
 
 
-installer = Installables(mode=InstallMode.ON_MOUNT, allow=[UvTool("yt-dlp")])
+installer = Installables(on_mount=True, allow=[Installable.uv("yt-dlp")])
 ```
 
 Use `plugins=[sandbox, Shell(), installer, Tube()]` with a
@@ -187,20 +187,23 @@ that has uv, access to the wheel and a writable tool directory on `PATH`.
 `Shell()` gives the model `run_command`. The installer uses the separate
 `SANDBOX_SHELL` binding from `harnessed.shell`, which `LocalWorkspace` cannot supply.
 
-- **On mount** (`InstallMode.ON_MOUNT`) prepares allowed packages before
+- **On mount** (`on_mount=True`) prepares allowed packages before
   `setup()`, including on restore, without a separate tool approval. If installation
   fails, the plugin's tools and skills stay unavailable.
-- **On demand** (`InstallMode.ON_DEMAND`) is the default for `Installables()`.
+- **On demand** (`on_mount=False`) is the default for `Installables()`.
   The model calls `list_installables()` to discover each package's manager, name
-  and version (`InstallableInfo`), then `ensure_installable(name="yt-dlp")`
+  and version, then `ensure_installable(name="yt-dlp")`
   under the application's approval policy.
 
-| Package source | Declaration from `harnessed.experimental` |
+| What the plugin needs | Declare it with `Installable` |
 | --- | --- |
-| Python wheel | `UvTool("yt-dlp")` |
-| npm registry | `NpmTool("prettier", "3.5.3")` |
-| Debian package | `AptPackage("ffmpeg")` (preinstall in read-only images) |
-| Another package manager | Implement `Installable.ensure()` with the supplied `InstallCommand` sandbox runner |
+| Python CLI or importable library | `Installable.uv("yt-dlp")` or `Installable.pip("pandas")` |
+| npm or Debian package | `Installable.npm("prettier", "3.5.3")` or `Installable.apt("ffmpeg")` |
+| Go or Rust CLI | `Installable.go("example.com/cli@v1.0.0")` or `Installable.cargo("ripgrep")` |
+| Executable shipped with the plugin | `Installable.bundled("bin/extract")` |
+| Download with a pinned digest | `Installable.binary(url=url, sha256=digest)` |
+| Command already on the sandbox PATH | `Installable.require("git")` |
+| Another installer | `Installable.custom("analyze", ensure=install_analyzer)` |
 
 ## Explore the SDK
 
