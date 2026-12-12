@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Annotated, NamedTuple
@@ -6,7 +7,7 @@ from typing import Annotated, NamedTuple
 from pydantic import Field
 
 from harnessed.filesystem import FilesystemBackend, LocalFilesystem
-from harnessed.kernel import PluginScope, run_sync
+from harnessed.kernel import PluginScope, PluginSpec, run_sync
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.shell import LocalShell, ShellBackend
 
@@ -53,6 +54,9 @@ class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
         scope.provide(FilesystemBackend, files)
         scope.provide(ShellBackend, shell)
 
+    def _as_plugin_spec(self) -> PluginSpec:
+        return replace(super()._as_plugin_spec(), provides=(FilesystemBackend, ShellBackend))
+
 
 class CustomWorkspace(Plugin, slot="workspace"):
     """Provide caller-owned file and process backends. The caller manages their lifetime."""
@@ -71,3 +75,11 @@ class CustomWorkspace(Plugin, slot="workspace"):
             scope.provide(FilesystemBackend, self.filesystem)
         if self.shell is not None:
             scope.provide(ShellBackend, self.shell)
+
+    def _as_plugin_spec(self) -> PluginSpec:
+        keys = []
+        if self.filesystem is not None:
+            keys.append(FilesystemBackend)
+        if self.shell is not None:
+            keys.append(ShellBackend)
+        return replace(super()._as_plugin_spec(), provides=tuple(keys))

@@ -6,6 +6,14 @@ from typing import Any
 from .keys import ServiceKey
 
 
+@dataclass(frozen=True, slots=True)
+class RegistrationName:
+    """A declared registration without its callback or configuration."""
+
+    kind: type
+    name: str
+
+
 @dataclass(frozen=True)
 class PluginSpec:
     __hash__ = None
@@ -17,10 +25,13 @@ class PluginSpec:
     slot: str | None = None
     provides: tuple[ServiceKey[Any], ...] = ()
     observes: tuple[ServiceKey[Any], ...] = ()
+    registrations: tuple[RegistrationName, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "kwargs", MappingProxyType(dict(self.kwargs)))
         object.__setattr__(self, "needs", tuple(dict.fromkeys(self.needs)))
+        object.__setattr__(self, "provides", tuple(self.provides))
+        object.__setattr__(self, "registrations", tuple(self.registrations))
         object.__setattr__(
             self,
             "observes",

@@ -42,7 +42,7 @@ from harnessed.output.handler import OutputHandler
 from harnessed.output.result import RunResult, RunResults
 from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
-from harnessed.sessions import ChildSession, SessionRecovery, SessionState
+from harnessed.sessions import ChildSession, SessionInspection, SessionRecovery, SessionState
 from harnessed.sessions.attachments import Attachment
 from harnessed.sessions.context import PendingObservations, SessionContext
 from harnessed.sessions.control import SessionControl, SessionStatus, StopAtBoundary
@@ -104,7 +104,10 @@ class Session:
 
     def __init__(self, scope: Scope, session: SessionLog) -> None:
         self.scope = scope
-        self._tools_view = SessionTools(scope[ToolRegistry], scope)
+        registry = scope[ToolRegistry]
+        self._tools_view = SessionTools(registry, scope)
+        self.inspection = SessionInspection(scope, registry)
+        scope.provide(SessionInspection, self.inspection)
         self.log = session
         self._close_task: asyncio.Task[None] | None = None
         self.id = session.id

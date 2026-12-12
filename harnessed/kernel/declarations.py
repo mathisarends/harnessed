@@ -3,14 +3,14 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Iterable
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self, runtime_checkable
 
 from .dependencies import ServiceView
 from .di import Dependency, annotation_dependency, bind_injected, injections
 from .effects import resolve
 from .events import Event
 from .keys import Key, ServiceKey
-from .spec import PluginSpec
+from .spec import PluginSpec, RegistrationName
 from .state import PluginState
 
 if TYPE_CHECKING:
@@ -97,7 +97,14 @@ class Bundle:
                 await resolve(registration.mount(scope, callback))
             yield
 
-        return PluginSpec(self.name, mount, tuple(dict.fromkeys(needs)), (), {})
+        return PluginSpec(
+            self.name,
+            mount,
+            tuple(dict.fromkeys(needs)),
+            (),
+            {},
+            registrations=_registration_names(registrations),
+        )
 
 
 class PluginBase:  # smelt: ignore[MOD002] -- Stable kernel facade name; the SDK Plugin extends it.
@@ -258,6 +265,7 @@ class PluginBase:  # smelt: ignore[MOD002] -- Stable kernel facade name; the SDK
             self.slot,
             () if self._provides is None else (self._provides,),
             tuple(binding.key for binding in dependencies.values() if binding.optional),
+            registrations=_registration_names(registrations),
         )
 
     async def _setup(self, scope: Scope) -> None:
@@ -267,6 +275,23 @@ class PluginBase:  # smelt: ignore[MOD002] -- Stable kernel facade name; the SDK
     async def _teardown(self, scope: Scope) -> None:
         bound = _lifecycle_arguments(self.teardown, scope)
         await resolve(self.teardown(*bound.args, **bound.kwargs))
+
+
+@runtime_checkable
+class _NamedRegistration(Protocol):
+    def registration_name(self, callback: Callable) -> str:
+        """Resolve the public name from a declaration before activation."""
+        ...
+
+
+def _registration_names(
+    entries: Iterable[tuple[Registration, Callable]],
+) -> tuple[RegistrationName, ...]:
+    return tuple(
+        RegistrationName(type(recipe), recipe.registration_name(callback))
+        for recipe, callback in entries
+        if isinstance(recipe, _NamedRegistration)
+    )
 
 
 def _class_members(cls: type) -> dict[str, object]:

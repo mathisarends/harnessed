@@ -9,6 +9,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- [Live session inspection](docs/guides/plugins.md#inspect-a-live-session)
+  traces unavailable tools to plugin mounts and missing services through
+  `session.inspection`. Add `Introspection()` to give the model four read-only
+  diagnostic tools.
 - Plugins can declare `emits = (ProgressEvent,)` and consumers can match
   `case Training.ProgressEvent(percent=percent)` in a regular stream.
   Existing `events` declarations continue to work. See the

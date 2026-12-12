@@ -18,10 +18,11 @@ from .events import (
 )
 from .events import on as hook
 from .hooks import HookFactory, ListenerFactory, Next
+from .inspection import MountInfo, ScopeSnapshot, ServiceBinding, ServiceDependency
 from .keys import ServiceKey
 from .plugin import PluginHandle, PluginLike, PluginSpec, PluginStatus, as_plugin_spec
 from .scope import Key, MissingService, PluginScope, RegistrationState, Scope, ScopeClosed
-from .spec import PluginDependencyIssue
+from .spec import PluginDependencyIssue, RegistrationName
 from .state import PluginState
 
 __all__ = [
@@ -43,6 +44,7 @@ __all__ = [
     "Key",
     "ListenerFactory",
     "MissingService",
+    "MountInfo",
     "Next",
     "Parallel",
     "PluginActivated",
@@ -57,9 +59,13 @@ __all__ = [
     "PluginStatus",
     "Priority",
     "Registration",
+    "RegistrationName",
     "RegistrationState",
     "Scope",
     "ScopeClosed",
+    "ScopeSnapshot",
+    "ServiceBinding",
+    "ServiceDependency",
     "ServiceKey",
     "ServiceView",
     "Waterfall",

@@ -27,6 +27,7 @@ from harnessed.events import (
 from harnessed.events.stream import StreamItem, TurnResultEvent
 from harnessed.kernel import (
     Inject,
+    MountInfo,
     PluginDependencyIssue,
     PluginSpec,
     PluginState,
@@ -46,10 +47,18 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.output.result import RunResult
-from harnessed.plugins import Rules, ToolOutputPreview
+from harnessed.plugins import Introspection, Rules, ToolOutputPreview
+from harnessed.plugins.introspection import (
+    PluginDetails,
+    PluginList,
+    ServiceList,
+    ToolReport,
+    UnknownMount,
+)
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
+from harnessed.sessions import InspectionSnapshot, SessionInspection, ToolDiagnostic
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import SessionTools, ToolAvailability, ToolExplanation
 
@@ -191,12 +200,26 @@ async def unstructured_stream(session: Session) -> None:
                     assert_type(tokens, int)
 
 
+async def typed_introspection(session: Session, mount_id: str) -> None:
+    inspector = session.plugin(Introspection)
+    assert_type(await inspector.list_plugins(), PluginList)
+    assert_type(await inspector.inspect_plugin(mount_id), PluginDetails | UnknownMount)
+    assert_type(await inspector.list_services(), ServiceList)
+    assert_type(await inspector.explain_tool("work"), ToolReport)
+
+
 async def typed_stream(session: Session) -> None:
     async def wait_for_output(handle: RunHandle[Triage]) -> RunResult[Triage]:
         return await handle.result()
 
     assert_type(session.tools, SessionTools)
     assert_type(session.tools.names, frozenset[str])
+    assert_type(session.inspection, SessionInspection)
+    state = session.inspection.snapshot()
+    assert_type(state, InspectionSnapshot)
+    assert_type(state.mount("id"), MountInfo | None)
+    assert_type(state.dependencies("id"), tuple[MountInfo, ...])
+    assert_type(session.inspection.explain_tool("work"), ToolDiagnostic)
     async with session.stream("Triage", output=OutputContract("triage.v1", Triage)) as run_stream:
         assert_type(run_stream, RunStream[Triage])
         assert_type(await wait_for_output(run_stream), RunResult[Triage])

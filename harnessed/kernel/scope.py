@@ -6,12 +6,14 @@ from contextlib import AbstractAsyncContextManager, AsyncExitStack, contextmanag
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Self, cast, overload
+from uuid import uuid4
 from weakref import ref
 
 from .declarations import PluginBase
 from .effects import Disposer, effect
 from .events import Event, EventBus
 from .hooks import HookFactory, ListenerFactory
+from .inspection import ScopeSnapshot, inspect_scope
 from .keys import Key as Key
 from .keys import MissingService, ServiceKey
 from .plugin import PluginHandle, PluginLike, PluginRuntime, PluginStatus, as_plugin_spec
@@ -28,6 +30,7 @@ class ScopeClosed(RuntimeError):
 class _Binding:
     value: Any
     owner: Scope
+    binding_id: str = field(default_factory=lambda: uuid4().hex)
 
 
 @dataclass
@@ -43,6 +46,12 @@ class RegistrationState:
     def __init__(self, owner: Scope) -> None:
         self._owner = owner
         self._disposed = False
+
+    @property
+    def mount_id(self) -> str | None:
+        """The owning mount, or None for a registration made directly on a scope."""
+        handle = self._owner._handle
+        return handle.mount_id if handle is not None else None
 
     @property
     def active(self) -> bool:
@@ -433,6 +442,14 @@ class Scope:
                 await handle.aclose()
             raise
         return tuple(mounted)
+
+    def inspect_plugins(self) -> ScopeSnapshot:
+        """Read retained mounts in this runtime and services visible here.
+
+        Extended scopes share the runtime. Forks include inherited bindings but
+        keep their mounts separate. Call settle() first for reconciled state.
+        """
+        return inspect_scope(self)
 
     def plugin_diagnostics(self) -> tuple[PluginDependencyIssue, ...]:
         """Snapshot waiting plugins in the shared runtime, including extended scopes.

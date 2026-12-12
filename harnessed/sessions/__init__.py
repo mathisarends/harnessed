@@ -3,6 +3,7 @@ from harnessed.models.assets import AssetValue
 from .commit import SessionCommit
 from .context import ApprovalRequests, SessionContext
 from .files import TextValue
+from .inspection import InspectionSnapshot, SessionInspection, ToolDiagnostic
 from .journal import (
     JournalEntry,
     JournalEvent,
@@ -27,6 +28,7 @@ __all__ = [
     "HistoryEntry",
     "HistoryStep",
     "HistoryTurn",
+    "InspectionSnapshot",
     "JournalEntry",
     "JournalEvent",
     "JournalExtension",
@@ -34,6 +36,7 @@ __all__ = [
     "JournalRequest",
     "SessionCommit",
     "SessionContext",
+    "SessionInspection",
     "SessionRecovery",
     "SessionSnapshot",
     "SessionState",
@@ -43,4 +46,5 @@ __all__ = [
     "StoredDocument",
     "StoredSession",
     "TextValue",
+    "ToolDiagnostic",
 ]

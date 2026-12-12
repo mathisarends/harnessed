@@ -1,4 +1,4 @@
-from .availability import ToolAvailability, ToolExplanation
+from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
 from .context import BoundToolContexts, ToolContext, ToolContexts
 from .decorator import activation_tool, tool
 from .envelope import (
@@ -41,12 +41,14 @@ __all__ = [
     "ToolChain",
     "ToolContext",
     "ToolContexts",
+    "ToolDisabledReason",
     "ToolEnvelope",
     "ToolError",
     "ToolExplanation",
     "ToolIcon",
     "ToolInfo",
     "ToolMetadata",
+    "ToolOwnership",
     "ToolParameter",
     "ToolPresentation",
     "ToolReference",

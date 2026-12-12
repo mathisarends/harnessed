@@ -16,6 +16,7 @@ from harnessed.errors import ApprovalUnavailable, ToolNameConflict
 from harnessed.kernel import (
     BindingPlan,
     Disposer,
+    MountInfo,
     PluginBase,
     PluginScope,
     RegistrationState,
@@ -35,7 +36,7 @@ from harnessed.models import (
 from harnessed.models.execution import ToolExecutionProvider
 
 from .arguments import ToolArguments, tool_result_content
-from .availability import ToolAvailability, ToolExplanation
+from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
 from .choices import offered_definition, refused_choice
 from .conditions import ToolCondition, evaluate_condition, validate_condition
 from .context import ToolContext, ToolContexts
@@ -144,6 +145,9 @@ class ToolSpec:
 
     def mount(self, scope: Scope, callback: Callable) -> Disposer:
         return scope[ToolRegistry].mount_declared(self, callback, owner=scope)
+
+    def registration_name(self, callback: Callable) -> str:
+        return self.name or getattr(callback, "__name__", type(callback).__name__)
 
 
 type ErrorFormatter = Callable[[ToolCall, Exception], str]
@@ -507,14 +511,14 @@ class ToolRegistry:
             envelope=envelope,
             deferred=deferred,
         )
-        name, parallel = spec.name, spec.parallel
+        parallel = spec.parallel
         resources, readonly, override = spec.resources, spec.readonly, spec.override
         owner = owner if owner is not None else Scope.current() or self._ctx
         ToolScheduling(parallel)
         resources = resource_spec(resources)
         timeout_seconds = _resolve_timeout_seconds(spec.timeout_seconds, callback)
         plan = binding_plan(callback)
-        tool_name = name or getattr(callback, "__name__", type(callback).__name__)
+        tool_name = spec.registration_name(callback)
         existing = self._tools.get(tool_name, ())
         if existing and not override:
             previous = existing[-1].owner_name
@@ -644,6 +648,21 @@ class ToolRegistry:
         tool = self._visible(self._tools.get(name, []))
         return tool is not None and tool.spec.readonly
 
+    def ownership(self, mounts: tuple[MountInfo, ...]) -> ToolOwnership:
+        """Join declarations to current owners without evaluating availability readers."""
+        declared = {
+            mount.mount_id: tuple(
+                item.name for item in mount.registrations if issubclass(item.kind, ToolSpec)
+            )
+            for mount in mounts
+        }
+        registered = {
+            name: tool.registration.mount_id
+            for name, entries in self._tools.items()
+            if (tool := self._visible(entries)) is not None
+        }
+        return ToolOwnership(declared, registered)
+
     def _current_method(self, reference: ToolReference) -> _Tool | None:
         for entries in self._tools.values():
             tool = self._visible(entries)
@@ -665,15 +684,33 @@ class ToolRegistry:
         if tool is None:
             return ToolExplanation(wire_name, ToolAvailability.NOT_REGISTERED)
         definition = self._layout(tool).definition
+        mount_id = tool.registration.mount_id
         missing = self._missing_services(tool, scope)
         if missing:
             return ToolExplanation(
-                definition.name, ToolAvailability.MISSING_SERVICES, definition, missing
+                definition.name,
+                ToolAvailability.MISSING_SERVICES,
+                definition,
+                missing_services=missing,
+                mount_id=mount_id,
             )
-        offered = self._offered(tool, scope) if tool.serves() else None
-        if offered is None:
-            return ToolExplanation(definition.name, ToolAvailability.DISABLED, definition)
-        return ToolExplanation(definition.name, ToolAvailability.AVAILABLE, offered)
+        if not tool.enabled:
+            reason = ToolDisabledReason.CONDITION
+        elif not tool.serves():
+            reason = ToolDisabledReason.UNREACHABLE
+        elif (offered := self._offered(tool, scope)) is None:
+            reason = ToolDisabledReason.NO_CHOICES
+        else:
+            return ToolExplanation(
+                definition.name, ToolAvailability.AVAILABLE, offered, mount_id=mount_id
+            )
+        return ToolExplanation(
+            definition.name,
+            ToolAvailability.DISABLED,
+            definition,
+            mount_id=mount_id,
+            disabled_reason=reason,
+        )
 
     def resolve(self, selector: ToolSelector, *, scope: Scope | PluginScope) -> ToolInfo | None:
         """Describe the registration visible to the model that a selector names, if any."""

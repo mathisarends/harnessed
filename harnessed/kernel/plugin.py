@@ -7,6 +7,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, suppress
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from .declarations import Bundle, PluginBase
 from .di import bind_injected
@@ -33,6 +34,7 @@ class PluginHandle:
     """An owned recipe. Dependency loss suspends it; aclose permanently removes it."""
 
     def __init__(self, spec: PluginSpec, mount: Scope) -> None:
+        self._mount_id = uuid4().hex
         self.name = spec.name
         self.spec = spec
         self._mount = mount
@@ -55,6 +57,11 @@ class PluginHandle:
 
     async def __aexit__(self, *exc) -> None:
         await self.aclose()
+
+    @property
+    def mount_id(self) -> str:
+        """Opaque identity retained across reactivations of this mount."""
+        return self._mount_id
 
     @property
     def instance(self) -> PluginBase | None:
