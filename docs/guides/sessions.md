@@ -268,7 +268,7 @@ free of SDK imports and fills plain columns from the typed commit.
 | `state` | The snapshot's terminal `SessionState` |
 | `events` | The journal's records as events, with model requests resolved |
 | `assets` / `files` | Resources held by the snapshot and the journal |
-| `version` | Current recovery format, `Literal[8]` |
+| `version` | Current recovery format, `Literal[9]` |
 
 For example, `recovery.state.history[i].message` is the SDK's typed message
 union. Narrow with `isinstance(message, UserMessage)` from `harnessed.models`.
@@ -342,6 +342,17 @@ nested SDK documents. A store that returns snapshot and journal documents via
 `StoredSession` uses the same readers. Opening current-format data takes the
 ordinary typed JSON validation path. Reading performs no storage writes.
 Decode standalone audit envelopes with the session's event registry.
+
+Harnessed 0.37.0 opens sessions and audit events written by 0.36.0 directly.
+Upgrade all readers before enabling new writers. A split store can keep an
+older snapshot and append new journal entries. Keep a pre-upgrade copy for
+rollback because 0.36.0 rejects the new document versions.
+
+Each saved child receipt becomes the first run, with its original call ID as
+`run_id`. Earlier messages have no verified user instructions for automatic
+review, and earlier remembered grants require fresh authorization. Historical
+tool results keep their original text and JSON keys. See the
+[0.37.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0360).
 
 Harnessed 0.36.0 opens sessions and audit events written by 0.35.0 directly.
 Older requests leave tool choice to the model, and older policy events have

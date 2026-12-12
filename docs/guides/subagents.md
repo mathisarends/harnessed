@@ -4,7 +4,7 @@
 only when explicitly configured. Each initial delegation opens a fresh child session.
 `spawn(agent, task)` returns a child ID immediately so the coordinator can continue;
 `delegate(agent, task)` waits for the answer and returns a JSON receipt containing
-the child session ID, status, text and usage. The feature uses the existing model,
+the child and run IDs, status, text and usage. The feature uses the existing model,
 tool, approval and persistence pipelines and requires no additional dependency.
 
 ## Configure specialists
@@ -55,6 +55,12 @@ tasks return tool errors without opening children. Python tools keep their norma
 names, so this plugin reserves all seven names in the parent's tool registry.
 
 ## Forks and follow-up runs
+
+When upgrading from 0.36.0, parse new `delegate` results like `wait` results.
+Read `child_id` and `run_id` and drop any check for a `type` field. Older
+results in saved history still contain `child_session_id` and the
+`subagent.finished` tag. The audit event `Subagent.FinishedEvent` keeps
+`child_session_id` and can have `run_id=None` in older records.
 
 If the parent has already discussed the trade-offs of approach B, its model
 can call `spawn("review", "Check approach B", fork=True)`. The supervisor
@@ -263,11 +269,11 @@ references and receipts; it does not clone children.
 `Agent` implements the small `ChildSessionFactory` protocol. Applications may
 provide another implementation using `ChildSessionFactory` and
 `ChildSessionRequest` from `harnessed.children`. Its `child_session(request)`
-returns an asynchronous context manager yielding a `Session`. The factory must
-honor the requested ID, parent link, routed approver and optional status
-reporter before starting
-work, and own all session resources until the context exits. Plugins depend on
-this core protocol rather than importing the application-level `Agent`.
+returns an asynchronous context manager yielding a `ChildRuntime` from
+`harnessed.children`. A `Session` already implements this protocol. The
+factory must honor the requested ID, parent link, routed approver and optional
+status reporter before starting work, and own all session resources until
+the context exits.
 
 A custom factory must seed a fork from `request.state`. For `request.resume`,
 reopen the same child from that state or the parent store and validate its

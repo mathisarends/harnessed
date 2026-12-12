@@ -4,6 +4,15 @@ Harnessed 0.x is alpha software. The [changelog](../CHANGELOG.md) records the
 version history and upgrade instructions. Published artifacts are listed in
 [GitHub releases](https://github.com/mathisarends/harnessed/releases).
 
+## 0.37.0 (Unreleased)
+
+Plugins can expose typed events and packaged skills. Applications can inspect
+live sessions, review approvals with a model and continue a child conversation.
+The [upgrade guide from 0.36.0](../CHANGELOG.md#upgrade-from-0360) covers
+breaking changes to event imports, workspaces, tool output and child receipts.
+Existing sessions reopen directly. Upgrade session and audit readers before
+writers and expect fresh authorization for previously remembered actions.
+
 ## 0.36.0 (2026-12-11)
 
 Plugins can queue turns in the session that activated them. Request hooks can

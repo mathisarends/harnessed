@@ -137,6 +137,10 @@ question. Forwarding to a parent preserves this requirement.
 
 ## Respond to a request
 
+When upgrading from 0.36.0, expect a new prompt for actions covered by an
+old grant. Reopening preserves the record for inspection. Only a fresh
+approval can establish a grant with the new argument and target checks.
+
 Supply a sync or async callback as `approver=`. Return `request.allow()` for
 one call, `request.allow(remember=True)` for a reusable grant, or `request.deny()`.
 A reusable grant matches the action, scope, execution target and exact JSON
@@ -185,6 +189,11 @@ For ordinary questions a parent session takes priority, followed by `reviewer=`,
 configured responders together. Mounting a replacement `Approvals` applies to
 new questions. Independently installed reviewer and approver services remain
 fallbacks for omitted settings. Without a responder, headless runs never wait.
+
+In 0.36.0, passing `reviewer=` or `approver=` also registered that object as
+a service. In 0.37.0 these options belong to the `Approvals` policy. If a
+plugin depends on a responder through `needs(...)`, register that service
+explicitly. To ask for an approval from a tool, use `context.approve(...)`.
 
 ## Review an approval with a model
 

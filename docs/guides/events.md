@@ -44,7 +44,7 @@ not required.
 
 ## Migrate flat event imports
 
-The flat event class exports from `harnessed.events` have been removed.
+Starting with 0.37.0, `harnessed.events` groups built-in event classes by domain.
 Import the domain once and use its member wherever you previously used the
 class, including constructors, hooks, annotations and class patterns.
 
@@ -67,6 +67,8 @@ For example, `from harnessed.events import Plugin as PluginEvents` makes
 
 Keep using `TurnResultEvent` from `harnessed.events.stream` and the existing
 event tags in serialized data. The namespace change requires no data migration.
+Other changes in 0.37.0 introduce new
+[session and audit formats](sessions.md#read-compatibility-and-offline-migration).
 Existing plugin event declarations continue to work. Use
 [generated types](#generate-types-for-editors-and-distributions) to expose
 members of `emits` automatically to downstream type checkers.
@@ -354,7 +356,7 @@ plugin's runtime dependencies too.
 
 ```toml
 [build-system]
-requires = ["setuptools>=77.0.3", "harnessed"]
+requires = ["setuptools>=77.0.3", "harnessed>=0.37.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.cmdclass]

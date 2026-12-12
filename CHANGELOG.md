@@ -5,7 +5,7 @@ change in minor releases before 1.0. See the
 [compatibility policy](docs/releases.md).
 Version-specific breaking changes and upgrade instructions are recorded below.
 
-## Unreleased
+## 0.37.0 (Unreleased)
 
 ### Added
 
@@ -38,8 +38,7 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   before dispatch. See [model review](docs/guides/approvals.md#review-an-approval-with-a-model).
 - MCP recipes can discover server skills, include server instructions, consume
   background tasks and handle application-configured input requests. See the
-  [MCP guide](docs/guides/mcp.md).
-
+  [MCP guide](docs/guides/mcp.md). The `mcp` extra now includes `fastmcp-tasks`.
 - `Subagents.spawn` and `Subagents.delegate` accept keyword-only `fork=True`.
   The child sees the conversation at the delegating call, including the current
   user request. The default starts with the task alone.
@@ -59,18 +58,29 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 - **Breaking change** for Python event consumers. `harnessed.events` now
   exports domain namespaces. The 50 flat event class exports have been
   removed. [Migrate imports, hooks and patterns](docs/guides/events.md#migrate-flat-event-imports).
-  This change preserves event tags, JSON schemas and stored payloads.
+  The namespace change preserves event tags and the underlying classes.
+- New writes use conversation state **6**, snapshot **3**, journal entry **4**,
+  recovery **9** and audit envelope **12**. These formats record child runs,
+  message origins and approval context. All supported earlier versions remain
+  readable.
+- Experimental [extensions](docs/guides/extensions.md#what-loading-does) now
+  include local Python imports in their version hash. Call `load_extension`
+  after editing a helper. Use `source_roots` for additional local packages.
+  Reopening a saved session loads current files without another approval.
 - `PluginConfig` now validates field defaults and values from default factories
   when constructing a model. Update any defaults that violate their field
   constraints to avoid a `ValidationError` when callers omit those fields.
 - Remembered approvals now match exact arguments and execution context by
   default. Earlier broad grants remain readable but require fresh authorization.
   Supply `grant_key(call)` to group equivalent arguments explicitly.
-- Mounting `Approvals` replaces its configured reviewer and approver together.
-  Standalone responder services are fallbacks for omitted settings.
+- **Breaking:** Mounting `Approvals` replaces its configured reviewer and
+  approver together. It no longer registers them as standalone services.
+  [Register responder services explicitly](docs/guides/approvals.md#respond-to-a-request)
+  if other plugins depend on them. They remain fallbacks for omitted settings.
 - **Breaking:** Consumers of the `delegate` tool result must read `child_id`
   in place of `child_session_id`. The result now has the same snapshot shape as
-  `wait`, including `run_id`. Audit events retain `child_session_id`.
+  `wait`, including `run_id`, and drops the event discriminator `type`.
+  Audit events retain `child_session_id`.
   Custom child factories must honor `ChildSessionRequest.state` on forks and
   reopen the original conversation when `resume` is set.
 - **Breaking:** Import `ToolOutputPreview` from `harnessed.plugins` in place of
@@ -110,10 +120,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   | `BackgroundShellConfig` from `harnessed.plugins.shell` | `ShellConfig` from `harnessed.plugins.shell` |
   | `EnvelopePosition`, `InvalidEnvelope` from `harnessed.plugins` | `harnessed.tools` |
 
-  Tool names, action keys, plugin slots and saved sessions are unchanged.
+  Shell tool names and action keys are unchanged.
 - **Breaking:** Engine modules moved to the layer that owns them. Names exported
-  from the SDK root, `harnessed.hooks` and the other package facades keep their
-  import paths. Only direct imports of the moved modules change:
+  from the SDK root and `harnessed.hooks` keep their import paths.
+  Update direct imports of the moved modules as follows.
 
   | Before | After |
   | --- | --- |
@@ -125,7 +135,6 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   | `harnessed.sessions.publishing` | `harnessed.sessions.hooks` |
   | `harnessed.sessions.result` | `harnessed.output.result` |
   | `harnessed.tools.workspace` | `harnessed.filesystem`, `harnessed.shell` |
-  | `harnessed.approvals.freshness` | `harnessed.tools.freshness` |
 
 - **Breaking:** `ChildSessionFactory.child_session()` is typed to yield the new
   `ChildRuntime` protocol from `harnessed.children` instead of `Session`. A
@@ -136,15 +145,19 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   `request_response()`. The object is unchanged; answer, revoke and inspect
   approvals through `Session.approvals`.
 
+### Fixed
+
+- When a tool result exceeds the preview storage budget, the notice now fits
+  within the minimum output limit.
+
 ### Upgrade from 0.36.0
 
-1. Upgrade session and audit readers before writers. The new formats retain
-   per-run receipts. Existing child receipts reopen as the initial run. See
-   [subagents](docs/guides/subagents.md#forks-and-follow-up-runs) and the
+1. Upgrade session and audit readers before writers. Existing sessions reopen
+   directly. Keep pre-upgrade data for rollback to 0.36.0. See the
    [session format table](docs/guides/sessions.md#read-compatibility-and-offline-migration).
-2. In `Plugin.skills()`, wrap a folder path in `Skill.scan(...)`. Replace
-   `Path(__file__).parent / "skills"` with
-   `files(__package__) / "skills"` from `importlib.resources`.
+2. In `Plugin.skills()`, wrap an absolute folder path in `Skill.scan(...)`.
+   For [packaged skills](docs/guides/skills.md#skills-a-plugin-brings), use
+   `Skill.scan(files(__package__) / "skills")` with `files` from `importlib.resources`.
 3. Read `entry.source` instead of `entry.directory` and `entry.inline`. For a
    directory skill, `entry.source.root` is the location `entry.directory` held.
 4. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
@@ -164,6 +177,23 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    `@hook(Model.RetryScheduledEvent)`. Keep importing `TurnResultEvent` from
    `harnessed.events.stream`. See the [event reference](docs/reference/events.md)
    for the complete list.
+8. Replace `Spill` in plugin lists with `ToolOutputPreview` and update prompts
+   and tool policies to use [`read_tool_output`](docs/guides/output.md#keep-large-results-retrievable).
+9. Update [delegation consumers](docs/guides/subagents.md#forks-and-follow-up-runs)
+   to read `child_id` and `run_id`. Saved tool results keep their old JSON.
+   Existing child receipts reopen as the first run. Pass `run_id` to `wait`
+   for a follow-up. Check [custom child factories](docs/guides/subagents.md#custom-session-factories)
+   before enabling forks or follow-ups.
+10. Expect fresh approvals for previously remembered actions. Review adapters
+    that construct `UserMessage` directly. Mark human input with
+    `origin=InputOrigin.USER` from `harnessed.models` and leave software
+    notifications at the application default. Earlier checkpoints supply no
+    verified [user instructions](docs/guides/approvals.md#user-instructions-and-steering).
+11. Construct each [plugin configuration](docs/guides/plugins.md#typed-configuration-without-duplicate-declarations)
+    with optional fields omitted and fix invalid defaults and factory results.
+12. If using MCP, refresh the lockfile with the updated `harnessed[mcp]` extra.
+    Importing the integration enables the task extension for FastMCP clients
+    created later in the same process.
 
 ## 0.36.0 (2026-12-11)
 

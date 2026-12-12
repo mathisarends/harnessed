@@ -29,7 +29,7 @@ agent = Agent(
 )
 ```
 
-ToolOutputPreview moves large text into the current session's file namespace before the final
+`ToolOutputPreview` moves large text into the current session's file namespace before the final
 limit applies. The model receives a preview, content hash and `read_tool_output` hint.
 The read-only tool accepts Unicode character offsets and limits of 1-16,000.
 Each read returns the requested text directly. Exit code, status, images and rule
@@ -40,11 +40,17 @@ The live session retains these resources in memory. Exported SessionState values
 include the contents referenced by retained context. Inject that state into a new
 session to continue reading them; a fresh empty session cannot read their keys.
 
+When upgrading from 0.36.0, replace the `Spill` plugin with
+`ToolOutputPreview` and use `ToolOutputPreview.read_tool_output` in approval
+rules. Older previews may still mention `read_spill`. Pass the same path,
+offset and limit to `read_tool_output` to read retained text.
+
 ## Retention and failures
 
 File count and UTF-8 byte quotas are hard bounds. The oldest file is evicted when
-space is needed. Each expiration appends a Spill.ExpiredEvent event; the source log and
-old ToolResult remain unchanged. A read of an expired reference returns an explicit
+space is needed. Each expiration appends a `Spill.ExpiredEvent` from
+`harnessed.events`. The source log and original `ToolResult` remain unchanged.
+A read of an expired reference returns an explicit
 tool error and asks for smaller source ranges. Old canonical results do not undo
 an expiration during replay.
 
