@@ -62,9 +62,13 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
     Declare lifetime service bindings with needs()/observes() and mutable runtime data
     with PluginState. Constructors describe capabilities; setup acquires resources
     and registers cleanup on its PluginScope. Agent composition collects instructions.
+
+    List session event classes in ``emits``. The plugin exposes each original class
+    by name for pattern matching and hooks, even before a session opens.
     """
 
     config: ConfigT
+    emits: ClassVar[tuple[type[DurableEvent | TransientEvent], ...]] = ()
     events: tuple[type[DurableEvent | TransientEvent], ...] = ()
     _configuration_type: ClassVar[type[BaseModel] | None] = None
 
@@ -110,6 +114,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         if "Config" in vars(cls):
             raise TypeError("Config aliases were removed; declare Plugin[YourConfig] instead")
         cls._configuration_type = cls._configuration_schema()
+        cls._bind_emitted_events()
         providers = ("instructions", "skills", "mcp_servers")
         for provider in providers:
             if provider in vars(cls) and not _synchronous(vars(cls)[provider]):
@@ -192,6 +197,44 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         This method is skipped when setup fails; register partial-acquisition
         cleanup immediately with scope.enter(), effect() or register().
         """
+
+    @classmethod
+    def _bind_emitted_events(cls) -> None:
+        bases = [base for base in cls.__bases__ if issubclass(base, Plugin)]
+        if "emits" not in vars(cls) and not any(base.emits for base in bases):
+            return
+        if "events" in vars(cls) or any(not base.emits and base.events for base in bases):
+            raise TypeError(f"{cls.__name__} cannot declare both emits and events")
+        declared = cls.emits if "emits" in vars(cls) else ()
+        if not isinstance(declared, tuple):
+            raise TypeError(f"{cls.__name__}.emits must be a tuple of event classes")
+        # A diamond can inherit the same class twice. Both paths share a single codec.
+        inherited: dict[type[DurableEvent | TransientEvent], None] = {}
+        for base in bases:
+            inherited.update(dict.fromkeys(base.emits))
+        kinds = (*inherited, *declared)
+        cls._validate_event_names(kinds)
+        cls.emits = kinds
+        # Older audit readers build an EventRegistry from e.g. Rules.events.
+        cls.events = kinds
+        for kind in declared:
+            setattr(cls, kind.__name__, kind)
+
+    @classmethod
+    def _validate_event_names(cls, kinds: tuple[type[DurableEvent | TransientEvent], ...]) -> None:
+        names: set[str] = set()
+        for kind in kinds:
+            if not isinstance(kind, type) or not issubclass(kind, DurableEvent | TransientEvent):
+                raise TypeError(
+                    f"{cls.__name__}.emits requires DurableEvent or TransientEvent classes"
+                )
+            name = kind.__name__
+            if name in names:
+                raise TypeError(f"Duplicate event name in {cls.__name__}.emits: {name}")
+            # Inspect without invoking a tool, service or state descriptor.
+            if inspect.getattr_static(cls, name, kind) is not kind:
+                raise TypeError(f"Event name conflicts with plugin member {cls.__name__}.{name}")
+            names.add(name)
 
     def _configured_copy(self) -> Self:
         if self.recipe is not self:
@@ -298,7 +341,9 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
 
 def plugin_events(value: Plugin) -> tuple[type[DurableEvent | TransientEvent], ...]:
-    """Event types a plugin declares; only core Plugin recipes declare any."""
+    """Keep reading legacy instance declarations for plugins without a class catalog."""
+    if type(value).emits:
+        return type(value).emits
     return value.events
 
 

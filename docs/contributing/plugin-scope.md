@@ -107,8 +107,8 @@ boundary. Literal content and files need no scope.
 `scope.on()` and `scope.dispatch()` are the kernel hook surface. An injected
 `SessionLog` or `SessionContext` publishes declared session events through
 `emit()`: durable events enter the log and transient events are live only.
-`Plugin.events` declares the session event catalog. None of these responsibilities
-are inferred from the name of a library-owned `BrowserEvents` service.
+`Plugin.emits` declares the plugin's contribution to the session event catalog.
+The name of a library-owned `BrowserEvents` service implies no such behavior.
 
 ## Migration
 

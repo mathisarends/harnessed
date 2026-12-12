@@ -169,9 +169,10 @@ and renders the same document as plain text, XML and Markdown. See
 
 ### Custom events
 
-`uv run python -m examples.plugin_authoring.12_custom_events` declares a durable
-application event, includes it in a discriminated union, streams it and replays
-its stored value. See [the event extension guide](events.md).
+`uv run python -m examples.plugin_authoring.12_custom_events` matches live
+progress and durable epoch completions through the `Training` plugin, builds
+a discriminated union and decodes a stored completion.
+See [the event extension guide](events.md#declare-application-events).
 
 ### Plugin recipes and dependencies
 

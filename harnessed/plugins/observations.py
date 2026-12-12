@@ -1,6 +1,6 @@
-from typing import override
+from typing import TYPE_CHECKING, override
 
-from harnessed.events import ObservationPolicyAppliedEvent
+import harnessed.events as event_types
 from harnessed.kernel import PluginScope, needs
 from harnessed.plugin import Plugin
 from harnessed.sessions.log import SessionLog
@@ -13,16 +13,20 @@ class LatestObservationOnly(Plugin):
     snapshots until compaction and preserve their text and images together.
     """
 
+    emits = (event_types.ObservationPolicyAppliedEvent,)
+    if TYPE_CHECKING:
+        ObservationPolicyAppliedEvent = event_types.ObservationPolicyAppliedEvent
+
     session = needs(SessionLog)
 
     _previous: int | None
 
     @override
     async def setup(self, scope: PluginScope) -> None:
-        previous = self.session.last(ObservationPolicyAppliedEvent)
+        previous = self.session.last(event_types.ObservationPolicyAppliedEvent)
         self._previous = previous.max_observations if previous is not None else None
-        await self.session.append(ObservationPolicyAppliedEvent(1))
+        await self.session.append(event_types.ObservationPolicyAppliedEvent(1))
 
     @override
     async def teardown(self, scope: PluginScope) -> None:
-        await self.session.append(ObservationPolicyAppliedEvent(self._previous))
+        await self.session.append(event_types.ObservationPolicyAppliedEvent(self._previous))

@@ -4,17 +4,14 @@ import inspect
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable
-from dataclasses import field, replace
-from enum import StrEnum
-from typing import Annotated, Any, Literal, Self, override
+from dataclasses import replace
+from typing import TYPE_CHECKING, Annotated, Any, Self, override
 
-from pydantic import AfterValidator, ConfigDict, Field, PositiveInt, StringConstraints, TypeAdapter
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter
 from pydantic.dataclasses import dataclass
 
 from harnessed.context import TokenCounter
 from harnessed.context.tokens import count_content
-from harnessed.events import DurableEvent
-from harnessed.events.base import Identifier
 from harnessed.hooks import PrepareRequest, ReviewToolResult
 from harnessed.kernel import Next, PluginScope, PluginState, hook, needs
 from harnessed.models import ModelRequest, ToolCall, ToolResult, UserMessage
@@ -26,26 +23,8 @@ from harnessed.sessions.log import SessionLog
 from harnessed.tools import ToolInfo, ToolReference, ToolSelector
 from harnessed.tools.references import tool_selector
 
-
-class RuleEventKind(StrEnum):
-    TRIGGERED = "rule.triggered"
-
-
-class RuleAction(StrEnum):
-    NOTE = "note"
-    CONTEXT = "context"
-    STEER = "steer"
-
-
-@dataclass(frozen=True, config=VALUE_CONFIG)
-class RuleTriggeredEvent(DurableEvent):
-    __hash__ = None
-
-    type: Literal[RuleEventKind.TRIGGERED] = field(default=RuleEventKind.TRIGGERED, kw_only=True)
-    rule: str
-    call_id: Identifier
-    occurrence: PositiveInt
-    actions: tuple[RuleAction, ...]
+from . import events
+from .events import RuleAction
 
 
 def _synchronous(callback):
@@ -155,7 +134,10 @@ class Rules(Plugin):
     # Active context facts keyed by "<plugin name>:<rule index>", shared by Rules instances.
     context = SessionValue(dict[str, str], key="harnessed.rules.context", default={})
 
-    events = (RuleTriggeredEvent,)
+    emits = (events.RuleTriggeredEvent,)
+    if TYPE_CHECKING:
+        RuleTriggeredEvent = events.RuleTriggeredEvent
+
     _counts = PluginState[Counter[tuple[int, str]]](Counter)
     _last_counts = PluginState[dict[int, int]](dict)
 
@@ -195,7 +177,7 @@ class Rules(Plugin):
                     await self._forget([rule_id])
                 continue
             await self.session.append(
-                RuleTriggeredEvent(
+                events.RuleTriggeredEvent(
                     rule_id,
                     event.call.id,
                     count,

@@ -9,6 +9,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- Plugins can declare `emits = (ProgressEvent,)` and consumers can match
+  `case Training.ProgressEvent(percent=percent)` in a regular stream.
+  Existing `events` declarations continue to work. See the
+  [event guide](docs/guides/events.md#declare-application-events) for static typing.
 - `Approvals.auto(model=review_model)` sends unmatched calls through automatic
   review. Explicit allow, deny and human confirmation rules still apply.
 - Combine automatic review and one-off human confirmation with

@@ -46,7 +46,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.output.result import RunResult
-from harnessed.plugins import ToolOutputPreview
+from harnessed.plugins import Rules, ToolOutputPreview
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
@@ -184,6 +184,11 @@ async def unstructured_stream(session: Session) -> None:
         assert_type(await stream.aclose(), None)
         async for event in stream:
             assert_type(event, StreamItem[None])
+            match event:
+                case Rules.RuleTriggeredEvent(rule=rule):
+                    assert_type(rule, str)
+                case ToolOutputPreview.SpillCreatedEvent(tokens=tokens):
+                    assert_type(tokens, int)
 
 
 async def typed_stream(session: Session) -> None:

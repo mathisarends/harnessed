@@ -106,6 +106,14 @@ Tool visibility and tool execution stay hooks (`PrepareRequest`, `ExecuteTool`),
 because replacing the executor would also replace approval checks and tool
 records.
 
+## Distinguish event producers
+
+[Plugin event patterns](../guides/events.md#declare-application-events) identify
+event classes. Two plugins can emit the same class, and multiple instances
+of one plugin share its event types. A future stream view could capture the
+emitting activation at publication time for applications that need to tell
+these producers apart. The event registry alone cannot identify the sender.
+
 ## Decision model follow-ups
 
 A decision model fills the model slot and answers a step by picking a tool or
