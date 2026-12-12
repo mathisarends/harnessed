@@ -597,8 +597,7 @@ and remain cancellable.
 
 `@tool(timeout_seconds=120)` gives a tool an execution deadline in seconds. A finite,
 positive value overrides `ReActLoop(tool_timeout_seconds=...)`; omission or `None` inherits
-that default. `timeout_seconds` replaces the former `timeout` keyword on `@tool`,
-`ToolRegistry.tool()`, `ToolRegistry.register()` and `ToolSpec`.
+that default.
 
 For an instance-dependent deadline, pass a synchronous resolver receiving the mounted
 plugin. It runs once per activation, after `setup`; the registration captures its

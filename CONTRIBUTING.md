@@ -25,6 +25,7 @@ services. See [plugin recipes](docs/contributing/plugin-recipes.md) for ownershi
 and [plugins](docs/guides/plugins.md) for the public contract.
 
 Keep documentation and examples in English. Put user explanations in topic guides,
-API summaries in the reference and future proposals in the roadmap. Record release
-changes and migrations in [CHANGELOG.md](CHANGELOG.md); keep the
-[release overview](docs/releases.md) brief.
+API summaries in the reference and proposals in the roadmap. Describe current
+behavior in the guides. Keep release history and migration steps in the
+[changelog](CHANGELOG.md) and compatibility guarantees in the
+[compatibility policy](docs/releases.md).

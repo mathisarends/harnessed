@@ -33,16 +33,13 @@ agent = Agent(model="openai:gpt-5.4", plugins=[docs])
 a bearer-token string, `"oauth"` for its interactive OAuth helper, or an `httpx2.Auth`
 object such as a configured `fastmcp.client.auth.OAuth` or MCP `OAuthClientProvider`.
 Configure token storage and interactive authorization callbacks in the application.
-MCP SDK 2 callback handlers return `mcp.shared.auth.AuthorizationCodeResult`
-with `code`, `state`, and the optional authorization-response `iss`; replace
-the old `(code, state)` tuple return.
-The plugin creates and closes its HTTP client for each mount. The client negotiates
-the current protocol automatically and falls back to legacy initialization for
-older servers. Modern HTTP connections are sessionless; legacy stateful sessions
-still send a bounded DELETE request on close.
+Return `mcp.shared.auth.AuthorizationCodeResult` with `code`, `state` and
+the optional authorization-response `iss`. Each mount owns its HTTP client.
+The client negotiates the protocol with the server and sends a bounded
+DELETE request on close for stateful sessions.
 
-For machine-to-machine OAuth, bind pre-registered credentials to their authorization
-server with `issuer=`; upgrading dependencies alone does not enable this protection:
+For machine-to-machine OAuth, bind pre-registered credentials to the
+authorization server with `issuer=`.
 
 ```python
 from fastmcp.client.auth import ClientCredentialsOAuthProvider
@@ -55,9 +52,8 @@ auth = ClientCredentialsOAuthProvider(
 docs = MCP.http("docs", url="https://docs.example.com/mcp", auth=auth)
 ```
 
-Set `issuer=` on `PrivateKeyJWTOAuthProvider` as well. When migrating stored OAuth
-client registrations from MCP SDK versions older than 1.30, clear unbound client
-information once and register again, or bind a pre-registered record to its issuer.
+Set `issuer=` on `PrivateKeyJWTOAuthProvider` as well. Clear unbound registrations
+and register again, or bind a pre-registered record to its issuer.
 If credentials may already have reached an untrusted server, rotate client secrets
 and revoke the associated tokens.
 

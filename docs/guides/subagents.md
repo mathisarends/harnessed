@@ -56,12 +56,6 @@ names, so this plugin reserves all seven names in the parent's tool registry.
 
 ## Forks and follow-up runs
 
-When upgrading from 0.36.0, parse new `delegate` results like `wait` results.
-Read `child_id` and `run_id` and drop any check for a `type` field. Older
-results in saved history still contain `child_session_id` and the
-`subagent.finished` tag. The audit event `Subagent.FinishedEvent` keeps
-`child_session_id` and can have `run_id=None` in older records.
-
 If the parent has already discussed the trade-offs of approach B, its model
 can call `spawn("review", "Check approach B", fork=True)`. The supervisor
 captures the retained conversation before the tool batch containing the call,
@@ -72,8 +66,11 @@ model-private reasoning and signed provider responses with the parent. The
 child uses its configured system prompt, tools and approvals.
 Later parent messages reach it only when the parent explicitly sends them.
 
-Every admission returns `child_id` for the conversation and `run_id` for
-this task. After the answer arrives, the model can call
+`spawn`, `delegate`, `followup` and `wait` return a snapshot with `child_id`
+for the conversation and `run_id` for the task. Audit events identify the
+conversation with `child_session_id`.
+
+After the answer arrives, the model can call
 `followup(child_id, "Does your finding apply to Windows?")` and pass the new
 `run_id` to `wait(child_id, run_id=run_id)`. Calling `wait(child_id)` always
 retrieves the first run. Use `send` to steer a run that is still active.
@@ -126,6 +123,7 @@ recorded independently.
 ```json
 {
   "child_id": "child-123",
+  "run_id": "call-456",
   "status": "running",
   "activity": "tool",
   "steps_completed": 3,

@@ -443,8 +443,7 @@ setup and adds its key to the normalized lifetime requirements. A missing requir
 service leaves the plugin waiting; provider loss or replacement ends the activation
 and creates a fresh instance, bindings and state. Access on a recipe or after
 cleanup raises `RuntimeError`. No class is instantiated or globally searched for.
-Ordinary annotations create no dependencies. Class-level `Inject[T]` fields have
-been removed; `Inject` remains available on callable parameters.
+Use `Inject[T]` for callable parameters.
 
 The field expresses one contract: this activation needs the service, and accesses
 that stable binding through the attribute. Do not repeat the key in `needs=(...)`.
@@ -792,10 +791,9 @@ nudge = FailureNudge(config=FailureNudgeConfig(threshold=3))
 supplied a valid threshold.
 
 `Plugin[FailureNudgeConfig]` declares both the runtime configuration model and the
-type of `self.config`. There is no `Config = ...` alias or repeated attribute
-annotation. Construct the validated model explicitly and pass it with `config=`;
-unknown fields, invalid values, missing configuration and the wrong model fail
-before activation. Static type checking sees the model's fields and rejects
+type of `self.config`. Pass the validated model with `config=`. Unknown fields,
+invalid values, missing configuration and the wrong model fail before
+activation. Static type checking sees the model's fields and rejects
 missing or mismatched config arguments. `Plugin` accepts no arbitrary configuration
 keywords. Generic intermediate bases and inherited specializations preserve the
 selected model. Configuration is immutable and the same validated object is retained

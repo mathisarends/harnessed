@@ -21,5 +21,4 @@ Samples report elapsed time, current/peak traced Python allocations and snapshot
 JSON bytes. Garbage collection runs at measurement boundaries. Values are not
 process RSS, provider latency, a total memory bound or a guarantee for arbitrary
 plugins. Applications intentionally retaining snapshots and results retain their
-data. Earlier JSONL replay and retention-policy measurements are obsolete after
-the archive removal and remain available in Git history.
+data.

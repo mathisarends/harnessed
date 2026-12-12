@@ -40,26 +40,20 @@ The live session retains these resources in memory. Exported SessionState values
 include the contents referenced by retained context. Inject that state into a new
 session to continue reading them; a fresh empty session cannot read their keys.
 
-When upgrading from 0.36.0, replace the `Spill` plugin with
-`ToolOutputPreview` and use `ToolOutputPreview.read_tool_output` in approval
-rules. Older previews may still mention `read_spill`. Pass the same path,
-offset and limit to `read_tool_output` to read retained text.
-
 ## Retention and failures
 
 File count and UTF-8 byte quotas are hard bounds. The oldest file is evicted when
 space is needed. Each expiration appends a `Spill.ExpiredEvent` from
 `harnessed.events`. The source log and original `ToolResult` remain unchanged.
-A read of an expired reference returns an explicit
-tool error and asks for smaller source ranges. Old canonical results do not undo
-an expiration during replay.
+Reading an expired reference returns a tool error asking for smaller source
+ranges. Replaying a result cannot restore expired content.
 
 A single result larger than the storage budget falls back to final truncation with
 a short reason. Storage failures also preserve the original result and its metadata.
 Snapshot imports validate resource identity and contents. Storage quotas and
 expiration remain explicit, including when restoring into a smaller configured quota.
 
-ToolOutputPreview runs inside ordinary review hooks, so a default-priority rule can annotate
+`ToolOutputPreview` runs inside ordinary review hooks, so a default-priority rule can annotate
 the final preview. Rule conditions inspect the original execution result; their
 match bits are recorded with the canonical result for application-owned audit.
 Rules repetition counters start fresh when a new live session opens.

@@ -356,12 +356,10 @@ separately. A longer value keeps its prefix followed by
 `… [truncated, original length N]`, and the span gets
 `harnessed.input.truncated` or `harnessed.output.truncated`.
 
-The OpenTelemetry SDK caps the number of attributes per span. From version 1.46
-it drops new attributes once a span is full; earlier versions evicted the oldest
-ones instead. Model spans therefore budget their
-input messages: after the span's correlation and request attributes, and a
-reserve for the response, they export the newest messages that fit and omit
-older messages whole. `harnessed.input_messages.omitted` records how many were
+The OpenTelemetry SDK caps the number of attributes per span. Model spans
+reserve space for correlation, request and response attributes, then export
+the newest input messages that fit. They omit older messages whole.
+`harnessed.input_messages.omitted` records how many were
 left out, and the span gets `harnessed.input.truncated`. The latest observation
 always takes priority over older history, and the images of omitted messages
 are exported by the next span that shows them. This matters most when history

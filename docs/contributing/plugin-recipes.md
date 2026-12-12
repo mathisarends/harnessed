@@ -1,29 +1,20 @@
 # Plugin recipes, dependencies and explicit instructions
 
-Status: **implemented**, 2026-11-01. This records the decisions completing the
-design handoff “Plugin-Rezepte, Dependencies und explizite Prompt-Komposition”.
-The [SDK reference](../reference/sdk.md), [plugin guide](../guides/plugins.md)
-and [prompt guide](../guides/context.md) describe the implemented public API.
-The service-contract decisions below were updated on 2026-11-07 and retain the
-message and request-hook API introduced alongside them.
+A recipe describes what to mount. Each activation gets its own instance,
+state and cleanup. The application supplies services, and the kernel binds
+them before setup.
 
-## TL;DR
+## Choose a dependency
 
-- Declare a plugin's required service once as `database = needs(Database)`.
-  This both gates activation and binds a typed attribute before setup.
-- Use `cache = observes(Cache)` for a stable service-or-`None` binding that does
-  not block activation. Both kinds of binding rebuild the activation and its
-  `PluginState` when their provider changes, and remain valid through cleanup.
-- Tool parameters describe model input unless explicitly marked `Inject[T]`.
-  The current invocation is always `ctx: Inject[ToolContext]`.
-- Applications supply implementations with `Service(Contract, implementation)`
-  and use `Agent.run()` or `agent.session()`. They need no container operations
-  for this workflow. Inspect tool availability through `session.tools.explain()`.
-
-## Developer-facing API and session workflow
+| Declaration | Lifetime |
+| --- | --- |
+| `database = needs(Database)` | Required for activation and stable through cleanup. |
+| `cache = observes(Cache)` | Bound to the service or `None`. A provider change rebuilds the activation. |
+| `needs=(Readiness,)` | Required for activation without a bound attribute. |
+| `ctx: Inject[ToolContext]` | Supplied for one invocation and excluded from the model's tool schema. |
 
 The application's `model` and `database` below are already configured objects.
-The plugin declares consumption; the application chooses the implementations.
+The application selects the implementations for the plugin's dependencies.
 
 ```python
 from typing import Protocol
@@ -32,11 +23,15 @@ from harnessed import Agent, Inject, Plugin, Service, ToolContext, needs, observ
 
 
 class Database(Protocol):
-    async def lookup(self, key: str) -> str: ...
+    async def lookup(self, key: str) -> str:
+        """Return the stored value for a key."""
+        ...
 
 
 class Cache(Protocol):
-    def get(self, key: str) -> str | None: ...
+    def get(self, key: str) -> str | None:
+        """Return a cached value or None on a miss."""
+        ...
 
 
 class Lookup(Plugin):
@@ -61,116 +56,30 @@ missing database prevents normal session startup with a named dependency error
 before any model request. No extra `needs=(Database,)` declaration is necessary.
 For a single operation, `await agent.run(...)` owns the session automatically.
 
-Python service dependencies are separate from text sent to the model. Task input
-uses ordinary messages; request-only background is added through `PrepareRequest`.
-Plugins that need session services bind the restricted `SessionContext`, rather
-than the application session. Feature-owned instruction state remains separate
-from conversation history; the removed `DynamicContext` API is not restored.
-
-## Rationale for the service contracts
-
-`needs` names an activation prerequisite. Combining the prerequisite and the
-attribute binding establishes one invariant: every active instance has that
-service, with the same binding through teardown and owned cleanup. Requiring a
-second declaration would let access and lifecycle drift apart. Additional
-`needs=(Readiness,)` metadata expresses the same prerequisite without an attribute.
-
-`observes` names a different lifecycle relationship, rather than contradicting a
-requirement with `optional=True`. It permits absence and reacts to provider binding
-changes; mutations inside the same service object do not restart the plugin.
-Optionality does not suppress provider or setup failures. State that must survive
-reactivation belongs outside activation-local `PluginState`.
-
-`Inject` explicitly identifies a framework-supplied invocation parameter. An
-unmarked `ToolContext` is rejected, including keyword-only parameters, so provenance
-is visible in source and consistent with the tool schema. Deliberate tool and hook
-`Inject[Service]` remains call-scoped. Inferring plugin lifetime requirements from
-it would let adding one tool parameter restart unrelated tools and plugin state.
-Missing required tool services hide that tool and are explained through
-`session.tools`; missing plugin prerequisites are startup composition errors.
-
-Higher-level lifecycle methods use service fields so `setup()` and `teardown()`
-cannot accidentally resolve different providers. The standalone kernel retains
-its general callable injection. `Service` publishes an existing implementation;
-consumption does not construct or acquire it. Resource owners acquire resources
-in setup and register cleanup immediately. A consumer cannot require a service
-that it only plans to publish later in its own setup.
-
-Lifecycle methods receive the concrete `PluginScope` view, with a fixed async
-signature accepting one scope parameter. Composition and closure remain with the
-framework's full kernel `Scope`. This follows the existing `SessionContext`
-boundary: plugin code receives the operations it needs, without orchestration of
-its own owner. See [plugin scope design](plugin-scope.md) for the rationale,
-retained integration operations and migration examples.
-
-This is an intentional breaking change: `dependency(T)` becomes `needs(T)`,
-`dependency(T, optional=True)` becomes `observes(T)`, lifecycle service parameters
-become fields, and implicit tool contexts gain an `Inject` marker. Compatibility
-aliases would preserve competing forms, so the current API has one spelling per
-contract. See the [0.13.0 migration notes](https://github.com/mathisarends/harnessed/blob/main/CHANGELOG.md#upgrade-from-0120).
+An invocation dependency affects the availability of its tool. An activation
+dependency affects the whole plugin, including its state. Keep lifecycle
+services in fields so setup and teardown see the same provider. See
+[plugin scope](plugin-scope.md) for resource ownership.
 
 ## Recipe and activation ownership
 
-The default `create_instance() -> Self` reconstructs the concrete class by replaying
-the explicit arguments captured at its outermost constructor. It does not copy
-arbitrary instance attributes or resources. Constructors are repeatable declaration
-code. Explicit caller-owned inputs retain identity; constructor-created containers
-and `PluginState` values are fresh for every activation. Custom factories can
-define explicit sharing, as the observable testing fakes do. Configuration models
-must be frozen; configuration replacement is rejected.
+`create_instance() -> Self` replays the outermost constructor arguments.
+Caller-owned inputs retain their identity. Constructor-created containers and
+`PluginState` values are fresh for each activation. Keep constructors
+repeatable and acquire resources during setup.
 
-`Plugin[MyConfig]` declares the runtime schema and typed `self.config` once.
-The base constructor requires `config=MyConfig(...)` for configured plugins;
-configurationless plugins keep plain `Plugin`. No `Config` alias, repeated
-annotation or arbitrary keyword-forwarding API remains. Runtime schema resolution
-uses generic base declarations, including inherited substitutions. Typed feature
-constructors may build and pass their own explicit model internally.
+`Plugin[MyConfig]` declares the runtime schema and typed `self.config`.
+Pass a frozen model with `config=MyConfig(...)`. State and dependencies
+remain available until cleanup finishes. A prepared call stays bound to
+its original tool registration.
 
-State and dependencies remain available through teardown and Scope-owned
-cleanup, including partial setup failure and cancellation, then become invalid.
-Prepared tool calls still retain the original registration; they never follow a
-replacement. Direct recipe tool calls fail without activating anything.
+## Instructions
 
-## Dependency declaration
-
-`needs(Service)` is a read-only typed descriptor. It binds before setup and
-adds a continuous requirement without needing a second `needs` declaration.
-`observes(key)` captures the visible service or `None` and
-observes changes without blocking startup. Appearance, disappearance or provider
-replacement ends the activation and rebuilds its instance and state.
-
-Classes, Protocols and shared named `Key[T]` values use the same syntax. Ordinary
-annotations have no injection behavior. Class-level `Inject` was removed;
-call-scoped `Inject` remains independent. Extra instance `needs=` replaces extra
-class requirements, while dependency fields and registration requirements always
-remain. `PluginSpec` normalizes duplicate hard `needs` and nonblocking `observes`;
-composition descriptions, diagnostics and activation consume that description.
-
-Higher-level `Plugin` lifecycle methods reject `Inject` parameters at composition;
-their services belong in fields. Kernel `PluginBase` and function plugins retain
-lifecycle injection. Tool and hook `Inject[T]` remains call-scoped and never adds
-lifetime requirements. Tool contexts require the explicit `Inject[ToolContext]`
-marker, including keyword-only parameters. Tool availability explanations include
-callback requirements without inspecting dormant plugins; `when` conditions are
-evaluated once per activation and report `DISABLED`.
-
-## Instruction declaration and placement
-
-Plugins return one complete content document through
-`instructions(self) -> SystemPrompt`. Static text may live in module constants;
-configuration helpers return actual content. Methods are pure and synchronous.
-`Instructions` holds literal text or session-owned file/factory sources.
-
-Agents append complete plugin blocks after application instructions in plugin-list
-order. Providers run once at agent construction. Application instructions can be
-text or a structured document.
-
-Content documents use strings, `Instructions` and nested `SystemPrompt` values.
-The outer format controls all nested content. There are no descriptors, section
-references, fragments, rest slots, exclusion registries or unplaced policies.
-The plugin's `instructions()` method can select content from its configuration
-or return an empty document. A runtime mount adds the resulting block to the
-system prompt.
+`Plugin.instructions()` returns configuration-derived text, an `Instructions`
+value or a tuple of sections. The agent collects these contributions in
+plugin order after the application's instructions. Session-dependent content
+belongs in an instruction factory. Use `PrepareRequest` for context that
+belongs to one model request. See [context](../guides/context.md).
 
 ## Runtime mounts and tests
 

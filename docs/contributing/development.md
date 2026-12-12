@@ -70,31 +70,31 @@ package and relative imports), and the provider-SDK/YAML boundaries.
 Smelt checks strict architecture coverage, direct and transitive dependencies,
 kernel facade imports, source conventions and test quality. Its full check runs
 through prek and CI; the changed check is for the edit loop. See the
-[Smelt policy and adoption feedback](smelt.md) for the configuration rationale,
+[Smelt policy and review guidance](smelt.md) for the configuration rationale,
 reviewed exceptions and analysis limits.
 
 ## Maintain the docs
 
-The README contains the core SDK and links. Put explanations under `docs/guides/`,
-value/runtime contracts under `docs/concepts/`, API summaries under `docs/reference/`
-and contributor material here. Add new guides to the [documentation index](../index.md).
-Keep public documentation and examples in English. Review changed pages, links
-and section anchors on GitHub.
+Write guides for the current SDK. Give each task one home in
+`docs/guides/`, runtime contracts in `docs/concepts/` and API summaries in
+`docs/reference/`. Link new guides from the [documentation index](../index.md).
+Keep public documentation and examples in English. Check links and section
+anchors when moving content. Keep version comparisons and migration steps
+in the [changelog](../../CHANGELOG.md). Leave the README unchanged unless
+the user explicitly requests an edit to it.
 
 ## Prepare a release
 
-Review changes since the last published tag and open issues and pull requests
-before choosing the version. During 0.x, use a minor release for breaking API or
-storage changes and document the migration. Check the chosen version against both
-GitHub releases and PyPI; do not reuse an already published version.
+Review changes since the last published tag and check open issues and pull
+requests. Choose a minor release for incompatible API or storage changes.
+Verify that the version is available on GitHub and PyPI.
 
-Set the package version in `pyproject.toml` and run `uv lock` to synchronize the
-project version in `uv.lock` without upgrading dependencies. Update both the
-[release overview](../releases.md) and the repository
-[changelog](https://github.com/mathisarends/harnessed/blob/main/CHANGELOG.md).
-Keep the overview brief; record detailed changes and upgrade instructions in the
-changelog rather than duplicating release history. Then run the checks above
-with all provider extras. Keep both entries marked unreleased until publication.
+Set the version in `pyproject.toml` and run `uv lock` without upgrading
+dependencies. Add one unreleased entry to the [changelog](../../CHANGELOG.md)
+with the changes and any upgrade steps. Review the guides against the SDK
+and update the [compatibility policy](../releases.md) only if it changes.
+Run the checks above with all provider extras.
+
 The build produces `dist/harnessed-<version>.tar.gz` and
 `dist/harnessed-<version>-py3-none-any.whl`.
 Use a clean `dist/` directory so the wheel smoke check selects exactly one version.
@@ -147,10 +147,9 @@ first successful upload; see the
    wheel and validates metadata with Twine. Download `python-distributions` and
    `distribution-hashes` to inspect the artifacts. Manual runs never upload to
    PyPI or change a GitHub release.
-3. Confirm the PyPI publisher is registered. Replace the unreleased labels in
-   the release notes and changelog with the publication date, merge that change
-   and target the release at that final commit. Keep both entries consistent
-   with the version being published.
+3. Confirm the PyPI publisher is registered. Replace the unreleased label
+   in the changelog with the publication date, merge that change and target
+   the release at the final commit on `main`.
 4. Publish the GitHub release. This triggers the release workflow, which requires
    the tagged commit to belong to `main` and its tag to match `pyproject.toml`.
    It reruns the full CI matrix and builds and verifies the distributions before
