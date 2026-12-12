@@ -9,6 +9,7 @@ from harnessed.events import (
     ToolArgumentsDeltaEvent,
     ToolCallGenerationStartedEvent,
 )
+from harnessed.hooks import PriceUsage, StreamModel
 from harnessed.kernel import Scope
 from harnessed.models import (
     AssistantMessage,
@@ -27,7 +28,6 @@ from harnessed.sessions.log import SessionLog
 from harnessed.tracing import Span, span
 
 from .diagnostics import RequestDiagnostics
-from .hooks import PriceUsage, StreamModel
 
 
 class ModelResponder:

@@ -9,7 +9,7 @@ from harnessed.plugins import Filesystem, LocalWorkspace, Shell, WorkspaceBacken
 from harnessed.sessions import SessionContext
 from harnessed.testing import InMemoryFS, ScriptedModel
 from harnessed.tools import ToolRegistry
-from harnessed.tools.workspace import ShellBackend
+from harnessed.workspace import ShellBackend
 from tests._skills import SKILL_TOOLS
 
 

@@ -53,6 +53,30 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   skill exposes an asynchronous `SkillReader` as its source.
 - `LoadedSkill.directory` is `None` for a skill inside a zip archive. Its `files`
   and `read_skill_file` work as for a directory on the filesystem.
+- **Breaking:** Engine modules moved to the layer that owns them. Names exported
+  from the SDK root, `harnessed.hooks`, `harnessed.plugins` and the package
+  facades keep their import paths. Imports of the moved modules change:
+
+  | Before | After |
+  | --- | --- |
+  | `harnessed.runtime.plugin` | `harnessed.plugin` |
+  | `harnessed.runtime.hooks` | `harnessed.hooks`; `SessionAppended` from `harnessed.sessions.hooks` |
+  | `harnessed.runtime.control`, `.inbox`, `.attachments`, `.buffering` | `harnessed.sessions.control`, `.inbox`, `.attachments`, `.buffering` |
+  | `harnessed.sessions.approvals`, `.children`, `.control`, `.inbox`, `.requests`, `.turns` | `harnessed.sessions.projections.*` |
+  | `Approval`, `ApprovalState` in `harnessed.approvals.policy` | `harnessed.sessions.projections.approvals` |
+  | `harnessed.sessions.publishing` | `harnessed.sessions.hooks` |
+  | `harnessed.sessions.result` | `harnessed.output.result` |
+  | `harnessed.tools.workspace` | `harnessed.workspace` |
+  | `harnessed.approvals.freshness` | `harnessed.tools.freshness` |
+
+- **Breaking:** `ChildSessionFactory.child_session()` is typed to yield the new
+  `ChildRuntime` protocol from `harnessed.children` instead of `Session`. A
+  custom factory may keep yielding a `Session`. `ChildRunHandle` types the
+  handle that `ChildRuntime.submit()` returns.
+- **Breaking:** `SessionContext.approvals` and `ToolContext.approvals` are typed
+  as the `ApprovalRequests` protocol from `harnessed.sessions`, which offers `request()` and
+  `request_response()`. The object is unchanged; answer, revoke and inspect
+  approvals through `Session.approvals`.
 
 ### Upgrade from 0.36.0
 
@@ -67,6 +91,9 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    directory skill, `entry.source.root` is the location `entry.directory` held.
 4. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
    or use `Skill.from_dir(...)`.
+5. Replace imports of moved engine modules using the table under *Changed*.
+   Import hook points from `harnessed.hooks` and `Plugin`, `PluginConfig` and
+   `Service` from `harnessed`.
 
 ## 0.36.0 (2026-12-11)
 

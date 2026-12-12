@@ -14,6 +14,7 @@ from harnessed.events import (
     TurnOutcome,
 )
 from harnessed.events.codec import builtin_codec
+from harnessed.hooks import PrepareRequest
 from harnessed.models import (
     AssistantMessage,
     AssistantTextPart,
@@ -30,8 +31,8 @@ from harnessed.models import (
     ToolCall,
 )
 from harnessed.output.contracts import OutputTypes
-from harnessed.runtime.hooks import PrepareRequest, ToolPolicy
 from harnessed.testing import CallbackModel, ScriptedModel
+from harnessed.tools.hooks import ToolPolicy
 from tests._audit import Audit
 from tests._skills import own_tools
 

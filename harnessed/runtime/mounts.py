@@ -4,10 +4,9 @@ from typing import Any
 
 from harnessed.events.registry import EventRegistry
 from harnessed.kernel import PluginHandle, Scope
+from harnessed.plugin import Plugin, plugin_events
 from harnessed.prompts.delivery import runtime_sections
 from harnessed.tools import ToolRegistry
-
-from .plugin import Plugin, plugin_events
 
 
 class PluginMount:

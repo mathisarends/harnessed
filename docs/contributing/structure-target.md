@@ -8,22 +8,26 @@ The plugin-recipe design is implemented. Future API proposals belong in
 | `kernel.dependencies` | Typed stable dependency descriptors |
 | `kernel.declarations` / `spec` | Repeatable recipe construction; normalized requirements and observations |
 | `kernel.plugin` / `scope` | Scoped binding visibility, activation replacement and owned cleanup |
-| `context` | Context budgets, token measurement, compaction and tool output limits |
-| `children` | Child session contracts, execution, supervision and reports |
-| `approvals` | Approval policy, responders, session decisions and stream waits |
-| `output` | Structured output contracts, validation and retries |
-| `runtime.plugin` | Generic typed configuration and frozen instances, independent event declarations, normalized prompt contributions |
-| `runtime.composition` | Ordered plugin lists, slot conflict detection and static descriptions |
-| `prompts` | Explicit instruction coverage, placement, rendering and runtime context delivery |
-| `tools` | Declarative recipe references and activation-bound prepared calls |
-| `events` | Domain event values and their enums, independent of runtime orchestration |
 | `models` | Provider-independent request, message, usage and diagnostic contracts |
-| `sessions` | Session log, projections, snapshots, journal and stores |
-| `sessions.result` | Typed turn result and result assembly from durable records |
+| `events` | Domain event values and their enums, independent of runtime orchestration |
+| `sessions` | Session log, snapshots, journal, stores and the live control and inbox services |
+| `sessions.projections` | Read models of approvals, child sessions, control state, inbox, requests and turns |
+| `tools` | Declarative recipe references and activation-bound prepared calls |
+| `prompts` | Explicit instruction coverage, placement, rendering and runtime context delivery |
+| `output` | Structured output contracts, validation and retries |
+| `output.result` | Typed turn result and result assembly from durable records |
+| `plugin` | Generic typed configuration and frozen instances, independent event declarations, normalized prompt contributions |
+| `approvals` | Approval policy, responders, session decisions and stream waits |
+| `children` | Child session contracts, execution, supervision and reports |
+| `context` | Context budgets, token measurement, compaction and tool output limits |
+| `workspace` | Filesystem and shell backend protocols and their local implementations |
+| `hooks` | The agent loop's hook points and the public catalog of every domain's hook points |
+| `runtime.composition` | Ordered plugin lists, slot conflict detection and static descriptions |
 | `agent.py` | Resolve composition before collecting contributions and creating sessions |
 | `testing.plugins` | Model-free typed mounts with fake services and cleanup |
 
-The kernel remains standard-library-only. Higher layers use its public facade.
+The table runs from the lowest layer to the highest; `smelt.yaml` enforces the
+order. The kernel remains standard-library-only. Higher layers use its public facade.
 The execution loop and session orchestration stay internal to `runtime`. Applications use the SDK root.
 The root SDK declares its public API with direct re-exports and `__all__`.
 Event consumers import the explicit `harnessed.events` facade. Internally, each

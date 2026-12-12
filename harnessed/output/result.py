@@ -20,11 +20,11 @@ from harnessed.events import (
 from harnessed.events.codec import CURRENT_VERSION, EventDecoder, builtin_codec
 from harnessed.models import Message, ModelUsage, OutputSchema, StopReason, ToolCall, ToolResult
 from harnessed.models.values import to_dict
-from harnessed.output.contracts import OutputTypes, OutputValues
+from harnessed.sessions import SessionState
+from harnessed.sessions.history import derive_messages
+from harnessed.sessions.projections.turns import recorded_usage
 
-from .history import derive_messages
-from .state import SessionState
-from .turns import recorded_usage
+from .contracts import OutputTypes, OutputValues
 
 
 @dataclass(frozen=True)

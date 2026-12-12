@@ -7,9 +7,9 @@ from typing import Protocol, Self
 from pydantic import Field, model_validator
 
 from harnessed.errors import SandboxError as SandboxError
+from harnessed.plugin import PluginConfig
 from harnessed.plugins.filesystem import FileSystemBackend
 from harnessed.plugins.shell import ShellBackend
-from harnessed.runtime.plugin import PluginConfig
 
 
 class NetworkAccess(StrEnum):

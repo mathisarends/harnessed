@@ -6,8 +6,8 @@ from typing import Annotated, NamedTuple
 from pydantic import Field
 
 from harnessed.kernel import PluginScope, run_sync
-from harnessed.runtime.plugin import Plugin, PluginConfig
-from harnessed.tools.workspace import FileSystemBackend, LocalFileSystem, LocalShell, ShellBackend
+from harnessed.plugin import Plugin, PluginConfig
+from harnessed.workspace import FileSystemBackend, LocalFileSystem, LocalShell, ShellBackend
 
 
 class _EnvironmentVariable(NamedTuple):

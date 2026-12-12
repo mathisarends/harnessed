@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from typing import cast
 
 from harnessed.kernel import Scope
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 from harnessed.tools import ToolRegistry
 
 

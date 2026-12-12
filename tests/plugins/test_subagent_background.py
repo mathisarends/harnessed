@@ -17,8 +17,8 @@ from harnessed.events import (
 )
 from harnessed.models import InputOrigin, ModelChunk, ToolCall, ToolMessage, ToolStatus
 from harnessed.plugins import Subagents
-from harnessed.runtime.hooks import SessionAppended
 from harnessed.sessions import SessionCommit, SessionState
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._commits import CommitRecorder, Writes
 

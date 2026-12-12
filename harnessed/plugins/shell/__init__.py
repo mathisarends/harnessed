@@ -9,17 +9,17 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 from pydantic.fields import FieldInfo
 
+from harnessed.hooks import SessionClosing
 from harnessed.kernel import PluginScope, needs
 from harnessed.models import ShellExecution, ToolResult, ToolStatus
 from harnessed.models.execution import ShellExecutionProvider
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
-from harnessed.runtime.hooks import SessionClosing
-from harnessed.runtime.inbox import SessionInbox
-from harnessed.runtime.plugin import Plugin, PluginConfig
+from harnessed.sessions.inbox import SessionInbox
 from harnessed.tools import ToolError, ToolRegistry, tool
-from harnessed.tools.workspace import (
+from harnessed.workspace import (
     BackgroundShellBackend,
     LocalShell,
     ProcessSnapshot,

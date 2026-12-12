@@ -47,17 +47,73 @@ def test_event_vocabulary_does_not_depend_on_runtime():
     assert violations == []
 
 
-def test_runtime_components_and_hooks_do_not_reference_the_application_session():
-    # Composition and child-session ownership boundaries may name the application session.
-    owners = {
-        "runtime/session.py",
-        "runtime/opener.py",
-        "runtime/harness.py",
-        "children/contracts.py",
-        "children/execution.py",
+def test_runtime_imports_between_packages_form_one_known_cycle():
+    # smelt.yaml assigns these modules to a layer apart from their package.
+    separate = (
+        "events.codec",
+        "events.completion",
+        "events.live",
+        "events.registry",
+        "events.stream",
+        "prompts.instructions",
+        "skills.tools",
+    )
+
+    def unit(module: str) -> str:
+        relative = module.removeprefix("harnessed.")
+        return next(
+            (name for name in separate if relative == name or relative.startswith(f"{name}.")),
+            relative.split(".")[0],
+        )
+
+    edges: set[tuple[str, str]] = set()
+    for path in PACKAGE.rglob("*.py"):
+        source = ".".join(("harnessed", *path.relative_to(PACKAGE).with_suffix("").parts))
+        source = source.removesuffix(".__init__")
+        package = source if path.name == "__init__.py" else source.rpartition(".")[0]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        # Annotation-only imports may close a cycle, as Smelt's cycle check allows.
+        annotations = {
+            id(child)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.If) and ast.unparse(node.test).endswith("TYPE_CHECKING")
+            for child in ast.walk(node)
+        }
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or id(node) in annotations:
+                continue
+            target = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+            if target.startswith("harnessed.") and unit(target) != unit(source):
+                edges.add((unit(source), unit(target)))
+
+    # Trim units that nothing imports or that import nothing until only cycles remain.
+    remaining = edges
+    trimmed: set[tuple[str, str]] = set()
+    while trimmed != remaining:
+        trimmed = remaining
+        importers = {importer for importer, _ in trimmed}
+        imported = {target for _, target in trimmed}
+        remaining = {(a, b) for a, b in trimmed if a in imported and b in importers}
+
+    # The registry recognizes the terminal stream event, whose result carries session state.
+    assert remaining == {
+        ("sessions", "events.registry"),
+        ("events.registry", "events.live"),
+        ("events.live", "events.completion"),
+        ("events.completion", "output"),
+        ("output", "sessions"),
     }
+
+
+def test_runtime_components_and_hooks_do_not_reference_the_application_session():
+    # Composition boundaries may name the application session.
+    owners = {"runtime/session.py", "runtime/opener.py", "runtime/harness.py"}
     parts = ("runtime", "children", "approvals", "context", "output")
-    paths = (path for part in parts for path in (PACKAGE / part).glob("*.py"))
+    hooks = ("hooks.py", "sessions/hooks.py", "tools/hooks.py", "models/hooks.py")
+    paths = (
+        *(path for part in parts for path in (PACKAGE / part).glob("*.py")),
+        *(PACKAGE / hook for hook in hooks),
+    )
     violations = [
         path.relative_to(PACKAGE).as_posix()
         for path in paths
@@ -346,6 +402,7 @@ def test_package_root_has_only_public_entrypoints_and_no_transition_modules():
         "auto_review.py",
         "errors.py",
         "hooks.py",
+        "plugin.py",
         "tracing.py",
     }
     assert (PACKAGE / "events" / "__init__.py").is_file()

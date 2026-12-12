@@ -40,8 +40,21 @@ Kernel implementation modules may use sibling imports to avoid import cycles.
 Keep imports pointed at their owning layer. From lowest to highest, the layers
 are the standard-library-only `kernel`, model contracts and errors, the event
 vocabulary, the execution engine, optional features, and the application SDK.
-The engine includes `runtime`, `context`, `children`, `approvals`, `output`,
-`sessions`, `tools`, `skills`, `prompts` and event stream and persistence modules. Features never import another plugin.
+The engine has layers of its own, from lowest to highest: session state
+(`sessions`, `tools`, `prompts`, `skills`, `output` and the event codec, registry
+and stream modules), the plugin base in `harnessed/plugin.py`, the built-in
+features (`approvals`, `children`, `context`, `workspace`), the hook catalog in
+`harnessed/hooks.py` and the `runtime` that drives turns. `sessions` and `tools`
+share a layer because they reference each other in annotations only. A lower
+layer that needs a service of a higher one declares a Protocol for what it uses,
+as `SessionContext.approvals` and `ChildSessionFactory` do. Each domain defines
+its hook points beside its types (`sessions/hooks.py`, `tools/hooks.py`,
+`models/hooks.py`, `approvals/hooks.py`, the compaction modules);
+`harnessed/hooks.py` defines the agent loop's own and catalogs all of them.
+Modules above the hooks layer import public hook points from `harnessed.hooks`.
+Session read models live in `sessions/projections/`; the live session services
+they back (`SessionControl`, `SessionInbox`) live in `sessions/`. Features never
+import another plugin.
 Only `models/pydantic_ai/` imports PydanticAI; only `skills/files.py` imports
 YAML. Internal modules import their owning layer, not the root facade.
 

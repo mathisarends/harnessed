@@ -6,7 +6,7 @@ from pydantic import Field
 
 from harnessed.kernel import needs
 from harnessed.models import ModelRequest, ToolDefinition, ToolKind, ToolResult
-from harnessed.runtime.plugin import Plugin, PluginConfig
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.sessions import SessionContext
 from harnessed.tools import ToolError, ToolSpec
 from harnessed.tools.decorator import declare_tool

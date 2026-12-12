@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from harnessed.kernel import Key, PluginScope, run_sync
+from harnessed.plugin import Plugin
 from harnessed.plugins.filesystem import FileSystemBackend
 from harnessed.plugins.shell import ShellBackend
-from harnessed.runtime.plugin import Plugin
 
 from .process import finish
 from .types import (

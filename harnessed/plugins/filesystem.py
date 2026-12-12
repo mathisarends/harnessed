@@ -9,12 +9,12 @@ from pydantic import Field
 from harnessed.kernel import needs
 from harnessed.models import FilesystemExecution
 from harnessed.models.execution import FilesystemExecutionProvider
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
-from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.tools import tool
-from harnessed.tools.workspace import FileStat, FileSystemBackend, SearchResult
-from harnessed.tools.workspace import LocalFileSystem as LocalFileSystem
-from harnessed.tools.workspace import search_files as search_files
+from harnessed.workspace import FileStat, FileSystemBackend, SearchResult
+from harnessed.workspace import LocalFileSystem as LocalFileSystem
+from harnessed.workspace import search_files as search_files
 
 
 class FilesystemAction(StrEnum):

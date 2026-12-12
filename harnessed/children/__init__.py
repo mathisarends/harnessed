@@ -1,3 +1,15 @@
-from .contracts import ChildSessionFactory, ChildSessionRequest, ChildStatusReporter
+from .contracts import (
+    ChildRunHandle,
+    ChildRuntime,
+    ChildSessionFactory,
+    ChildSessionRequest,
+    ChildStatusReporter,
+)
 
-__all__ = ["ChildSessionFactory", "ChildSessionRequest", "ChildStatusReporter"]
+__all__ = [
+    "ChildRunHandle",
+    "ChildRuntime",
+    "ChildSessionFactory",
+    "ChildSessionRequest",
+    "ChildStatusReporter",
+]

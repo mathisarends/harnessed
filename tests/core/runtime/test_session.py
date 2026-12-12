@@ -27,6 +27,7 @@ from harnessed.events import (
     TurnOutcome,
     TurnStartedEvent,
 )
+from harnessed.hooks import PreStep, StepDecision
 from harnessed.models import (
     ApprovalResponse,
     Decision,
@@ -37,16 +38,10 @@ from harnessed.models import (
     ToolCall,
     ToolStatus,
 )
-from harnessed.runtime.hooks import (
-    ExecuteTool,
-    PreStep,
-    ReviewToolResult,
-    StepDecision,
-    ToolPolicy,
-)
 from harnessed.sessions import SessionContext
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
+from harnessed.tools.hooks import ExecuteTool, ReviewToolResult, ToolPolicy
 from tests._audit import Audit
 from tests._skills import own_tools
 

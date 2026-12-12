@@ -10,8 +10,8 @@ from harnessed import Approvals, Decision, Plugin, hook, tool
 from harnessed.events import DurableEvent, ModelRequestedEvent, SystemMessageEvent, TurnEndedEvent
 from harnessed.events.codec import builtin_codec
 from harnessed.events.unions import SESSION_EVENT_TYPES
+from harnessed.hooks import PrepareRequest
 from harnessed.models import ModelChunk, SystemMessage, ToolCall, ToolResult
-from harnessed.runtime.hooks import PrepareRequest
 from harnessed.sessions.log import SessionLog, derive_messages, derive_requests
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, AuditProjection

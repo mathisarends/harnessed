@@ -1,10 +1,9 @@
 from dataclasses import replace
 
 from harnessed.kernel import PluginScope, PluginSpec
+from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
 from harnessed.tools import ToolRegistry
-
-from .plugin import Plugin
 
 
 class RuntimeServices(Plugin):

@@ -8,6 +8,7 @@ from harnessed import Approvals, Decision, File, Image, Inject, Plugin, hook, to
 from harnessed.errors import SessionClosed
 from harnessed.events import ModelRequestedEvent, ObservationRecordedEvent
 from harnessed.events.codec import builtin_codec
+from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.models import (
     ImageDetail,
     ImagePart,
@@ -20,7 +21,6 @@ from harnessed.models import (
 )
 from harnessed.plugins import LocalWorkspace
 from harnessed.plugins.filesystem import FileSystemBackend
-from harnessed.runtime.hooks import PrepareRequest, PreStep
 from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, AuditProjection

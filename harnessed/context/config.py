@@ -12,7 +12,7 @@ from harnessed.events import CompactionAppliedEvent
 from harnessed.kernel import PluginScope
 from harnessed.models import Model, ModelRequest
 from harnessed.models.values import VALUE_CONFIG
-from harnessed.runtime.plugin import PluginConfig
+from harnessed.plugin import PluginConfig
 
 from .budget import ContextBudget
 from .compaction import (

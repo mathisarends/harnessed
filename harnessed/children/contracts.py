@@ -9,7 +9,12 @@ from harnessed.events import SubagentLinkedEvent
 from harnessed.sessions import SessionState, SessionStore
 
 if TYPE_CHECKING:
-    from harnessed.runtime.session import Session
+    from harnessed.kernel import Scope
+    from harnessed.models import ModelUsage, UserMessage
+    from harnessed.output.result import RunResult
+    from harnessed.sessions import ChildSession
+    from harnessed.sessions.inbox import SessionInbox
+    from harnessed.sessions.log import SessionLog
 
 
 class ChildStatusReporter(Protocol):
@@ -48,8 +53,66 @@ class ChildSessionRequest:
     resume: bool = False
 
 
+class ChildRunHandle(Protocol):
+    """The completion handle of one run submitted to a child session."""
+
+    @property
+    def id(self) -> str:
+        """The input ID that identifies this run in the child's inbox."""
+        ...
+
+    async def result(self) -> RunResult[None]:
+        """Wait for the run to finish and return its result."""
+        ...
+
+
+class ChildRuntime(Protocol):
+    """The parts of an open child session that its supervision drives."""
+
+    @property
+    def scope(self) -> Scope:
+        """The child's own scope, where supervision observes appended events."""
+        ...
+
+    @property
+    def log(self) -> SessionLog:
+        """The child's session log."""
+        ...
+
+    @property
+    def inbox(self) -> SessionInbox:
+        """The child's inbox, which receives steering messages during a run."""
+        ...
+
+    @property
+    def usage(self) -> ModelUsage:
+        """The child's own recorded model usage."""
+        ...
+
+    @property
+    def children(self) -> tuple[ChildSession, ...]:
+        """The child's own children, whose runs count toward its usage."""
+        ...
+
+    async def submit(
+        self,
+        content: str | UserMessage,
+        *,
+        max_steps: int | None = None,
+        token_budget: int | None = None,
+    ) -> ChildRunHandle:
+        """Queue one run of the child and return its completion handle."""
+        ...
+
+    async def abort(self) -> None:
+        """Cancel current activity, repair the child's log and return to idle."""
+        ...
+
+
 @runtime_checkable
 class ChildSessionFactory(Protocol):
-    def child_session(self, request: ChildSessionRequest) -> AbstractAsyncContextManager[Session]:
+    def child_session(
+        self, request: ChildSessionRequest
+    ) -> AbstractAsyncContextManager[ChildRuntime]:
         """Own the requested child runtime for one run, honoring its state and origin."""
         ...

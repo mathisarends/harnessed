@@ -13,8 +13,8 @@ from harnessed.models import Decision, Model, ModelChunk, ToolCall
 from harnessed.plugins.filesystem import Filesystem, FileSystemBackend
 from harnessed.plugins.shell import ProcResult, Shell, ShellBackend
 from harnessed.plugins.spill import SpillStore
-from harnessed.runtime.hooks import ToolPolicy
 from harnessed.testing import ScriptedModel
+from harnessed.tools.hooks import ToolPolicy
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,6 @@ from harnessed.models import (
     ProviderState,
     UserMessage,
 )
-from harnessed.runtime.control import SessionStatus
 from harnessed.sessions import (
     JournalEntry,
     JournalRequest,
@@ -30,6 +29,7 @@ from harnessed.sessions import (
     SessionValue,
     StoredSession,
 )
+from harnessed.sessions.control import SessionStatus
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from tests._commits import CommitRecorder
 

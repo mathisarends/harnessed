@@ -5,11 +5,11 @@ from harnessed.context import Context, ContextStrategy, TokenEstimates
 from harnessed.errors import ConfigError
 from harnessed.models import Model
 from harnessed.models.pydantic_ai import PydanticAIModel
+from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPrompt
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.harness import Harness
 from harnessed.runtime.loop import Loop
-from harnessed.runtime.plugin import Plugin
 from harnessed.runtime.react_loop import ReActLoop
 from harnessed.skills.tools import SkillTools
 
