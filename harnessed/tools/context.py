@@ -37,13 +37,18 @@ class ToolContext:
         await self.log.emit(event)
 
     async def approve(
-        self, reason: str, *, scope: str = "tool-call", timeout_seconds: float | None = None
+        self,
+        reason: str,
+        *,
+        scope: str = "tool-call",
+        human: bool = False,
+        timeout_seconds: float | None = None,
     ) -> bool:
-        """Ask a human to approve a step of this call; True for allow or always.
+        """Request approval for a step of this call.
 
-        Uses the session's approval flow: a durable request, an existing ``ALWAYS``
-        grant for this tool and scope, the configured approver or a stream
-        responder. Raises ``ApprovalUnavailable`` when nobody can answer.
+        Set human=True to require a fresh human answer through the application
+        approver or live UI, bypassing grants and automatic review.
+        Raises ``ApprovalUnavailable`` when nobody can answer.
         ``timeout_seconds=None`` inherits ``Approvals(timeout_seconds=...)``. A
         finite positive value replaces the configured limit for this question. Approval waits
         do not consume the tool's execution timeout.
@@ -52,6 +57,7 @@ class ToolContext:
             self.call,
             reason,
             scope=scope,
+            human=human,
             timeout_seconds=timeout_seconds,
             identity=self.approval_identity,
             execution=self.execution,

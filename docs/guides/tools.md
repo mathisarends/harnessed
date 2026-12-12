@@ -317,7 +317,7 @@ refused step and the next one both read the cache.
 
 ### Denial reasons
 
-A `ToolPolicy` hook returns `Decision.ALLOW`, `Decision.ASK`, `Decision.DENY` or a
+A `ToolPolicy` hook returns `Decision.ALLOW`, `Decision.ASK`, `Decision.HUMAN`, `Decision.DENY` or a
 `Denial`. The reason of a `Denial` becomes the content of the denied tool result,
 and `ToolPolicyAppliedEvent.reason` records it. `Decision.DENY` still answers
 `"Denied by policy"`. A handler that awaits `next_()` receives either form of a
@@ -542,9 +542,11 @@ normal policy and approval checks to execute.
 ## Ask for approval inside a tool
 
 A tool that discovers a risky step mid-call asks with `await context.approve(reason)`.
-The request is durable and runs through the session approval flow: a remembered
-grant for the tool and scope (default `"tool-call"`), the approver configured on
-`Approvals(approver=...)`, or a stream consumer answering `events.ApprovalNeededEvent`.
+The durable request uses the session approval flow with scope `"tool-call"`.
+A matching grant or automatic reviewer may answer it. Use
+`await context.approve(reason, human=True)` to require a fresh answer from
+the trusted application approver or a live UI. See
+[human confirmation](approvals.md#combine-automatic-review-and-human-confirmation).
 It returns True for an allowed request, including a remembered grant, and raises `ApprovalUnavailable` when nobody
 can answer.
 

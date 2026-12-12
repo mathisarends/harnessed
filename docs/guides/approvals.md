@@ -33,6 +33,7 @@ agent = Agent(
 | `Approvals(allow=[action])` | Run | Denied |
 | `Approvals(allow=[])` | Empty allowlist | Denied |
 | `Approvals(ask=[action])` | Ask | Run |
+| `Approvals(human=[action])` | Require fresh human confirmation | Run |
 | `Approvals(deny=[action])` | Denied | Run |
 | `Approvals(default=Decision.ASK)` | Ask about every call | Ask |
 
@@ -49,13 +50,73 @@ For external tools bind wire names once at the adapter using `actions=`.
 The runtime checks the captured registration when it executes the scheduled call.
 `readonly=True` describes tool behavior and does not decide permission.
 
+## Combine automatic review and human confirmation
+
+Choose which calls reach a reviewer with `ask=` or `default=Decision.ASK`.
+Setting `reviewer=` alone leaves the default allow policy in place.
+
+```python
+from harnessed import Approvals, AutoReview, Decision
+from harnessed.approvals import RiskLevel
+from harnessed.plugins import FilesystemAction, ShellAction
+from harnessed.tools import PreparedToolCall
+
+
+def restrict(plan: PreparedToolCall) -> Decision:
+    if plan.call.arguments.get("path") == "release.json":
+        return Decision.HUMAN
+    return Decision.ALLOW
+
+
+approvals = Approvals(
+    default=Decision.DENY,
+    allow=[FilesystemAction.READ],
+    ask=[FilesystemAction.WRITE, ShellAction.EXECUTE],
+    human=[FilesystemAction.DELETE],
+    guard=restrict,
+    reviewer=AutoReview(model=review_model, max_risk=RiskLevel.LOW),
+)
+```
+
+The optional synchronous `guard(plan)` runs after rules and fallback policy on
+every call still eligible to run. It sees the captured registration, arguments
+and execution target. The most restrictive requirement wins across the policy,
+guard and final `ToolPolicy` hook result, in descending order of precedence
+`DENY`, `HUMAN`, `ASK`, `ALLOW`. A guard can require confirmation for an
+allowlisted call. It cannot undo a denial. The example compares a literal
+argument. Enforce filesystem boundaries in the backend.
+
+`Decision.HUMAN` skips remembered grants, the reviewer and generic
+`RequestApproval` hooks. The application approver or live UI must collect a
+fresh decision. A configured approver is a trusted bridge to a human. Make
+sure it actually prompts a person when `request.human` is true. The SDK
+cannot authenticate who is behind a callback. UI clients should hide the
+remember option when `ApprovalNeededEvent.human` is true. Only a one-off user
+answer is accepted. With no responder, the action is unavailable.
+
+Use `await context.approve(reason, human=True)` inside a tool, or
+`await session.approvals.request(call, reason, human=True)` for a direct
+question. Forwarding to a parent preserves this requirement.
+
 ## Respond to a request
 
 Supply a sync or async callback as `approver=`. Return `request.allow()` for
 one call, `request.allow(remember=True)` for a reusable grant, or `request.deny()`.
-A reusable grant belongs to its action and approval scope. A tool without an
-action key has a grant scoped to that registration. To revoke a grant use
-`await session.approvals.revoke(request_id)`.
+A reusable grant matches the action, scope, execution target and exact JSON
+arguments. Object key order and call IDs do not affect matching. For example,
+remembering `git status` leaves `git fetch` subject to review. Tools without an
+action key use their registration. When a workspace backend cannot report its
+target, replacing the tool registration also requires a fresh grant.
+
+To deliberately group equivalent arguments, supply a synchronous
+`grant_key(call)` returning a nonempty string for the group or `None` to keep
+exact matching. This replaces only the argument comparison. Include every
+argument that affects the operation's authority in the group. For example, a
+read tool can group page numbers by validated document ID. Use distinct
+`scope=` values for different questions within one tool. To revoke a grant use
+`await session.approvals.revoke(request_id)`. Use `session.approvals.grants`
+to inspect all grants. `grant_for(name, scope=...)` returns the latest matching
+record by name and scope only and cannot predict authorization for new arguments.
 
 An active [UI stream](streaming.md) emits `ApprovalNeededEvent`. Use
 `await session.approvals.allow(request_id)` or `await session.approvals.deny(request_id)`.
@@ -82,8 +143,11 @@ listed in `session.approvals.pending`, so a reconnecting client can find it. A
 stream keeps answering its own turn. When that stream closes, its pending
 questions are handed over to an open session responder instead of becoming
 unavailable. Closing the last responder makes its held questions unavailable.
-Precedence is unchanged: a parent session, then `reviewer=`, then `approver=`,
-then live responders. Without a responder, headless runs never wait.
+For ordinary questions a parent session takes priority, followed by `reviewer=`,
+`approver=`, approval hooks and live responders. Each question captures its
+configured responders together. Mounting a replacement `Approvals` applies to
+new questions. Independently installed reviewer and approver services remain
+fallbacks for omitted settings. Without a responder, headless runs never wait.
 
 ## Review an approval with a model
 
@@ -111,6 +175,12 @@ validated assessment. The built-in policy uses the following rules.
 | High | Ask | Ask | Ask | Deny |
 | Critical | Deny | Deny | Deny | Deny |
 
+Set `max_risk=RiskLevel.LOW` to require human confirmation for assessments
+above low risk. A denial stays final. This ceiling also applies to a custom
+Python review policy. Written policies supplied via `instructions=` produce
+no risk score and cannot be combined with a ceiling. The ceiling applies to
+calls that reach review. Use `human=` when even a matching grant must be ignored.
+
 For example, an application can require a person to confirm every
 medium-risk action that would otherwise be allowed.
 
@@ -122,7 +192,7 @@ from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment, RiskLev
 def release_policy(_request: ApprovalReviewRequest, assessment: ReviewAssessment) -> Decision:
     decision = assessment.default_decision()
     if decision is Decision.ALLOW and assessment.risk is RiskLevel.MEDIUM:
-        return Decision.ASK
+        return Decision.HUMAN
     return decision
 
 
@@ -188,7 +258,7 @@ def release_policy(request: ApprovalReviewRequest, assessment: ReviewAssessment)
     target = request.execution
     if decision is Decision.ALLOW and isinstance(target, ShellExecution):
         if target.cwd != release_directory:
-            return Decision.ASK
+            return Decision.HUMAN
     return decision
 ```
 
@@ -211,6 +281,10 @@ Import the request and the optional `ApprovalReviewer` protocol from
 `harnessed.approvals` and `ApprovalResponse` from `harnessed.models`.
 A final reviewer answer applies to one call. `ApprovalResolvedEvent` records its
 source and optional rationale, and a denied tool result identifies the reviewer.
+The optional `review` on a resolution retains the recommendation, reason,
+risk and authorization separately from the final answer. On handoff it is
+also available to the approver as `request.review` and the UI as
+`ApprovalNeededEvent.review`. Written policies omit risk and authorization.
 
 When a policy returns `Decision.ASK`, the model answers `ask` under a written
 policy, or a custom reviewer returns `None`, the configured

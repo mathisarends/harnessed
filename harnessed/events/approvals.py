@@ -4,7 +4,14 @@ from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ExecutionContext, ToolCall
+from harnessed.models import (
+    ApprovalResponse,
+    ApprovalSource,
+    Decision,
+    ExecutionContext,
+    ReviewOutcome,
+    ToolCall,
+)
 from harnessed.models.values import VALUE_CONFIG
 
 from .base import DurableEvent, Identifier, TransientEvent
@@ -37,6 +44,12 @@ class ApprovalRequestedEvent(DurableEvent):
     grant_id: str | None = None
     identity: str | None = None
     execution: ExecutionContext | None = field(default=None, kw_only=True)
+    human: bool = field(default=False, kw_only=True)
+    review: ReviewOutcome | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.human and self.grant_id is not None:
+            raise ValueError("Human confirmation requires a fresh answer")
 
     def allow(self, *, remember: bool = False) -> ApprovalResponse:
         return ApprovalResponse(Decision.ALLOW, remember=remember)
@@ -58,6 +71,7 @@ class ApprovalResolvedEvent(DurableEvent):
     status: ApprovalStatus = ApprovalStatus.ANSWERED
     reason: str | None = None
     source: ApprovalSource | None = field(default=None, kw_only=True)
+    review: ReviewOutcome | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.remember and self.decision is not Decision.ALLOW:
@@ -97,3 +111,5 @@ class ApprovalNeededEvent(TransientEvent):
     request_id: str
     call: ToolCall
     reason: str
+    human: bool = field(default=False, kw_only=True)
+    review: ReviewOutcome | None = field(default=None, kw_only=True)

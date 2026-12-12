@@ -5,6 +5,7 @@ import asyncio
 from pathlib import Path
 
 from harnessed import Agent, Approvals, AutoReview, Decision
+from harnessed.approvals import RiskLevel
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, ShellExecution
 from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
@@ -72,7 +73,7 @@ async def main(model_name: str | None) -> None:
         approvals=Approvals(
             default=Decision.DENY,
             ask=[ShellAction.EXECUTE],
-            reviewer=AutoReview(model=review_model),
+            reviewer=AutoReview(model=review_model, max_risk=RiskLevel.LOW),
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
         plugins=[WorkspaceBackends(shell=demo), Shell(cwd=_WORKSPACE)],
@@ -81,6 +82,8 @@ async def main(model_name: str | None) -> None:
     async with agent.session() as session, session.stream(_TASK) as stream:
         async for event in stream:
             if isinstance(event, ApprovalNeededEvent):
+                if event.review is not None:
+                    print(event.review.risk, event.review.authorization, event.review.reason)
                 print(f"Simulated human approval for {event.call.arguments['argv']}")
                 await session.approvals.allow(event.request_id)
         result = await stream.result()
@@ -88,6 +91,8 @@ async def main(model_name: str | None) -> None:
     for resolution in resolutions:
         print(resolution.source, resolution.decision, resolution.reason)
     if model_name is None:
+        assert resolutions[-1].review is not None
+        assert resolutions[-1].review.decision is Decision.HUMAN
         assert demo.commands == [["git", "status"], ["git", "fetch"]]
         sources = [resolution.source for resolution in resolutions]
         assert sources == [ApprovalSource.REVIEWER, ApprovalSource.REVIEWER, ApprovalSource.USER]

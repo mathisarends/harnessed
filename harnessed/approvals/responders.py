@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.kernel import Key
-from harnessed.models import ApprovalResponse, Decision, ExecutionContext
+from harnessed.models import ApprovalResponse, Decision, ExecutionContext, ReviewOutcome
 
 if TYPE_CHECKING:
     from harnessed.sessions import HistoryEntry
@@ -20,6 +20,9 @@ class ApprovalReviewRequest:
     approval: ApprovalRequestedEvent
     history: tuple[HistoryEntry, ...]
     user_instructions: tuple[str, ...] = ()
+    report: Callable[[ReviewOutcome], None] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
     @property
     def execution(self) -> ExecutionContext | None:

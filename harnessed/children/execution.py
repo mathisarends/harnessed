@@ -113,6 +113,7 @@ class ParentApprover:
             f"Subagent {self.agent} ({self._child_id}): {request.reason}",
             scope=f"subagent:{self._child_id}:{request.scope}",
             identity=request.identity,
+            human=request.human,
             execution=request.execution,
         )
         # Grants remain parent-owned so revocation takes effect on the next request.

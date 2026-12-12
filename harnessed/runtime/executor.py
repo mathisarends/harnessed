@@ -251,16 +251,16 @@ class ToolExecutor:
             if isinstance(restriction, Denial):
                 denial = restriction
                 decision = Decision.DENY
-            elif restriction is not Decision.ALLOW:
-                decision = restriction
-        if decision is Decision.ASK:
-            answer = await self.approvals.request(
+            else:
+                decision = decision.restrict(restriction)
+        if decision in (Decision.ASK, Decision.HUMAN):
+            decision = await self.approvals.request(
                 call,
                 "Tool policy requested approval",
+                human=decision is Decision.HUMAN,
                 identity=plan.grant_key,
                 execution=plan.execution,
             )
-            decision = Decision.DENY if answer is Decision.DENY else Decision.ALLOW
         record = self.log.latest_approval(call.id)
         answered = record is not None and record is not previous
         source = (
