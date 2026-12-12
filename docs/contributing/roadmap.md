@@ -50,9 +50,9 @@ isolated logs, routed approvals and cleanup. The default depth limit permits dir
 children only; applications can explicitly raise it. The feature accepts a small core factory protocol rather than
 importing the application-level `Agent` into its plugin.
 
-Automatic cross-process continuation,
-structured delegation outputs and shared tree-wide spending limits remain future
-candidates. Existing per-turn token budgets are step-boundary limits.
+[Token limits](../guides/sessions.md#set-limits-on-an-agent) cover a turn's
+live delegation tree. Automatic cross-process continuation, structured
+delegation outputs and monetary spending limits remain future candidates.
 
 ## Skills
 

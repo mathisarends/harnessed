@@ -36,7 +36,6 @@ from harnessed.models import (
     ModelRequest,
     RetryKind,
     Role,
-    SystemMessage,
     ToolRequirement,
     UserMessage,
 )
@@ -49,6 +48,7 @@ from harnessed.tools import ToolRegistry
 
 from .executor import ToolExecutor
 from .options import StepSettings
+from .requests import admit_request, summary_request
 from .respond import ModelResponder
 from .retries import RequestRetries
 
@@ -80,20 +80,57 @@ class StepRunner:
             return False
         turn = start.turn_id
         model = self.scope[Model]
-        request = await self._prepare_request(start.settings, model=model, step=step, budget=budget)
-        request_id = uuid4().hex
-        record = self._retries.request(request, request_id, model.info)
+        final_step = budget is not None and budget.is_final_step
+        token_summary = not final_step and self.log.budget.summary_due
+        prepared = await self._prepare_request(
+            start.settings, model=model, step=step, budget=budget, final=final_step or token_summary
+        )
+        admitted = await admit_request(
+            prepared,
+            model.info,
+            self.log.budget,
+            scope=self.scope,
+            final_step=final_step,
+            token_summary=token_summary,
+        )
+        if admitted is None:
+            await self.log.append(Step.EndedEvent(turn, step, StepOutcome.ABORTED))
+            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            return False
+        request = admitted.request
+        record = self._retries.request(request, uuid4().hex, model.info)
         try:
-            response = await self._request(record, model)
+            try:
+                response = await self._request(record, model)
+            finally:
+                admitted.reservation.release()
         except ContextLengthExceeded as exceeded:
             await self._recover_context(
-                record, request, exceeded, model=model, turn=turn, step=step, budget=budget
+                record,
+                request,
+                exceeded,
+                model=model,
+                turn=turn,
+                step=step,
+                last=admitted.token_summary or (budget is not None and budget.is_last_step),
             )
             return True
         except BaseException as error:
             await self._retries.finished(record, _failure_outcome(error))
             raise
-        await self._finish_step(record, response, request, turn=turn, step=step, budget=budget)
+        await self._finish_step(
+            record,
+            response,
+            request,
+            turn=turn,
+            step=step,
+            budget=budget,
+            final=final_step or admitted.token_summary,
+        )
+        if admitted.token_summary:
+            self.log.budget.conclude()
+            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            return False
         return True
 
     async def _start_step(self, turn: str, step: int, *, budget: StepBudget | None) -> bool:
@@ -143,7 +180,13 @@ class StepRunner:
             await self.log.append(event)
 
     async def _prepare_request(
-        self, settings: GenerationSettings, *, model: Model, step: int, budget: StepBudget | None
+        self,
+        settings: GenerationSettings,
+        *,
+        model: Model,
+        step: int,
+        budget: StepBudget | None,
+        final: bool,
     ) -> ModelRequest:
         """Build the step's model request through hooks, output policy and compaction."""
         request = ModelRequest(
@@ -155,15 +198,8 @@ class StepRunner:
             PrepareRequest(self.context, request, step, budget=budget),
             default=lambda request=request: request,
         )
-        final = budget is not None and budget.is_final_step
         if final:
-            request = replace(
-                request,
-                tools=(),
-                output_schema=None,
-                tool_requirement=ToolRequirement.auto(),
-                messages=(*request.messages, SystemMessage(_FINAL_STEP_INSTRUCTION)),
-            )
+            request = summary_request(request, token_summary=self.log.budget.summary_due)
         else:
             request = await self._prepare_output(request, model)
         request = resolve_request_settings(request, model.settings)
@@ -204,14 +240,14 @@ class StepRunner:
         model: Model,
         turn: str,
         step: int,
-        budget: StepBudget | None,
+        last: bool,
     ) -> None:
         """Let the context strategy reduce history once and schedule a new step, or re-raise."""
         current = self.log.current_turn()
         strategy = self.scope.get(ContextStrategy)
         if (
             strategy is None
-            or (budget is not None and budget.is_last_step)
+            or last
             or any(item.reason == StepOutcome.CONTEXT_LIMIT for item in current.steps)
             or any(
                 isinstance(event, MessageEvents.AssistantEvent)
@@ -244,14 +280,12 @@ class StepRunner:
         turn: str,
         step: int,
         budget: StepBudget | None,
+        final: bool,
     ) -> None:
         """Validate output, run tools, close the step and settle output corrections."""
         try:
             results, failure = await self.outputs.validate(response, request.output_schema)
-            allow_execution = budget is None or not budget.is_final_step
-            await self.tools.run(
-                response.tool_calls, results=results, allow_execution=allow_execution
-            )
+            await self.tools.run(response.tool_calls, results=results, allow_execution=not final)
         except BaseException as error:
             await self._retries.finished(record, _failure_outcome(error))
             raise
@@ -275,19 +309,10 @@ class StepRunner:
 
     def _may_correct_output(self, budget: StepBudget | None) -> bool:
         """Whether another step and the token budget remain for an output correction."""
-        turn = self.log.current_turn()
-        limits = turn.start.limits
         if budget is not None and budget.step >= budget.last_tool_step:
             return False
-        return (
-            limits.token_budget is None
-            or sum(
-                event.usage.total_tokens
-                for event in turn.events
-                if isinstance(event, ModelEvents.UsageRecordedEvent)
-            )
-            < limits.token_budget
-        )
+        tokens = self.context.token_budget
+        return tokens is None or (tokens.spent < tokens.limit and not self.log.budget.summary_due)
 
     async def _request(self, record: ModelEvents.RequestedEvent, model: Model) -> AssistantMessage:
         request = record.request
@@ -313,13 +338,6 @@ class StepRunner:
                     ModelEvents.RequestFailedEvent(request_id, outcome, str(error))
                 )
             raise
-
-
-_FINAL_STEP_INSTRUCTION = (
-    "This is the final available step. End this turn with a text summary of the results, "
-    "uncertainties and unfinished work based on the information already available. "
-    "Do not call tools or claim unfinished work is complete."
-)
 
 
 def _failure_outcome(error: BaseException) -> ModelAttemptOutcome:

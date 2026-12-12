@@ -37,7 +37,13 @@ from harnessed.output.handler import OutputHandler
 from harnessed.output.result import RunResult, RunResults
 from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
-from harnessed.sessions import ChildSession, SessionInspection, SessionRecovery, SessionState
+from harnessed.sessions import (
+    ChildSession,
+    SessionInspection,
+    SessionRecovery,
+    SessionState,
+    TokenBudget,
+)
 from harnessed.sessions.attachments import Attachment
 from harnessed.sessions.context import PendingObservations, SessionContext
 from harnessed.sessions.control import SessionControl, SessionStatus, StopAtBoundary
@@ -229,6 +235,11 @@ class Session:
     def tree_usage(self) -> ModelUsage:
         """Local usage plus acknowledged child receipts; active children may lag."""
         return self.log.tree_usage
+
+    @property
+    def token_budget(self) -> TokenBudget | None:
+        """Latest budget snapshot, including reservations by active descendants."""
+        return self._context.token_budget
 
     @property
     def children(self) -> tuple[ChildSession, ...]:

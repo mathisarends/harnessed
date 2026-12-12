@@ -2,10 +2,16 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 from harnessed.errors import ContextBudgetExceeded, ContextLengthExceeded
-from harnessed.models import ModelRequest
+from harnessed.models import ModelRequest, ModelUsage
 
 from .budget import truncate
 from .tokens import TokenCounter, count_request
+
+
+class SummaryBudgetExhausted(Exception):
+    """Keep the original history and account for any completed batches."""
+
+    usage: ModelUsage | None = None
 
 
 class SummaryBatches:

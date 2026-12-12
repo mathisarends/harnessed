@@ -43,11 +43,15 @@ events. Live approval questions need an answer or a configured approver.
 | `Spill.CreatedEvent` | `spill.created` | Yes | Yes | Artifact `ref` created for a tool's `call_id` |
 | `Spill.ExpiredEvent` | `spill.expired` | Yes | Yes | Artifact `ref` expired for the given `reason` |
 | `Subagent.LinkedEvent` | `subagent.linked` | Yes | Yes | Child origin: parent session, turn and delegation call, with inherited depth limit |
-| `Subagent.StartedEvent` | `subagent.started` | Yes | Yes | Parent reference for `child_session_id`, specialist, task and delegation `call_id` |
-| `Subagent.FinishedEvent` | `subagent.finished` | Yes | Yes | Terminal receipt for `child_session_id`, including run ID, answer and usage for that run and its descendants |
+| `Subagent.StartedEvent` | `subagent.started` | Yes | Yes | Parent reference for `child_session_id`, specialist, task, delegation `call_id` and `requested_token_budget` |
+| `Subagent.FinishedEvent` | `subagent.finished` | Yes | Yes | Terminal receipt for `child_session_id`, including run ID, answer, optional `stop_reason` and usage for that run and its descendants |
 | `Subagent.ApprovalRequestedEvent` | `subagent.approval.requested` | Yes | Yes | Link a forwarded parent call to the child's original approval request |
 | `Subagent.UpdatedEvent` | `subagent.updated` | Yes | Yes | Bounded child runtime state and correlated on-demand report |
 | `Subagent.MessageSentEvent` | `subagent.message.sent` | Yes | Yes | Parent-acknowledged guidance for a running or queued child |
+
+`Turn.StartedEvent.limits` records the resolved ceilings. When a background
+notification wakes an idle coordinator, `prior_tokens` records usage already
+charged against the original allowance. It is zero for a fresh turn.
 
 Structured-output control calls do not produce application tool lifecycle
 notifications. Generation previews may still include `final_answer`. Transient

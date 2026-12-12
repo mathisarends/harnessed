@@ -1,5 +1,6 @@
 from harnessed.models.assets import AssetValue
 
+from .budgets import TokenBudget
 from .commit import SessionCommit
 from .context import ApprovalRequests, SessionContext
 from .files import TextValue
@@ -46,5 +47,6 @@ __all__ = [
     "StoredDocument",
     "StoredSession",
     "TextValue",
+    "TokenBudget",
     "ToolDiagnostic",
 ]

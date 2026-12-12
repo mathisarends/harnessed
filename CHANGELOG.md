@@ -43,6 +43,14 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 - `Subagents.spawn` and `Subagents.delegate` accept keyword-only `fork=True`.
   The child sees the conversation at the delegating call, including the current
   user request. The default starts with the task alone.
+- [`Agent(limits=Limits(...))`](docs/guides/sessions.md#set-limits-on-an-agent)
+  bounds steps and elapsed time per turn and shares one token allowance with
+  all descendants. Optional `BudgetHints()` warns at 80% and reserves the
+  last 5% for a tool-free answer. Inspect `session.token_budget` for live usage.
+  `StepLimit` now occupies the same `limits` slot. Use one policy per agent.
+- `spawn`, `delegate` and `followup` accept a positive `token_budget` for one run.
+  The [configured child budget](docs/guides/subagents.md#limits-and-concurrency)
+  remains the ceiling. Tool snapshots report the effective budget.
 - `followup(child_id, task)` starts a new run in the same child conversation.
   Allow `SubagentAction.FOLLOWUP` in policies that should permit it. Use
   `wait(child_id, run_id=...)` for that run and `wait(child_id)` for the first.

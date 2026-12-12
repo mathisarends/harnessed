@@ -51,6 +51,7 @@ class StopReason(StrEnum):
     ERROR = "error"
     MAX_STEPS = "max_steps"
     TOKEN_BUDGET = "token_budget"
+    TIMEOUT = "timeout"
     STOPPED = "stopped"
     ABORTED = "aborted"
     DISCARDED = "discarded"

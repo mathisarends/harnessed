@@ -236,11 +236,15 @@ values do not change model argument schemas or grant approval. See
 ## Subagents
 
 `Subagents(agents, *, max_parallel=3, max_calls=16, max_depth=1, timeout_seconds=180.0,
-max_steps=8, token_budget=None)` from `harnessed.plugins` adds `spawn(agent, task, *, fork=False)`,
-`followup(child_id, task)`,
+max_steps=8, token_budget=None)` from `harnessed.plugins` adds
+`spawn(agent, task, *, fork=False, token_budget=None)`,
+`followup(child_id, task, *, token_budget=None)`,
 `status(child_id, timeout_seconds=10.0)`, `send(child_id, message)`,
 `wait(child_id, timeout_seconds=30.0, *, run_id=None)`, `cancel(child_id)` and
-`delegate(agent, task, *, fork=False)`.
+`delegate(agent, task, *, fork=False, token_budget=None)`.
+Each run uses the smaller of the requested and configured token budgets when both
+are set. Either may be omitted. The tool snapshot reports this local ceiling.
+The child's own `Limits` and all ancestor token budgets also apply.
 These tools are absent without the plugin. Values in `agents` implement
 `ChildSessionFactory`, including `Agent`. `spawn` returns after admission;
 `delegate` waits for a receipt. `status` asks the child for an explicit report,
@@ -321,10 +325,10 @@ exported from `harnessed.shell`; the tool results `CommandInfo` and
 
 ## Agent
 
-`Agent(*, model=None, instructions=None, approvals=None, context=None, plugins=(), loop=None,
+`Agent(*, model=None, instructions=None, approvals=None, context=None, limits=None, plugins=(), loop=None,
 plugin_validation=PluginValidation.ERROR)` resolves reusable configuration. It is a
 [`Harness`](#harness) that lists the model when supplied, then token estimates,
-context, system prompt, approvals, loop, skill tools and the supplied `plugins`.
+context, system prompt, approvals, loop, skill tools, optional limits and the supplied `plugins`.
 
 | Member | Behavior |
 | --- | --- |
@@ -332,11 +336,12 @@ context, system prompt, approvals, loop, skill tools and the supplied `plugins`.
 | instructions | Application instructions as text or a SystemPrompt, followed by the selected plugins' instructions. |
 | approvals | Application approval rules, defaulting to allow |
 | context | A `ContextStrategy`; defaults to `Context()` with the context window, tool output character limit and optional history compaction. A summarization model name is resolved when the agent is built |
+| limits | Optional [`Limits`](#turn-limits) policy for steps, shared tokens and elapsed time |
 | plugins | Iterable of Plugin instances and nested lists or tuples, flattened in order |
 | loop | A `Loop`; defaults to `ReActLoop()` with unbounded steps, tool execution and output retries |
 | plugin_validation | ERROR rejects unresolved plugins at session startup; WARN emits PluginDependencyWarning and retains them for later activation |
 | agent.plugins | Flat tuple of every plugin a session mounts: the ones placed for the other arguments, then `plugins` |
-| agent.model, agent.instructions, agent.approvals, agent.context, agent.loop | The values the agent was built from |
+| agent.model, agent.instructions, agent.approvals, agent.context, agent.limits, agent.loop | The values the agent was built from |
 | agent.describe() | Immutable CompositionDescription with every plugin in mount order, and under `fixed` the services mounted before the list |
 | agent.prompt | Inspectable PromptComposition with final order, origins and format |
 | agent.session(*, state=None, id=None, store=None, commit_timeout_seconds=None, restore_outputs=()) | Open a Session; with id and store it reopens what the store holds for that ID or starts fresh, and writes every commit through store.write inside log admission, which must not write to or flush its own session; commit_timeout_seconds bounds each write and fails it with CommitTimeout, shared by subagent sessions; state continues an in-memory SessionState or SessionRecovery |
@@ -509,7 +514,7 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `Loop.run_turn(turn)` | Start the turn, run its steps and record its end. Returning with the turn open raises `RuntimeError` and fails the run |
 | `Loop.step_settings` | The `StepSettings` of this loop's steps, read once per turn; defaults to those of `ReActLoop()` |
 | `turn.id` | The turn's identifier |
-| `await turn.start()` | Record and return the `Turn.StartedEvent` of the queued turn. A continued turn keeps its recorded start. A step limit submitted with the input takes precedence |
+| `await turn.start()` | Record and return the `Turn.StartedEvent` with resolved limits. A continued turn keeps its recorded start |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
 | `turn.steps` | The steps recorded so far, including those from before an interruption |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
@@ -620,6 +625,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | Member | Behavior |
 | --- | --- |
 | run(content, output=None, attachments=(), settings=None, max_steps=None, token_budget=None) | Queue and await this turn's RunResult[T]; content is text or a UserMessage, as on Agent.run() |
+| token_budget | Current or latest turn's `TokenBudget` from `harnessed.sessions` with limit, spent, reserved and remaining tokens, or `None` when unbounded |
 | submit(content, output=None, ...) | Acknowledge queued input and return RunHandle[T] |
 | stream(content, output=None, ...) | Async context manager yielding RunStream[T]; iterate it for UI and custom events, ending with TurnResultEvent |
 | steer(content, attachments=()) | Send a next-step correction and return its InboxItem |
@@ -681,7 +687,23 @@ exceeds `commit_timeout_seconds` raises `CommitTimeout`, and `on_max_tokens=FAIL
 raises `OutputTokenLimit`.
 See [session boundaries and restart behavior](../guides/sessions.md).
 
-Use `StepLimit(max_steps=32)` to restore the previous 32-step default. Use `ReActLoop` for parallelism, tool timeouts and output retries.
+## Turn limits
+
+Import `Limits` and `FinalStepPolicy` from `harnessed`. Pass
+`Limits(*, max_steps=None, token_budget=None, timeout_seconds=None, final_step=FinalStepPolicy.NONE)`
+to `Agent(limits=...)` or list it directly in `Harness`. Each new turn resolves
+the smaller of the configured and requested step and token limits independently.
+The time limit bounds each live turn. The token budget covers the whole
+delegation tree. All numeric limits must be positive.
+
+List `BudgetHints(warn_at=0.8, summarize_at=0.95)` from `harnessed.plugins`
+to warn the model and reserve the last fraction for a tool-free answer.
+Thresholds must satisfy `0 < warn_at < summarize_at < 1`. See
+[agent limits](../guides/sessions.md#set-limits-on-an-agent) for examples,
+request reservations, estimation limits and stop reasons.
+
+`StepLimit` shares the `limits` slot with `Limits` and retains its per-run
+override behavior. Use `StepLimit(max_steps=32)` to restore the previous 32-step default. Use `ReActLoop` for parallelism, tool timeouts and output retries.
 Use `Context` for input tokens, output reserve, tool result length and compaction.
 Per-run `max_steps=` and `token_budget=` configure a single turn.
 
@@ -763,7 +785,7 @@ For completed unstructured runs it returns None. The `output` property remains
 available to inspect a validated value without asserting completion.
 The [UI stream](../guides/streaming.md) carries text/reasoning deltas, tool lifecycle,
 approval requests, status and one terminal result; raw log subscriptions are separate.
-StopReason includes END, MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, STOPPED, ABORTED and DISCARDED.
+StopReason includes END, MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, TIMEOUT, STOPPED, ABORTED and DISCARDED.
 
 `ModelUsage` keeps input/output, cache-read/write, optional reasoning tokens and
 optional cost separate. `input_tokens` includes the cache counters, and

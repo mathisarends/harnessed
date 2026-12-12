@@ -11,7 +11,7 @@ class StepLimitConfig(PluginConfig):
     final_step: FinalStepPolicy = FinalStepPolicy.NONE
 
 
-class StepLimit(Plugin[StepLimitConfig], slot="step_limit", provides=True):
+class StepLimit(Plugin[StepLimitConfig], slot="limits", provides=True):
     """Bound each new turn unless its input supplies a different limit.
 
     The session records the effective budget so resuming uses the original policy.
