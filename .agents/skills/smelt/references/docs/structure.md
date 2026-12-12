@@ -17,17 +17,19 @@ style:
       dataclass_options: []
 ```
 
-Options configure rules; they never enable them:
+Setting an option enables its rule:
 
-- Enable the rule in `rules` or with `--select`. Under `style` an option applies
-  to the whole project; under `style.overrides` it applies to the matching
-  packages. Where no option is set, the built-in default applies.
-- To check an option only in some packages, enable its rule in that style
-  override's `rules` instead of the project `rules`.
-- An option whose rule no `rules` entry names is a configuration warning, so
-  `dataclass_options: [slots]` without `modeling/missing-dataclass-option` does not go
-  unchecked silently.
-- `off` in `rules` always wins, including in a style override's `rules`.
+- Under `style` an option applies to the whole project; under
+  `style.overrides` it applies to the matching packages. So
+  `dataclass_options: [slots]` checks `modeling/missing-dataclass-option`
+  without a `rules` entry.
+- An option that has a default in the table below and is set only in a style
+  override enables its rule in that override's packages. Name the rule in the
+  project `rules` to check the default everywhere else.
+- A rule also runs without its option when `rules` or `--select` names it.
+  Where no option is set, the built-in default applies.
+- A `rules` entry sets the severity. `off` always wins, including in a style
+  override's `rules`.
 - `ordering` configures `layout/definition-order`, but the rule is enabled
   through `rules` like any other fixed pattern.
 

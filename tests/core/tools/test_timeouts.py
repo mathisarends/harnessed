@@ -7,6 +7,7 @@ from harnessed import Plugin, tool
 from harnessed.kernel import PluginScope, Scope, needs
 from harnessed.models import ToolCall, ToolStatus
 from harnessed.tools import ToolRegistry
+from tests._coordination import release_on_exit
 
 
 async def test_timeout_resolves_after_setup_once_per_activation() -> None:
@@ -76,14 +77,12 @@ async def test_shared_recipe_keeps_each_mounts_resolved_timeout() -> None:
         await slow.plugin(recipe)
         async with asyncio.TaskGroup() as tasks:
             running = tasks.create_task(slow_registry.execute(ToolCall("wait")))
-            try:
+            with release_on_exit(slow[Work].release):
                 await asyncio.wait_for(slow[Work].started.wait(), timeout=3)
                 timed_out = await asyncio.wait_for(
                     fast_registry.execute(ToolCall("wait")), timeout=3
                 )
                 assert timed_out.status is ToolStatus.TIMEOUT and not running.done()
-            finally:
-                slow[Work].release.set()
             result = await asyncio.wait_for(running, timeout=3)
         assert result.status is ToolStatus.OK and result.text == "released"
 

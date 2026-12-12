@@ -7,7 +7,7 @@ discovery picks `smelt.yml`.
 | Key | Root | `extends` base | uv member | How policy resolves |
 | --- | --- | --- | --- | --- |
 | `version` | Required after composition | Optional | Optional | The effective root uses `version: 2`. |
-| `extends` | One local file | One local file | ? | Bases apply first. The path is relative to the file declaring it. |
+| `extends` | Local files, installed package files | Local files, installed package files | ? | Bases apply first, in the listed order. A local path is relative to the file declaring it. |
 | `project` | Roots, package selection, workspace, coverage, exclusions | Optional defaults | `exclude` only | Root source/test roots apply inside each member. Member exclusions add to the root exclusions. |
 | `plugins` | Local rule files | Optional list | Inherited | The list replaces its base. Paths are relative to the declaring configuration. See [project rules](project-rules.md). |
 | `rules` | Shared rule settings | Optional layer | Member settings | Base, root, member, then closest applicable `style.overrides` entry. A member needs a reason to lower inherited severity. |
@@ -39,7 +39,7 @@ Old `SMTnnn` codes are rejected with the new code; see the
 For a project containing `src/harnessed/` and `tests/`:
 
 ```yaml
-# yaml-language-server: $schema=.smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.23.0/smelt.schema.json
 version: 2
 
 project:
@@ -82,8 +82,8 @@ reasoned exclusion.
 
 ## Shared local policy
 
-Independent projects can share explicit policy through one local `extends`
-file. Each project still has its own configuration and `--config` invocation.
+Independent projects can share explicit policy through `extends`. Each
+project still has its own configuration and `--config` invocation.
 For one policy across a uv workspace, see [uv workspaces](#uv-workspaces)
 instead:
 
@@ -113,11 +113,14 @@ rules:
 Run `smelt check --config runtime/smelt.yml` from the repository root, or
 `smelt check` from `runtime/`; both select the same project and paths.
 
-- `extends` is one nonempty relative local file path, resolved from the file
-  containing it. A base
-  may extend another base, up to 32 files. Missing files,
-  inheritance cycles, invalid YAML and duplicate YAML keys are configuration errors.
-  There is no remote loading, multiple inheritance or automatic cascading discovery.
+- `extends` names one base or a list of bases. A base is a relative local file
+  path, resolved from the file containing it, or
+  [`pkg:<package>/<file>`](#policy-from-an-installed-package). Listed bases
+  apply in order, so a later base overrides an earlier one and the file itself
+  overrides both. A base may extend other bases, up to 32 files deep. Missing
+  files, inheritance cycles, a base listed twice, invalid YAML and duplicate
+  YAML keys are configuration errors. There is no remote loading or automatic
+  cascading discovery.
 - Mappings merge recursively. Explicit child values win. Lists replace the entire
   inherited list, including `[]`; allowances, exclusions and ignores never append
   silently. An empty mapping leaves inherited keys in place. Scalars and `null`
@@ -140,6 +143,54 @@ Run `smelt check --config runtime/smelt.yml` from the repository root, or
 - An inline style setting with `{value, reason}` replaces the whole option.
   Update the reason when replacing the option in a later file.
 
+With `extends: [pkg:house_policy/base.yml, ../smelt.base.yml]` the package base
+applies first, then `../smelt.base.yml`, then the file itself:
+
+| Setting | `house_policy/base.yml` | `../smelt.base.yml` | `smelt.yml` | Result |
+| --- | --- | --- | --- | --- |
+| `style.forbidden_names` | `[utils, helpers]` | | `[misc]` | `[misc]`: a list replaces |
+| `style.imports` | `{style: relative}` | `{max_relative_level: 2}` | | both keys: mappings merge |
+| `tests/misplaced-test` | `error` | | `warning` | `warning` |
+| `visibility/internal-public-member` | `warning` | `error` | `visibility: hint` | `hint`: a family caps |
+
+`smelt config show --sources` names the file behind each effective value.
+
+### Policy from an installed package
+
+One policy can serve many repositories as a small Python package that holds
+only YAML:
+
+```text
+house-policy/
+  pyproject.toml
+  house_policy/
+    base.yml
+```
+
+```yaml
+# smelt.yml in each project
+version: 2
+extends: [pkg:house_policy/base.yml]
+project:
+  root_packages: [shop]
+```
+
+`pkg:<package>/<file>` names a file inside a top-level package directory on
+the import search path of the Python environment that runs Smelt. Install the
+policy beside `smelt-cli`, pinned like it: a Git tag is enough, for example
+`house-policy @ git+https://github.com/acme/house-policy@v3` in the dependency
+group or the hook's `additional_dependencies`. Smelt reads the file without
+importing the package, so the package needs no code and none of it runs.
+
+- The package name is one import name (`house_policy`); the file is a relative
+  path below it without `..`.
+- A package base can extend files beside it with a relative path, and other
+  packages with `pkg:`.
+- A package base cannot declare `plugins`; project rules stay in the project.
+- `smelt config migrate --write` rewrites the project's own files only. Migrate
+  the policy package in its repository.
+- A missing package is a configuration error that names the reference.
+
 `smelt config show` prints the resolved root policy. Add `--sources` to see
 `config`, `sources` (bases first, then the root and member files), `origins`
 (explicit YAML key locations and their declaring files) and `rule_selectors`
@@ -150,8 +201,9 @@ Defaults and discovered package names have no declared origin. Use
 module, including a planned path.
 
 Every check reloads policy inputs before analysis reuse. Staged checks read every
-base from the captured Git index, never from unstaged working files; bases must
-therefore be staged and inside the repository. Editing a base invalidates dependent
+local base from the captured Git index, never from unstaged working files; local
+bases must therefore be staged and inside the repository. A package base is
+read from the installed package. Editing a base invalidates dependent
 staged results, including when the project YAML itself is unchanged. `--changed`
 and `--staged` continue comparing old and new source under the same effective
 current/index policy. Run a full check to inventory findings after changing policy.
@@ -362,10 +414,10 @@ Use `smelt init --member packages/new` to draft just one declared Python member
 under an existing `project.workspace: uv` root. The path is workspace-relative.
 The root config and other member configs are preserved. Existing `.yml`/`.yaml`
 filenames are respected. Without `--force`, any existing target refuses the
-entire write before the root config, member configs or editor schema change.
+entire write before the root config or member configs change.
 With `--force`, ordinary workspace init overwrites all generated config targets;
-with `--member`, only that member's target is overwritten. Editor schemas are
-replaced only when identified as Smelt-generated.
+with `--member`, only that member's target is overwritten. With `--schema-file`,
+an editor schema is replaced only when identified as Smelt-generated.
 
 ### Boundaries between members
 
@@ -530,8 +582,8 @@ only applicable source rules.
 
 Architecture/interface policies and parameterized conventions such as import
 style, required modules, mirror layout, forbidden mock paths and patch limits
-describe what their rule checks. Only a `rules` entry enables the rule. A
-declared policy whose rule no entry names is a configuration warning; enabling
+describe what their rule checks. Declaring one enables its rule at the catalog
+severity; a `rules` entry changes the severity or turns the rule `off`. Enabling
 a rule whose required policy is missing is a configuration error. See
 [rule activation](rule-selection.md#activation-and-precedence).
 
@@ -564,30 +616,29 @@ Turning a check off in a package does not report its old debt as fixed.
 
 ## Editor completion, hover and validation
 
-`smelt init` writes `.smelt.schema.json` beside the config and adds the modeline
-shown above. The schema is generated from the installed version's real rule
-catalog. Hover content includes the precise pattern, a bad/good example, repair
-advice and analysis limits. Completions show canonical problem names and allowed
-severities; unknown names, old switches and invalid values are flagged.
+`smelt init` adds the modeline shown above. It names the schema published with
+the installed release, generated from that version's rule catalog. Hover content
+includes the precise pattern, a bad/good example, repair advice and analysis
+limits. Completions show canonical problem names and allowed severities; unknown
+names, old switches and invalid values are flagged. After updating Smelt, change
+the version in the modeline.
 
-The schema artifact has no effect on checking or activation. You can commit it
-with the YAML for shared offline editing support, or ignore `.smelt.schema.json`
-and regenerate it locally to keep generated hover content out of the repository.
-After updating Smelt, refresh it from the config directory:
+The schema has no effect on checking or activation. For offline editing, write a
+local copy beside the config instead; the modeline then names that file:
 
 ```bash
+smelt init --schema-file             # in a new project
 smelt config schema > .smelt.schema.json
 ```
 
-For an existing YAML, export that file and add the modeline manually. Paths in the
-modeline are relative to the config file. `init` refreshes its own generated schema;
-it refuses to overwrite an unrelated file at that path. A custom `--config`
-gets a schema beside that config, leaving reviewed configs elsewhere alone.
+For an existing YAML, add the modeline manually. A local path in the modeline is
+relative to the config file. `init --schema-file` refreshes its own generated
+schema and refuses to overwrite an unrelated file at that path.
 
 - **VS Code / Cursor:** install Red Hat's YAML extension. The modeline associates
   the schema with the file. Other YAML Language Server clients can use the same
   comment. See the [language server's schema association documentation](https://github.com/redhat-developer/yaml-language-server#associating-schemas).
-- **PyCharm / IntelliJ:** select the local `.smelt.schema.json` using the schema
+- **PyCharm / IntelliJ:** map the schema URL or a local `.smelt.schema.json` using the schema
   switcher or **Languages & Frameworks → Schemas and DTDs → JSON Schema Mappings**.
   See [YAML schemas in PyCharm](https://www.jetbrains.com/help/pycharm/yaml.html#json_schema).
 

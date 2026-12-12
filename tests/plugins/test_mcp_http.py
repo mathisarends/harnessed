@@ -37,6 +37,7 @@ from harnessed.skills import SkillCatalog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from harnessed.tools import ToolAnnotations as LocalToolAnnotations
 from harnessed.tools import ToolRegistry
+from tests._coordination import release_on_exit
 from tests._skills import own_tools
 
 
@@ -240,8 +241,8 @@ async def test_socket_http_sessions_results_progress_and_shutdown(
         ).run("echo")
     assert calls == ["over a socket"]
     assert result.tool_calls[0][1].text.splitlines()[0] == "over a socket"
-    if not json_response:
-        assert any(isinstance(event, ToolProgressEvent) for event in result.events)
+    progress = [event for event in result.events if isinstance(event, ToolProgressEvent)]
+    assert [event.text for event in progress] == ([] if json_response else ["echo complete"])
     assert all(headers[b"authorization"] == b"Bearer test-token" for _, headers in requests)
     session_ids = {
         headers[b"mcp-session-id"] for _, headers in requests if b"mcp-session-id" in headers
@@ -390,11 +391,9 @@ async def test_http_startup_timeout_cleans_up_pending_request(serve_http):
         model = ScriptedModel(["unused"])
         agent = Agent(model=model, plugins=[MCP.http("web", url=url, startup_timeout_seconds=0.5)])
         opening = asyncio.create_task(agent.run("x"))
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(received.wait(), 2)
             done, _ = await asyncio.wait([opening], timeout=2)
-        finally:
-            release.set()
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(opening, timeout=5)
         assert done and model.requests == []
@@ -500,10 +499,8 @@ async def test_parallel_http_calls_keep_results_and_sessions_isolated(serve_http
                 )
                 for owner, query in [(first, "one"), (first, "two"), (second, "three")]
             ]
-            try:
+            with release_on_exit(release):
                 await asyncio.wait_for(started.wait(), 2)
-            finally:
-                release.set()
             results = await asyncio.gather(*tasks)
     assert [value.text.splitlines()[0] for value in results] == ["one", "two", "three"]
     assert sorted(calls) == ["one", "three", "two"]
@@ -683,10 +680,11 @@ async def test_oauth_discovery_authorization_and_token_reuse_over_http(serve_htt
             )
             result = await Agent(model=model, plugins=[recipe]).run("echo")
             assert result.tool_calls[0][1].text.splitlines()[0] == query
-    assert len(redirects) == 1 and len(token_requests) == (2 if refresh else 1)
+    assert len(redirects) == 1
     authorization = parse_qs(urlsplit(redirects[0]).query)
     assert authorization["code_challenge_method"] == ["S256"]
-    assert token_requests[0]["grant_type"] == ["authorization_code"]
+    expected_grants = ["authorization_code", "refresh_token"] if refresh else ["authorization_code"]
+    assert [request["grant_type"] for request in token_requests] == [[g] for g in expected_grants]
     assert token_requests[0]["code"] == ["test-code"]
     assert token_requests[0]["client_id"] == ["test-client"]
     verifier = token_requests[0]["code_verifier"][0]
@@ -696,10 +694,10 @@ async def test_oauth_discovery_authorization_and_token_reuse_over_http(serve_htt
     ]
     assert isinstance(storage.tokens, OAuthToken)
     assert storage.tokens.access_token == ("refreshed-token" if refresh else "issued-token")
-    if refresh:
-        assert token_requests[1]["grant_type"] == ["refresh_token"]
-        assert token_requests[1]["refresh_token"] == ["refresh-token"]
-        assert b"Bearer refreshed-token" in used_tokens
+    assert [r.get("refresh_token") for r in token_requests] == (
+        [None, ["refresh-token"]] if refresh else [None]
+    )
+    assert f"Bearer {storage.tokens.access_token}".encode() in used_tokens
     assert storage.client_info.client_id == "test-client"
     assert authenticated.count("DELETE") == (2 if legacy else 0)
 
@@ -885,8 +883,14 @@ def _modern_endpoint(dispatch, *, skills=False):
     return Starlette(routes=[Route("/mcp", respond, methods=["POST"])])
 
 
-@pytest.mark.parametrize("finish", [True, False], ids=["complete", "timeout"])
-async def test_task_progress_deadline_and_cancellation(serve_http, finish):
+@pytest.mark.parametrize(
+    "finish,expected_status,final_method",
+    [(True, ToolStatus.OK, "tasks/get"), (False, ToolStatus.TIMEOUT, "tasks/cancel")],
+    ids=["complete", "timeout"],
+)
+async def test_task_progress_deadline_and_cancellation(
+    serve_http, finish, expected_status, final_method
+):
     methods = []
     fields = {
         "taskId": "external-1",
@@ -941,12 +945,10 @@ async def test_task_progress_deadline_and_cancellation(serve_http, finish):
         isinstance(event, ToolProgressEvent) and event.text == "In progress"
         for event in result.events
     )
-    if finish:
-        assert result.tool_calls[0][1].text == "finished"
-        assert methods == ["tools/call", "tasks/get", "tasks/get"]
-    else:
-        assert result.tool_calls[0][1].status == ToolStatus.TIMEOUT
-        assert methods[-1] == "tasks/cancel"
+    output = result.tool_calls[0][1]
+    assert output.status is expected_status
+    assert methods == ["tools/call", "tasks/get", final_method]
+    assert (output.text == "finished") is finish
 
 
 async def test_input_required_continues_one_recorded_call(serve_http):

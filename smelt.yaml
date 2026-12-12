@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=.smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.23.0/smelt.schema.json
 version: 2
 
 project:
@@ -212,27 +212,18 @@ ignore:
     paths: [tests/core/session/test_image_cache.py]
     reason: Cache unit tests measure private byte/entry bounds and eviction. SDK behavior is tested in test_image_assets.py.
 
-# Adopted conventions fail checks; design review suggestions remain hints.
+# Declared policies enable their checks. List additional rules, limits and severity changes here.
 rules:
   # Architecture and imports
   architecture/uncovered-source: error
-  architecture/layer-boundary: error
-  architecture/forbidden-third-party-import: error
   architecture/import-cycle: error
-  architecture/shared-imports-feature: error
-  architecture/non-public-module-import: error
-  architecture/missing-facade-export: hint
-  architecture/missing-required-module: error
   imports/prefer-package-import: error
   imports/excess-package-imports: warning
   meta/uncovered-package-facade: hint
   # Source structure
   layout/definition-order: error
-  layout/forbidden-module-name: error
-  layout/file-name-convention: error
   layout/misplaced-static-helper: error
   layout/misplaced-module-logger: warning
-  typing/forbidden-future-annotations: error
   typing/redundant-future-annotations: error
   idioms/bundled-instance-assignment: error
   idioms/prefer-match-type-dispatch: error
@@ -273,11 +264,9 @@ rules:
   visibility/internal-public-attribute: error
   visibility/test-only-public-function: error
   visibility/test-only-public-attribute: error
-  visibility/reexport-convention: warning
   visibility/deep-package-reexport: warning
   # Tests
   tests/private-access: error
-  tests/forbidden-mock: error
   tests/string-patch-target: error
   tests/excess-patches: {severity: error, max: 3}
   tests/missing-outcome-check: error
@@ -287,10 +276,15 @@ rules:
   tests/nondeterministic-data: error
   tests/missing-skip-reason: error
   # Design reviews
-  complexity/excess-attribute-depth: hint
+  complexity/excess-constructor-parameters: hint
   complexity/duplicate-parameter-group: hint
   complexity/inline-constructor-receiver: hint
   tests/independent-case-loop: hint
+  tests/duplicate-test-double: hint
+  tests/missing-mock-spec: hint
+  tests/duplicate-fixture-name: hint
+  tests/parameter-dependent-branch: hint
+  tests/inline-cleanup: hint
   modeling/dataclass-field-mutation: hint
   idioms/loop-invariant-collection: hint
   idioms/redundant-getattr: hint
@@ -298,3 +292,7 @@ rules:
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
   layout/reexport-only-module: hint
   typing/prefer-inline-type-parameters: hint
+  typing/anonymous-dict-type: hint
+  typing/duplicate-enum-literal: hint
+  # Review ownership before changing a supported SDK import path.
+  visibility/foreign-package-reexport: hint

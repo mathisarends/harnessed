@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 import pytest
 from pydantic import BaseModel, TypeAdapter
@@ -28,7 +28,7 @@ from harnessed.events import (
     RetryReason,
 )
 from harnessed.events.codec import builtin_codec
-from harnessed.events.stream import StreamEvent
+from harnessed.events.stream import StreamEvent, TurnResultEvent
 from harnessed.models import (
     ModelAttemptFinished,
     ModelAttemptStarted,
@@ -91,10 +91,7 @@ async def test_observed_sdk_attempts_reach_ui_before_success_or_final_failure(ex
     notifications = []
     async with Agent(model=InstrumentedModel(exhausted=exhausted)).session() as session:
         session_audit = Audit(session)
-        if exhausted:
-            with pytest.raises(RateLimited):
-                await collect(session, notifications)
-        else:
+        with pytest.raises(RateLimited) if exhausted else nullcontext():
             await collect(session, notifications)
         starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
         scheduled = [e for e in notifications if isinstance(e, ModelRetryScheduledEvent)]
@@ -112,9 +109,13 @@ async def test_observed_sdk_attempts_reach_ui_before_success_or_final_failure(ex
         assert {e.request_id for e in starts + scheduled + finished} == {record.request_id}
         assert {e.retry_group_id for e in starts + scheduled + finished} == {record.request_id}
         assert not any(isinstance(e, ModelAttemptStartedEvent) for e in session_audit.events)
-        if exhausted:
-            assert isinstance(notifications[-1], ModelRequestFailedEvent)
-            assert notifications[-1].outcome is ModelRequestOutcome.FAILED
+        terminal = notifications[-1]
+        assert isinstance(terminal, ModelRequestFailedEvent if exhausted else TurnResultEvent)
+        if isinstance(terminal, ModelRequestFailedEvent):
+            assert terminal.outcome is ModelRequestOutcome.FAILED
+            assert terminal.request_id == record.request_id
+        else:
+            assert terminal.result.text == "answer"
         adapter = TypeAdapter(StreamEvent[None])
         for event in starts + scheduled + finished:
             assert adapter.validate_json(adapter.dump_json(event)) == event
@@ -176,11 +177,17 @@ async def collect_events(session, text):
         return [e async for e in run_stream]
 
 
-@pytest.mark.parametrize("tool_call", [False, True])
-async def test_partial_response_prevents_provider_retry_replay(tool_call):
+@pytest.mark.parametrize(
+    "partial,expected_messages",
+    [
+        (ModelChunk(tool_call=ToolCall("work")), ["work"]),
+        (ModelChunk(text="visible"), ["work", "visible"]),
+    ],
+)
+async def test_partial_response_prevents_provider_retry_replay(partial, expected_messages):
     async def chunks(request):
         yield ModelChunk(diagnostic=ModelAttemptStarted(attempt=1, max_retries=2))
-        yield ModelChunk(tool_call=ToolCall("work")) if tool_call else ModelChunk(text="visible")
+        yield partial
         yield ModelChunk(diagnostic=ModelRetryScheduled(attempt=1, max_retries=2))
         yield ModelChunk(text="duplicated")
 
@@ -188,10 +195,8 @@ async def test_partial_response_prevents_provider_retry_replay(tool_call):
     async with Agent(model=CallbackModel(chunks)).session() as session:
         with pytest.raises(ValueError, match="visible"):
             await collect(session, notifications)
-        if tool_call:
-            assert not any(message.tool_calls for message in session.messages)
-        else:
-            assert session.messages[-1].text == "visible"
+        assert not any(message.tool_calls for message in session.messages)
+        assert [message.text for message in session.messages] == expected_messages
         finished = [e for e in notifications if isinstance(e, ModelAttemptFinishedEvent)]
         assert finished[-1].partial and finished[-1].outcome is ModelAttemptOutcome.FAILED
         assert not any(isinstance(e, ModelRetryScheduledEvent) for e in notifications)
@@ -212,10 +217,7 @@ async def test_output_corrections_have_their_own_counter_and_durable_request_cor
         loop=ReActLoop(output_retries=1),
     ).session() as session:
         session_audit = Audit(session)
-        if exhausted:
-            with pytest.raises(OutputValidationError):
-                await collect(session, notifications, output=Answer)
-        else:
+        with pytest.raises(OutputValidationError) if exhausted else nullcontext():
             await collect(session, notifications, output=Answer)
         scheduled = [e for e in notifications if isinstance(e, ModelRetryScheduledEvent)]
         assert len(scheduled) == 1 and scheduled[0].retry_kind is RetryKind.OUTPUT_CORRECTION
@@ -223,6 +225,7 @@ async def test_output_corrections_have_their_own_counter_and_durable_request_cor
         starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
         assert len(starts) == 1 and starts[0].attempt == 2 and starts[0].max_retries == 1
         records = [e for e in session_audit.events if isinstance(e, ModelRequestedEvent)]
+        assert len(records) == 2
         assert records[1].retry_group_id == records[0].request_id == scheduled[0].retry_group_id
         assert builtin_codec().decode(builtin_codec().encode(records[1])) == records[1]
         finished = [

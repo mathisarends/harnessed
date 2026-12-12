@@ -21,6 +21,7 @@ from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel, call
 from tests._audit import Audit
 from tests._commits import CommitRecorder, Writes
+from tests._coordination import release_on_exit
 
 _TURN_TIMEOUT_SECONDS = 5
 
@@ -114,11 +115,9 @@ async def test_cancelled_submit_runs_once_after_its_input_commit_succeeds() -> N
     model = ScriptedModel(["done"])
     async with Agent(model=model).session(store=Writes(persist)) as session:
         submit = asyncio.create_task(session.submit("accepted work"))
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(saving.wait(), timeout=3)
             submit.cancel()
-        finally:
-            release.set()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(submit, timeout=3)
         await asyncio.wait_for(session.control.join(), timeout=3)
@@ -248,13 +247,11 @@ async def test_cancelling_the_cancel_waiter_still_finishes_cleanup_and_starts_th
         await asyncio.wait_for(started.wait(), timeout=3)
         second = await session.submit("second")
         waiter = asyncio.create_task(first.cancel())
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(cancelling.wait(), timeout=3)
             waiter.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(waiter, timeout=3)
-        finally:
-            release.set()
         assert (await asyncio.wait_for(first.result(), timeout=3)).stop_reason is StopReason.ABORTED
         assert (await asyncio.wait_for(second.result(), timeout=3)).text == "second"
 
@@ -308,8 +305,13 @@ async def test_cancellation_racing_with_completion_does_not_abort_the_next_turn(
         assert (await asyncio.wait_for(second.result(), timeout=3)).text == "answer 1"
 
 
-@pytest.mark.parametrize("discard_second", [False, True])
-async def test_reusing_a_consumed_message_does_not_overwrite_a_running_submission(discard_second):
+@pytest.mark.parametrize(
+    "discard_second,expected_reason,expected_text",
+    [(False, StopReason.END, "second"), (True, StopReason.DISCARDED, "")],
+)
+async def test_reusing_a_consumed_message_does_not_overwrite_a_running_submission(
+    discard_second, expected_reason, expected_text
+):
     started, release = asyncio.Event(), asyncio.Event()
 
     class Work(Plugin):
@@ -323,19 +325,17 @@ async def test_reusing_a_consumed_message_does_not_overwrite_a_running_submissio
     async with Agent(model=model, plugins=[Work()]).session() as session:
         message = UserMessage("reused input")
         first = await session.submit(message)
-        await asyncio.wait_for(started.wait(), timeout=5)
-        second = await session.submit(message)
-        assert first is not second and not first.done() and not second.done()
-        if discard_second:
-            await session.inbox.remove(second.id)
-        release.set()
+        with release_on_exit(release):
+            await asyncio.wait_for(started.wait(), timeout=_TURN_TIMEOUT_SECONDS)
+            second = await session.submit(message)
+            assert first is not second and not first.done() and not second.done()
+            if discard_second:
+                await session.inbox.remove(second.id)
         async with asyncio.timeout(2):
             assert (await first.result()).text == "first"
             result = await second.result()
-        if discard_second:
-            assert result.stop_reason is StopReason.DISCARDED
-        else:
-            assert result.text == "second"
+        assert result.stop_reason is expected_reason
+        assert result.text == expected_text
         assert first.done() and second.done()
 
 

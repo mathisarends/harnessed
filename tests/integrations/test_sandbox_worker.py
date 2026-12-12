@@ -1,7 +1,7 @@
 import asyncio
 import json
 import sys
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +18,9 @@ from harnessed.integrations.sandbox.worker import filesystem as worker_filesyste
 from harnessed.integrations.sandbox.worker import runtime as worker_runtime
 from harnessed.plugins import CustomWorkspace, Filesystem
 from harnessed.testing import mount_plugin
+
+_REQUEST_TIMEOUT_SECONDS = 0.02
+_WATCHDOG_SECONDS = 0.5
 
 
 @pytest.fixture
@@ -230,8 +233,7 @@ async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source
 
     monkeypatch.setattr(docker, "worker_source", build_script)
     monkeypatch.setattr(docker, "run_process", run)
-    backend = docker.DockerBackend(image="test")
-    try:
+    async with aclosing(docker.DockerBackend(image="test")) as backend:
         await backend.start(worker_files.config)
         assert operations == ["stat"]  # Mount readiness.
         async with mount_plugin(
@@ -248,8 +250,6 @@ async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source
         assert bounded.notes == ("Path limit reached; narrow the glob pattern to search further.",)
         assert operations == ["stat", "grep", "grep"]
         assert len(scripts) == 1
-    finally:
-        await backend.aclose()
 
 
 async def test_shell_client_uses_requested_deadline_without_extra_transport_grace(tmp_path):
@@ -265,56 +265,43 @@ async def test_shell_client_uses_requested_deadline_without_extra_transport_grac
 
     transport = WaitingTransport()
     client = WorkerClient(transport, SandboxConfig(workspace=Workspace.mount(tmp_path)))
-    pending = asyncio.create_task(client.run(["wait"], cwd=Path(), timeout_seconds=0.02))
-    try:
-        done, _ = await asyncio.wait([pending], timeout=0.5)
-        assert pending in done, "Command received an extra transport timeout allowance"
+    async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
         with pytest.raises(TimeoutError):
-            await asyncio.wait_for(pending, timeout=5)
-        assert transport.closed
-    finally:
-        pending.cancel()
-        await asyncio.gather(pending, return_exceptions=True)
+            await client.run(["wait"], cwd=Path(), timeout_seconds=_REQUEST_TIMEOUT_SECONDS)
+    assert not watchdog.expired(), "Command received an extra transport timeout allowance"
+    assert transport.closed
 
 
 async def test_worker_request_timeout_includes_waiting_for_serialized_channel():
     channel = WorkerProcess()
     async with channel._lock:  # smelt: ignore[TST002] -- Ownership invariant.
-        pending = asyncio.create_task(
-            channel.request(b"unused", timeout_seconds=0.02, maximum=1024)
-        )
-        try:
-            done, _ = await asyncio.wait([pending], timeout=0.5)
-            assert pending in done, "Queued request outlived its timeout"
+        async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
             with pytest.raises(TimeoutError):
-                await asyncio.wait_for(pending, timeout=5)
-        finally:
-            pending.cancel()
-            await asyncio.gather(pending, return_exceptions=True)
+                await channel.request(
+                    b"unused", timeout_seconds=_REQUEST_TIMEOUT_SECONDS, maximum=1024
+                )
+        assert not watchdog.expired(), "Queued request outlived its timeout"
 
 
 async def test_worker_io_uses_time_remaining_after_queue_wait():
-    channel = WorkerProcess()
-    await channel.start(
-        [
-            sys.executable,
-            "-u",
-            "-c",
-            "import sys, time\n"
-            "print('{\"ready\":true}', flush=True)\n"
-            "for line in sys.stdin:\n"
-            "    time.sleep(0.35)\n"
-            "    print(line.strip(), flush=True)\n",
-        ],
-        timeout_seconds=5,
-        maximum=1024,
-    )
-    try:
+    async with aclosing(WorkerProcess()) as channel:
+        await channel.start(
+            [
+                sys.executable,
+                "-u",
+                "-c",
+                "import sys, time\n"
+                "print('{\"ready\":true}', flush=True)\n"
+                "for line in sys.stdin:\n"
+                "    time.sleep(0.35)\n"
+                "    print(line.strip(), flush=True)\n",
+            ],
+            timeout_seconds=5,
+            maximum=1024,
+        )
         first = asyncio.create_task(channel.request(b"first", timeout_seconds=3, maximum=1024))
         # Queue behind the first request before its response is available.
         await asyncio.sleep(0.05)
         with pytest.raises(TimeoutError):
             await channel.request(b"second", timeout_seconds=0.5, maximum=1024)
         assert (await asyncio.wait_for(first, timeout=5)).stdout.strip() == b"first"
-    finally:
-        await channel.aclose()

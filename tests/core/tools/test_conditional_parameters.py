@@ -44,12 +44,19 @@ class Navigation(Plugin):
         return f"{url}: {new_tab}"
 
 
-@pytest.mark.parametrize("multiple", [False, True])
-async def test_model_request_inspection_and_execution_share_the_effective_contract(multiple):
-    response = call(Navigation.navigate, url="example", **({"new_tab": True} if multiple else {}))
-    assert response.message.tool_calls[0].arguments == (
-        {"url": "example", "new_tab": True} if multiple else {"url": "example"}
-    )
+@pytest.mark.parametrize(
+    "multiple,arguments,expected",
+    [
+        (False, {"url": "example"}, "example: False"),
+        (True, {"url": "example"}, "example: False"),
+        (True, {"url": "example", "new_tab": True}, "example: True"),
+    ],
+)
+async def test_model_request_inspection_and_execution_share_the_effective_contract(
+    multiple, arguments, expected
+):
+    response = call(Navigation.navigate, **arguments)
+    assert response.message.tool_calls[0].arguments == arguments
     model = ScriptedModel([response, "done"])
     async with Agent(
         model=model, plugins=[Navigation(), Service(Capability, Capability(multiple))]
@@ -61,10 +68,11 @@ async def test_model_request_inspection_and_execution_share_the_effective_contra
         assert schema["required"] == ("url",)
         assert schema["additionalProperties"] is False
         assert set(schema["properties"]) == ({"url", "new_tab"} if multiple else {"url"})
-        if multiple:
-            assert schema["$defs"]["NewTab"]["description"] == "Open a new tab."
+        if "new_tab" in schema["properties"]:
+            assert schema["properties"]["new_tab"]["$ref"] == "#/$defs/NewTab"
             assert schema["properties"]["new_tab"]["default"] is False
-        assert result.tool_calls[0][1].text == f"example: {multiple}"
+            assert schema["$defs"]["NewTab"]["description"] == "Open a new tab."
+        assert result.tool_calls[0][1].text == expected
         info = session.scope[ToolRegistry].plan(ToolCall("navigate", {"url": "example"})).tool
         assert info is not None and info.readonly and info.metadata.values == ("navigation",)
         assert inspect.signature(Navigation.navigate).parameters["new_tab"].default is False
@@ -264,9 +272,16 @@ def test_invalid_predicate_signatures_exceptions_and_awaitable_results_fail_acti
         ToolRegistry(Scope()).register(action)
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_enabled_constraints_aliases_and_whole_tool_conditions_are_preserved(enabled):
-    condition = always if enabled else never
+@pytest.mark.parametrize(
+    "condition,arguments,expected,error",
+    [
+        (never, {}, "2", "Disabled tool parameters"),
+        (always, {"model_dump": 3}, "3", "greater_than_equal"),
+    ],
+)
+async def test_enabled_constraints_aliases_and_whole_tool_conditions_are_preserved(
+    condition, arguments, expected, error
+):
     type Count = Annotated[int, Field(ge=1, description="Count"), ToolParameter(when=condition)]
 
     async with Scope() as scope:
@@ -277,13 +292,16 @@ async def test_enabled_constraints_aliases_and_whole_tool_conditions_are_preserv
             return model_dump
 
         schema = registry.definitions[0].parameters
-        if enabled:
+        assert set(schema["properties"]) == set(arguments)
+        if "model_dump" in schema["properties"]:
+            assert schema["properties"]["model_dump"]["$ref"] == "#/$defs/Count"
             assert schema["$defs"]["Count"]["minimum"] == 1
             assert schema["$defs"]["Count"]["description"] == "Count"
-        valid = await registry.execute(ToolCall("action", {"model_dump": 3} if enabled else {}))
-        assert valid.text == ("3" if enabled else "2")
+        valid = await registry.execute(ToolCall("action", arguments))
+        assert not valid.is_error and valid.text == expected
         invalid = await registry.execute(ToolCall("action", {"model_dump": 0}))
-        assert invalid.is_error
+        assert invalid.is_error and error in invalid.text
+        assert "model_dump" in invalid.text
         registry.register(action, name="hidden", when=never)
         assert [definition.name for definition in own_tools(registry.definitions)] == ["action"]
         assert (await registry.execute(ToolCall("hidden"))).status == "unavailable"

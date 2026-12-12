@@ -1,6 +1,9 @@
 import asyncio
 import json
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 
@@ -9,11 +12,24 @@ from harnessed.errors import ConfigError
 from harnessed.events import InboxAddedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
-from harnessed.shell import LocalShell, ProcessState, ProcResult, ShellBackend
+from harnessed.shell import LocalShell, ProcessState, ProcResult, ShellBackend, ShellProcess
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
 from tests._skills import own_tools
+
+_PROCESS_TIMEOUT_SECONDS = 10
+
+
+@asynccontextmanager
+async def running_python(shell: LocalShell, cwd: Path, source: str) -> AsyncIterator[ShellProcess]:
+    process = await shell.start(
+        [sys.executable, "-u", "-c", source], cwd=cwd, timeout_seconds=_PROCESS_TIMEOUT_SECONDS
+    )
+    try:
+        yield process
+    finally:
+        await process.terminate()
 
 
 async def execute(session, name, **arguments):
@@ -52,29 +68,17 @@ async def eventually(predicate):
     raise AssertionError("Condition never became true")
 
 
-@pytest.mark.parametrize("shell_enabled", [False, True])
-async def test_background_tools_require_explicit_opt_in(tmp_path, shell_enabled):
-    app = Agent(
-        model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), Shell()] if shell_enabled else [],
-    )
+async def test_agent_has_no_shell_tools_by_default():
+    async with Agent(model=ScriptedModel([])).session() as session:
+        assert own_tools(session.scope[ToolRegistry].definitions) == ()
+
+
+async def test_default_shell_only_offers_foreground_commands(tmp_path):
+    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), Shell()])
     async with app.session() as session:
-        definitions = {
-            tool.name: tool for tool in own_tools(session.scope[ToolRegistry].definitions)
-        }
-        assert (
-            not {
-                "start_command",
-                "read_command",
-                "write_command",
-                "terminate_command",
-                "list_commands",
-            }
-            & definitions.keys()
-        )
-        if shell_enabled:
-            assert set(definitions) == {"run_command"}
-            assert "background" not in definitions["run_command"].parameters["properties"]
+        (command,) = own_tools(session.scope[ToolRegistry].definitions)
+        assert command.name == "run_command"
+        assert "background" not in command.parameters["properties"]
 
 
 async def test_background_option_adds_its_tools_and_instructions_to_the_same_plugin(tmp_path):
@@ -272,12 +276,8 @@ async def test_launch_failure_notifies_without_retry(tmp_path):
 
 
 async def test_cancelled_or_expired_reads_do_not_cancel_command(tmp_path):
-    process = await LocalShell().start(
-        [sys.executable, "-u", "-c", "import sys; print(sys.stdin.read())"],
-        cwd=tmp_path,
-        timeout_seconds=10,
-    )
-    try:
+    source = "import sys; print(sys.stdin.read())"
+    async with running_python(LocalShell(), tmp_path, source) as process:
         waiter = asyncio.create_task(process.wait())
         await asyncio.sleep(0)
         waiter.cancel()
@@ -288,8 +288,6 @@ async def test_cancelled_or_expired_reads_do_not_cancel_command(tmp_path):
             await asyncio.wait_for(process.wait(), 0.01)
         await process.write("still alive", eof=True)
         assert (await process.wait()).stdout.strip() == "still alive"
-    finally:
-        await process.terminate()
 
 
 @pytest.mark.parametrize("end", ["terminate", "unmount", "close", "replace"])
@@ -344,18 +342,11 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
 
 
 async def test_background_output_is_bounded_while_running(tmp_path):
-    process = await LocalShell(max_output_bytes=256).start(
-        [
-            sys.executable,
-            "-u",
-            "-c",
-            "import sys; print('x'*1000000); print('y'*1000000, file=sys.stderr); "
-            "print('latest diagnostic'); sys.stdin.read()",
-        ],
-        cwd=tmp_path,
-        timeout_seconds=10,
+    source = (
+        "import sys; print('x'*1000000); print('y'*1000000, file=sys.stderr); "
+        "print('latest diagnostic'); sys.stdin.read()"
     )
-    try:
+    async with running_python(LocalShell(max_output_bytes=256), tmp_path, source) as process:
         await eventually(
             lambda: (
                 "stderr truncated" in process.snapshot().stderr
@@ -367,8 +358,6 @@ async def test_background_output_is_bounded_while_running(tmp_path):
         assert len(snapshot.stdout) + len(snapshot.stderr) < 600
         assert "stdout truncated" in snapshot.stdout
         assert "latest diagnostic" in snapshot.stdout
-    finally:
-        await process.terminate()
 
 
 async def test_capacity_and_command_ids_are_scoped_to_each_mount(tmp_path):

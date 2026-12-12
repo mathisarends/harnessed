@@ -19,6 +19,8 @@ from harnessed.hooks import Next, OutputDecision, PrepareOutput, TurnStopping
 from harnessed.models import ModelChunk, ModelInfo, ModelUsage, StopReason, ToolStatus
 from harnessed.testing import CallbackModel, ScriptedModel, call, reply
 from tests._commits import CommitRecorder
+from tests._coordination import release_on_exit
+from tests._skills import SKILL_TOOLS
 
 
 class Answer(BaseModel):
@@ -128,26 +130,24 @@ async def test_failed_startup_leaves_no_output_policy() -> None:
         assert (await session.run("Native", output=Answer)).output.count == 1
 
 
-@pytest.mark.parametrize("summary", [False, True])
-async def test_step_limits_remain_incomplete_without_validated_output(summary: bool) -> None:
+@pytest.mark.parametrize(
+    "policy,expected_tools",
+    [(FinalStepPolicy.NONE, {"done", *SKILL_TOOLS}), (FinalStepPolicy.SUMMARIZE, set())],
+)
+async def test_step_limits_remain_incomplete_without_validated_output(
+    policy: FinalStepPolicy, expected_tools: set[str]
+) -> None:
     model = ScriptedModel(["Still working", "Summary"])
     result = await Agent(
         model=model,
-        plugins=[
-            Phased(),
-            StepLimit(
-                max_steps=2,
-                final_step=FinalStepPolicy.SUMMARIZE if summary else FinalStepPolicy.NONE,
-            ),
-        ],
+        plugins=[Phased(), StepLimit(max_steps=2, final_step=policy)],
     ).run("Count", output=Answer, max_steps=2)
     assert not result.completed
     assert not any(isinstance(event, OutputValidatedEvent) for event in result.events)
     with pytest.raises(OutputUnavailable):
         result.require_output()
     assert model.requests[-1].output_schema is None
-    if summary:
-        assert model.requests[-1].tools == ()
+    assert {tool.name for tool in model.requests[-1].tools} == expected_tools
 
 
 async def test_paused_finalization_restores_the_declared_output_contract() -> None:
@@ -170,10 +170,8 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
         await session.submit("Count", output=Answer, max_steps=3)
         await asyncio.wait_for(entered.wait(), 5)
         pause = asyncio.create_task(session.pause())
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(pausing.wait(), 5)
-        finally:
-            release.set()
         await asyncio.wait_for(pause, 5)
         assert session.last(ToolCallFinishedEvent).call.name == "done"
 

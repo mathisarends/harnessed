@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import pytest
 
 from harnessed import (
@@ -19,6 +21,7 @@ from harnessed.errors import ConfigError
 from harnessed.events import (
     CompactionAppliedEvent,
     CompactionFinishedEvent,
+    CompactionOutcome,
     CompactionStartedEvent,
     MessageAppendedEvent,
     ModelUsageRecordedEvent,
@@ -252,10 +255,10 @@ async def test_target_retry_is_bounded_and_keeps_best_complete_candidate(texts, 
         assert session.usage.input_tokens == 11 * calls
         usage = [e for e in audit.events if isinstance(e, ModelUsageRecordedEvent)]
         assert len(usage) == calls
-        if calls == 2:
-            assert (
-                summaries.requests[1].max_summary_tokens < summaries.requests[0].max_summary_tokens
-            )
+        limits = [request.max_summary_tokens for request in summaries.requests]
+        assert limits[0] > 0
+        for previous, current in pairwise(limits):
+            assert 0 < current < previous
 
 
 async def test_retained_content_over_target_skips_futile_retry_and_preserves_identity():
@@ -305,10 +308,15 @@ async def test_explicit_summary_ceiling_retries_without_slicing_text(texts, expe
         assert (applied.summary if applied is not None else None) == expected
         assert len(summaries.requests) == 2
         assert session.usage.input_tokens == 22
-        if expected is None:
-            assert session.messages == original
-            assert finished[0].after_tokens == finished[0].before_tokens
-            assert finished[0].freed_tokens == 0
+        (event,) = finished
+        discarded = expected is None
+        assert event.outcome is (
+            CompactionOutcome.DISCARDED if discarded else CompactionOutcome.APPLIED
+        )
+        assert (session.messages == original) is discarded
+        assert event.after_tokens <= event.before_tokens
+        assert event.freed_tokens == event.before_tokens - event.after_tokens
+        assert (event.freed_tokens == 0) is discarded
 
 
 @pytest.mark.parametrize("with_note", [False, True])

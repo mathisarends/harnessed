@@ -42,6 +42,7 @@ from harnessed.sessions import SessionState
 from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
+from tests._coordination import release_on_exit
 
 
 class Work(Plugin):
@@ -174,7 +175,7 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
         yield ModelChunk(text=" reply")
 
     async with Agent(model=CallbackModel(respond)).session() as session:
-        try:
+        with release_on_exit(release):
             async with session.stream("Review") as stream:
                 async for event in stream:
                     if isinstance(event, TextDeltaEvent):
@@ -192,8 +193,6 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
             requested = session.last(ModelRequestedEvent)
             assert requested is not None
             assert not session.log.request_finished(requested.request_id)
-        finally:
-            release.set()
 
         await asyncio.wait_for(session.wait_until_idle(), 3)
         result = await asyncio.wait_for(stream.result(), timeout=3)
@@ -214,19 +213,16 @@ async def test_slow_stream_overflows_without_blocking_the_run_or_losing_the_dura
         Agent(model=model).session() as session,
         session.stream("large reply", buffer_size=16) as stream,
     ):
-        try:
-            async for event in stream:
-                if isinstance(event, TextDeltaEvent):
-                    break
-            await session.wait_until_idle()
-            with pytest.raises(StreamOverflow) as error:
-                await anext(stream)
-            assert error.value.capacity == 16
-            assert session.messages[-1].text == "x" * 100
-            assert not session._streams
-            assert (await session.run("continue")).text == "after"
-        finally:
-            await stream.aclose()
+        async for event in stream:
+            if isinstance(event, TextDeltaEvent):
+                break
+        await session.wait_until_idle()
+        with pytest.raises(StreamOverflow) as error:
+            await anext(stream)
+        assert error.value.capacity == 16
+        assert session.messages[-1].text == "x" * 100
+        assert not session._streams
+        assert (await session.run("continue")).text == "after"
 
 
 @pytest.mark.parametrize("capacity", [0, -1, True])
@@ -409,14 +405,12 @@ async def test_answer_waits_for_admission_and_caller_cancellation_does_not_revok
                     question = event
                     break
             answering = asyncio.create_task(session.approvals.allow(question.request_id))
-            try:
+            with release_on_exit(release):
                 await asyncio.wait_for(entered.wait(), 3)
                 assert not answering.done() and session.last(ApprovalResolvedEvent) is None
                 answering.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await asyncio.wait_for(answering, timeout=5)
-            finally:
-                release.set()
             events = [event async for event in stream]
             await session.approvals.allow(question.request_id)
             assert effects == ["published"]

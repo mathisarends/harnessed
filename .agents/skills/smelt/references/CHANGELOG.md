@@ -7,6 +7,55 @@ current configuration and complete rule contracts, see the [README](README.md),
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-09
+
+See [upgrading from 0.22.1](docs/upgrading.md#0221-to-0230) for the steps.
+
+- Share one policy across repositories: `extends` now takes a list of bases and
+  `pkg:<package>/<file>`, a YAML file of a package installed beside Smelt.
+  Bases apply in the listed order; staged checks read a package base from the
+  installed package. See
+  [policy from an installed package](docs/configuration.md#policy-from-an-installed-package).
+  **Compatibility:** a single local path keeps working. The message for an
+  invalid `extends` value changed.
+- A declared policy enables the rule that checks it. `tests.layout: mirror`,
+  `architecture.layers` or `style.dataclass_options` run their rule at the
+  catalog severity without a matching `rules` entry. A `rules` entry still sets
+  the severity, and `off` keeps the policy unchecked. An option that has a
+  built-in default and is set only in a style override enables its rule in the
+  matching packages. See
+  [activation and precedence](docs/rule-selection.md#activation-and-precedence).
+  **Breaking:** a policy whose rule no entry named was a configuration warning
+  and went unchecked; its rule now reports findings, which can fail a check
+  that passed with `--fail-on error`. Set the rule to `off` to keep the
+  previous result. The `... is not enabled` configuration warning is removed.
+  `smelt rules --format json` reports these rules with
+  `activation.mode: policy` instead of `explicit`.
+- `smelt init` no longer writes the 1.5 MB `.smelt.schema.json`. Its modeline
+  names the schema published with the installed release; `--schema-file` keeps
+  the local copy for offline editors.
+- `smelt init` reports how many rules run beyond the baseline and names
+  `smelt rules --unconfigured` for the next decisions. When the inferred config
+  declares no policy, it says that only the baseline checks run instead of
+  reporting a clean result.
+- `smelt debt` names ARC013 `architecture/uncovered-source` and the command that
+  lists the gaps when strict coverage blocks recording debt.
+- `smelt rules --unconfigured --counts` checks the rules a project has not
+  decided on and orders them by findings, so the ones with none can be enabled
+  at once and the rest adopted one per change. `--format json` adds `findings`
+  per rule; a rule whose policy is missing shows `null`.
+- `tests/missing-mirror-test` no longer asks for a mirrored test of a module
+  that `architecture.wiring` or `architecture.composition_root` declares, such
+  as dependency-injection providers or the application factory. On prompster
+  the rule reports 46 instead of 57 modules, on maximus-trading 562 instead of
+  655. **Compatibility:** recorded debt for these modules is reported as
+  resolved; the modules were not tested.
+- An `architecture/cross-feature-import` finding lists only the allowances that
+  can apply to its importing feature: layer pairs and edges from that feature.
+  It no longer repeats the whole `cross_feature.allow` list in `expected` and
+  the hint. On a project with 796 such findings, the JSON report shrank from
+  13.3 MB to 2.4 MB. Findings and debt fingerprints are unchanged.
+
 ## [0.22.1] - 2026-12-03
 
 - Python 3.15 is supported and tested on Linux, Windows and macOS.
@@ -1868,7 +1917,8 @@ smelt explain SMT313 --format json
 - Import fanout, match suggestions and missing-assertion checks are review aids;
   their default severities differ. Configure policy and severity deliberately.
 
-[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/mathisarends/smelt/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/mathisarends/smelt/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/mathisarends/smelt/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/mathisarends/smelt/compare/v0.20.0...v0.21.0
