@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from harnessed.errors import ConfigError
 from harnessed.events import ToolCallFinishedEvent, ToolCallRequestedEvent
+from harnessed.hooks import PrepareRequest
 from harnessed.kernel import Next, PluginScope, hook, needs
 from harnessed.models import (
     AssistantMessage,
@@ -17,9 +18,9 @@ from harnessed.models import (
     ToolStatus,
     UserMessage,
 )
-from harnessed.runtime.hooks import PrepareRequest, SessionAppended
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 from harnessed.sessions import SessionValue
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import ToolError, tool
 

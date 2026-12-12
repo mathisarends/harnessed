@@ -5,9 +5,10 @@ from typing import Annotated, NamedTuple
 
 from pydantic import Field
 
+from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.kernel import PluginScope, run_sync
-from harnessed.runtime.plugin import Plugin, PluginConfig
-from harnessed.tools.workspace import FileSystemBackend, LocalFileSystem, LocalShell, ShellBackend
+from harnessed.plugin import Plugin, PluginConfig
+from harnessed.shell import LocalShell, ShellBackend
 
 
 class _EnvironmentVariable(NamedTuple):
@@ -43,30 +44,30 @@ class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
         )
 
     async def setup(self, scope: PluginScope) -> None:
-        files = await run_sync(partial(LocalFileSystem, self.config.root))
+        files = await run_sync(partial(LocalFilesystem, self.config.root))
         shell = LocalShell(
             root=files.root,
             env=dict(self.config.env) if self.config.env is not None else None,
             max_output_bytes=self.config.max_output_bytes,
         )
-        scope.provide(FileSystemBackend, files)
+        scope.provide(FilesystemBackend, files)
         scope.provide(ShellBackend, shell)
 
 
-class WorkspaceBackends(Plugin, slot="workspace"):
-    """Publish caller-owned backends. The caller manages their lifetime across sessions."""
+class CustomWorkspace(Plugin, slot="workspace"):
+    """Provide caller-owned file and process backends. The caller manages their lifetime."""
 
     def __init__(
-        self, *, filesystem: FileSystemBackend | None = None, shell: ShellBackend | None = None
+        self, *, filesystem: FilesystemBackend | None = None, shell: ShellBackend | None = None
     ) -> None:
         super().__init__()
         if filesystem is None and shell is None:
-            raise ValueError("WorkspaceBackends requires a filesystem or shell backend")
+            raise ValueError("CustomWorkspace requires a filesystem or shell backend")
         self.filesystem = filesystem
         self.shell = shell
 
     async def setup(self, scope: PluginScope) -> None:
         if self.filesystem is not None:
-            scope.provide(FileSystemBackend, self.filesystem)
+            scope.provide(FilesystemBackend, self.filesystem)
         if self.shell is not None:
             scope.provide(ShellBackend, self.shell)

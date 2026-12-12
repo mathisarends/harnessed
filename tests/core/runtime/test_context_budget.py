@@ -28,7 +28,7 @@ from harnessed.events import (
     TurnOutcome,
 )
 from harnessed.events.codec import builtin_codec
-from harnessed.hooks import DeferCompaction
+from harnessed.hooks import DeferCompaction, PrepareRequest
 from harnessed.models import (
     GenerationSettings,
     Model,
@@ -38,7 +38,6 @@ from harnessed.models import (
     SystemMessage,
     ToolCall,
 )
-from harnessed.runtime.hooks import PrepareRequest
 from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel
 from tests._audit import Audit, AuditProjection
 

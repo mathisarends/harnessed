@@ -12,7 +12,6 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
-from harnessed.approvals.freshness import validate_reviews
 from harnessed.errors import ApprovalUnavailable, ToolNameConflict
 from harnessed.kernel import (
     BindingPlan,
@@ -50,6 +49,7 @@ from .envelope import (
     envelope_selector,
 )
 from .execution import ToolExecutionBudget
+from .freshness import validate_reviews
 from .info import (
     ToolChain,
     ToolInfo,

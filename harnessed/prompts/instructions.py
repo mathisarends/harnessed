@@ -1,5 +1,5 @@
 from harnessed.kernel import PluginScope
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 
 from .system import SystemPromptStore
 from .values import PromptComposition, SystemPrompt

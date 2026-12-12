@@ -13,9 +13,9 @@ from harnessed import (
     events,
     tool,
 )
-from harnessed.approvals.policy import ApprovalState
 from harnessed.events import ApprovalRequestedEvent, ApprovalStatus
 from harnessed.models import ApprovalResponse, ModelChunk, ToolCall, ToolStatus
+from harnessed.sessions.projections.approvals import ApprovalState
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit
 from tests._clock import AdvancingClock

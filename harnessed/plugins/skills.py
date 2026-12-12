@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import override
 
 from harnessed.errors import ConfigError
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 from harnessed.skills import Skill, SkillCollection, SkillDirectory, SkillSource
 from harnessed.skills.files import require_yaml
 

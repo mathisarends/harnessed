@@ -45,12 +45,12 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
+from harnessed.output.result import RunResult
 from harnessed.plugins import ToolOutputPreview
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
 from harnessed.sessions.log import SessionLog
-from harnessed.sessions.result import RunResult
 from harnessed.tools import SessionTools, ToolAvailability, ToolExplanation
 
 

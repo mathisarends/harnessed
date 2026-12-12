@@ -9,10 +9,10 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
 
+from harnessed.hooks import PriceUsage
 from harnessed.kernel import Next, hook
 from harnessed.models import ModelInfo, ModelUsage
-from harnessed.runtime.hooks import PriceUsage
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 
 logger = logging.getLogger(__name__)
 

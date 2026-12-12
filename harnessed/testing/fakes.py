@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
-from harnessed.plugins.filesystem import FileStat, SearchResult, search_files
-from harnessed.plugins.shell import ProcResult
+from harnessed.filesystem import FileStat, SearchResult, search_files
+from harnessed.shell import ProcResult
 from harnessed.tools import ToolError
 
 
@@ -32,7 +32,7 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
 
 
 class InMemoryFS:
-    """An observable in-memory filesystem for WorkspaceBackends."""
+    """An observable in-memory filesystem for CustomWorkspace."""
 
     def __init__(self, files: Mapping[str, str] | None = None) -> None:
         self.files = {

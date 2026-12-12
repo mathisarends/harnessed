@@ -12,11 +12,12 @@ from harnessed.events import (
     ToolProgressEvent,
 )
 from harnessed.events.codec import builtin_codec
+from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.models import Decision, ModelChunk, Role, ToolCall, ToolStatus
-from harnessed.plugins.filesystem import Filesystem, FileSystemBackend, LocalFileSystem
-from harnessed.runtime.hooks import ReviewToolResult
+from harnessed.plugins import Filesystem
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
+from harnessed.tools.hooks import ReviewToolResult
 from tests._audit import Audit, AuditProjection
 
 
@@ -149,7 +150,7 @@ async def test_builtin_writes_are_barriers_between_read_groups_and_same_file_ali
     writes = []
     writer_active = False
 
-    class ObservedFS(LocalFileSystem):
+    class ObservedFS(LocalFilesystem):
         async def read(self, path, **ranges):
             if path.name in ("a.txt", "b.txt"):
                 reading.add(path.name)
@@ -181,7 +182,7 @@ async def test_builtin_writes_are_barriers_between_read_groups_and_same_file_ali
 
     class TrackedProvider(Plugin):
         async def setup(self, scope: PluginScope) -> None:
-            scope.provide(FileSystemBackend, ObservedFS(tmp_path))
+            scope.provide(FilesystemBackend, ObservedFS(tmp_path))
 
     calls = (
         ToolCall("read_file", {"path": "a.txt"}),
@@ -252,7 +253,7 @@ async def test_global_parallel_limit_bounds_execution_and_can_force_serial_mode(
 
 
 async def test_tool_errors_and_denials_do_not_cancel_independent_calls():
-    from harnessed.runtime.hooks import ToolPolicy
+    from harnessed.tools.hooks import ToolPolicy
 
     executed, reviewed = ([], [])
 
@@ -499,7 +500,7 @@ async def test_invalid_resource_resolver_is_a_bounded_tool_error():
 
 
 async def test_replaced_tool_registration_cannot_run_with_stale_parallel_metadata():
-    from harnessed.runtime.hooks import ToolPolicy
+    from harnessed.tools.hooks import ToolPolicy
 
     executed = []
 

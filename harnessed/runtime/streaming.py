@@ -44,11 +44,10 @@ from harnessed.events.deltas import coalesce_deltas
 from harnessed.events.live import LIVE_EVENT_TYPES
 from harnessed.events.stream import StreamItem, TurnResultEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
-from harnessed.sessions.result import RunResult
-
-from .buffering import EventBuffer
-from .control import SessionControl, SessionStatus
-from .inbox import SessionInbox
+from harnessed.output.result import RunResult
+from harnessed.sessions.buffering import EventBuffer
+from harnessed.sessions.control import SessionControl, SessionStatus
+from harnessed.sessions.inbox import SessionInbox
 
 
 async def project_stream_events(

@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from harnessed import Agent, Approvals
+from harnessed.filesystem import FileStat, FilesystemBackend, search_files
 from harnessed.integrations.sandbox import (
     Sandbox,
     SandboxConfig,
@@ -26,8 +27,7 @@ from harnessed.integrations.sandbox.workspace import seed_archive
 from harnessed.kernel import MissingService
 from harnessed.models import Decision, ToolCall
 from harnessed.plugins import Filesystem, Shell
-from harnessed.plugins.filesystem import FileStat, FileSystemBackend, search_files
-from harnessed.plugins.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._skills import own_tools
@@ -117,7 +117,7 @@ class MemoryBackend:
         return self._services
 
     @property
-    def file_system(self):
+    def filesystem(self):
         if not self.started or self.closed:
             raise SandboxError("not ready")
         return self._services
@@ -145,9 +145,9 @@ async def test_same_workspace_backend_and_explicit_binary_export(tmp_path):
     sandbox = Sandbox(backend=lambda: backend, workspace=Workspace.copy_from(tmp_path))
     async with app(sandbox).session() as session:
         services = sandbox.services(session)
-        files = services.file_system
+        files = services.filesystem
         shell = services.shell
-        assert files is session.scope[FileSystemBackend]
+        assert files is session.scope[FilesystemBackend]
         assert shell is session.scope[ShellBackend]
         assert files is shell
         assert await files.read(Path("example.txt"), offset=1, limit=3) == "ell"
@@ -191,9 +191,9 @@ async def test_mount_state_is_fresh_and_export_uses_recipe_identity(tmp_path):
     agent = app(sandbox)
     async with agent.session() as first, agent.session() as second:
         assert len(backends) == 2 and backends[0] is not backends[1]
-        assert sandbox.services(first).file_system is not sandbox.services(second).file_system
-        await first.scope[FileSystemBackend].write(Path("example.txt"), "first")
-        assert await second.scope[FileSystemBackend].read(Path("example.txt")) == "hello"
+        assert sandbox.services(first).filesystem is not sandbox.services(second).filesystem
+        await first.scope[FilesystemBackend].write(Path("example.txt"), "first")
+        assert await second.scope[FilesystemBackend].read(Path("example.txt")) == "hello"
         with pytest.raises(MissingService):
             await other.export(first, source="example.txt", destination=tmp_path / "wrong.txt")
         with pytest.raises(MissingService):
@@ -295,7 +295,7 @@ async def test_rejected_path_and_oversized_writes_never_reach_backend(tmp_path):
         limits=SandboxLimits(max_transfer_bytes=256),
     )
     async with app(sandbox).session() as session:
-        files = session.scope[FileSystemBackend]
+        files = session.scope[FilesystemBackend]
         with pytest.raises(ValueError):
             await files.read(Path("../secret"))
         with pytest.raises(ValueError, match="max_transfer_bytes"):

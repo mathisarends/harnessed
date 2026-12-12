@@ -635,8 +635,7 @@ Shell commands use their requested timeout or `Shell(timeout_seconds=...)` defau
 `ReActLoop(tool_timeout_seconds=...)` deadline so longer commands can complete.
 Its argument schema and runtime validation both advertise the configured `max_timeout_seconds`.
 
-Background execution is a separate opt-in capability. Add `BackgroundShell(...)`
-alongside a shell backend to expose start, live inspection, stdin and termination
+Background execution is an opt-in capability. `Shell(background=True)` adds start, live inspection, stdin and termination
 tools with session-inbox completion notifications. See the
 [background shell guide](background-shell.md) for registration and a runnable example.
 
@@ -825,8 +824,8 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from harnessed import Agent
-from harnessed.tools import ToolInfo
-from harnessed.plugins import CallEnvelope, EnvelopePosition, InvalidEnvelope
+from harnessed.plugins import CallEnvelope
+from harnessed.tools import EnvelopePosition, InvalidEnvelope, ToolInfo
 
 
 class ActionLabel(BaseModel):

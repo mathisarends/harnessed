@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent, Approvals, Decision
+from harnessed.filesystem import LocalFilesystem
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import LocalWorkspace
-from harnessed.plugins.filesystem import Filesystem, LocalFileSystem
+from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
 
@@ -15,12 +15,12 @@ from harnessed.tools import ToolError, ToolRegistry
 async def test_binary_reads_preserve_bytes_and_apply_byte_limits(tmp_path):
     data = b"\xff\x00" + "ä😀".encode()
     (tmp_path / "binary.bin").write_bytes(data)
-    file_system = LocalFileSystem(tmp_path)
-    assert await file_system.read_bytes(Path("binary.bin")) == data
-    assert await file_system.read_bytes(Path("binary.bin"), limit=3) == data[:3]
-    assert await file_system.read_bytes(Path("binary.bin"), limit=0) == b""
+    filesystem = LocalFilesystem(tmp_path)
+    assert await filesystem.read_bytes(Path("binary.bin")) == data
+    assert await filesystem.read_bytes(Path("binary.bin"), limit=3) == data[:3]
+    assert await filesystem.read_bytes(Path("binary.bin"), limit=0) == b""
     with pytest.raises(ValueError, match="non-negative"):
-        await file_system.read_bytes(Path("binary.bin"), limit=-1)
+        await filesystem.read_bytes(Path("binary.bin"), limit=-1)
 
 
 async def test_ranged_reads_never_read_the_entire_file(tmp_path, monkeypatch):
@@ -50,7 +50,7 @@ async def test_ranged_reads_never_read_the_entire_file(tmp_path, monkeypatch):
         return BoundedReader(original_open(self, *args, **kwargs))
 
     monkeypatch.setattr(Path, "open", bounded_open)
-    result = await LocalFileSystem(tmp_path).read(Path("large.txt"), offset=100_001, limit=11)
+    result = await LocalFilesystem(tmp_path).read(Path("large.txt"), offset=100_001, limit=11)
     assert result == content[100_001:100_012]
     assert reads == [65_536, 34_465, 11]
 
@@ -58,7 +58,7 @@ async def test_ranged_reads_never_read_the_entire_file(tmp_path, monkeypatch):
 async def test_edits_are_unambiguous_and_failed_atomic_replace_preserves_original(
     tmp_path, monkeypatch
 ):
-    fs = LocalFileSystem(tmp_path)
+    fs = LocalFilesystem(tmp_path)
     path = Path("example.txt")
     await fs.write(path, "one one")
     with pytest.raises(ToolError, match="found 2"):

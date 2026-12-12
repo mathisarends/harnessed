@@ -3,11 +3,11 @@ from uuid import uuid4
 
 from harnessed.kernel import Scope
 from harnessed.sessions import SessionContext
+from harnessed.sessions.control import SessionControl
 from harnessed.sessions.log import SessionLog
-from harnessed.sessions.turns import Turn
+from harnessed.sessions.projections.turns import Turn
 from harnessed.tracing import Span, span
 
-from .control import SessionControl
 from .loop import ActiveTurn, Loop
 from .options import StepSettings
 from .stepper import StepRunner

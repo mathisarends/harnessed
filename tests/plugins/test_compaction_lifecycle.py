@@ -12,7 +12,7 @@ from harnessed.events import (
     CompactionStartedEvent,
     TransientEvent,
 )
-from harnessed.sessions.publishing import SessionPublished
+from harnessed.sessions.hooks import SessionPublished
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit
 

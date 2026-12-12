@@ -11,8 +11,7 @@ from harnessed.kernel import (
     as_plugin_spec,
 )
 from harnessed.models import Model
-
-from .plugin import Plugin, Service
+from harnessed.plugin import Plugin, Service
 
 _LOOP_SLOT = "loop"
 

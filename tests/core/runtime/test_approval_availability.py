@@ -4,7 +4,8 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Inject, Plugin, ReActLoop, Service, ToolContext, hook, tool
-from harnessed.approvals.policy import ApprovalsConfig, ApprovalState
+from harnessed.approvals.hooks import RequestApproval
+from harnessed.approvals.policy import ApprovalsConfig
 from harnessed.approvals.responders import Approver, CallbackApprover
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import (
@@ -22,8 +23,9 @@ from harnessed.models import (
     ToolCall,
     ToolStatus,
 )
-from harnessed.runtime.hooks import RequestApproval, ToolPolicy
+from harnessed.sessions.projections.approvals import ApprovalState
 from harnessed.testing import ScriptedModel
+from harnessed.tools.hooks import ToolPolicy
 from tests._audit import Audit, AuditProjection
 
 

@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Literal, final
 
-from harnessed.sessions.result import RunResult
+from harnessed.output.result import RunResult
 
 from .base import TransientEvent
 from .kinds import EventKind

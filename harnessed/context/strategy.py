@@ -2,7 +2,7 @@ from pydantic import BaseModel
 
 from harnessed.events import CompactionAppliedEvent
 from harnessed.models import Model, ModelRequest
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 
 
 class ContextStrategy[ConfigT: BaseModel](Plugin[ConfigT], slot="context", provides=True):

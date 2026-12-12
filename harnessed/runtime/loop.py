@@ -6,17 +6,17 @@ from pydantic import BaseModel
 
 from harnessed.events import TurnEndedEvent, TurnOutcome, TurnStartedEvent
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
+from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
 from harnessed.models import GenerationSettings
+from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext
+from harnessed.sessions.control import SessionControl
 from harnessed.sessions.log import SessionLog
-from harnessed.sessions.turns import Step, recorded_usage
+from harnessed.sessions.projections.turns import Step, recorded_usage
 from harnessed.tracing import span
 
-from .control import SessionControl
-from .hooks import BeforeNextStep, StepBudget, TurnStopping
 from .options import StepSettings
-from .plugin import Plugin
 from .step_limit import StepLimit
 from .stepper import StepRunner
 

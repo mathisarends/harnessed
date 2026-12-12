@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 
 from harnessed.kernel import PluginScope, needs
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 from harnessed.tools import (
     EnvelopePosition,
     EnvelopeSelector,

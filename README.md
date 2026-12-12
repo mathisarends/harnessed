@@ -121,13 +121,13 @@ middleware:
 from pathlib import Path
 
 from harnessed import Inject, Plugin, ToolContext, hook, needs, tool
+from harnessed.filesystem import FilesystemBackend
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ToolResult
-from harnessed.plugins.filesystem import FileSystemBackend
 
 
 class LineCounter(Plugin):
-    files = needs(FileSystemBackend)  # LocalWorkspace or a sandbox provides it
+    files = needs(FilesystemBackend)  # LocalWorkspace or a sandbox provides it
 
     @tool(readonly=True)
     async def count_lines(self, path: str, call: Inject[ToolContext]) -> int:

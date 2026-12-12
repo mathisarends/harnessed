@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
 from enum import StrEnum
 
-from harnessed.plugins.filesystem import FileSystemBackend
-from harnessed.plugins.shell import ShellBackend
+from harnessed.filesystem import FilesystemBackend
+from harnessed.shell import ShellBackend
 
 from ._client import WorkerClient
 from .types import ProcessOutput, SandboxConfig, SandboxError
@@ -27,7 +27,7 @@ class WorkerRuntime(ABC):
         return self._services()
 
     @property
-    def file_system(self) -> FileSystemBackend:
+    def filesystem(self) -> FilesystemBackend:
         return self._services()
 
     @abstractmethod

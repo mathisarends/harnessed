@@ -17,8 +17,7 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.models import ToolCall, ToolResult, ToolStatus
-
-from .control import RunControl
+from harnessed.sessions.projections.control import RunControl
 
 
 @dataclass

@@ -20,8 +20,8 @@ from harnessed.models import (
 from harnessed.models.assets import AssetRef, AssetValue
 from harnessed.models.messages import SpillRef
 from harnessed.models.values import VALUE_CONFIG, JSONMapping, JSONValue
+from harnessed.sessions.projections import ChildSession
 
-from .children import ChildSession
 from .files import TextValue
 from .formats import STATE
 from .upcasting import integer_version

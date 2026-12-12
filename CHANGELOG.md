@@ -53,6 +53,53 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   skill exposes an asynchronous `SkillReader` as its source.
 - `LoadedSkill.directory` is `None` for a skill inside a zip archive. Its `files`
   and `read_skill_file` work as for a directory on the filesystem.
+- **Breaking:** `Shell(background=True)` replaces the `BackgroundShell` plugin and
+  adds the background tools beside `run_command`. `background_timeout_seconds` and
+  `max_background_commands` configure them. A workspace that only runs commands to
+  completion, such as a sandbox, now fails session startup with `ConfigError`
+  instead of failing each `start_command` call. Background tools without
+  `run_command` and a separate `cwd` for them are no longer available.
+- **Breaking:** The workspace names are consistent, and every name has one import
+  path. `harnessed.plugins` exports only plugins and what configures them.
+  `LocalWorkspace`, `Filesystem` and `Shell` keep their names and paths:
+
+  | Before | After |
+  | --- | --- |
+  | `BackgroundShell(...)` from `harnessed.plugins` | `Shell(background=True, ...)` |
+  | `WorkspaceBackends` from `harnessed.plugins` | `CustomWorkspace` from `harnessed.plugins` |
+  | `file_system` of `SandboxBackend` and `SandboxServices` | `filesystem` |
+  | `FileSystemBackend` from `harnessed.plugins.filesystem` | `FilesystemBackend` from `harnessed.filesystem` |
+  | `LocalFileSystem` from `harnessed.plugins.filesystem` | `LocalFilesystem` from `harnessed.filesystem` |
+  | `FileStat`, `SearchResult`, `search_files` from `harnessed.plugins.filesystem` | `harnessed.filesystem` |
+  | `ShellBackend`, `BackgroundShellBackend`, `LocalShell`, `ProcResult`, `ShellProcess`, `ProcessSnapshot`, `ProcessState` from `harnessed.plugins.shell` | `harnessed.shell` |
+  | `BackgroundShellConfig` from `harnessed.plugins.shell` | `ShellConfig` from `harnessed.plugins.shell` |
+  | `EnvelopePosition`, `InvalidEnvelope` from `harnessed.plugins` | `harnessed.tools` |
+
+  Tool names, action keys, plugin slots and saved sessions are unchanged.
+- **Breaking:** Engine modules moved to the layer that owns them. Names exported
+  from the SDK root, `harnessed.hooks` and the other package facades keep their
+  import paths. Only direct imports of the moved modules change:
+
+  | Before | After |
+  | --- | --- |
+  | `harnessed.runtime.plugin` | `harnessed.plugin` |
+  | `harnessed.runtime.hooks` | `harnessed.hooks`; `SessionAppended` from `harnessed.sessions.hooks` |
+  | `harnessed.runtime.control`, `.inbox`, `.attachments`, `.buffering` | `harnessed.sessions.control`, `.inbox`, `.attachments`, `.buffering` |
+  | `harnessed.sessions.approvals`, `.children`, `.control`, `.inbox`, `.requests`, `.turns` | `harnessed.sessions.projections.*` |
+  | `Approval`, `ApprovalState` in `harnessed.approvals.policy` | `harnessed.sessions.projections.approvals` |
+  | `harnessed.sessions.publishing` | `harnessed.sessions.hooks` |
+  | `harnessed.sessions.result` | `harnessed.output.result` |
+  | `harnessed.tools.workspace` | `harnessed.filesystem`, `harnessed.shell` |
+  | `harnessed.approvals.freshness` | `harnessed.tools.freshness` |
+
+- **Breaking:** `ChildSessionFactory.child_session()` is typed to yield the new
+  `ChildRuntime` protocol from `harnessed.children` instead of `Session`. A
+  custom factory may keep yielding a `Session`. `ChildRunHandle` types the
+  handle that `ChildRuntime.submit()` returns.
+- **Breaking:** `SessionContext.approvals` and `ToolContext.approvals` are typed
+  as the `ApprovalRequests` protocol from `harnessed.sessions`, which offers `request()` and
+  `request_response()`. The object is unchanged; answer, revoke and inspect
+  approvals through `Session.approvals`.
 
 ### Upgrade from 0.36.0
 
@@ -67,6 +114,15 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    directory skill, `entry.source.root` is the location `entry.directory` held.
 4. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
    or use `Skill.from_dir(...)`.
+5. Replace `Shell(), BackgroundShell(timeout_seconds=300)` with
+   `Shell(background=True, background_timeout_seconds=300)`, and references such
+   as `BackgroundShell.start_command` with `Shell.start_command`. Rename
+   `WorkspaceBackends` to `CustomWorkspace`, and import the backends from
+   `harnessed.filesystem` and `harnessed.shell`. A custom `SandboxBackend` renames
+   its `file_system` property to `filesystem`.
+6. Replace direct imports of moved engine modules using the table under *Changed*.
+   Import hook points from `harnessed.hooks` and `Plugin`, `PluginConfig` and
+   `Service` from `harnessed`.
 
 ## 0.36.0 (2026-12-11)
 

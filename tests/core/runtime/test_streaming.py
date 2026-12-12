@@ -37,9 +37,9 @@ from harnessed.models import (
     ToolCall,
     ToolStatus,
 )
-from harnessed.runtime.control import SessionStatus
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.sessions import SessionState
+from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
 

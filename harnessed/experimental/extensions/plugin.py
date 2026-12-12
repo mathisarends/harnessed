@@ -13,11 +13,11 @@ from typing import Annotated, override
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginScope, PluginState, hook, needs, run_sync
+from harnessed.plugin import Plugin, PluginConfig, plugin_events
 from harnessed.prompts import Instructions
-from harnessed.runtime.hooks import SessionOpened
 from harnessed.runtime.mounts import SessionMounts
-from harnessed.runtime.plugin import Plugin, PluginConfig, plugin_events
 from harnessed.sessions import SessionContext, SessionValue
 from harnessed.tools import ToolError, tool
 
