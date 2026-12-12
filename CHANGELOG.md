@@ -9,6 +9,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- Plugins can declare `emits = (ProgressEvent,)` and consumers can match
+  `case Training.ProgressEvent(percent=percent)` in a regular stream.
+  Existing `events` declarations continue to work. See the
+  [event guide](docs/guides/events.md#declare-application-events) for static typing.
 - Plugins and extensions can override `installables()` to declare sandbox
   requirements with the experimental [`Installable`](docs/guides/installables.md)
   factories for uv, pip, npm, apt, Go, Cargo, bundled files, verified downloads,

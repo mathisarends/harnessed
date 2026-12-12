@@ -145,9 +145,11 @@ events. See the [tool lifecycle](../guides/events.md#tool-lifecycle).
 ## Application events and matching
 
 Applications declare custom frozen dataclasses extending `DurableEvent` or
-`TransientEvent` and list them on `Plugin.events`. Those extension bases are not
-additional concrete built-in variants. Custom tags must be unique in the session
-catalog; custom events do not drive the built-in control state machine.
+`TransientEvent` and list them in `Plugin.emits`. Each class is available by
+name on the plugin, for example `Training.ProgressEvent`. A pattern matches
+the class regardless of which instance emitted the event. Custom tags must be
+unique in the session catalog. Custom events do not drive the built-in control
+state machine.
 
 Class patterns can ignore variants the consumer does not display. An explicit
 application union or exhaustive match remains the application's chosen closed

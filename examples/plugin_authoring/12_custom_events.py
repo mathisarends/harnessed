@@ -1,61 +1,44 @@
 """Run with: uv run python -m examples.plugin_authoring.12_custom_events"""
 
 import asyncio
-from dataclasses import dataclass, field
-from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field, TypeAdapter
 
-from harnessed import Agent, Inject, Plugin, ToolContext, tool
-from harnessed.events import DurableEvent, TextDeltaEvent
+from examples.plugin_authoring.training import Training
+from harnessed import Agent
+from harnessed.events import TextDeltaEvent
 from harnessed.events.stream import StreamEvent
 from harnessed.testing import ScriptedModel, call
 
-
-class ProjectEventKind(StrEnum):
-    INDEXED = "project.indexed"
-
-
-@dataclass(frozen=True, slots=True)
-class ProjectIndexed(DurableEvent):
-    files: int
-    type: Literal[ProjectEventKind.INDEXED] = field(default=ProjectEventKind.INDEXED, kw_only=True)
+type TrainingEvent = Annotated[
+    StreamEvent[str] | Training.ProgressEvent | Training.EpochCompletedEvent,
+    Field(discriminator="type"),
+]
 
 
-class Indexer(Plugin):
-    events = (ProjectIndexed,)
-
-    @tool(readonly=True)
-    async def index(self, *, ctx: Inject[ToolContext]) -> str:
-        """Build a project index and retain its completion record."""
-        await ctx.emit(ProjectIndexed(files=42))
-        return "Indexed 42 files."
-
-
-type ProjectEvent = Annotated[StreamEvent[str] | ProjectIndexed, Field(discriminator="type")]
-
-
-async def main():
-    adapter = TypeAdapter(ProjectEvent)
+async def main() -> None:
+    adapter = TypeAdapter(TrainingEvent)
     print("Application discriminator:", adapter.json_schema()["discriminator"]["propertyName"])
     agent = Agent(
-        model=ScriptedModel([call(Indexer.index), "The index is ready."]),
-        plugins=[Indexer()],
+        model=ScriptedModel([call(Training.train), "Training is complete."]),
+        plugins=[Training()],
     )
-    audit: list[ProjectIndexed] = []  # Application-owned audit storage.
-    async with agent.session() as session, session.stream("Index this project.") as run_stream:
-        async for event in run_stream:
+    audit: list[Training.EpochCompletedEvent] = []
+    async with agent.session() as session, session.stream("Train the model") as run:
+        async for event in run:
             match event:
-                case ProjectIndexed(files=count):
+                case Training.ProgressEvent(percent=percent):
+                    print(f"Training {percent}%")
+                case Training.EpochCompletedEvent(epoch=epoch):
                     audit.append(event)
-                    print("Indexed:", count)
+                    print("Completed epoch", epoch)
                 case TextDeltaEvent(text=text):
                     print(text)
     payload = adapter.dump_json(audit[0])
     decoded = adapter.validate_json(payload)
-    assert isinstance(decoded, ProjectIndexed)
-    print("Application audit record:", decoded.files)
+    assert isinstance(decoded, Training.EpochCompletedEvent)
+    print("Recorded epoch", decoded.epoch)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,7 @@ FILE_EVENTS = (DocumentReadEvent,)
 
 
 class FileTools(Plugin[FileToolsConfig]):
-    events = FILE_EVENTS
+    emits = FILE_EVENTS
     documents = needs(Documents)
     workspace_name = observes(str)
     reads = PluginState(list[str])

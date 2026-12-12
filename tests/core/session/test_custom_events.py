@@ -31,7 +31,7 @@ class IndexProgress(events.TransientEvent):
 
 
 class Indexer(Plugin):
-    events = (ProjectIndexed, IndexProgress)
+    emits = (ProjectIndexed, IndexProgress)
 
     @tool(readonly=True)
     async def index(self, *, ctx: Inject[ToolContext]) -> str:
@@ -63,7 +63,7 @@ async def test_runtime_declarations_remain_readable_after_plugin_disposal():
     async with Agent(model=ScriptedModel([])).session() as session:
         audit = Audit(session)
         handle = await session.mount(Indexer())
-        await session.emit(ProjectIndexed(3))
+        await session.emit(Indexer.ProjectIndexed(3))
         await handle.aclose()
         await session.emit(ProjectIndexed(4))
         records = [session.log.registry.encode(event) for event in audit.events]

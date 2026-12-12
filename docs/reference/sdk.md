@@ -905,8 +905,11 @@ and whether it is part of the UI stream or only the durable audit log.
 
 From `harnessed.events.stream`, `StreamEvent[T]` describes the built-in UI union and `StreamItem[T]` includes the
 application extension bases. Declare frozen dataclasses extending `DurableEvent`
-or `TransientEvent` and list them on `Plugin.events`. `EventRegistry` from `harnessed.events.registry` supplies
-session-local validation, durable schemas and encode/decode operations.
+or `TransientEvent` and list them in the class-level `Plugin.emits` tuple.
+The plugin exposes each original class under its name for matching and
+hooks. See [declarations and static typing](../guides/events.md#declare-application-events).
+`EventRegistry` from `harnessed.events.registry` supplies session-local
+validation, durable schemas and encode/decode operations.
 
 ### Stored images
 

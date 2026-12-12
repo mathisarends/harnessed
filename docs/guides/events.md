@@ -211,39 +211,95 @@ the applied record is durable. See
 
 ## Declare application events
 
-Events are frozen standard-library dataclasses. Use `DurableEvent` for values
-that belong in the session log, or `TransientEvent` for live notifications.
-Every extension declares one explicit `Literal` tag with the same default:
+List event classes once in the plugin's `emits` tuple. Consumers can match
+them through the plugin alongside built-in events in the ordinary stream.
+
+```python
+from harnessed.events import TextDeltaEvent
+from training.plugin import Training
+
+async with session.stream("Train the model") as run:
+    async for event in run:
+        match event:
+            case Training.EpochCompletedEvent(epoch=epoch):
+                print("Completed epoch", epoch)
+            case Training.ProgressEvent(percent=percent):
+                print("Training", percent)
+            case TextDeltaEvent(text=text):
+                print(text, end="")
+```
+
+In `training/events.py`, define frozen standard-library dataclasses.
+`TransientEvent` carries a live notification. `DurableEvent` also enters the
+session log. Give each class an explicit `Literal` tag and matching default.
 
 ```python
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
-from harnessed import Inject, Plugin, ToolContext, tool
-from harnessed.events import DurableEvent
+from harnessed.events import DurableEvent, TransientEvent
 
 
-class ProjectEventKind(StrEnum):
-    INDEXED = "project.indexed"
+class TrainingEventKind(StrEnum):
+    PROGRESS = "training.progress"
+    EPOCH_COMPLETED = "training.epoch.completed"
 
 
 @dataclass(frozen=True, slots=True)
-class ProjectIndexed(DurableEvent):
-    files: int
-    type: Literal[ProjectEventKind.INDEXED] = field(default=ProjectEventKind.INDEXED, kw_only=True)
+class ProgressEvent(TransientEvent):
+    percent: float
+    type: Literal[TrainingEventKind.PROGRESS] = field(
+        default=TrainingEventKind.PROGRESS, kw_only=True
+    )
 
 
-class Indexer(Plugin):
-    events = (ProjectIndexed,)
-
-    @tool(readonly=True)
-    async def index(self, *, ctx: Inject[ToolContext]) -> str:
-        await ctx.emit(ProjectIndexed(files=42))
-        return "Indexed."
+@dataclass(frozen=True, slots=True)
+class EpochCompletedEvent(DurableEvent):
+    epoch: int
+    type: Literal[TrainingEventKind.EPOCH_COMPLETED] = field(
+        default=TrainingEventKind.EPOCH_COMPLETED, kw_only=True
+    )
 ```
 
-`await scope.emit(event)` and `await session.emit(event)` admit execution records
+In `training/plugin.py`, import the classes and emit their instances.
+
+```python
+from harnessed import Inject, Plugin, ToolContext, tool
+
+from .events import EpochCompletedEvent, ProgressEvent
+
+
+class Training(Plugin):
+    emits = (ProgressEvent, EpochCompletedEvent)
+
+    @tool(readonly=True)
+    async def train(self, *, ctx: Inject[ToolContext]) -> str:
+        """Simulate one epoch of training."""
+        await ctx.emit(ProgressEvent(percent=50.0))
+        await ctx.emit(EpochCompletedEvent(epoch=1))
+        return "Done"
+```
+
+`Training.ProgressEvent is ProgressEvent` as soon as Python creates the plugin
+class. This also makes `@hook(Training.ProgressEvent)` available before mounting.
+Subclasses inherit their parents' event classes and can declare additional
+ones. A repeated event name or a collision with a plugin member raises
+`TypeError` at class creation. Existing `events = (...,)` declarations still
+register codecs. Use one declaration style per plugin.
+
+The class pattern identifies an event type. If evaluation also reports
+progress, give `Evaluation.ProgressEvent` its own class and tag, such as
+`evaluation.progress`. If two plugins share the same class, both patterns
+match it. Include a source identifier in the payload when callers need to
+distinguish individual producers of the same type.
+
+Static checkers cannot infer class members from a tuple. For typed consumers,
+declare the class names in a sibling `plugin.pyi` alongside the plugin's other
+public members, as in the [training example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/training/plugin.pyi).
+Alternatively, import the event classes directly from `training.events`.
+
+`await ctx.emit(event)` and `await session.emit(event)` admit execution records
 or publish transient notifications through the event catalog. Custom events also
 reach that turn's UI stream. Serializable records appear in current-turn buffers
 and returned results; transient notifications are live only. Neither surface
@@ -271,9 +327,11 @@ from pydantic import TypeAdapter
 from harnessed.events import LogEvent
 from harnessed.events.stream import StreamEvent
 
-type ProjectEvent = LogEvent | StreamEvent[str] | ProjectIndexed
+type TrainingEvent = (
+    LogEvent | StreamEvent[str] | Training.ProgressEvent | Training.EpochCompletedEvent
+)
 
-adapter = TypeAdapter(ProjectEvent)
+adapter = TypeAdapter(TrainingEvent)
 schema = adapter.json_schema()
 ```
 
@@ -288,7 +346,7 @@ matching or a closed JSON union must maintain that explicit list when adopting
 additional variants; an optional `case _: pass` does not change their schema.
 
 For durable JSON envelopes, import `EventRegistry` from `harnessed.events.registry`.
-`EventRegistry([ProjectIndexed])` provides `schema()`,
+`EventRegistry(Training.emits)` provides `schema()`,
 `encode(event)` and `decode(record)`. A live session exposes its complete catalog
 at `session.log.registry`. Use `context={"events": registry}` when decoding a
 Pydantic terminal result whose nested log contains application events.
@@ -302,10 +360,10 @@ application classes. `SessionEvent` is their common root for generic observers;
 authors subclass one of the two concrete roles. Durable events may also appear
 on the UI stream; transient events never enter the audit codec.
 
-The rules plugin declares its own `RuleTriggeredEvent` and `RuleAction`, available
-from `harnessed.plugins.rules`. Decoding `rule.triggered` requires that plugin's
-declaration in the registry. A missing declaration fails with an unknown-event
-error; it does not silently discard or retain an opaque record.
+The rules plugin exposes `Rules.RuleTriggeredEvent`. The same class and its
+`RuleAction` values are available from `harnessed.plugins.rules`.
+Decoding `rule.triggered` requires the plugin's declaration in the registry.
+A missing declaration raises an unknown-event error.
 
 Run `uv run python -m examples.plugin_authoring.12_custom_events` for streaming, schema generation
 and replay in one offline example.
@@ -313,7 +371,7 @@ and replay in one offline example.
 
 ## Events on a configured plugin recipe
 
-A configured plugin declares `events = FILE_EVENTS` just like a plain plugin.
+A configured plugin declares `emits = FILE_EVENTS` just like a plain plugin.
 Event types remain module-level contracts. `@hook(DocumentReadEvent)` subscribes
 to the type without adding a dependency on a producer; the observer may start
 without one and receive events from multiple producers. Producers declare codecs,

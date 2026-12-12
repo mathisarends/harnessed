@@ -16,6 +16,8 @@ Pass `name=` and typed `config=` to the SDK base constructor as needed.
   slots inherited from `Plugin`, so a type checker can catch misspelled names.
 - Declare dependencies and state as fields with `needs(T)`, `observes(T)`,
   `PluginState` or `SessionValue`.
+- List session event classes in [`emits`](events.md#declare-application-events).
+  Callers can match them by name on the plugin class.
 
 A class-level `needs=(T,)` expresses an activation prerequisite without a
 corresponding field. `observes(T)` tracks an optional service across restarts.
@@ -408,7 +410,7 @@ boundary for ordinary plugin code, not a sandbox for arbitrary Python execution.
 
 `scope.dispatch()` delivers kernel hooks. Session `emit()` validates declared
 session events and either records durable events or publishes transient events.
-Declare session event types in `Plugin.events`; publish them through the injected
+Declare session event types in `Plugin.emits` and publish them through the injected
 `SessionLog` or `SessionContext`. A library's `BrowserEvents` service is a separate
 explicit contract and its implementation determines its relationship to these
 surfaces.
