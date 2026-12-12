@@ -165,6 +165,9 @@ reads the loop at the start of each turn, so `session.mount(SingleStep())`
 drives the following turns until it is unmounted. `Agent(loop=SingleStep())`
 places a loop like `Harness` does.
 
+Run the [loop contract tests](testing.md#test-a-custom-loop) against your
+recipe to check turn boundaries, step limits, rejection, cancellation and recovery.
+
 ## Per-mount state and cleanup
 
 The configuration object is a reusable recipe. Declare mutable runtime state with

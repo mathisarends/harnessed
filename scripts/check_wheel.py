@@ -46,6 +46,7 @@ from harnessed.sessions import (
     StoredSession,
 )
 from harnessed.testing import ScriptedModel, call, reply, assert_tool_called, mount_plugin
+from harnessed.testing.contracts import LoopContract
 from harnessed.tools import SessionTools, ToolPresentation, ToolRegistry
 from pydantic import BaseModel
 from tempfile import TemporaryDirectory
@@ -106,7 +107,14 @@ class Guidance(Plugin, slot='wheel.guidance'):
     def instructions(self) -> str:
         return 'Plugin guidance.'
 
+class InstalledLoop(LoopContract):
+    def create_loop(self) -> ReActLoop:
+        return ReActLoop()
+
 async def main():
+    await InstalledLoop().test_independent_turns()
+    assert 'pytest' not in sys.modules
+
     selected = Guidance()
     configured = Agent(plugins=[selected], loop=ReActLoop(max_parallel_tools=4))
     description = configured.describe()
