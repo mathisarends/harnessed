@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from examples.plugin_authoring.training import Training
 from examples.plugin_authoring.training.events import ProgressEvent, TrainingEventKind
 from harnessed import Agent as AppAgent
-from harnessed import OutputContract, Plugin, StepLimit, ToolContext, Turns, tool
+from harnessed import Limits, OutputContract, Plugin, StepLimit, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     Compaction,
@@ -45,7 +45,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.output.result import RunResult
-from harnessed.plugins import Introspection, Rules, ToolOutputPreview
+from harnessed.plugins import BudgetHints, Introspection, Rules, ToolOutputPreview
 from harnessed.plugins.introspection import (
     PluginDetails,
     PluginList,
@@ -293,6 +293,10 @@ def invalid_message_shapes() -> None:
 
 
 def plugin_configuration_signatures() -> None:
+    limits = Limits(max_steps=50, token_budget=100_000)
+    bounded = AppAgent(limits=limits, plugins=[BudgetHints()])
+    assert_type(bounded.limits, Limits | None)
+    assert_type(limits.config.token_budget, int | None)
     agent = AppAgent(plugin_validation=PluginValidation.WARN)
     assert_type(agent.plugin_validation, PluginValidation)
     AppAgent(plugin_validation="ignore")  # ty: ignore[invalid-argument-type]

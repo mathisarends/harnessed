@@ -588,6 +588,64 @@ cancel cleanup for other callers. Live processes and connections are released
 once. Persisting a conversation does not preserve external workspace state,
 background shell commands or Python execution stacks.
 
+## Set limits on an agent
+
+Configure ceilings once on the agent. Each new user turn gets a fresh allowance,
+even when you reuse the agent or continue a conversation in the same session.
+
+```python
+from harnessed import Agent, FinalStepPolicy, Limits
+from harnessed.plugins import BudgetHints, Subagents
+
+coordinator = Agent(
+    model=model,
+    limits=Limits(
+        max_steps=50,
+        token_budget=100_000,
+        timeout_seconds=600,
+        final_step=FinalStepPolicy.SUMMARIZE,
+    ),
+    plugins=[
+        BudgetHints(warn_at=0.80, summarize_at=0.95),
+        Subagents({"research": researcher}, max_parallel=10),
+    ],
+)
+result = await coordinator.run("Investigate the competitors")
+```
+
+The 100,000 tokens cover input and output for the coordinator and all its
+[delegated sessions](subagents.md#limits-and-concurrency), including nested
+work and automatic context compaction. The 50 steps and 600 seconds apply to
+the coordinator's turn. The timeout includes time spent waiting for tools or
+delegations and returns `StopReason.TIMEOUT` after interruption cleanup.
+An independent run can tighten the ceilings with `max_steps=` and `token_budget=`.
+
+`BudgetHints` is optional. With the settings above, each ordinary request after
+80% consumption receives a reminder with the approximate remaining tokens.
+At 95%, the coordinator has up to 5,000 tokens left for the input and output
+of one final request. Descendants cannot spend that reserve. If an ordinary
+request no longer fits, the coordinator can switch to the final request early.
+It has no tools or structured output and asks for findings, unfinished work
+and uncertainties. The result carries `StopReason.TOKEN_BUDGET` and
+`completed=False`. Read `result.text` for the partial answer. The reminders
+appear only on model requests and stay out of conversation history.
+
+With `Limits` or `BudgetHints`, the runtime estimates the prepared prompt,
+reserves room for the request and caps generation at the remaining allowance.
+An explicit smaller generation cap still applies. In-flight estimates are
+released when a request ends and provider usage is charged once. Estimates
+can differ from provider tokenization. A response can overshoot the allowance,
+and even a reserved summary needs enough room for its input. When that input
+cannot fit, the turn stops without another request. A standalone per-run
+`token_budget=` is checked between steps.
+
+Inspect `session.token_budget` or `event.session.token_budget` in a hook.
+It returns `None` for unbounded turns or an immutable `TokenBudget` from
+`harnessed.sessions` with `limit`, `spent`, `reserved` and `remaining`.
+The snapshot describes the tightest allowance along the delegation path.
+`reserved` counts outstanding requests. A final-response reserve is available
+to the owning agent and excluded from its children's allowance.
+
 ## Step progress and a reserved summary
 
 `PreStep` and `PrepareRequest` expose the current `step`. For bounded turns,
@@ -610,10 +668,10 @@ class StepBudgetHints(Plugin):
         return request
 ```
 
-Use `run(..., max_steps=8, token_budget=50_000)` to bound a turn. Token budgets
-count input and output across that turn's model calls. `StepLimit` can reserve a
-final summary with `FinalStepPolicy.SUMMARIZE`; this produces text and
-`StopReason.MAX_STEPS`, not a validated structured output. See [step limits](../reference/sdk.md).
+`Limits` and `StepLimit` accept `final_step=FinalStepPolicy.SUMMARIZE`.
+This reserves the last step for a text summary with `StopReason.MAX_STEPS`
+and `completed=False`. The token allowance still applies. See the
+[SDK reference](../reference/sdk.md#turn-limits).
 
 ## Application-owned audit
 

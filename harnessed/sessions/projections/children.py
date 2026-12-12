@@ -26,6 +26,7 @@ class ChildRun:
     text: str = ""
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0))
     fork: bool = field(default=False, kw_only=True)
+    requested_token_budget: int | None = field(default=None, kw_only=True)
     background: bool = False
     runtime: ChildRuntimeState = field(default_factory=ChildRuntimeState)
 
@@ -121,6 +122,7 @@ class ChildProjection:
                     event.depth,
                     background=event.background,
                     fork=event.fork,
+                    requested_token_budget=event.requested_token_budget,
                 )
                 if isinstance(run, ChildSession):
                     self.children[run.id] = run
@@ -142,6 +144,7 @@ class ChildProjection:
                         runtime=replace(
                             run.runtime,
                             activity=ChildActivity.FINISHED,
+                            stop_reason=event.stop_reason,
                             active_tools=(),
                             report=report,
                         ),

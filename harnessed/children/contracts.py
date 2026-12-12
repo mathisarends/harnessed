@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
 from harnessed.approvals.responders import Approver
 from harnessed.events import Subagent
 from harnessed.sessions import SessionState, SessionStore
+from harnessed.sessions.budgets import TokenLedger
 
 if TYPE_CHECKING:
     from harnessed.kernel import Scope
@@ -32,6 +33,24 @@ class ChildLimits:
     max_steps: int
     token_budget: int | None
 
+    def for_run(self, token_budget: int | None) -> Self:
+        """A coordinator can only tighten the configured budget for one child turn."""
+        if token_budget is None or (
+            self.token_budget is not None and token_budget >= self.token_budget
+        ):
+            return self
+        return replace(self, token_budget=token_budget)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DelegationRequest:
+    """Run arguments as supplied by the coordinator, before applying plugin limits."""
+
+    call_id: str
+    task: str
+    token_budget: int | None
+    fork: bool = False
+
 
 @dataclass(frozen=True)
 class ChildSessionRequest:
@@ -51,6 +70,8 @@ class ChildSessionRequest:
     commit_timeout_seconds: float | None = None
     state: SessionState | None = None
     resume: bool = False
+    parent_budget: TokenLedger | None = None
+    parallelism: int = 1
 
 
 class ChildRunHandle(Protocol):

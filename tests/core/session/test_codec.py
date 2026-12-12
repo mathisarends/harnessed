@@ -33,6 +33,7 @@ def test_canonical_tags_roundtrip_with_discriminated_schema():
             "output_schema": None,
             "limits": {"max_steps": None, "token_budget": None},
             "final_step": "none",
+            "prior_tokens": 0,
         },
     }
     assert builtin_codec().decode(builtin_codec().encode(event)) == event

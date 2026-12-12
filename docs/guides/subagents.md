@@ -95,13 +95,13 @@ required approval rules still apply.
 
 | Tool | Behavior |
 | --- | --- |
-| `spawn(agent, task, *, fork=False)` | Admit a task and return a JSON snapshot containing `child_id` |
+| `spawn(agent, task, *, fork=False, token_budget=None)` | Admit a task and return a JSON snapshot containing `child_id` |
 | `status(child_id, timeout_seconds=10.0)` | Ask for a fresh report and wait at most `timeout_seconds` seconds for the answer |
 | `send(child_id, message)` | Acknowledge guidance for the child's next step; queued children receive it when started |
 | `wait(child_id, timeout_seconds=30.0, *, run_id=None)` | Return the child's current snapshot, waiting up to `timeout_seconds` seconds for completion |
-| `followup(child_id, task)` | Start another background run in a finished child conversation |
+| `followup(child_id, task, *, token_budget=None)` | Start another background run in a finished child conversation |
 | `cancel(child_id)` | Cancel the child driver and drain its plugin cleanup before returning |
-| `delegate(agent, task, *, fork=False)` | Start a task and wait until its terminal receipt |
+| `delegate(agent, task, *, fork=False, token_budget=None)` | Start a task and wait until its terminal receipt |
 
 Tool IDs are scoped to this parent session. Unknown IDs return tool errors.
 `status` and `wait` accept timeouts from 0 through 3600 seconds. Expiry or
@@ -158,7 +158,19 @@ See the offline [background example](examples.md#background-subagents).
 | `max_depth` | `1` | Maximum absolute depth, with the direct child at depth 1 |
 | `timeout_seconds` | `180.0` | Seconds for a delegation, including its wait for a child slot, startup and execution; at most 3600 |
 | `max_steps` | `8` | Maximum steps in each child turn |
-| `token_budget` | `None` | Optional child-turn input plus output token budget |
+| `token_budget` | `None` | Optional upper bound on the token budget of each child turn |
+
+The coordinator can request a smaller budget for an individual run. For example,
+with `Subagents({"research": researcher}, token_budget=20_000)`, the model can call
+`spawn(agent="research", task="Investigate the competitors", token_budget=5_000)`.
+That run gets 5,000 input plus output tokens. A request for 30,000 gets 20,000.
+`delegate` and `followup` accept the same positive integer. Omitting it or passing
+`null` uses the plugin setting, even after a run with a smaller budget.
+
+The tool snapshot reports the delegation's local `token_budget`. In Python, inspect
+`run.runtime.token_budget` and `run.requested_token_budget` to see how the
+plugin setting affected the request. Replaying a call ID requires the same
+requested budget.
 
 Multiple calls in one model response can run concurrently, subject to
 both the parent tool scheduler and `max_parallel`. `delegate` waits for completion;
@@ -179,14 +191,30 @@ Each level enforces the smaller of its configured absolute depth limit and the
 limit inherited from its parent. A child cannot raise an ancestor's depth limit.
 Call and parallel limits are local to each parent, not a global tree semaphore.
 
-Token budgets retain their [turn semantics](sessions.md#control-a-live-run): they
-are checked before the next step and can be exceeded by an in-flight request.
-The parent turn budget counts only parent model usage. `session.tree_usage` adds
-recorded child receipts to the current runtime's local `session.usage`, each
-receipt including its descendants without double counting. Receipts survive state
-export and restoration; local model usage follows the existing runtime lifetime.
-Running children and usage lost before a crash receipt can be missing; this is an
-inspection total, not a historical billing ledger or a hard spending cap.
+Set [`Agent(limits=Limits(token_budget=100_000))`](sessions.md#set-limits-on-an-agent)
+on the coordinator to share 100,000 tokens across the whole tree. If it has
+spent 20,000, two children with 50,000 each share the remaining 80,000 with
+the coordinator. Each child also obeys its own agent's ceilings. A smaller
+child allowance caps its entire subtree. Unused tokens stay available to
+siblings. A background child retains its original allowance while queued
+and when its notification wakes the idle coordinator.
+
+With `Limits` or `BudgetHints`, concurrent requests reserve estimated input
+and capped output before calling the model. With no explicit generation cap,
+child requests share the ancestor's
+available capacity according to `max_parallel`. A waiting request rechecks the
+budget as reservations settle. Provider counts can exceed the estimate.
+By itself, a per-delegation token budget is checked between steps.
+When the budget prevents another step, the child ends with status `limited`
+and `stop_reason="token_budget"`. The receipt preserves any partial answer.
+With `BudgetHints()` on the coordinator, the final 5% belongs to its summary.
+
+`session.token_budget` tracks live usage for the current or latest turn.
+`session.tree_usage` adds recorded child receipts to the current runtime's
+local `session.usage`. Each receipt includes its descendants exactly once.
+Receipts survive state export and restoration. Local model usage follows
+the existing runtime lifetime. Running children and usage lost before a crash
+receipt can be missing from this inspection total.
 
 Tool resource scheduling remains session-local. Applications sharing writable
 files or other mutable resources across children must coordinate those resources
@@ -276,3 +304,7 @@ the context exits.
 A custom factory must seed a fork from `request.state`. For `request.resume`,
 reopen the same child from that state or the parent store and validate its
 original parent link before running work.
+
+Forward the original `ChildSessionRequest` to `agent.child_session(request)`
+to keep shared token accounting. A custom runtime that makes its own model
+calls must coordinate reservations and usage with `request.parent_budget`.

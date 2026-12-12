@@ -14,6 +14,7 @@ from harnessed.models import (
     UserMessage,
 )
 
+from .budgets import TokenBudget
 from .state import validate_conversation_message_id
 
 if TYPE_CHECKING:
@@ -112,6 +113,11 @@ class SessionContext:
     @property
     def id(self) -> str:
         return self.log.id
+
+    @property
+    def token_budget(self) -> TokenBudget | None:
+        """Live snapshot of the current turn's tightest token budget."""
+        return self.log.budget.snapshot
 
     @property
     def status(self) -> SessionStatus:

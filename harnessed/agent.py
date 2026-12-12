@@ -9,6 +9,7 @@ from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPrompt
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.harness import Harness
+from harnessed.runtime.limits import Limits
 from harnessed.runtime.loop import Loop
 from harnessed.runtime.react_loop import ReActLoop
 from harnessed.skills.tools import SkillTools
@@ -21,7 +22,7 @@ class Agent(Harness):
     """A harness built from keyword arguments, with the usual defaults filled in.
 
     Each argument places one entry: ``model`` fills the ``model`` slot,
-    ``instructions`` the ``prompt`` slot, and ``approvals``, ``context`` and
+    ``instructions`` the ``prompt`` slot, and ``approvals``, ``context``, optional ``limits`` and
     ``loop`` their own. An agent also lists ``TokenEstimates()`` for the token
     counter and ``SkillTools()`` in the ``skill_tools`` slot. All of them mount
     before ``plugins``, and model names are resolved through PydanticAI.
@@ -35,6 +36,7 @@ class Agent(Harness):
         instructions: str | SystemPrompt | None = None,
         approvals: Approvals | None = None,
         context: ContextStrategy | None = None,
+        limits: Limits | None = None,
         plugins: Iterable[_PluginEntry] = (),
         loop: Loop | None = None,
         plugin_validation: PluginValidation = PluginValidation.ERROR,
@@ -50,6 +52,9 @@ class Agent(Harness):
         if not isinstance(context, ContextStrategy):
             raise ConfigError("context must be a ContextStrategy such as Context")
         self.context = context
+        if limits is not None and not isinstance(limits, Limits):
+            raise ConfigError("limits must be a Limits policy")
+        self.limits = limits
         self.approvals = Approvals() if approvals is None else approvals
         if not isinstance(self.approvals, Approvals):
             raise ConfigError("approvals must be an Approvals policy")
@@ -65,6 +70,8 @@ class Agent(Harness):
         # The counter precedes the context policy that needs it, which keeps the mount order.
         core.extend((TokenEstimates(), _with_resolved_models(self.context), document))
         core.extend((self.approvals, loop, SkillTools()))
+        if limits is not None:
+            core.append(limits)
         super().__init__(*core, *plugins, plugin_validation=plugin_validation)
 
 

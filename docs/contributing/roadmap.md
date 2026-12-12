@@ -33,7 +33,7 @@ Consider resource and prompt discovery and live catalog refresh for the
 ## Subagents
 
 Potential additions include cross-process continuation, structured
-delegation outputs and shared spending limits across a tree of
+delegation outputs and monetary spending limits across a tree of
 [subagents](../guides/subagents.md).
 
 ## Skills

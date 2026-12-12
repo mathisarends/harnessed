@@ -1,3 +1,4 @@
+from .budget_hints import BudgetHints
 from .envelopes import CallEnvelope
 from .filesystem import Filesystem, FilesystemAction
 from .introspection import Introspection
@@ -11,6 +12,7 @@ from .tool_search import ToolSearch
 from .workspace import CustomWorkspace, LocalWorkspace
 
 __all__ = [
+    "BudgetHints",
     "CallEnvelope",
     "CustomWorkspace",
     "Filesystem",

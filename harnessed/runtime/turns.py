@@ -1,6 +1,8 @@
+import asyncio
 from collections.abc import Callable
 from uuid import uuid4
 
+from harnessed.events import TurnOutcome
 from harnessed.kernel import Scope
 from harnessed.sessions import SessionContext
 from harnessed.sessions.control import SessionControl
@@ -8,6 +10,7 @@ from harnessed.sessions.log import SessionLog
 from harnessed.sessions.projections.turns import Turn
 from harnessed.tracing import Span, span
 
+from .limits import Limits
 from .loop import ActiveTurn, Loop
 from .options import StepSettings
 from .stepper import StepRunner
@@ -56,12 +59,7 @@ class TurnRunner:
         ) as current:
             self._trace = (turn_id, current)
             try:
-                await loop.run_turn(turn)
-                if not turn.ended:
-                    # An open turn would be handed to the loop again without end.
-                    raise RuntimeError(
-                        f"{type(loop).__name__}.run_turn() returned without ending the turn"
-                    )
+                await self._drive(loop, turn)
             finally:
                 try:
                     opened = self.log.open_turn
@@ -69,3 +67,21 @@ class TurnRunner:
                         self.record_turn(opened)
                 finally:
                     self._trace = None
+
+    async def _drive(self, loop: Loop, turn: ActiveTurn) -> None:
+        limits = self.scope.get(Limits)
+        seconds = limits.config.timeout_seconds if limits is not None else None
+        deadline = asyncio.timeout(seconds)
+        try:
+            async with deadline:
+                await loop.run_turn(turn)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            if not turn.ended and self.log.open_turn is None:
+                await turn.start()
+            await self.log.repair_interrupted(children=False, outcome=TurnOutcome.TIMEOUT)
+            return
+        if not turn.ended:
+            # An open turn would be handed to the loop again without end.
+            raise RuntimeError(f"{type(loop).__name__}.run_turn() returned without ending the turn")

@@ -29,6 +29,7 @@ from harnessed.models import (
     Model,
     ModelInfo,
     ModelRequest,
+    ModelResponse,
     ModelUsage,
     StopReason,
     SystemMessage,
@@ -38,12 +39,13 @@ from harnessed.models.hooks import PriceUsage
 from harnessed.models.model import UsagePurpose, resolve_request_settings, sum_usage
 from harnessed.models.values import to_dict
 from harnessed.sessions import HistoryEntry
+from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.log import SessionLog
 from harnessed.tracing import Span, span
 
 from .compaction_notes import CompactionNotes, FittedNotes, PrepareCompaction
 from .meter import ContextState, measure_context
-from .summary_batches import SummaryBatches
+from .summary_batches import SummaryBatches, SummaryBudgetExhausted
 from .tokens import CalibratedTokenCounter, TokenCounter, count_request
 
 logger = logging.getLogger(__name__)
@@ -136,12 +138,14 @@ class ModelSummarizer:
         counter: TokenCounter,
         generation_allowance: int | None = None,
         batch_history: bool = False,
+        budget: TokenLedger | None = None,
     ) -> None:
         self.model = model
         self.prompt = prompt
         self.counter = counter
         self._generation_allowance = generation_allowance
         self._batch_history = batch_history
+        self.budget = budget
 
     async def summarize(self, request: CompactionRequest) -> Summary:
         context = request.context
@@ -238,6 +242,10 @@ class ModelSummarizer:
                 previous = batch.text
                 if batch.usage is not None:
                     usages.append(batch.usage)
+        except SummaryBudgetExhausted as error:
+            if usages:
+                error.usage = sum_usage(usages)
+            raise
         except SummaryError as error:
             usage = sum_usage((*usages, error.usage))
             raise SummaryError(
@@ -254,7 +262,7 @@ class ModelSummarizer:
     async def _generate(self, request: ModelRequest, *, allowance: int | None = None) -> Summary:
         if allowance is not None:
             request = replace(request, settings=replace(request.settings, max_tokens=allowance))
-        response = await self.model.request(request)
+        response = await self._request_summary(request)
         model = self.model.info
         if response.stop_reason is StopReason.MAX_TOKENS:
             raise SummaryError(
@@ -270,6 +278,22 @@ class ModelSummarizer:
         if not summary:
             raise SummaryError("Summarizer returned an empty summary", response.usage, model=model)
         return Summary(summary, response.usage, model=model)
+
+    async def _request_summary(self, request: ModelRequest) -> ModelResponse:
+        if self.budget is None:
+            return await self.model.request(request)
+        used = await count_request(self.counter, request)
+        reservation = await self.budget.reserve(used, request.settings.max_tokens, final=False)
+        if reservation is None:
+            raise SummaryBudgetExhausted
+        try:
+            settings = replace(request.settings, max_tokens=reservation.max_output)
+            response = await self.model.request(replace(request, settings=settings))
+            # Pay each batch immediately, before the next batch can reserve tokens.
+            self.budget.record(response.usage.total_tokens)
+            return response
+        finally:
+            reservation.release()
 
 
 class CompactionSettings(BaseModel):
@@ -380,6 +404,9 @@ class CompactionManager:
                 )
                 after = applied.after_tokens if applied is not None else state.input_tokens
                 return applied, compacted
+            except SummaryBudgetExhausted:
+                outcome = CompactionOutcome.DISCARDED
+                return None, request
             except asyncio.CancelledError:
                 outcome = CompactionOutcome.CANCELLED
                 raise
@@ -451,9 +478,14 @@ class CompactionManager:
         base_tokens = await count_request(counter, base)
         selected = policy.llm if policy is not None and policy.llm is not None else model
         summarizer = policy.summarizer if policy is not None else None
+        ledger = self._session_log.active_budget
         if summarizer is None:
             summarizer = _model_summarizer(
-                selected, policy, counter, batch_history=plan.includes_imported_history
+                selected,
+                policy,
+                counter,
+                batch_history=plan.includes_imported_history,
+                budget=ledger,
             )
         context = _compaction_context(request, base, plan, state=state, target=target)
         budget = _summary_budget(settings, selected, state, base_tokens=base_tokens, target=target)
@@ -488,6 +520,7 @@ class CompactionManager:
                             counter,
                             generation_allowance=fitted.summary_tokens * 2,
                             batch_history=plan.includes_imported_history,
+                            budget=ledger,
                         )
                     continue
                 applied, candidate = await _measure_candidate(
@@ -537,11 +570,18 @@ class CompactionManager:
         usage: ModelUsage | None,
     ) -> tuple[str | None, ModelUsage | None]:
         """Run one summary attempt; no text when the generation was truncated."""
+        prepaid = isinstance(summarizer, ModelSummarizer) and summarizer.budget is not None
         try:
             summary = await summarizer.summarize(request)
+        except SummaryBudgetExhausted as error:
+            if error.usage is not None and isinstance(summarizer, ModelSummarizer):
+                await self._record_usage(
+                    error.usage, model=summarizer.model.info, trace=trace, total=usage, prepaid=True
+                )
+            raise
         except SummaryError as error:
             usage = await self._record_usage(
-                error.usage, model=error.model, trace=trace, total=usage
+                error.usage, model=error.model, trace=trace, total=usage, prepaid=prepaid
             )
             if not error.truncated:
                 raise
@@ -550,7 +590,7 @@ class CompactionManager:
             raise TypeError("Summarizer must return Summary")
         if summary.usage is not None:
             usage = await self._record_usage(
-                summary.usage, model=summary.model, trace=trace, total=usage
+                summary.usage, model=summary.model, trace=trace, total=usage, prepaid=prepaid
             )
         if not isinstance(summary.text, str) or not summary.text.strip():
             raise ValueError("Summarizer returned an empty summary")
@@ -563,10 +603,14 @@ class CompactionManager:
         model: ModelInfo | None,
         trace: Span,
         total: ModelUsage | None,
+        prepaid: bool,
     ) -> ModelUsage:
         """Price one summary's usage, record it and return the attempt's running total."""
         purpose = UsagePurpose.COMPACTION
         priced = await self.scope.dispatch(PriceUsage(usage, model, purpose), default=lambda: usage)
+        ledger = self._session_log.active_budget
+        if not prepaid and ledger is not None:
+            ledger.record(priced.total_tokens)
         total = priced if total is None else sum_usage((total, priced))
         trace.set_attribute("usage", total)
         await self._session_log.append(
@@ -733,6 +777,7 @@ def _model_summarizer(
     counter: TokenCounter,
     *,
     batch_history: bool,
+    budget: TokenLedger | None,
     generation_allowance: int | None = None,
 ) -> ModelSummarizer:
     return ModelSummarizer(
@@ -741,6 +786,7 @@ def _model_summarizer(
         counter=counter,
         generation_allowance=generation_allowance,
         batch_history=batch_history,
+        budget=budget,
     )
 
 

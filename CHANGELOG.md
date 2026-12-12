@@ -18,6 +18,12 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   New user instructions invalidate pending automatic approvals.
 - [Subagents](docs/guides/subagents.md#forks-and-follow-up-runs) can start
   from the parent's conversation with `fork=True` and continue with `followup`.
+- Share a [token budget](docs/guides/sessions.md#set-limits-on-an-agent)
+  across a delegation tree with `Agent(limits=Limits(...))`. The policy also
+  bounds steps and elapsed time per turn. Optional `BudgetHints()` warns at
+  80% and reserves the final 5% for a tool-free answer.
+- Give `spawn`, `delegate` or `followup` a smaller `token_budget` for one run.
+  Inspect `session.token_budget` for live usage and reservations.
 - Ship [skills](docs/guides/skills.md#skills-a-plugin-brings) as package data.
   [MCP](docs/guides/mcp.md) supports server skills and instructions, background
   tasks and application-provided input handlers.
@@ -38,6 +44,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
 
 | Area | Action |
 | --- | --- |
+| [Turn limits](docs/reference/sdk.md#turn-limits) | `StepLimit` now occupies the `limits` slot. Choose either `StepLimit` for an overridable default or `Limits` for application ceilings. |
 | [Events](docs/reference/events.md) | Import domains from `harnessed.events` and qualify classes in hooks, annotations and patterns. For example, use `Text.DeltaEvent` for `TextDeltaEvent`, `Message.UserEvent` for `UserMessageEvent` and `Observation.IncludedEvent` for `ObservationsIncludedEvent`. Tags stay the same. `TurnResultEvent` stays in `harnessed.events.stream`. |
 | [Approvals](docs/guides/approvals.md#respond-to-a-request) | Reauthorize remembered actions. Grants match exact arguments and execution context unless `grant_key` groups arguments. Register responder services explicitly if plugins depend on them. Use `Session.approvals` to answer, inspect or revoke requests. Tool and session contexts expose only `ApprovalRequests`. |
 | [User input](docs/guides/approvals.md#user-instructions-and-steering) | Mark human input passed as `UserMessage` with `origin=InputOrigin.USER` from `harnessed.models`. Bare messages default to application data. Prior checkpoints supply no verified user instructions. |
