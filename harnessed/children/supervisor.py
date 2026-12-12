@@ -9,8 +9,8 @@ from hashlib import sha256
 from harnessed.events import SubagentLinkedEvent, SubagentStartedEvent, SubagentStatus
 from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage
 from harnessed.models.values import to_dict
-from harnessed.runtime.hooks import SessionAborting, SessionClosing
 from harnessed.sessions import ChildRun, ChildSession, SessionState
+from harnessed.sessions.hooks import SessionAborting, SessionClosing
 from harnessed.tools import ToolContext, ToolError
 
 from .contracts import ChildLimits, ChildSessionFactory

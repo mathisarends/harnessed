@@ -32,11 +32,11 @@ async def exercise(sandbox: Sandbox, directory: Path) -> None:
         await sandbox.export(session, source="result.txt", destination=directory / "exported.txt")
         services = sandbox.services(session)
         shell = services.shell
-        file_system = services.file_system
+        filesystem = services.filesystem
         version = await shell.run(["python3", "--version"], cwd=Path(), timeout_seconds=5)
         print(version.stdout.strip())
-        print(await file_system.read(Path("result.txt")))
-        print(await file_system.grep("Created", pattern="*.txt"))
+        print(await filesystem.read(Path("result.txt")))
+        print(await filesystem.grep("Created", pattern="*.txt"))
         print(result.text)
         print((directory / "exported.txt").read_text(encoding="utf-8"))
 

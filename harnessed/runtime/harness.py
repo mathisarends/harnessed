@@ -14,11 +14,12 @@ from harnessed.kernel import Scope
 from harnessed.models import Model, UserMessage
 from harnessed.output import OutputContract
 from harnessed.output.contracts import OutputTypes
+from harnessed.output.result import RunResult
+from harnessed.plugin import Plugin, Service, plugin_events
 from harnessed.prompts import SystemPrompt
 from harnessed.prompts.instructions import PromptRenderer
 from harnessed.prompts.values import PromptComposition
 from harnessed.sessions import SessionRecovery, SessionState, SessionStore
-from harnessed.sessions.result import RunResult
 from harnessed.skills import SkillCatalog, SkillRegistry, skill_prompt
 from harnessed.skills.tools import SkillTools
 
@@ -26,7 +27,6 @@ from .composition import CompositionDescription, PluginValidation, compose_plugi
 from .loop import Loop
 from .opener import open_session
 from .options import RunOptions
-from .plugin import Plugin, Service, plugin_events
 from .services import RuntimeServices
 from .session import Session
 

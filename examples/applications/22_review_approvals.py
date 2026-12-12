@@ -7,8 +7,8 @@ from pathlib import Path
 from harnessed import Agent, Approvals, AutoReview, Decision
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, ShellExecution
-from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
-from harnessed.plugins.shell import ProcResult
+from harnessed.plugins import CustomWorkspace, Shell, ShellAction
+from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
 
 _APPROVAL_TIMEOUT_SECONDS = 90
@@ -75,7 +75,7 @@ async def main(model_name: str | None) -> None:
             reviewer=AutoReview(model=review_model),
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
-        plugins=[WorkspaceBackends(shell=demo), Shell(cwd=_WORKSPACE)],
+        plugins=[CustomWorkspace(shell=demo), Shell(cwd=_WORKSPACE)],
     )
 
     async with agent.session() as session, session.stream(_TASK) as stream:

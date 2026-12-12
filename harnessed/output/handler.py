@@ -21,20 +21,28 @@ from harnessed.models import (
     ToolResult,
     UserMessage,
 )
-from harnessed.runtime.options import StepSettings
 from harnessed.sessions.log import SessionLog
 
 from .contracts import FINAL_ANSWER, OutputTypes, OutputValues, validation_note
 
 
 class OutputHandler:
+    """Prepare and validate one turn's structured output under the loop's step settings."""
+
     def __init__(
-        self, scope: Scope, log: SessionLog, options: StepSettings, values: OutputValues
+        self,
+        scope: Scope,
+        log: SessionLog,
+        values: OutputValues,
+        *,
+        output_retries: int,
+        on_max_tokens: TokenLimitBehavior,
     ) -> None:
         self.scope = scope
         self.log = log
-        self.options = options
         self.values = values
+        self.output_retries = output_retries
+        self.on_max_tokens = on_max_tokens
 
     def prepare(
         self,
@@ -84,7 +92,7 @@ class OutputHandler:
             answer.stop_reason in (StopReason.CONTENT_FILTER, StopReason.ERROR)
             or (
                 answer.stop_reason == StopReason.MAX_TOKENS
-                and self.options.on_max_tokens != TokenLimitBehavior.CONTINUE
+                and self.on_max_tokens != TokenLimitBehavior.CONTINUE
             )
         ):
             return {}, None
@@ -123,7 +131,7 @@ class OutputHandler:
                 )
             return (
                 {call.id: ToolResult.error(note) for call in outputs},
-                note if attempt > self.options.output_retries else None,
+                note if attempt > self.output_retries else None,
             )
         proof = OutputValidatedEvent(
             current.id, schema.id, response.id, data, outputs[0].id if outputs else None

@@ -5,10 +5,9 @@ from typing import Annotated, TypedDict
 from pydantic import Field
 
 from harnessed.models import GenerationSettings, TokenLimitBehavior
+from harnessed.plugin import PluginConfig
+from harnessed.sessions.attachments import Attachment
 from harnessed.tools import ErrorFormatter
-
-from .attachments import Attachment
-from .plugin import PluginConfig
 
 
 class RunOptions(TypedDict, total=False):

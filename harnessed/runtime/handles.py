@@ -6,7 +6,7 @@ from typing import Any, Self
 from harnessed.events import InboxAddedEvent
 from harnessed.events.stream import StreamItem
 from harnessed.models import OutputSchema
-from harnessed.sessions.result import RunResult
+from harnessed.output.result import RunResult
 
 type RunEvents[T] = Callable[
     [str, Callable[[], Awaitable[RunResult[T]]]], AsyncGenerator[StreamItem[T], None]

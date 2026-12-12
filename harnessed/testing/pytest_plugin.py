@@ -5,10 +5,10 @@ import pytest
 from harnessed.agent import Agent
 from harnessed.kernel import as_plugin_spec
 from harnessed.models import Model
+from harnessed.plugin import Service
 from harnessed.prompts import SystemPrompt
 from harnessed.prompts.instructions import PromptRenderer
 from harnessed.runtime.harness import Harness
-from harnessed.runtime.plugin import Service
 
 from .models import ScriptedModel
 

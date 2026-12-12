@@ -1,20 +1,56 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from harnessed.events import DurableEvent, MessageAppendedEvent, SessionStatus, TransientEvent
-from harnessed.models import Message, UserMessage
+from harnessed.models import (
+    ApprovalResponse,
+    Decision,
+    ExecutionContext,
+    Message,
+    ToolCall,
+    UserMessage,
+)
 
 from .state import validate_conversation_message_id
 
 if TYPE_CHECKING:
-    from harnessed.approvals.session import SessionApprovals
-    from harnessed.runtime.control import SessionControl
-    from harnessed.runtime.inbox import SessionInbox
     from harnessed.tools import SessionTools
 
+    from .control import SessionControl
+    from .inbox import SessionInbox
     from .log import SessionLog
+
+
+class ApprovalRequests(Protocol):
+    """Ask the live session for approval through its configured approval flow."""
+
+    async def request(
+        self,
+        call: ToolCall,
+        reason: str,
+        *,
+        scope: str = ...,
+        identity: str | None = None,
+        execution: ExecutionContext | None = None,
+        timeout_seconds: float | None = None,
+    ) -> Decision:
+        """Return the decision, inheriting the configured response timeout for ``None``."""
+        ...
+
+    async def request_response(
+        self,
+        call: ToolCall,
+        reason: str,
+        *,
+        scope: str = ...,
+        identity: str | None = None,
+        execution: ExecutionContext | None = None,
+        timeout_seconds: float | None = None,
+    ) -> ApprovalResponse:
+        """Return the full answer with its source and optional rationale."""
+        ...
 
 
 class PendingObservation(NamedTuple):
@@ -59,7 +95,7 @@ class SessionContext:
         log: SessionLog,
         control: SessionControl,
         inbox: SessionInbox,
-        approvals: SessionApprovals,
+        approvals: ApprovalRequests,
         tools: SessionTools,
         observations: PendingObservations,
     ) -> None:

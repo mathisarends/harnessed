@@ -6,8 +6,8 @@ from typing import override
 
 from harnessed import Agent, PluginValidation
 from harnessed.models import ModelChunk, ToolCall
-from harnessed.plugins import WorkspaceBackends
-from harnessed.plugins.shell import ProcResult, Shell, ShellBackend
+from harnessed.plugins import CustomWorkspace, Shell
+from harnessed.shell import ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel
 
 
@@ -40,7 +40,7 @@ async def main():
         tools = session.tools
         assert "run_command" not in tools
         print("Before a backend: no shell tools")
-        first = await session.mount(WorkspaceBackends(shell=DemoShell("local")))
+        first = await session.mount(CustomWorkspace(shell=DemoShell("local")))
         assert "run_command" in tools
         first_result = await session.run("Say hello using the shell.")
         print(first_result.text)
@@ -48,7 +48,7 @@ async def main():
         await first.aclose()
         assert "run_command" not in tools
         print("Backend removed: no shell tools")
-        await session.mount(WorkspaceBackends(shell=DemoShell("remote")))
+        await session.mount(CustomWorkspace(shell=DemoShell("remote")))
         assert "run_command" in tools
         second_result = await session.run("Run another command.")
         print(second_result.text)

@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent, Approvals, Decision, Instructions, SystemPrompt
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell, WorkspaceBackends
-from harnessed.plugins.filesystem import FileSystemBackend, LocalFileSystem
+from harnessed.filesystem import FilesystemBackend, LocalFilesystem
+from harnessed.plugins import CustomWorkspace, Filesystem, LocalWorkspace, Shell
 from harnessed.testing import FakeShell, InMemoryFS, ScriptedModel, assert_tool_called, call, reply
 
 pytest_plugins = ["harnessed.testing.pytest_plugin"]
@@ -16,7 +16,7 @@ async def test_scripted_replies_and_fake_shell_keep_process_results_and_argument
     result = await Agent(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[WorkspaceBackends(shell=shell), Shell()],
+        plugins=[CustomWorkspace(shell=shell), Shell()],
     ).run("Test")
     _, output = assert_tool_called(result, "run_command", argv=["pytest"])
     assert output.exit_code == 0 and "1 passed" in output.content
@@ -33,9 +33,9 @@ async def test_virtual_and_local_filesystems_share_ranges_newlines_and_edit_sema
     inmemoryfs = InMemoryFS()
     async with Agent(
         model=ScriptedModel([]),
-        plugins=[WorkspaceBackends(filesystem=inmemoryfs), Filesystem()],
+        plugins=[CustomWorkspace(filesystem=inmemoryfs), Filesystem()],
     ).session() as session:
-        files = session.scope[FileSystemBackend] if memory else LocalFileSystem(tmp_path)
+        files = session.scope[FilesystemBackend] if memory else LocalFilesystem(tmp_path)
         text = "ä😀\r\nlast\rline\n"
         await files.write(Path("nested/test.txt"), text)
         assert await files.read(Path("nested/test.txt")) == text
@@ -65,7 +65,7 @@ async def test_pytest_fixture_replaces_feature_slots_without_duplicate_configura
         configured,
         instructions=SystemPrompt(Instructions(text="Fixed.")),
         script=[call("read_file", path="note.txt"), reply("done")],
-        plugins=[WorkspaceBackends(filesystem=virtual_files, shell=virtual_shell)],
+        plugins=[CustomWorkspace(filesystem=virtual_files, shell=virtual_shell)],
     ) as session:
         result = await session.run("Read")
         assert assert_tool_called(result, "read_file")[1].content == "virtual"

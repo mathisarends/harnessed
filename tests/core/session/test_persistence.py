@@ -15,8 +15,8 @@ from harnessed.events import ApprovalRequestedEvent, MessageAppendedEvent
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
 from harnessed.plugins import ToolOutputPreview
 from harnessed.plugins.spill import SpillStore
-from harnessed.runtime.control import SessionStatus
 from harnessed.sessions import JournalRequest, SessionCommit, SessionRecovery, SessionState
+from harnessed.sessions.control import SessionStatus
 from harnessed.sessions.values import PluginValues
 from harnessed.testing import ScriptedModel, call
 from tests._commits import CommitRecorder, Writes

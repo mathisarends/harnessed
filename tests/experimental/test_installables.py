@@ -9,11 +9,11 @@ from harnessed import Agent, Approvals, Decision, Plugin, ToolError
 from harnessed.errors import PluginConflict, PluginDependencyError
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.experimental import Extensions, Installables, UvTool, installables
+from harnessed.filesystem import LocalFilesystem
 from harnessed.integrations.sandbox import Sandbox, Workspace
 from harnessed.models import ShellExecution, ToolStatus
 from harnessed.plugins import LocalWorkspace
-from harnessed.plugins.filesystem import LocalFileSystem
-from harnessed.plugins.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel, call
 
 TUBE = """from harnessed import Plugin, Skill
@@ -47,7 +47,7 @@ class RecordingBackend:
         self.result = ProcResult(0, "", "")
 
     async def start(self, config):
-        self.file_system = LocalFileSystem(config.workspace.path)
+        self.filesystem = LocalFilesystem(config.workspace.path)
         self.shell = self
 
     def shell_execution(self, cwd):

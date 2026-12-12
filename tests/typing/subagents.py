@@ -1,7 +1,7 @@
 from typing import assert_type
 
 from harnessed import Agent, Session
-from harnessed.children import ChildSessionFactory, ChildSessionRequest
+from harnessed.children import ChildRuntime, ChildSessionFactory, ChildSessionRequest
 from harnessed.events import (
     ChildActivity,
     ChildReport,
@@ -31,4 +31,4 @@ async def inspect(
         assert_type(child.runtime.activity, ChildActivity)
         assert_type(child.runtime.report, ChildReport | None)
     async with factory.child_session(request) as child:
-        assert_type(child, Session)
+        assert_type(child, ChildRuntime)

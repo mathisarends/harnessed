@@ -19,15 +19,17 @@ from harnessed.events import (
 )
 from harnessed.kernel import Priority, Scope
 from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ExecutionContext, ToolCall
-from harnessed.runtime.control import SessionControl
-from harnessed.runtime.hooks import RequestApproval, SessionAppended
 from harnessed.sessions import SessionContext
+from harnessed.sessions.control import SessionControl
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.projections.approvals import Approval
 from harnessed.tools import suspend_tool_execution
+from harnessed.tools.freshness import ReviewValidity, review_scope, validate_reviews
 from harnessed.tracing import span
 
-from .freshness import ReviewValidity, review_scope, validate_reviews
-from .policy import DEFAULT_APPROVALS, Approval, ApprovalsConfig, validate_approval_timeout
+from .hooks import RequestApproval
+from .policy import DEFAULT_APPROVALS, ApprovalsConfig, validate_approval_timeout
 from .responders import PARENT_APPROVER, ApprovalReviewer, ApprovalReviewRequest, Approver
 
 logger = logging.getLogger(__name__)

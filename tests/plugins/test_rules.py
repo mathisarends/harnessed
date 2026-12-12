@@ -11,10 +11,11 @@ from harnessed.events import (
 from harnessed.events.codec import builtin_codec
 from harnessed.kernel import PluginScope, PluginStatus
 from harnessed.models import ModelChunk, Role, ToolCall, ToolResult, ToolStatus
+from harnessed.plugins import ShellAction
 from harnessed.plugins.rules import RuleAction, Rules, RuleTriggeredEvent, when
-from harnessed.plugins.shell import ProcResult, ShellAction
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues
+from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, AuditProjection
 
@@ -367,8 +368,8 @@ async def test_rule_and_observation_policies_mount_with_narrow_services_without_
     from harnessed.context.tokens import ApproximateTokenCounter
     from harnessed.kernel import Scope
     from harnessed.plugins import LatestObservationOnly
-    from harnessed.runtime.control import SessionControl
-    from harnessed.runtime.inbox import InboxWriter, SessionInbox
+    from harnessed.sessions.control import SessionControl
+    from harnessed.sessions.inbox import InboxWriter, SessionInbox
 
     async def unused_driver():
         pytest.fail("Mounting a policy started the driver")

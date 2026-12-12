@@ -19,8 +19,8 @@ from harnessed.events import (
     UserMessageEvent,
 )
 from harnessed.models import ModelChunk, ModelRequest, ToolCallDelta, UserMessage
-from harnessed.runtime.hooks import SessionAppended
 from harnessed.sessions import JournalEntry, JournalExtension, SessionCommit
+from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.values import PluginValues
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._commits import CommitRecorder

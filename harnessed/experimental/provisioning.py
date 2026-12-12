@@ -13,9 +13,9 @@ from harnessed.errors import PluginConflict
 from harnessed.kernel import PluginScope, PluginState, RegistrationState, Scope, needs, registration
 from harnessed.models import ShellExecution
 from harnessed.models.execution import ShellExecutionProvider
-from harnessed.runtime.plugin import Plugin, PluginConfig
+from harnessed.plugin import Plugin, PluginConfig
+from harnessed.shell import SANDBOX_SHELL
 from harnessed.tools import ToolError, tool
-from harnessed.tools.workspace import SANDBOX_SHELL
 
 type _Name = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=128)]
 type _Version = Annotated[str, Field(pattern=r"^[0-9]+(\.[0-9]+)*$", max_length=64)]

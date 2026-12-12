@@ -32,7 +32,7 @@ from harnessed.models import (
     ToolCall,
     UserMessage,
 )
-from harnessed.runtime.control import SessionStatus
+from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
 from tests._images import inline

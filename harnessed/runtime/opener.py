@@ -5,10 +5,12 @@ from harnessed.children import ChildSessionRequest
 from harnessed.children.reports import ChildReports
 from harnessed.errors import ConfigError, SessionFormatError
 from harnessed.events import TurnStartedEvent
+from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginSpec, Scope
 from harnessed.models import Model
 from harnessed.models.assets import AssetStore, MemoryAssets
 from harnessed.output.contracts import OutputTypes
+from harnessed.plugin import Service
 from harnessed.sessions import SessionContext, SessionRecovery, SessionState, SessionStore
 from harnessed.sessions.files import MemoryFiles, SessionFiles
 from harnessed.sessions.log import SessionLog
@@ -17,8 +19,6 @@ from harnessed.tools import ToolRegistry
 from harnessed.tracing import bind_tracer
 
 from .composition import PluginValidation, validate_plugins
-from .hooks import SessionOpened
-from .plugin import Service
 from .session import Session
 
 

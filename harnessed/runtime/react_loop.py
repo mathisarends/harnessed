@@ -6,7 +6,7 @@ from harnessed.events import (
     StepOutcome,
 )
 from harnessed.models import StopReason, TokenLimitBehavior
-from harnessed.sessions.turns import Step
+from harnessed.sessions.projections.turns import Step
 from harnessed.tools import ErrorFormatter
 
 from .loop import ActiveTurn, Loop

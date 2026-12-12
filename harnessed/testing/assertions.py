@@ -6,7 +6,7 @@ from harnessed.models import ToolCall, ToolResult
 from harnessed.models.values import freeze
 
 if TYPE_CHECKING:
-    from harnessed.sessions.result import RunResult
+    from harnessed.output.result import RunResult
 
 
 def assert_tool_called(result: RunResult, name: str, /, **arguments) -> tuple[ToolCall, ToolResult]:

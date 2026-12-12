@@ -35,8 +35,8 @@ from harnessed.models import (
     ToolStatus,
 )
 from harnessed.models.values import to_dict
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import SystemPromptStore
-from harnessed.runtime.plugin import Plugin, PluginConfig
 from harnessed.skills import SkillRegistry
 from harnessed.tools import (
     ToolAnnotations,

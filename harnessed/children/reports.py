@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from harnessed.runtime.plugin import Plugin
+from harnessed.plugin import Plugin
 from harnessed.tools import tool
 
 from .contracts import ChildStatusReporter

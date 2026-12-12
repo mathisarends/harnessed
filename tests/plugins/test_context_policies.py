@@ -24,7 +24,7 @@ from harnessed.events import (
     UserMessageEvent,
 )
 from harnessed.events.codec import builtin_codec
-from harnessed.hooks import PrepareRequest
+from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.kernel import Next, hook, needs
 from harnessed.models import (
     AssistantMessage,
@@ -39,7 +39,6 @@ from harnessed.models import (
 )
 from harnessed.plugins import LatestObservationOnly
 from harnessed.plugins.spill import SpillStore, ToolOutputPreview
-from harnessed.runtime.hooks import PreStep
 from harnessed.sessions.files import SessionFiles
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel

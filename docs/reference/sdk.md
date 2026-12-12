@@ -221,11 +221,16 @@ recovery and ownership.
 
 ## Workspace providers and tools
 
-Import `LocalWorkspace`, `WorkspaceBackends`, `Filesystem` and `Shell` from
+Import `LocalWorkspace`, `CustomWorkspace`, `Filesystem` and `Shell` from
 `harnessed.plugins`. Local agents use `[LocalWorkspace(root=path), Filesystem(), Shell()]`.
-To bring an existing file store use `[WorkspaceBackends(filesystem=storage), Filesystem()]`.
+To bring an existing file store use `[CustomWorkspace(filesystem=storage), Filesystem()]`.
 A provider exposes services. Tool plugins declare which operations reach the model.
 A missing required backend fails default session startup validation.
+
+The backends are protocols. Import `FilesystemBackend`, `LocalFilesystem`, `FileStat`,
+`SearchResult` and `search_files` from `harnessed.filesystem`, and `ShellBackend`,
+`LocalShell` and `ProcResult` from `harnessed.shell`. A plugin reaches them with
+`files = needs(FilesystemBackend)` and `shell = needs(ShellBackend)`.
 
 ## Sandbox integrations
 
@@ -242,31 +247,35 @@ for an application-configured OCI runtime.
 `await sandbox.export(session, source=..., destination=...)` exports one bounded
 binary file while that recipe's session mount is live. `sandbox.services(session)`
 returns typed `SandboxServices`: assign `shell = services.shell` and
-`file_system = services.file_system` for direct `shell.run(...)`,
-`file_system.read(...)`, `file_system.read_bytes(...)` and
-`file_system.grep(query, pattern="**/*", limit=100)` calls. Grep returns
+`filesystem = services.filesystem` for direct `shell.run(...)`,
+`filesystem.read(...)`, `filesystem.read_bytes(...)` and
+`filesystem.grep(query, pattern="**/*", limit=100)` calls. Grep returns
 `SearchResult(matches, scanned_files, notes)` and executes in one built-in worker
 request. Text ranges count Unicode characters; a range that exceeds the transfer
 byte budget raises `ValueError`. Invalid UTF-8 raises `UnicodeError`.
-`Shell` accepts only `cwd`, `timeout_seconds` and `max_timeout_seconds`; configure `env` and
-`max_output_bytes` on the sandbox/backend. Shell deadlines include queueing and
+`Shell` configures only its tools; set `env` and `max_output_bytes` on the
+sandbox or backend. Shell deadlines include queueing and
 launcher startup, and expired sandbox startup raises `TimeoutError`.
 `Sandbox(backend=MyBackend, workspace=...)` accepts a zero-argument constructor or
 factory returning `SandboxBackend`. Its asynchronous `start()` guarantees readiness,
-its `shell` and `file_system` properties expose the existing typed backend contracts,
+its `shell` and `filesystem` properties expose the existing typed backend contracts,
 and `aclose()` owns cleanup. Worker transport remains internal to integrations. See
 [sandboxes](../guides/sandboxes.md) for defaults, lifecycle, security boundaries,
 runtime requirements and the extension protocol.
 
 ## Background shell commands
 
-Import `BackgroundShell` from `harnessed.plugins` and register it explicitly with
-`LocalWorkspace(root=...)`, a sandbox, or `WorkspaceBackends(shell=backend)` in `Agent(plugins=...)`.
-`BackgroundShell(cwd=".", *, timeout_seconds=600.0, max_timeout_seconds=600.0,
-max_background_commands=32)` requires an existing shell backend and a live session.
+`Shell(background=True)` adds tools for commands that keep running while the agent
+works. It requires a workspace whose shell is a `BackgroundShellBackend`, such as
+`LocalWorkspace`; any other workspace fails session startup with `ConfigError`.
+The full signature is `Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0,
+background=False, background_timeout_seconds=None, max_background_commands=None)`.
+A background command may run for `background_timeout_seconds`, by default
+`max_timeout_seconds`. One mount retains 32 commands unless `max_background_commands`
+says otherwise. Both options require `background=True`.
 It adds `start_command(argv, timeout_seconds=None)`, `read_command(command_id, wait_seconds=0.0)`,
 `write_command(command_id, text="", *, eof=False)`, `terminate_command(command_id)` and
-`list_commands()`. `Shell` exposes the foreground command tool.
+`list_commands()` beside `run_command`.
 
 `start_command` returns a mount-scoped ID promptly. Completion, failure, timeout
 or cancellation queues one durable session-inbox notification and wakes an idle
@@ -275,9 +284,9 @@ are cleaned up on termination, plugin disposal, backend replacement and session
 closure; live handles are not restored or replayed. Backend capture limits and
 the 600-second maximum deadline still apply.
 
-`BackgroundShellBackend`, `ShellProcess`, `ProcessSnapshot`, `ProcessState`,
-`CommandInfo` and `CommandResult` are exported from `harnessed.plugins.shell`.
-Run-only backends explicitly reject background starts. See
+`BackgroundShellBackend`, `ShellProcess`, `ProcessSnapshot` and `ProcessState` are
+exported from `harnessed.shell`; the tool results `CommandInfo` and
+`CommandResult` from `harnessed.plugins.shell`. See
 [registration, tool sequences and lifecycle](../guides/background-shell.md).
 
 ## Agent
@@ -824,7 +833,8 @@ merges Pydantic model fields into a tool's schema, validates them and removes th
 before the callback; `ToolEnvelope.get(M)` returns `M | None`.
 `CallEnvelope(M, *, select=None, on_invalid=InvalidEnvelope.DROP,
 position=EnvelopePosition.LEADING)` from
-`harnessed.plugins` adds `M` to every selected tool, including other plugins',
+`harnessed.plugins`, with both enums from `harnessed.tools`, adds `M` to every
+selected tool, including other plugins',
 MCP and external tools, for the plugin's lifetime; it builds on
 `ToolRegistry.envelope(M, *, select, on_invalid, position, owner)`. `TRAILING`
 places the fields after the tool's parameters instead of before them. `envelope_value(call, M)`

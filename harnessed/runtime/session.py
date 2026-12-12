@@ -21,6 +21,7 @@ from harnessed.events import (
 )
 from harnessed.events.stream import StreamItem
 from harnessed.events.turn import TurnLimits
+from harnessed.hooks import SessionClosing
 from harnessed.kernel import (
     Scope,
 )
@@ -38,28 +39,24 @@ from harnessed.models.model import resolve_request_settings
 from harnessed.output import OutputContract
 from harnessed.output.contracts import OutputTypes, OutputValues
 from harnessed.output.handler import OutputHandler
+from harnessed.output.result import RunResult, RunResults
+from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import ChildSession, SessionRecovery, SessionState
+from harnessed.sessions.attachments import Attachment
 from harnessed.sessions.context import PendingObservations, SessionContext
+from harnessed.sessions.control import SessionControl, SessionStatus, StopAtBoundary
+from harnessed.sessions.hooks import SessionAppended, SessionPublished
+from harnessed.sessions.inbox import InboxItem, InboxWriter, SessionInbox
 from harnessed.sessions.log import SessionLog
-from harnessed.sessions.publishing import SessionPublished
-from harnessed.sessions.result import RunResult, RunResults
-from harnessed.sessions.turns import Turn
+from harnessed.sessions.projections.turns import Turn
 from harnessed.tools import BoundToolContexts, SessionTools, ToolContexts, ToolRegistry
 from harnessed.tracing import TraceSession, bind_tracer
 
-from .attachments import Attachment
-from .control import SessionControl, SessionStatus, StopAtBoundary
 from .executor import ToolExecutor
 from .handles import RunHandle, RunStream
-from .hooks import (
-    SessionAppended,
-    SessionClosing,
-)
-from .inbox import InboxItem, InboxWriter, SessionInbox
 from .mounts import PluginMount, SessionMounts
 from .options import RunOptions, StepSettings
-from .plugin import Plugin
 from .respond import ModelResponder
 from .stepper import StepRunner
 from .streaming import TurnStreams, project_stream_events
@@ -167,7 +164,13 @@ class Session:
             self.scope,
             self.log,
             settings,
-            OutputHandler(self.scope, self.log, settings, self._output_values),
+            OutputHandler(
+                self.scope,
+                self.log,
+                self._output_values,
+                output_retries=settings.output_retries,
+                on_max_tokens=settings.on_max_tokens,
+            ),
             ToolExecutor(self.scope, self.log, settings, self.approvals, self._context),
             ModelResponder(self.scope, self.log, self._context),
             self._context,

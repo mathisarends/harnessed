@@ -15,7 +15,7 @@ from harnessed.events import (
 )
 from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, system, user
-from harnessed.sessions.inbox import Inbox
+from harnessed.sessions.projections.inbox import Inbox
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
 
@@ -130,8 +130,8 @@ async def test_steering_enters_the_running_turn_before_its_next_step():
 async def test_public_inbox_removal_discards_only_the_selected_queued_run():
     from harnessed import Agent
     from harnessed.models import StopReason
-    from harnessed.runtime.control import SessionStatus
-    from harnessed.runtime.inbox import InboxKind
+    from harnessed.sessions.control import SessionStatus
+    from harnessed.sessions.inbox import InboxKind
 
     async with Agent(model=ScriptedModel(["kept"])).session() as session:
         await session.pause()

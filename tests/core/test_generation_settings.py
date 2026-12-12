@@ -7,9 +7,9 @@ from pydantic import ValidationError
 from harnessed import Agent, Plugin, PluginScope
 from harnessed.events import ModelRequestedEvent
 from harnessed.events.codec import builtin_codec
+from harnessed.hooks import PrepareRequest
 from harnessed.models import GenerationSettings, Model, ModelInfo, ModelRequest
 from harnessed.models.model import resolve_request_settings
-from harnessed.runtime.hooks import PrepareRequest
 from harnessed.testing import ScriptedModel
 
 

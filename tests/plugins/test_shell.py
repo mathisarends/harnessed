@@ -6,8 +6,8 @@ from pydantic import ValidationError
 
 from harnessed import Agent, ReActLoop
 from harnessed.models import ToolCall
-from harnessed.plugins import LocalWorkspace, WorkspaceBackends
-from harnessed.plugins.shell import LocalShell, ProcResult, Shell, ShellBackend
+from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
+from harnessed.shell import LocalShell, ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 
@@ -120,7 +120,7 @@ async def test_shell_command_deadline_overrides_the_generic_tool_timeout(tmp_pat
             await asyncio.sleep(0.03)
             return ProcResult(0, "finished", "")
 
-    workspace = WorkspaceBackends(shell=Backend())
+    workspace = CustomWorkspace(shell=Backend())
     shell = Shell(tmp_path, timeout_seconds=0.1, max_timeout_seconds=0.2)
     async with Agent(
         model=ScriptedModel([]),
@@ -148,7 +148,7 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
         async def run(self, argv, *, cwd, timeout_seconds):
             return ProcResult(0, str(timeout_seconds), "")
 
-    workspace = WorkspaceBackends(shell=Backend())
+    workspace = CustomWorkspace(shell=Backend())
     shell = Shell(tmp_path, timeout_seconds=min(30, maximum), max_timeout_seconds=maximum)
     app = Agent(
         model=ScriptedModel([]),

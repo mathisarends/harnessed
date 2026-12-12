@@ -18,7 +18,7 @@ class ShellBackend(Protocol):
 
     Expiry raises TimeoutError; cancellation propagates CancelledError after
     owned cleanup. Failed commands must never be replayed automatically.
-    Configure environment and capture limits on the backend itself.
+    Configure environment and capture limits on the implementation itself.
     """
 
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:

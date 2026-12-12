@@ -7,10 +7,10 @@ from typing import Protocol, Self
 
 from harnessed.errors import HostClosed, PluginDependencyError
 from harnessed.kernel import Scope, ServiceKey
+from harnessed.plugin import Plugin, Service
 
 from .composition import CompositionDescription, PluginValidation, compose_plugins, validate_plugins
 from .harness import Harness, SessionRunner, flatten_plugins
-from .plugin import Plugin, Service
 
 type _HostPlugin = Plugin | Sequence[_HostPlugin]
 

@@ -655,11 +655,11 @@ Choose a provider for the execution environment and add the tools the agent may
 use. The tool configuration is the same for local, sandbox and custom backends.
 
 ```python
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell, WorkspaceBackends
+from harnessed.plugins import CustomWorkspace, Filesystem, LocalWorkspace, Shell
 
 local = [LocalWorkspace(root=project), Filesystem(), Shell()]
 isolated = [sandbox, Filesystem(), Shell()]
-custom = [WorkspaceBackends(filesystem=storage), Filesystem()]
+custom = [CustomWorkspace(filesystem=storage), Filesystem()]
 ```
 
 `LocalWorkspace` supplies a filesystem and a shell rooted at the same directory.
@@ -668,13 +668,13 @@ host user. Use a [sandbox](sandboxes.md) for isolation. Configure local process
 environment and output capture on `LocalWorkspace(env=..., max_output_bytes=...)`.
 `Shell(timeout_seconds=..., max_timeout_seconds=...)` controls the tool's timeout schema.
 
-`WorkspaceBackends` accepts an existing `filesystem=`, `shell=`, or both. The
+`CustomWorkspace` accepts an existing `filesystem=`, `shell=`, or both. The
 caller owns those objects and their lifetime. A provider by itself publishes
 services only. With default validation, requesting tools whose backend is
 missing raises `PluginDependencyError` at session startup. At runtime, the tools
 suspend when their provider disappears and reactivate when it returns. There is
-no implicit host fallback. `BackgroundShell()` opts into a separate tool set
-for interactive process control.
+no implicit host fallback. `Shell(background=True)` adds tools for
+[background commands](background-shell.md).
 
 ## Typed configuration without duplicate declarations
 
