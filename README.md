@@ -147,6 +147,61 @@ The model sees `count_lines(path: str)`. The plugin starts when its backend is
 available, follows a replaced backend, and releases everything it registered when
 the session closes.
 
+### Declare CLI dependencies alongside skills
+
+A plugin can declare the command-line tools its skills need. The same
+`installables()` method works for plugins loaded at runtime through
+[`Extensions`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/extensions.md).
+The application chooses which packages to allow and when to install them with
+the experimental [`Installables`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/installables.md) plugin.
+
+```python
+from typing import override
+
+from harnessed import Plugin, Skill
+from harnessed.experimental import Installable, Installables, InstallMode, UvTool
+
+
+class Tube(Plugin):
+    @override
+    def installables(self) -> list[Installable]:
+        return [UvTool("yt-dlp")]
+
+    @override
+    def skills(self) -> list[Skill]:
+        return [
+            Skill(
+                name="tube",
+                description="Read the title from a saved video metadata file.",
+                instructions="Run yt-dlp --simulate --load-info-json FILE --print title via run_command.",
+            )
+        ]
+
+
+installer = Installables(mode=InstallMode.ON_MOUNT, allow=[UvTool("yt-dlp")])
+```
+
+Use `plugins=[sandbox, Shell(), installer, Tube()]` with a
+[sandbox](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md)
+that has uv, access to the wheel and a writable tool directory on `PATH`.
+`Shell()` gives the model `run_command`. The installer uses the separate
+`SANDBOX_SHELL` binding from `harnessed.shell`, which `LocalWorkspace` cannot supply.
+
+- **On mount** (`InstallMode.ON_MOUNT`) prepares allowed packages before
+  `setup()`, including on restore, without a separate tool approval. If installation
+  fails, the plugin's tools and skills stay unavailable.
+- **On demand** (`InstallMode.ON_DEMAND`) is the default for `Installables()`.
+  The model calls `list_installables()` to discover each package's manager, name
+  and version (`InstallableInfo`), then `ensure_installable(name="yt-dlp")`
+  under the application's approval policy.
+
+| Package source | Declaration from `harnessed.experimental` |
+| --- | --- |
+| Python wheel | `UvTool("yt-dlp")` |
+| npm registry | `NpmTool("prettier", "3.5.3")` |
+| Debian package | `AptPackage("ffmpeg")` (preinstall in read-only images) |
+| Another package manager | Implement `Installable.ensure()` with the supplied `InstallCommand` sandbox runner |
+
 ## Explore the SDK
 
 Read the [documentation on GitHub](https://github.com/mathisarends/harnessed/blob/main/docs/index.md).
@@ -163,6 +218,7 @@ Read the [documentation on GitHub](https://github.com/mathisarends/harnessed/blo
 | Connect MCP servers | [MCP](https://github.com/mathisarends/harnessed/blob/main/docs/guides/mcp.md) |
 | Delegate tasks | [Subagents](https://github.com/mathisarends/harnessed/blob/main/docs/guides/subagents.md) |
 | Isolate tool execution | [Sandboxes](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md) |
+| Bundle CLI requirements with a plugin | [Installables](https://github.com/mathisarends/harnessed/blob/main/docs/guides/installables.md) |
 | Trace agent runs | [Tracing](https://github.com/mathisarends/harnessed/blob/main/docs/guides/tracing.md) |
 
 The [SDK reference](https://github.com/mathisarends/harnessed/blob/main/docs/reference/sdk.md)
