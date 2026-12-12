@@ -20,7 +20,8 @@ The plugin-recipe design is implemented. Future API proposals belong in
 | `approvals` | Approval policy, responders, session decisions and stream waits |
 | `children` | Child session contracts, execution, supervision and reports |
 | `context` | Context budgets, token measurement, compaction and tool output limits |
-| `workspace` | Filesystem and shell backend protocols and their local implementations |
+| `filesystem` | `Filesystem` service protocol, its local implementation and the search fallback |
+| `shell` | `Shell` and `BackgroundShell` service protocols, process handles and their local implementation |
 | `hooks` | The agent loop's hook points and the public catalog of every domain's hook points |
 | `runtime.composition` | Ordered plugin lists, slot conflict detection and static descriptions |
 | `agent.py` | Resolve composition before collecting contributions and creating sessions |

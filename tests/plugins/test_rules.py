@@ -11,10 +11,11 @@ from harnessed.events import (
 from harnessed.events.codec import builtin_codec
 from harnessed.kernel import PluginScope, PluginStatus
 from harnessed.models import ModelChunk, Role, ToolCall, ToolResult, ToolStatus
+from harnessed.plugins import ShellAction
 from harnessed.plugins.rules import RuleAction, Rules, RuleTriggeredEvent, when
-from harnessed.plugins.shell import ProcResult, ShellAction
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues
+from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, AuditProjection
 

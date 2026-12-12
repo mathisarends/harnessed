@@ -1,18 +1,12 @@
 from pathlib import Path
 from typing import assert_type
 
-from harnessed.plugins import BackgroundShell
-from harnessed.plugins.shell import (
-    BackgroundShellBackend,
-    CommandResult,
-    LocalShell,
-    ProcessSnapshot,
-    ProcessState,
-    ShellProcess,
-)
+from harnessed.plugins import BackgroundShellTools
+from harnessed.plugins.shell import CommandResult
+from harnessed.shell import BackgroundShell, LocalShell, ProcessSnapshot, ProcessState, ShellProcess
 
-backend: BackgroundShellBackend = LocalShell()
-BackgroundShell(timeout_seconds=60, max_background_commands=4)
+backend: BackgroundShell = LocalShell()
+BackgroundShellTools(timeout_seconds=60, max_background_commands=4)
 
 
 async def inspect_backend() -> None:

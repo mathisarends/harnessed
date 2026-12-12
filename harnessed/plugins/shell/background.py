@@ -9,8 +9,8 @@ from harnessed.models import ToolResult, ToolStatus
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 from harnessed.sessions.inbox import SessionInbox
+from harnessed.shell import BackgroundShell, ProcessState, ShellProcess
 from harnessed.tools import ToolError
-from harnessed.workspace import BackgroundShellBackend, ProcessState, ShellProcess
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ class BackgroundCommands:
 
     async def start(
         self,
-        backend: BackgroundShellBackend,
+        backend: BackgroundShell,
         argv: list[str],
         *,
         cwd: Path,

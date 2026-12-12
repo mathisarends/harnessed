@@ -16,8 +16,8 @@ imports (`from ..` and `from ...`, including deeper forms) are not allowed.
 Use single-dot relative imports for re-exports from the same package.
 
 ```python
-from harnessed.plugins.shell import LocalShell, ProcResult, ShellBackend
 from harnessed.kernel import Scope, Inject, hook
+from harnessed.shell import LocalShell, ProcResult, Shell
 ```
 
 Consumer-facing code, meaning examples, documentation snippets and applications,
@@ -43,7 +43,7 @@ vocabulary, the execution engine, optional features, and the application SDK.
 The engine has layers of its own, from lowest to highest: session state
 (`sessions`, `tools`, `prompts`, `skills`, `output` and the event codec, registry
 and stream modules), the plugin base in `harnessed/plugin.py`, the built-in
-features (`approvals`, `children`, `context`, `workspace`), the hook catalog in
+features (`approvals`, `children`, `context`, `filesystem`, `shell`), the hook catalog in
 `harnessed/hooks.py` and the `runtime` that drives turns. `sessions` and `tools`
 share a layer because they reference each other in annotations only. A lower
 layer that needs a service of a higher one declares a Protocol for what it uses,
@@ -134,8 +134,11 @@ Schema-defined remote tools use `ToolRegistry.register_external()` as an explici
 integration boundary, with validation in the owning integration.
 Use module-level configuration models. Class-level `needs=` and `slot=` metadata
 are supported; do not introduce a second decorator-based plugin class system.
-The filesystem backend protocol is `FileSystemBackend`, its local implementation
-is `LocalFileSystem`, and the application plugin remains `Filesystem`.
+`Filesystem` and `Shell` are the service protocols in `harnessed.filesystem` and
+`harnessed.shell`, with `LocalFilesystem` and `LocalShell` as local implementations.
+`FilesystemTools` and `ShellTools` are the plugins that expose them to the model.
+`harnessed.plugins` exports what an application lists in `plugins=` and the action
+keys and helpers that configure it; it does not re-export domain types.
 
 Place `logger = logging.getLogger(__name__)` immediately after the imports.
 Write independent attribute assignments on separate lines. Only package initializers and the

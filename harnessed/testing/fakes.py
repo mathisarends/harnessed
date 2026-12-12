@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
-from harnessed.plugins.filesystem import FileStat, SearchResult, search_files
-from harnessed.plugins.shell import ProcResult
+from harnessed.filesystem import FileStat, SearchResult, search_files
+from harnessed.shell import ProcResult
 from harnessed.tools import ToolError
 
 

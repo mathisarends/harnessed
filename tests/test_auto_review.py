@@ -36,7 +36,7 @@ from harnessed.models import (
     UserMessage,
     user,
 )
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell
+from harnessed.plugins import FilesystemTools, LocalWorkspace, ShellTools
 from harnessed.sessions import HistoryEntry, SessionState
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 
@@ -397,10 +397,10 @@ async def test_local_shell_context_is_shared_with_policy_and_review_model(tmp_pa
         [call("final_answer", risk="low", authorization="explicit", reason="Local read")]
     )
     agent = Agent(
-        model=ScriptedModel([call(Shell.run_command, argv=["git", "status"]), "Done."]),
-        plugins=[LocalWorkspace(tmp_path), Shell(cwd="release")],
+        model=ScriptedModel([call(ShellTools.run_command, argv=["git", "status"]), "Done."]),
+        plugins=[LocalWorkspace(tmp_path), ShellTools(cwd="release")],
         approvals=Approvals(
-            ask=[Shell.run_command], reviewer=AutoReview(model=review_model, policy=inspect)
+            ask=[ShellTools.run_command], reviewer=AutoReview(model=review_model, policy=inspect)
         ),
     )
     result = await agent.run("Read the release workspace status.")
@@ -450,10 +450,10 @@ async def test_filesystem_review_uses_the_backend_root(tmp_path):
     )
     agent = Agent(
         model=ScriptedModel(
-            [call(Filesystem.write_file, path="report.txt", text="new"), "Stopped."]
+            [call(FilesystemTools.write_file, path="report.txt", text="new"), "Stopped."]
         ),
-        plugins=[LocalWorkspace(tmp_path), Filesystem()],
-        approvals=Approvals(ask=[Filesystem.write_file], reviewer=AutoReview(model=reviewer)),
+        plugins=[LocalWorkspace(tmp_path), FilesystemTools()],
+        approvals=Approvals(ask=[FilesystemTools.write_file], reviewer=AutoReview(model=reviewer)),
     )
     result = await agent.run("Read only.")
     question = next(event for event in result.events if isinstance(event, ApprovalRequestedEvent))

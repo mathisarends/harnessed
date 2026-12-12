@@ -20,7 +20,7 @@ values sit below the execution engine. The engine accepts Pydantic and is cut
 into five layers: `state` (session records and live services, tool, prompt, skill
 and output declarations, the event codec, registry and stream catalog),
 `plugin` (the plugin base), `features` (approvals, child sessions, context
-management and workspace backends), `hooks` (the hook catalog) and `runtime`
+management and the filesystem and shell services), `hooks` (the hook catalog) and `runtime`
 (turn orchestration). Smelt checks layer cycles and exact module cycles, not
 cycles between packages of one layer, so each engine layer holds packages that
 may reference each other only where that is deliberate. Features and adapters

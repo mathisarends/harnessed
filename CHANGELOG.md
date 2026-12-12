@@ -53,9 +53,29 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   skill exposes an asynchronous `SkillReader` as its source.
 - `LoadedSkill.directory` is `None` for a skill inside a zip archive. Its `files`
   and `read_skill_file` work as for a directory on the filesystem.
+- **Breaking:** `Filesystem`, `Shell` and `BackgroundShell` now name the service
+  protocols that plugins request with `needs()`. The plugins that expose them to
+  the model end in `Tools`. `harnessed.plugins` exports only plugins and what
+  configures them; the services and their values have their own packages:
+
+  | Before | After |
+  | --- | --- |
+  | `Filesystem` from `harnessed.plugins` | `FilesystemTools` from `harnessed.plugins` |
+  | `Shell` from `harnessed.plugins` | `ShellTools` from `harnessed.plugins` |
+  | `BackgroundShell` from `harnessed.plugins` | `BackgroundShellTools` from `harnessed.plugins` |
+  | `FileSystemBackend` from `harnessed.plugins.filesystem` | `Filesystem` from `harnessed.filesystem` |
+  | `LocalFileSystem` from `harnessed.plugins.filesystem` | `LocalFilesystem` from `harnessed.filesystem` |
+  | `FileStat`, `SearchResult`, `search_files` from `harnessed.plugins.filesystem` | `harnessed.filesystem` |
+  | `ShellBackend` from `harnessed.plugins.shell` | `Shell` from `harnessed.shell` |
+  | `BackgroundShellBackend` from `harnessed.plugins.shell` | `BackgroundShell` from `harnessed.shell` |
+  | `LocalShell`, `ProcResult`, `ShellProcess`, `ProcessSnapshot`, `ProcessState` from `harnessed.plugins.shell` | `harnessed.shell` |
+  | `ShellConfig`, `BackgroundShellConfig` from `harnessed.plugins.shell` | `ShellToolsConfig`, `BackgroundShellToolsConfig` from `harnessed.plugins.shell` |
+  | `EnvelopePosition`, `InvalidEnvelope` from `harnessed.plugins` | `harnessed.tools` |
+
+  Tool names, action keys, plugin slots and saved sessions are unchanged.
 - **Breaking:** Engine modules moved to the layer that owns them. Names exported
-  from the SDK root, `harnessed.hooks`, `harnessed.plugins` and the package
-  facades keep their import paths. Imports of the moved modules change:
+  from the SDK root, `harnessed.hooks` and the other package facades keep their
+  import paths. Only direct imports of the moved modules change:
 
   | Before | After |
   | --- | --- |
@@ -66,7 +86,7 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   | `Approval`, `ApprovalState` in `harnessed.approvals.policy` | `harnessed.sessions.projections.approvals` |
   | `harnessed.sessions.publishing` | `harnessed.sessions.hooks` |
   | `harnessed.sessions.result` | `harnessed.output.result` |
-  | `harnessed.tools.workspace` | `harnessed.workspace` |
+  | `harnessed.tools.workspace` | `harnessed.filesystem`, `harnessed.shell` |
   | `harnessed.approvals.freshness` | `harnessed.tools.freshness` |
 
 - **Breaking:** `ChildSessionFactory.child_session()` is typed to yield the new
@@ -91,7 +111,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    directory skill, `entry.source.root` is the location `entry.directory` held.
 4. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
    or use `Skill.from_dir(...)`.
-5. Replace imports of moved engine modules using the table under *Changed*.
+5. Rename the workspace plugins first: `Filesystem` to `FilesystemTools`, `Shell`
+   to `ShellTools` and `BackgroundShell` to `BackgroundShellTools`, also in
+   references such as `Approvals(ask=[ShellTools.run_command])`. Then rename the
+   backends, because `Filesystem`, `Shell` and `BackgroundShell` are their new
+   names: `needs(FileSystemBackend)` becomes `needs(Filesystem)`.
+6. Replace direct imports of moved engine modules using the table under *Changed*.
    Import hook points from `harnessed.hooks` and `Plugin`, `PluginConfig` and
    `Service` from `harnessed`.
 

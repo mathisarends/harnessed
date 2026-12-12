@@ -18,16 +18,12 @@ from harnessed.models.values import to_dict
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.sessions.inbox import SessionInbox
-from harnessed.tools import ToolError, ToolRegistry, tool
-from harnessed.workspace import (
-    BackgroundShellBackend,
-    LocalShell,
-    ProcessSnapshot,
-    ProcessState,
+from harnessed.shell import (
+    BackgroundShell,
     ProcResult,
-    ShellBackend,
-    ShellProcess,
+    Shell,
 )
+from harnessed.tools import ToolError, ToolRegistry, tool
 
 from .background import BackgroundCommands, CommandInfo, CommandResult, command_result
 
@@ -57,7 +53,7 @@ _SHELL_INSTRUCTIONS = Instructions(
 )
 
 
-class ShellConfig(PluginConfig):
+class ShellToolsConfig(PluginConfig):
     cwd: Path = Path()
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
     max_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
@@ -69,10 +65,10 @@ class ShellConfig(PluginConfig):
         return self
 
 
-class Shell(Plugin[ShellConfig], slot="shell"):
-    """Expose commands through a separately owned, replaceable ShellBackend."""
+class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
+    """Let the model run commands in the workspace's replaceable `Shell` service."""
 
-    backend = needs(ShellBackend)
+    backend = needs(Shell)
 
     def __init__(
         self,
@@ -82,7 +78,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         max_timeout_seconds: float = 600.0,
     ) -> None:
         super().__init__(
-            config=ShellConfig(
+            config=ShellToolsConfig(
                 cwd=Path(cwd),
                 timeout_seconds=timeout_seconds,
                 max_timeout_seconds=max_timeout_seconds,
@@ -119,7 +115,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         return await self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit)
 
 
-class BackgroundShellConfig(ShellConfig):
+class BackgroundShellToolsConfig(ShellToolsConfig):
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
     max_background_commands: Annotated[int, Field(ge=1)] = 32
 
@@ -134,10 +130,10 @@ _BACKGROUNDSHELL_INSTRUCTIONS = Instructions(
 )
 
 
-class BackgroundShell(Plugin[BackgroundShellConfig]):
-    """Opt in to session-owned background commands on an interactive ShellBackend."""
+class BackgroundShellTools(Plugin[BackgroundShellToolsConfig]):
+    """Let the model run session-owned background commands on a `BackgroundShell` service."""
 
-    backend = needs(ShellBackend)
+    backend = needs(Shell)
     inbox = needs(SessionInbox)
 
     def __init__(
@@ -149,7 +145,7 @@ class BackgroundShell(Plugin[BackgroundShellConfig]):
         max_background_commands: int = 32,
     ) -> None:
         super().__init__(
-            config=BackgroundShellConfig(
+            config=BackgroundShellToolsConfig(
                 cwd=Path(cwd),
                 timeout_seconds=timeout_seconds,
                 max_timeout_seconds=max_timeout_seconds,
@@ -196,8 +192,8 @@ class BackgroundShell(Plugin[BackgroundShellConfig]):
                 f"timeout_seconds must not exceed {self.config.max_timeout_seconds:g} seconds"
             )
         shell = self.backend
-        if not isinstance(shell, BackgroundShellBackend):
-            raise ToolError("This ShellBackend does not support background commands")
+        if not isinstance(shell, BackgroundShell):
+            raise ToolError("This shell does not support background commands")
         return await self._commands.start(
             shell, argv, cwd=self.cwd, timeout_seconds=limit, inbox=self.inbox
         )
@@ -253,19 +249,12 @@ class BackgroundShell(Plugin[BackgroundShellConfig]):
 
 
 __all__ = [
-    "BackgroundShell",
-    "BackgroundShellBackend",
-    "BackgroundShellConfig",
+    "BackgroundShellTools",
+    "BackgroundShellToolsConfig",
     "CommandInfo",
     "CommandResult",
-    "LocalShell",
-    "ProcResult",
-    "ProcessSnapshot",
-    "ProcessState",
-    "Shell",
     "ShellAction",
-    "ShellBackend",
-    "ShellConfig",
-    "ShellProcess",
+    "ShellTools",
+    "ShellToolsConfig",
     "proc_result",
 ]

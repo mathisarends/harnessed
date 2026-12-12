@@ -7,8 +7,8 @@ from pathlib import Path
 from harnessed import Agent, Approvals, AutoReview, Decision
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, ShellExecution
-from harnessed.plugins import Shell, ShellAction, WorkspaceBackends
-from harnessed.plugins.shell import ProcResult
+from harnessed.plugins import ShellAction, ShellTools, WorkspaceBackends
+from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
 
 _APPROVAL_TIMEOUT_SECONDS = 90
@@ -63,9 +63,9 @@ async def main(model_name: str | None) -> None:
     agent = Agent(
         model=ScriptedModel(
             [
-                call(Shell.run_command, argv=["git", "status"]),
-                call(Shell.run_command, argv=["git", "push"]),
-                call(Shell.run_command, argv=["git", "fetch"]),
+                call(ShellTools.run_command, argv=["git", "status"]),
+                call(ShellTools.run_command, argv=["git", "push"]),
+                call(ShellTools.run_command, argv=["git", "fetch"]),
                 "Done.",
             ]
         ),
@@ -75,7 +75,7 @@ async def main(model_name: str | None) -> None:
             reviewer=AutoReview(model=review_model),
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
-        plugins=[WorkspaceBackends(shell=demo), Shell(cwd=_WORKSPACE)],
+        plugins=[WorkspaceBackends(shell=demo), ShellTools(cwd=_WORKSPACE)],
     )
 
     async with agent.session() as session, session.stream(_TASK) as stream:

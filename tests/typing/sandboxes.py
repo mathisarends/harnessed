@@ -2,11 +2,11 @@ from pathlib import Path
 from typing import assert_type
 
 from harnessed import Session
+from harnessed.filesystem import Filesystem, SearchResult
 from harnessed.integrations.bubblewrap import BubblewrapBackend, BubblewrapSandbox
 from harnessed.integrations.docker import DockerBackend, DockerSandbox
 from harnessed.integrations.sandbox import Sandbox, SandboxBackend, SandboxServices, Workspace
-from harnessed.plugins.filesystem import FileSystemBackend, SearchResult
-from harnessed.plugins.shell import ShellBackend
+from harnessed.shell import Shell
 
 
 def docker_backend() -> SandboxBackend:
@@ -33,8 +33,8 @@ async def use_services(sandbox: Sandbox, session: Session) -> None:
     assert_type(services, SandboxServices)
     shell = services.shell
     file_system = services.file_system
-    assert_type(shell, ShellBackend)
-    assert_type(file_system, FileSystemBackend)
+    assert_type(shell, Shell)
+    assert_type(file_system, Filesystem)
     await shell.run(["python3", "--version"], cwd=Path(), timeout_seconds=30)
     assert_type(await file_system.read(Path("file.txt")), str)
     assert_type(await file_system.read_bytes(Path("result.bin"), limit=1024), bytes)

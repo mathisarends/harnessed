@@ -8,7 +8,7 @@ from harnessed import Agent, Approvals, Decision
 from harnessed.experimental import ExtensionAction, Extensions
 from harnessed.experimental.extensions import ExtensionRecord
 from harnessed.models import ModelRequest, Role
-from harnessed.plugins import Filesystem, LocalWorkspace
+from harnessed.plugins import FilesystemTools, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
 WORD_COUNT = '''from harnessed import Plugin, tool
@@ -50,7 +50,7 @@ def agent(model: ScriptedModel, root: Path, **options) -> Agent:
         model=model,
         instructions="Role.",
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[LocalWorkspace(root=root), Filesystem(), Extensions(root / "extensions")],
+        plugins=[LocalWorkspace(root=root), FilesystemTools(), Extensions(root / "extensions")],
         **options,
     )
 

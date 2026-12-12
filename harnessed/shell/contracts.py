@@ -11,12 +11,12 @@ class ProcResult:
     stderr: str
 
 
-class ShellBackend(Protocol):
+class Shell(Protocol):
     """Run argv with a deadline including queueing, launch and execution.
 
     Expiry raises TimeoutError; cancellation propagates CancelledError after
     owned cleanup. Failed commands must never be replayed automatically.
-    Configure environment and capture limits on the backend itself.
+    Configure environment and capture limits on the implementation itself.
     """
 
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
@@ -69,7 +69,7 @@ class ShellProcess(Protocol):
 
 
 @runtime_checkable
-class BackgroundShellBackend(ShellBackend, Protocol):
+class BackgroundShell(Shell, Protocol):
     """Optional interactive capability, independent of the foreground contract.
 
     start() returns promptly without waiting for exit. Cancellation during start

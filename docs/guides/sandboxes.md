@@ -1,9 +1,8 @@
 # Sandboxed shell and filesystem tools
 
-Sandbox integrations supply one shared workspace to `Shell` and
-`Filesystem`. Install only the tool plugins you want the model to use.
-The ordinary `Shell` and `Filesystem` plugins continue to own local backends;
-they do not automatically select or inherit a sandbox.
+Sandbox integrations supply one shared workspace to `ShellTools` and
+`FilesystemTools`. Install only the tool plugins you want the model to use.
+Both work on the mounted workspace; they never select a sandbox or the host themselves.
 
 These integrations use the standard library and the existing Pydantic dependency.
 There is no additional Python dependency or mandatory container runtime in the
@@ -21,13 +20,13 @@ from pathlib import Path
 
 from harnessed import Agent
 from harnessed.integrations.docker import DockerSandbox, Workspace
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FilesystemTools, ShellTools
 
 sandbox = DockerSandbox(
     image="python:3.12-slim",
     workspace=Workspace.copy_from("./project"),
 )
-agent = Agent(model=model, plugins=[sandbox, Shell(), Filesystem()])
+agent = Agent(model=model, plugins=[sandbox, ShellTools(), FilesystemTools()])
 
 async with agent.session() as session:
     await session.run("Create a report at reports/result.md.")
@@ -166,7 +165,7 @@ to the daemon host, with Docker Desktop applying its own sharing rules. The
 container's non-root user must have access to the selected directory. Read-only
 mounts are enforced by the runtime for both shell commands and filesystem tools.
 
-Tool paths and `Shell(cwd="nested")` are relative to the backend workspace.
+Tool paths and `ShellTools(cwd="nested")` are relative to the backend workspace.
 Sandbox backend paths use portable `/` separators; host-native `Path` arguments
 are normalized by the tool layer. Absolute paths, `..` and drive names are
 rejected. Reads and writes never follow symlinks and pin directory
@@ -198,7 +197,7 @@ reset when it acquires the lock. Owned cleanup may take additional time.
 ## Approvals and cancellation
 
 The existing approval policy still applies to sandboxed tools. A sandbox does not
-automatically grant tool execution. `Filesystem` includes read, write, list,
+automatically grant tool execution. `FilesystemTools` includes read, write, list,
 glob, grep, edit and delete operations; ordinary mutating operations and shell
 commands still ask for approval by default. Custom Python plugins and model
 clients run in the agent process and are outside this isolation boundary.
@@ -229,19 +228,19 @@ required from third-party backends:
 ```python
 from typing import Protocol
 
+from harnessed.filesystem import Filesystem
 from harnessed.integrations.sandbox import SandboxConfig
-from harnessed.plugins.filesystem import FileSystemBackend
-from harnessed.plugins.shell import ShellBackend
+from harnessed.shell import Shell
 
 
 class SandboxBackend(Protocol):
     async def start(self, config: SandboxConfig) -> None: ...
 
     @property
-    def shell(self) -> ShellBackend: ...
+    def shell(self) -> Shell: ...
 
     @property
-    def file_system(self) -> FileSystemBackend: ...
+    def file_system(self) -> Filesystem: ...
 
     async def aclose(self) -> None: ...
 ```
@@ -255,22 +254,21 @@ class SandboxBackend(Protocol):
 
 The class constructor or synchronous factory creates fresh state for every mount. It must not return
 a shared live backend. `Sandbox` owns cleanup with public kernel operations and
-publishes the existing `ShellBackend` and `FileSystemBackend` services only after
-startup succeeds. Neither tool plugin imports a sandbox integration.
+publishes its `Shell` and `Filesystem` services only after startup succeeds. Neither tool plugin imports a sandbox integration.
 
 Docker and Bubblewrap share an internal worker client and versioned JSON
 transport. This is an implementation detail; a backend using a vendor SDK can
-provide its own `ShellBackend` and `FileSystemBackend` directly. Keep vendor SDK
+provide its own `Shell` and `Filesystem` implementations. Keep vendor SDK
 dependencies in the owning integration's optional extra and import that
 integration explicitly; the base SDK does not need them.
 
 Filesystem implementations provide `grep()` alongside reads, writes and metadata.
 Implement it in the remote runtime to batch discovery and reads. An implementation
 that only needs a Python fallback can delegate to
-`harnessed.plugins.filesystem.search_files(self, query, pattern=pattern, limit=limit)`.
+`harnessed.filesystem.search_files(self, query, pattern=pattern, limit=limit)`.
 The fallback preserves search notes and skips `UnicodeError`; other read errors,
 including a preview that exceeds a backend's byte cap, propagate explicitly.
-`Shell(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures tool arguments
+`ShellTools(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures tool arguments
 and schema limits. Configure workload `env` and `max_output_bytes` on the sandbox
 or supplied shell backend. For local execution, configure these options on `LocalWorkspace`.
 

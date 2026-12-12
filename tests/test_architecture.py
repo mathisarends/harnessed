@@ -395,6 +395,16 @@ def test_message_variants_have_no_transitional_aliases(name: str) -> None:
     assert not hasattr(messages, name) and not hasattr(models, name)
 
 
+def test_plugins_facade_exports_only_names_the_plugin_modules_define():
+    import harnessed.plugins as plugins
+
+    assert [
+        name
+        for name in plugins.__all__
+        if not getattr(plugins, name).__module__.startswith("harnessed.plugins.")
+    ] == []
+
+
 def test_package_root_has_only_public_entrypoints_and_no_transition_modules():
     assert {path.name for path in PACKAGE.glob("*.py")} == {
         "__init__.py",

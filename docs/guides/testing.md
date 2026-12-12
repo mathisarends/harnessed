@@ -76,14 +76,14 @@ and tool execution are unavailable.
 `WorkspaceBackends` and install the same tool plugins as in production.
 
 ```python
-from harnessed.plugins import Filesystem, Shell, WorkspaceBackends
+from harnessed.plugins import FilesystemTools, ShellTools, WorkspaceBackends
 from harnessed.testing import FakeShell, InMemoryFS
 
 files = InMemoryFS({"project/notes.txt": "Remember this."})
 commands = FakeShell({"pytest": "1 passed"})
 agent = Agent(
     model=ScriptedModel([call("run_command", argv=["pytest"]), reply("Tests pass")]),
-    plugins=[WorkspaceBackends(filesystem=files, shell=commands), Filesystem(), Shell()],
+    plugins=[WorkspaceBackends(filesystem=files, shell=commands), FilesystemTools(), ShellTools()],
 )
 ```
 
@@ -108,7 +108,7 @@ async def test_workspace(harnessed_session):
     files = InMemoryFS({"note.txt": "virtual"})
     async with harnessed_session(
         script=[call("read_file", path="note.txt"), reply("done")],
-        plugins=[WorkspaceBackends(filesystem=files), Filesystem()],
+        plugins=[WorkspaceBackends(filesystem=files), FilesystemTools()],
     ) as session:
         result = await session.run("Read the note")
         assert assert_tool_called(result, "read_file")[1].content == "virtual"

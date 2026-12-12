@@ -6,15 +6,13 @@ from typing import Annotated
 
 from pydantic import Field
 
+from harnessed.filesystem import FileStat, Filesystem, SearchResult
 from harnessed.kernel import needs
 from harnessed.models import FilesystemExecution
 from harnessed.models.execution import FilesystemExecutionProvider
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.tools import tool
-from harnessed.workspace import FileStat, FileSystemBackend, SearchResult
-from harnessed.workspace import LocalFileSystem as LocalFileSystem
-from harnessed.workspace import search_files as search_files
 
 
 class FilesystemAction(StrEnum):
@@ -34,7 +32,7 @@ class PathMatches:
     truncated: bool
 
 
-_FILESYSTEMTOOLS_INSTRUCTIONS = Instructions(
+_INSTRUCTIONS = Instructions(
     text=(
         "File paths are relative to the workspace. Read a range before editing. "
         "Use glob and grep to discover relevant files."
@@ -42,10 +40,10 @@ _FILESYSTEMTOOLS_INSTRUCTIONS = Instructions(
 )
 
 
-class Filesystem(Plugin[PluginConfig], slot="filesystem"):
-    """Expose workspace tools through a separately owned FileSystemBackend service."""
+class FilesystemTools(Plugin[PluginConfig], slot="filesystem"):
+    """Let the model work on files of the workspace's replaceable `Filesystem` service."""
 
-    files = needs(FileSystemBackend)
+    files = needs(Filesystem)
 
     def review_execution(self, action: StrEnum | None) -> FilesystemExecution | None:
         if isinstance(action, FilesystemAction) and isinstance(
@@ -55,7 +53,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
         return None
 
     def instructions(self) -> Instructions:
-        return _FILESYSTEMTOOLS_INSTRUCTIONS
+        return _INSTRUCTIONS
 
     @tool(action=FilesystemAction.READ, readonly=True, parallel=True)
     async def read_file(

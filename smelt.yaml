@@ -65,7 +65,8 @@ architecture:
         - harnessed.approvals
         - harnessed.children
         - harnessed.context
-        - harnessed.workspace
+        - harnessed.filesystem
+        - harnessed.shell
         - harnessed.prompts.instructions
       may_depend_on: [kernel, tracing, contracts, events, state, plugin]
       third_party: {default: deny, allow: [pydantic, yaml]}

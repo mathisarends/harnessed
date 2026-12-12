@@ -13,7 +13,7 @@ from pydantic import Field
 from harnessed.models import ShellExecution
 from harnessed.plugin import PluginConfig
 
-from .process import ProcessSnapshot, ProcessState, ProcResult, ShellProcess
+from .contracts import ProcessSnapshot, ProcessState, ProcResult, ShellProcess
 
 if os.name == "nt":
     from .windows import WindowsJob

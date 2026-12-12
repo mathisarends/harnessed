@@ -6,12 +6,12 @@ from typing import override
 
 from harnessed import Agent, PluginValidation
 from harnessed.models import ModelChunk, ToolCall
-from harnessed.plugins import WorkspaceBackends
-from harnessed.plugins.shell import ProcResult, Shell, ShellBackend
+from harnessed.plugins import ShellTools, WorkspaceBackends
+from harnessed.shell import ProcResult, Shell
 from harnessed.testing import ScriptedModel
 
 
-class DemoShell(ShellBackend):
+class DemoShell(Shell):
     def __init__(self, name: str):
         self.name = name
 
@@ -33,7 +33,7 @@ async def main():
     agent = Agent(
         model=model,
         plugin_validation=PluginValidation.WARN,
-        plugins=[Shell()],
+        plugins=[ShellTools()],
     )
     outputs = []
     async with agent.session() as session:

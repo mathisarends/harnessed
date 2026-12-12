@@ -7,8 +7,8 @@ import pytest
 from harnessed import Agent, Approvals, Decision
 from harnessed.events import InboxAddedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import BackgroundShell, LocalWorkspace, Shell, WorkspaceBackends
-from harnessed.plugins.shell import LocalShell, ProcessState, ProcResult, ShellBackend
+from harnessed.plugins import BackgroundShellTools, LocalWorkspace, ShellTools, WorkspaceBackends
+from harnessed.shell import LocalShell, ProcessState, ProcResult, Shell
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
@@ -28,8 +28,8 @@ def agent(tmp_path, **options):
         model=ScriptedModel([]),
         plugins=[
             workspace,
-            Shell(),
-            BackgroundShell(**options),
+            ShellTools(),
+            BackgroundShellTools(**options),
         ],
     )
 
@@ -58,7 +58,7 @@ async def eventually(predicate):
 async def test_background_tools_require_explicit_opt_in(tmp_path, shell_enabled):
     app = Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), Shell()] if shell_enabled else [],
+        plugins=[LocalWorkspace(root=tmp_path), ShellTools()] if shell_enabled else [],
     )
     async with app.session() as session:
         definitions = {
@@ -82,7 +82,7 @@ async def test_background_tools_require_explicit_opt_in(tmp_path, shell_enabled)
 async def test_background_plugin_can_use_an_explicit_backend_without_foreground_tools(tmp_path):
     app = Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), BackgroundShell()],
+        plugins=[LocalWorkspace(root=tmp_path), BackgroundShellTools()],
     )
     async with app.session() as session:
         await session.pause()
@@ -146,7 +146,7 @@ async def test_completion_wakes_idle_agent_once_and_does_not_leak_raw_output(tmp
 
     app = Agent(
         model=CallbackModel(respond),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(), BackgroundShell()],
+        plugins=[LocalWorkspace(root=tmp_path), ShellTools(), BackgroundShellTools()],
     )
     async with app.session() as session:
         session_audit = Audit(session)
@@ -195,7 +195,7 @@ async def test_completion_arrives_in_next_step_while_agent_keeps_working(tmp_pat
     app = Agent(
         model=CallbackModel(respond),
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(), BackgroundShell()],
+        plugins=[LocalWorkspace(root=tmp_path), ShellTools(), BackgroundShellTools()],
     )
     async with app.session() as session:
         await asyncio.wait_for(session.run("Run a command and continue"), 10)
@@ -281,17 +281,17 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
     )
     app = Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), BackgroundShell()],
+        plugins=[LocalWorkspace(root=tmp_path), BackgroundShellTools()],
     )
     if end == "unmount":
         app = Agent(
             model=ScriptedModel([]),
-            plugins=[LocalWorkspace(root=tmp_path), Shell()],
+            plugins=[LocalWorkspace(root=tmp_path), ShellTools()],
         )
     async with app.session() as session:
         await session.pause()
         if end == "unmount":
-            handle = await session.mount(BackgroundShell(tmp_path))
+            handle = await session.mount(BackgroundShellTools(tmp_path))
         command_id = await start(session, parent)
         heartbeat = tmp_path / "heartbeat"
         await eventually(lambda: heartbeat.exists() and heartbeat.stat().st_size > 0)
@@ -309,7 +309,7 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
         elif end == "unmount":
             await handle.aclose()
         else:
-            session.scope.provide(ShellBackend, LocalShell())
+            session.scope.provide(Shell, LocalShell())
             await session.scope.settle()
             stale = await execute(session, "read_command", command_id=command_id)
             assert stale.is_error and "Unknown command_id" in stale.text

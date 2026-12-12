@@ -7,10 +7,10 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from harnessed.filesystem import Filesystem
 from harnessed.kernel import Key, PluginScope, run_sync
 from harnessed.plugin import Plugin
-from harnessed.plugins.filesystem import FileSystemBackend
-from harnessed.plugins.shell import ShellBackend
+from harnessed.shell import Shell
 
 from .process import finish
 from .types import (
@@ -32,8 +32,8 @@ if TYPE_CHECKING:
 class SandboxServices(NamedTuple):
     """Ready services owned by one sandbox mount in one session."""
 
-    shell: ShellBackend
-    file_system: FileSystemBackend
+    shell: Shell
+    file_system: Filesystem
 
 
 class Sandbox(Plugin[SandboxConfig], slot="workspace"):
@@ -84,8 +84,8 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         services = SandboxServices(backend.shell, backend.file_system)
         # Every session mount of one recipe shares the recipe's private service key.
         scope.provide(self.recipe._services_key, services)  # noqa: SLF001
-        scope.provide(ShellBackend, services.shell)
-        scope.provide(FileSystemBackend, services.file_system)
+        scope.provide(Shell, services.shell)
+        scope.provide(Filesystem, services.file_system)
 
     def services(self, session: Session) -> SandboxServices:
         """Resolve this recipe's ready shell and file_system in the selected live session."""

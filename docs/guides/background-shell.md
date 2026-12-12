@@ -1,10 +1,9 @@
 # Background shell commands
 
-`BackgroundShell` is an opt-in plugin for commands that should keep running while
+`BackgroundShellTools` is an opt-in plugin for commands that should keep running while
 the agent works on something else. It adds live output inspection, piped stdin,
 completion notifications and process-tree termination. No background tools are
-installed by default. `Shell()` exposes the
-foreground `run_command` tool.
+installed by default. `ShellTools()` exposes the foreground `run_command` tool.
 
 ## Register the plugin
 
@@ -14,15 +13,15 @@ Compose a shell backend and the background tools explicitly:
 from pathlib import Path
 
 from harnessed import Agent
-from harnessed.plugins import BackgroundShell, LocalWorkspace, Shell
+from harnessed.plugins import BackgroundShellTools, LocalWorkspace, ShellTools
 
 workspace = Path("my-project").resolve()
 agent = Agent(
     model="openai:gpt-4.1",
     plugins=[
         LocalWorkspace(root=workspace, max_output_bytes=1_048_576),
-        Shell(),
-        BackgroundShell(timeout_seconds=300, max_background_commands=8),
+        ShellTools(),
+        BackgroundShellTools(timeout_seconds=300, max_background_commands=8),
     ],
 )
 
@@ -37,8 +36,8 @@ async with agent.session() as session:
     await session.wait_until_idle()
 ```
 
-`LocalWorkspace` supplies the shell backend. `Shell` adds the foreground tool and
-`BackgroundShell` adds five tools for background jobs. Both run in the workspace
+`LocalWorkspace` supplies the shell backend. `ShellTools` adds the foreground tool and
+`BackgroundShellTools` adds five tools for background jobs. Both run in the workspace
 root by default. Set `cwd=` on either tool plugin to use a subdirectory.
 The normal [approval policy](approvals.md) applies: starting, writing and
 terminating commands are mutating tools; reading and listing are readonly.
@@ -46,20 +45,20 @@ terminating commands are mutating tools; reading and listing are readonly.
 For background tools without a foreground tool, select only the background tool plugin:
 
 ```python
-from harnessed.plugins import BackgroundShell, LocalWorkspace
+from harnessed.plugins import BackgroundShellTools, LocalWorkspace
 
 plugins = [
     LocalWorkspace(root=workspace, max_output_bytes=262_144),
-    BackgroundShell(),
+    BackgroundShellTools(),
 ]
 ```
 
-The plugin requires `ShellBackend`, `ToolRegistry` and the live `SessionInbox`.
+The plugin requires a `Shell` service, `ToolRegistry` and the live `SessionInbox`.
 Missing services follow the normal [startup validation](plugins.md#session-startup-validation).
 Mounting it on an already open session is also explicit:
 
 ```python
-handle = await session.mount(BackgroundShell())
+handle = await session.mount(BackgroundShellTools())
 # Later: terminate all jobs owned by this mount and remove its tools.
 await handle.aclose()
 ```
@@ -131,8 +130,8 @@ are rejected.
 
 ## Backend extension
 
-`LocalShell` implements the optional `BackgroundShellBackend` protocol from
-`harnessed.plugins.shell`. Additional backends implement `start(argv, *, cwd,
+`LocalShell` implements the optional `BackgroundShell` protocol from
+`harnessed.shell`. Additional backends implement `start(argv, *, cwd,
 timeout_seconds) -> ShellProcess` as well as the existing `run` contract. The returned
 handle supplies `snapshot()`, `wait()`, `write(text, *, eof=False)` and
 `terminate()`. It owns bounded capture, its deadline and descendant cleanup;
@@ -140,7 +139,7 @@ cancelling `wait()` must not cancel the process. Terminal snapshots become visib
 after cleanup has drained.
 
 Run-only backends, including the current Docker/Bubblewrap worker transports,
-continue to support `Shell`. `start_command` rejects them explicitly before
+continue to support `ShellTools`. `start_command` rejects them explicitly before
 launching anything; there is no fallback to an unsandboxed local process.
 
 Run `uv run python -m examples.applications.06_background_shell` for an offline example showing

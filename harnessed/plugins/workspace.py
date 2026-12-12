@@ -5,9 +5,10 @@ from typing import Annotated, NamedTuple
 
 from pydantic import Field
 
+from harnessed.filesystem import Filesystem, LocalFilesystem
 from harnessed.kernel import PluginScope, run_sync
 from harnessed.plugin import Plugin, PluginConfig
-from harnessed.workspace import FileSystemBackend, LocalFileSystem, LocalShell, ShellBackend
+from harnessed.shell import LocalShell, Shell
 
 
 class _EnvironmentVariable(NamedTuple):
@@ -43,22 +44,20 @@ class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
         )
 
     async def setup(self, scope: PluginScope) -> None:
-        files = await run_sync(partial(LocalFileSystem, self.config.root))
+        files = await run_sync(partial(LocalFilesystem, self.config.root))
         shell = LocalShell(
             root=files.root,
             env=dict(self.config.env) if self.config.env is not None else None,
             max_output_bytes=self.config.max_output_bytes,
         )
-        scope.provide(FileSystemBackend, files)
-        scope.provide(ShellBackend, shell)
+        scope.provide(Filesystem, files)
+        scope.provide(Shell, shell)
 
 
 class WorkspaceBackends(Plugin, slot="workspace"):
     """Publish caller-owned backends. The caller manages their lifetime across sessions."""
 
-    def __init__(
-        self, *, filesystem: FileSystemBackend | None = None, shell: ShellBackend | None = None
-    ) -> None:
+    def __init__(self, *, filesystem: Filesystem | None = None, shell: Shell | None = None) -> None:
         super().__init__()
         if filesystem is None and shell is None:
             raise ValueError("WorkspaceBackends requires a filesystem or shell backend")
@@ -67,6 +66,6 @@ class WorkspaceBackends(Plugin, slot="workspace"):
 
     async def setup(self, scope: PluginScope) -> None:
         if self.filesystem is not None:
-            scope.provide(FileSystemBackend, self.filesystem)
+            scope.provide(Filesystem, self.filesystem)
         if self.shell is not None:
-            scope.provide(ShellBackend, self.shell)
+            scope.provide(Shell, self.shell)
