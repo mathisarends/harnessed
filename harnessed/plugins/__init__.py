@@ -1,5 +1,6 @@
 from .envelopes import CallEnvelope
 from .filesystem import Filesystem, FilesystemAction
+from .introspection import Introspection
 from .observations import LatestObservationOnly
 from .rules import Rules, when
 from .shell import Shell, ShellAction
@@ -14,6 +15,7 @@ __all__ = [
     "CustomWorkspace",
     "Filesystem",
     "FilesystemAction",
+    "Introspection",
     "LatestObservationOnly",
     "LocalWorkspace",
     "Rules",

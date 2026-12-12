@@ -166,8 +166,25 @@ Plugin authors import `SessionContext` from `harnessed.sessions`,
 `harnessed.tools`. `SessionContext` is the in-loop
 session view carried by runtime hook events as `event.session`; it reads state,
 appends messages, records observations, emits events and requests approvals, but cannot run, mount or close.
-It is the only session service in a plugin scope; the application `Session` is
-not injectable, and applications obtain the same view from `session.plugin_context`. Use `harnessed.tools.SessionTools` when annotating the read-only tool view.
+Applications obtain the same view from `session.plugin_context`. The application
+`Session` stays outside injection. Use `harnessed.tools.SessionTools` when
+annotating the read-only tool view.
+
+`session.inspection` is the same `SessionInspection` service a plugin receives
+with `needs(SessionInspection)`. Import it, `InspectionSnapshot` and
+`ToolDiagnostic` from `harnessed.sessions`. Its two operations read current state.
+
+* `snapshot()` returns the retained mounts and visible services from
+  `Scope.inspect_plugins()`, plus `tools.declared` (mount ID to tool names) and
+  `tools.registered` (tool name to current owner ID, including disabled tools).
+  Direct scope registrations have no mount ID.
+* `explain_tool(name)` returns availability, the current owner's `mount_id`,
+  missing call services and any disabled reason. When no registration exists,
+  `candidates` lists matching declarations, including waiting and failed mounts.
+  An empty tuple in this case means the cause is unknown.
+
+The optional `Introspection` plugin from `harnessed.plugins` exposes a bounded
+subset to the model. See [live inspection](../guides/plugins.md#inspect-a-live-session).
 
 Third-party decorators attach a `Registration` using
 `harnessed.kernel.registration(recipe)(callback)`. This preserves the callback's
@@ -629,6 +646,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | `async with approvals.responder():` | Keep questions of turns without an owning stream pending and announce them as `ApprovalNeededEvent` on `subscribe(transient=True)`; a closing stream hands its questions over |
 | id / prompt | Session ID / effective system prompt |
 | tools | Read-only `SessionTools` mapping of currently visible tool names to definitions; `.names` returns a frozenset |
+| inspection | Read live plugin, service and tool diagnostics with `snapshot()` and `explain_tool(name)` |
 | plugin(PluginClass or recipe) | The current typed activation; raises `LookupError` unless exactly one matches and `SessionClosed` after closing |
 | plugin_context | The restricted `SessionContext` view that plugins and hooks receive |
 | scope | Advanced: resolve services in this session's scope (`session.scope[ToolRegistry]`); import container types from `harnessed.kernel` |
@@ -824,8 +842,10 @@ Higher-level `Plugin.setup()` and `teardown()` require service fields instead of
 `Inject` parameters; standalone kernel lifecycle injection remains available.
 `session.tools.explain(...)` accepts a wire name or decorated tool method and returns a frozen `ToolExplanation` distinguishing
 available, missing-service, disabled and not-registered states through
-`ToolAvailability`. Both types are exported by `harnessed.tools`; the existing
-tool mapping continues to contain only model-visible definitions.
+`ToolAvailability`. The explanation includes the current `mount_id` where known.
+`disabled_reason` distinguishes a false activation condition, an unreachable
+source and an empty set of required choices. Import `ToolDisabledReason`,
+`ToolExplanation`, `ToolOwnership` and `ToolAvailability` from `harnessed.tools`.
 Model-filled parameters become a strict Pydantic form; unknown fields and invalid
 values fail before invocation. `@tool(params=MyParams)` uses a Pydantic `BaseModel`
 subclass as the top-level argument schema and passes its validated instance to the

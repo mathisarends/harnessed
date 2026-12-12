@@ -616,6 +616,81 @@ option is unchanged. `scope.plugin_diagnostics()` provides a read-only snapshot 
 waiting plugins in its shared runtime after `await scope.settle()`, resolving each
 plugin's needs in its own mount scope.
 
+## Inspect a live session
+
+Use `agent.describe()` for the configured recipes. Once a session is open,
+`session.inspection` also sees runtime mounts. For example, a shell can wait
+for a workspace that the application supplies later.
+
+```python
+from harnessed import Agent
+from harnessed.plugins import LocalWorkspace, Shell
+from harnessed.testing import ScriptedModel
+
+agent = Agent(model=ScriptedModel([]))
+async with agent.session() as session:
+    shell = await session.mount(Shell())
+    inspection = session.inspection
+    before = inspection.snapshot()
+    diagnostic = inspection.explain_tool("run_command")
+    for candidate in diagnostic.candidates:
+        for need in candidate.missing:
+            print(candidate.name, need.key.__name__, need.candidates)
+        for provider in before.dependencies(candidate.mount_id):
+            print(provider.name, provider.status)
+
+    await session.mount(LocalWorkspace(root="."))
+    assert inspection.explain_tool("run_command").mount_id == shell.mount_id
+    assert before.mount(shell.mount_id).missing
+```
+
+An ordinary plugin can declare `inspection = needs(SessionInspection)` with
+`SessionInspection` from `harnessed.sessions`. The service runs no setup and
+invokes no target tool. A snapshot reads names and bindings without evaluating
+tool availability. Explaining one registered tool uses the same reachability
+and choice readers as `session.tools.explain()`.
+
+Each mount has a distinct ID even when two mounts use the same recipe. The ID
+survives activation changes. After disposal, a new snapshot's `mount(id)`
+returns `None`. Snapshots hold the state at the time of the read. Call
+`await session.scope.settle()` first when you need reconciliation to finish.
+
+* `needs` and `observes` resolve from the consumer's own scope. Only absent
+  requirements appear in `missing`. A binding identifies the publication,
+  its provider where known, and whether it was inherited.
+* `provides` records declarations. `published` includes current dynamic
+  publications. `services` lists the winning binding for each visible key.
+  Extended scopes share mounts. A hosted session sees inherited bindings
+  while the host's mount list and sibling sessions remain separate.
+* `dependencies(id)` follows missing requirements to declared candidates,
+  visiting each mount at most once. A failed retained mount has status
+  `failed`. A rolled-back load can leave no mount. An absent registration
+  alone cannot establish that setup failed.
+
+The standalone kernel exposes the same mount and binding data through
+`scope.inspect_plugins()`. Import `ScopeSnapshot`, `MountInfo`,
+`ServiceDependency`, `ServiceBinding` and `PluginStatus` from `harnessed.kernel`.
+
+### Let the model inspect its own session
+
+Add `Introspection()` from `harnessed.plugins` to `plugins=` to enable four
+read-only tools. They work independently of extensions and follow the session's
+usual tool policies and approvals.
+
+| Tool | Result |
+| --- | --- |
+| `list_plugins()` | Mount IDs, names and activation states |
+| `inspect_plugin(mount_id)` | Slot, bindings, candidate IDs, services, tools and active hooks, or `unknown_mount` |
+| `list_services()` | Visible keys and providers, including inherited bindings |
+| `explain_tool(name)` | Availability, a known reason or candidate mounts, or `unknown` when attribution is unavailable |
+
+Lists contain up to 40 entries, detail fields up to 12 and candidate lists up
+to four. A `truncated` flag marks omitted entries. Labels longer than 80
+characters end in an ellipsis. Keep names and slot labels safe to share with
+the model. The tools omit service values, configurations, schemas, exception
+messages and tracebacks. Inspection grants no permission to call a target,
+change a binding or load a plugin.
+
 ## Observe the opening of a session
 
 Register the observer when building the agent. Harnessed awaits
