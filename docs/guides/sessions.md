@@ -625,10 +625,16 @@ An independent run can tighten the ceilings with `max_steps=` and `token_budget=
 At 95%, the coordinator has up to 5,000 tokens left for the input and output
 of one final request. Descendants cannot spend that reserve. If an ordinary
 request no longer fits, the coordinator can switch to the final request early.
-It has no tools or structured output and asks for findings, unfinished work
-and uncertainties. The result carries `StopReason.TOKEN_BUDGET` and
+It asks for findings, unfinished work and uncertainties in plain text.
+The runtime blocks tool execution and skips structured output validation.
+The result carries `StopReason.TOKEN_BUDGET` and
 `completed=False`. Read `result.text` for the partial answer. The reminders
 appear only on model requests and stay out of conversation history.
+
+Both budget and step summaries append their instruction at the end of the
+request and keep application tool definitions in place for
+[prompt caching](tools.md#prompt-caching). The input estimate still includes
+those definitions, even when the provider serves them from cache.
 
 With `Limits` or `BudgetHints`, the runtime estimates the prepared prompt,
 reserves room for the request and caps generation at the remaining allowance.

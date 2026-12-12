@@ -16,8 +16,8 @@ pytest.importorskip("pydantic_ai")
 from pydantic_ai import messages as native
 from pydantic_ai.models.function import FunctionModel
 
-from harnessed import Agent, Plugin, hook, tool
-from harnessed.hooks import PrepareRequest
+from harnessed import Agent, FinalStepPolicy, Limits, Plugin, hook, tool
+from harnessed.hooks import PrepareRequest, TurnStopping
 from harnessed.models.pydantic_ai import PydanticAIModel
 
 LOOKUP = ToolDefinition(
@@ -62,7 +62,7 @@ async def test_requirements_reach_pydantic_ai_as_its_tool_choice(requirement, ch
     assert seen == [choice]
 
 
-async def test_openai_forces_the_named_tool_and_receives_the_same_tool_list():
+async def test_openai_preserves_the_tool_list_for_forced_and_disabled_calls():
     pytest.importorskip("openai")
     import httpx2
     from pydantic_ai.models.openai import OpenAIChatModel
@@ -81,10 +81,34 @@ async def test_openai_forces_the_named_tool_and_receives_the_same_tool_list():
         request = ModelRequest((UserMessage("hi"),), (LOOKUP, WRITE))
         await model.request(request)
         await model.request(replace(request, tool_requirement=ToolRequirement.tool("lookup")))
+        await model.request(replace(request, tool_requirement=ToolRequirement.no_tool()))
 
     assert bodies[0]["tool_choice"] == "auto"
     assert bodies[1]["tool_choice"] == {"type": "function", "function": {"name": "lookup"}}
-    assert bodies[0]["tools"] == bodies[1]["tools"]
+    assert bodies[2]["tool_choice"] == "none"
+    assert bodies[0]["tools"] == bodies[1]["tools"] == bodies[2]["tools"]
+
+
+async def test_anthropic_summary_preserves_tools_system_and_the_message_prefix():
+    bodies = []
+    async with _anthropic_client(bodies) as client:
+        agent = Agent(
+            model=PydanticAIModel(_opus(client)),
+            instructions="Keep these instructions stable.",
+            limits=Limits(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE),
+            plugins=[Notes()],
+        )
+        async with agent.session() as session:
+            session.scope.on(TurnStopping, lambda event: True)
+            result = await session.run("Look it up")
+
+    assert result.text == "ok"
+    first, final = bodies
+    assert first["tools"] and first["tools"] == final["tools"]
+    assert first["system"] == final["system"]
+    assert final["messages"][: len(first["messages"])] == first["messages"]
+    assert "final available step" in str(final["messages"][-1])
+    assert final["tool_choice"] == {"type": "none"}
 
 
 async def test_a_model_that_cannot_force_a_call_receives_the_request_without_it(caplog):

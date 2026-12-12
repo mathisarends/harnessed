@@ -1,5 +1,4 @@
 import asyncio
-from dataclasses import replace
 from uuid import uuid4
 
 from harnessed.context import ContextStrategy, TokenCounter
@@ -36,7 +35,6 @@ from harnessed.models import (
     ModelRequest,
     RetryKind,
     Role,
-    ToolRequirement,
     UserMessage,
 )
 from harnessed.models.model import resolve_request_settings
@@ -48,7 +46,7 @@ from harnessed.tools import ToolRegistry
 
 from .executor import ToolExecutor
 from .options import StepSettings
-from .requests import admit_request, summary_request
+from .requests import admit_request, summary_policy, summary_request
 from .respond import ModelResponder
 from .retries import RequestRetries
 
@@ -207,10 +205,9 @@ class StepRunner:
         strategy = self.scope.get(ContextStrategy)
         if strategy is not None:
             request = await strategy.prepare(request, model=model)
-        if final:
-            request = replace(
-                request, tools=(), output_schema=None, tool_requirement=ToolRequirement.auto()
-            )
+            if final:
+                # Context strategies can change the request after the summary instruction.
+                request = summary_policy(request)
         if ContextBudget in self.scope:
             await self.scope[ContextBudget].check(
                 request,

@@ -908,7 +908,9 @@ On bounded turns the budget is a frozen `StepBudget`
 (`turn_id`, `step`, `max_steps`, `final_step`). `max_steps` is the effective turn
 limit; `remaining_steps` includes the current step, `is_last_step` indicates one
 remaining step, `is_final_step` identifies an action-free reserved summary, and
-`last_tool_step` is the last step that offers tools.
+`last_tool_step` is the last step that can execute tools. Reserved summaries
+keep application tool definitions and set `ToolRequirement.no_tool()` for
+[prompt caching](../guides/tools.md#prompt-caching).
 
 `BeforeNextStep` runs before each additional step, including after resume. Return a
 `TurnOutcome` to end the turn or `None` to allow other policies to decide.

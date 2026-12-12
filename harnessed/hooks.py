@@ -40,7 +40,7 @@ class StepBudget:
 
     ``max_steps`` is the effective limit of the turn. Under
     ``FinalStepPolicy.SUMMARIZE`` the last step is reserved for a text summary
-    without tools, so the last step that offers tools comes one step earlier.
+    without tool execution, so the last step that can run tools comes one step earlier.
     """
 
     turn_id: str
@@ -68,12 +68,12 @@ class StepBudget:
 
     @property
     def is_final_step(self) -> bool:
-        """Whether this is the reserved summary step, which offers no tools."""
+        """Whether this is the reserved summary step, which blocks tool execution."""
         return self.final_step is FinalStepPolicy.SUMMARIZE and self.step == self.max_steps
 
     @property
     def last_tool_step(self) -> int:
-        """The last step of this turn that offers tools."""
+        """The last step of this turn that can run tools."""
         if self.final_step is FinalStepPolicy.SUMMARIZE:
             return self.max_steps - 1
         return self.max_steps

@@ -1,4 +1,3 @@
-from dataclasses import replace
 from typing import Annotated, Self
 
 from pydantic import Field, model_validator
@@ -51,4 +50,4 @@ class BudgetHints(Plugin[BudgetHintsConfig], slot="budget_hints"):
             f"Approximately {budget.remaining:,} tokens remain for input and output. "
             "Prioritize outstanding work and prepare to conclude."
         )
-        return replace(request, messages=(*request.messages, warning))
+        return request.append_message(warning)

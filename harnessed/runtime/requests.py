@@ -4,7 +4,8 @@ from harnessed.context import TokenCounter
 from harnessed.context.budget import ContextBudget
 from harnessed.context.tokens import ApproximateTokenCounter, count_request
 from harnessed.kernel import Scope
-from harnessed.models import ModelInfo, ModelRequest, SystemMessage, ToolRequirement
+from harnessed.models import ModelInfo, ModelRequest, OutputMode, SystemMessage, ToolRequirement
+from harnessed.output.contracts import FINAL_ANSWER
 from harnessed.sessions.budgets import TokenLedger, TokenReservation
 
 
@@ -55,12 +56,18 @@ def summary_request(request: ModelRequest, *, token_summary: bool) -> ModelReque
     instruction = _FINAL_STEP_INSTRUCTION
     if token_summary:
         instruction = "Your remaining budget is reserved for the final response. " + instruction
+    request = summary_policy(request)
+    return request.append_message(SystemMessage(instruction))
+
+
+def summary_policy(request: ModelRequest) -> ModelRequest:
+    """Keep application tool definitions in the cacheable prefix and disable calls."""
+    tools = request.tools
+    if request.output_schema is not None and request.output_schema.mode is OutputMode.TOOL:
+        # An early budget summary can follow preparation of the synthetic output tool.
+        tools = tuple(tool for tool in tools if tool.name != FINAL_ANSWER)
     return replace(
-        request,
-        tools=(),
-        output_schema=None,
-        tool_requirement=ToolRequirement.auto(),
-        messages=(*request.messages, SystemMessage(instruction)),
+        request, tools=tools, output_schema=None, tool_requirement=ToolRequirement.no_tool()
     )
 
 

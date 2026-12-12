@@ -21,6 +21,7 @@ from harnessed.models import (
     ModelUsage,
     StopReason,
     ToolCall,
+    ToolRequirement,
     ToolStatus,
 )
 from harnessed.plugins import BudgetHints, Subagents
@@ -74,18 +75,31 @@ async def test_limits_are_ceilings_with_a_fresh_budget_for_each_turn():
         last = await session.run("Third")
         assert last.completed and last.text == "Complete"
         assert session.token_budget == TokenBudget(10_000, 0, 0)
-    assert model.requests[0].tools and not model.requests[1].tools
-    assert not model.requests[2].tools and model.requests[3].tools
+    assert model.requests[0].tools and all(
+        r.tools == model.requests[0].tools for r in model.requests
+    )
+    assert [r.tool_requirement for r in model.requests] == [
+        ToolRequirement.auto(),
+        ToolRequirement.no_tool(),
+        ToolRequirement.no_tool(),
+        ToolRequirement.auto(),
+    ]
 
 
 async def test_budget_hints_warn_then_force_one_tool_free_summary():
-    model = ScriptedModel(
+    responses = iter(
         [
             progress(8_000),
             progress(1_500),
             [ModelChunk(text="Partial findings"), *progress(100)],
         ]
     )
+
+    async def respond(request):
+        for chunk in next(responses):
+            yield chunk
+
+    model = CallbackModel(respond)
     agent = Agent(
         model=model, limits=Limits(token_budget=10_000), plugins=[Research(), BudgetHints()]
     )
@@ -100,7 +114,12 @@ async def test_budget_hints_warn_then_force_one_tool_free_summary():
     assert warning.tools and 0 < warning.settings.max_tokens < 1_500
     assert "final available step" in final.messages[-1].text
     assert "reserved for the final response" in final.messages[-1].text
-    assert not final.tools and final.output_schema is None
+    assert first.tools == warning.tools == final.tools
+    assert warning.tool_requirement == ToolRequirement.auto()
+    assert final.tool_requirement == ToolRequirement.no_tool()
+    assert warning.messages[: len(first.messages)] == first.messages
+    assert final.messages[: len(warning.messages) - 1] == warning.messages[:-1]
+    assert final.output_schema is None
     assert 0 < final.settings.max_tokens < 500
     assert result.text == "Partial findings" and result.stop_reason is StopReason.TOKEN_BUDGET
     assert result.tool_calls[-1][1].status is ToolStatus.SKIPPED
@@ -123,17 +142,22 @@ async def test_an_unaffordable_prompt_stops_before_transport():
     assert not model.requests
 
 
-async def test_early_summary_when_the_next_work_request_would_use_the_reserve():
+@pytest.mark.parametrize("output", [None, int])
+async def test_early_summary_when_the_next_work_request_would_use_the_reserve(output):
     model = ScriptedModel([progress(4_990), "No more time for research"])
     agent = Agent(
         model=model,
         limits=Limits(token_budget=10_000),
         plugins=[Research(), BudgetHints(warn_at=0.4, summarize_at=0.5)],
     )
-    result = await agent.run("Work")
+    result = await agent.run("Work", output=output)
     assert result.stop_reason is StopReason.TOKEN_BUDGET
-    assert not model.requests[-1].tools
-    assert "reserved for the final response" in model.requests[-1].messages[-1].text
+    work, final = model.requests
+    assert any(tool.name == "final_answer" for tool in work.tools) == (output is not None)
+    assert final.tools == tuple(tool for tool in work.tools if tool.name != "final_answer")
+    assert final.output_schema is None
+    assert final.tool_requirement == ToolRequirement.no_tool()
+    assert "reserved for the final response" in final.messages[-1].text
 
 
 async def test_compaction_uses_the_same_budget_and_releases_the_estimate_before_answering():
@@ -190,7 +214,9 @@ async def test_nested_delegation_charges_the_root_once_and_preserves_its_summary
     assert result.stop_reason is StopReason.TOKEN_BUDGET
     assert result.text == "Partial findings"
     assert len(leaf_model.requests) == len(middle_model.requests) == 1
-    assert not root.requests[-1].tools and root.requests[-1].settings.max_tokens < 5_000
+    assert root.requests[-1].tools == root.requests[0].tools
+    assert root.requests[-1].tool_requirement == ToolRequirement.no_tool()
+    assert root.requests[-1].settings.max_tokens < 5_000
 
 
 async def test_siblings_reserve_from_one_pool_and_release_unused_tokens():
