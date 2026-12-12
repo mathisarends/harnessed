@@ -702,6 +702,11 @@ class FailureNudge(Plugin[FailureNudgeConfig]):
 nudge = FailureNudge(config=FailureNudgeConfig(threshold=3))
 ```
 
+`PluginConfig` validates defaults when it uses them. For example,
+`FailureNudgeConfig()` checks that the default threshold of `2` satisfies
+`ge=1`. A default of `0` would raise `ValidationError` unless the caller
+supplied a valid threshold.
+
 `Plugin[FailureNudgeConfig]` declares both the runtime configuration model and the
 type of `self.config`. There is no `Config = ...` alias or repeated attribute
 annotation. Construct the validated model explicitly and pass it with `config=`;

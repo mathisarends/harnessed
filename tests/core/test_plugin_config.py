@@ -1,5 +1,5 @@
 import pytest
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harnessed import Plugin, PluginConfig
 from harnessed.testing import mount_plugin
@@ -11,6 +11,16 @@ class ReadConfig(PluginConfig):
 
 class Reader(Plugin[ReadConfig]):
     pass
+
+
+class InvalidDefaultConfig(PluginConfig):
+    limit: int = Field(default=0, ge=1)
+
+
+def test_plugin_config_validates_defaults_when_used() -> None:
+    with pytest.raises(ValidationError, match="limit"):
+        InvalidDefaultConfig()
+    assert InvalidDefaultConfig(limit=1).limit == 1
 
 
 async def test_explicit_configuration_is_typed_validated_and_shared_across_activations():
