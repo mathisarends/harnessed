@@ -1,13 +1,7 @@
 from dataclasses import replace
 
 from harnessed.errors import ConfigError, SessionStateError
-from harnessed.events import (
-    AssistantMessageEvent,
-    MessageAppendedEvent,
-    MessageLifetime,
-    OutputValidatedEvent,
-    OutputValidationFailedEvent,
-)
+from harnessed.events import Message, MessageLifetime, Output
 from harnessed.kernel import Scope
 from harnessed.models import (
     AssistantMessage,
@@ -85,7 +79,7 @@ class OutputHandler:
         ordinary = [call for call in response.tool_calls if call.name != FINAL_ANSWER]
         if not outputs and ordinary:
             return {}, None
-        answer = self.log.last(AssistantMessageEvent)
+        answer = self.log.last(Message.AssistantEvent)
         if answer is None:
             raise SessionStateError("Output validation requires a recorded assistant message")
         if not outputs and (
@@ -111,12 +105,12 @@ class OutputHandler:
             # Feed arbitrary application-validator failures into output correction.
             note = str(error) if ordinary or len(outputs) > 1 else validation_note(error)
             failures = {
-                e.message_id for e in current.events if isinstance(e, OutputValidationFailedEvent)
+                e.message_id for e in current.events if isinstance(e, Output.ValidationFailedEvent)
             }
             attempt = len(failures) + 1
             for call in outputs or [None]:
                 await self.log.append(
-                    OutputValidationFailedEvent(
+                    Output.ValidationFailedEvent(
                         current.id,
                         schema.id,
                         response.id,
@@ -127,19 +121,19 @@ class OutputHandler:
                 )
             if not outputs:
                 await self.log.append(
-                    MessageAppendedEvent(UserMessage(note), MessageLifetime.TURN, current.id)
+                    Message.AppendedEvent(UserMessage(note), MessageLifetime.TURN, current.id)
                 )
             return (
                 {call.id: ToolResult.error(note) for call in outputs},
                 note if attempt > self.output_retries else None,
             )
-        proof = OutputValidatedEvent(
+        proof = Output.ValidatedEvent(
             current.id, schema.id, response.id, data, outputs[0].id if outputs else None
         )
         try:
             await self.log.append(proof)
         finally:
             # Persistence acknowledges before listener delivery, even if the caller is cancelled.
-            if self.log.last(OutputValidatedEvent) is proof:
+            if self.log.last(Output.ValidatedEvent) is proof:
                 self.values.put(proof.id, schema.id, value)
         return {call.id: ToolResult("Structured answer accepted.") for call in outputs}, None

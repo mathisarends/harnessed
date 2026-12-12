@@ -89,7 +89,7 @@ exit code. The next agent step receives it; an idle session wakes for a new turn
 A paused session keeps the notification queued until resumed. Read the output
 through `read_command`, which uses the normal tool review and output-limit path;
 notifications do not insert raw process output into the model's context.
-Raw log subscribers can observe the notification as `InboxAddedEvent`.
+Raw log subscribers can observe the notification as `Inbox.AddedEvent`.
 
 States are `running`, `exited`, `timed_out`, `cancelled` and `failed`. A nonzero
 exit, timeout, cancellation or launch failure retains its bounded output and

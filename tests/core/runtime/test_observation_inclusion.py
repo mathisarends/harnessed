@@ -4,13 +4,8 @@ import pytest
 
 from harnessed import Agent, Compaction, Context, Plugin, hook, tool
 from harnessed.context import every_turns
-from harnessed.events import (
-    CompactionAppliedEvent,
-    IncludedObservation,
-    ModelRequestedEvent,
-    ObservationRecordedEvent,
-    ObservationsIncludedEvent,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import IncludedObservation, Model, Observation
 from harnessed.hooks import Next, PrepareRequest, PreStep, StepDecision
 from harnessed.models import ImagePart, ModelRequest, TextPart, UserMessage
 from harnessed.plugins import LatestObservationOnly
@@ -76,15 +71,15 @@ async def test_snapshots_and_receipts_retain_text_and_images_together(latest_onl
             step=2,
             message_id=current.id,
         )
-        included = [e for e in session_audit.events if isinstance(e, ObservationsIncludedEvent)]
+        included = [e for e in session_audit.events if isinstance(e, Observation.IncludedEvent)]
         assert included[0].observations == (first_receipt,)
         assert included[1].observations == (
             (current_receipt,) if latest_only else (first_receipt, current_receipt)
         )
         for index, event in enumerate(session_audit.events):
-            if isinstance(event, ModelRequestedEvent):
+            if isinstance(event, Model.RequestedEvent):
                 following = session_audit.events[index + 1]
-                assert isinstance(following, ObservationsIncludedEvent)
+                assert isinstance(following, Observation.IncludedEvent)
                 assert following.request_id == event.request_id
         assert observations(ModelRequest(session.messages)) == observations(model.requests[1])
 
@@ -121,7 +116,7 @@ async def test_final_request_edits_remove_provenance_for_the_whole_snapshot(edit
         model=ScriptedModel(["done"]), plugins=[Observe(), Filter()]
     ).session() as session:
         await session.run("frame-1 appears here as ordinary user text")
-        assert session.last(ObservationsIncludedEvent).observations == ()
+        assert session.last(Observation.IncludedEvent).observations == ()
 
 
 async def test_image_only_observation_is_projected_and_has_provenance():
@@ -134,7 +129,7 @@ async def test_image_only_observation_is_projected_and_has_provenance():
         await session.run("inspect")
         message = observations(model.requests[0])[0]
         assert message.content == (image,) and not message.text
-        included = session.last(ObservationsIncludedEvent).observations
+        included = session.last(Observation.IncludedEvent).observations
         assert len(included) == 1
         assert included[0].source == "screen" and included[0].refs == ("screen-1",)
         assert included[0].message_id == message.id
@@ -165,9 +160,9 @@ async def test_compaction_removes_old_images_in_the_same_request_and_keeps_five_
         assert before[0] not in model.requests[6].messages
         assert all(part != before[0].content[1] for m in compacted for part in m.content)
         assert observations(model.requests[7])[:-1] == compacted
-        applied = session.last(CompactionAppliedEvent)
+        applied = session.last(CompactionEvents.AppliedEvent)
         assert applied is not None and applied.after_tokens < applied.before_tokens
-        included = [e for e in session_audit.events if isinstance(e, ObservationsIncludedEvent)][6]
+        included = [e for e in session_audit.events if isinstance(e, Observation.IncludedEvent)][6]
         assert [item.step for item in included.observations] == list(range(2, 8))
         assert [item.message_id for item in included.observations] == [m.id for m in compacted]
 
@@ -191,9 +186,9 @@ async def test_compacted_observations_are_not_reported_as_included():
         await session.run("old task " * 500)
         await session.run("large " * 500)
         await session.run("continue")
-        assert session.last(CompactionAppliedEvent) is not None
+        assert session.last(CompactionEvents.AppliedEvent) is not None
         assert not observations(model.requests[-1])
-        assert session.last(ObservationsIncludedEvent).observations == ()
+        assert session.last(Observation.IncludedEvent).observations == ()
 
 
 async def test_snapshots_continue_with_images_and_observation_refs():
@@ -208,14 +203,14 @@ async def test_snapshots_continue_with_images_and_observation_refs():
         )
         result = await session.run("go")
         state = result.state
-        receipt = session.last(ObservationsIncludedEvent).observations
+        receipt = session.last(Observation.IncludedEvent).observations
         original = observations(model.requests[0])[0]
     for prompt in ("continue", "alternative"):
         async with app.session(state=state) as restored:
             assert not restored.events
             await restored.run(prompt)
             assert observations(model.requests[-1]) == (original,)
-            assert restored.last(ObservationsIncludedEvent).observations == receipt
+            assert restored.last(Observation.IncludedEvent).observations == receipt
 
 
 async def test_only_the_latest_pending_snapshot_per_source_is_recorded():
@@ -229,7 +224,7 @@ async def test_only_the_latest_pending_snapshot_per_source_is_recorded():
             source="screen",
         )
         await session.run("inspect")
-        records = [e for e in session_audit.events if isinstance(e, ObservationRecordedEvent)]
+        records = [e for e in session_audit.events if isinstance(e, Observation.RecordedEvent)]
         assert [e.source for e in records] == ["browser", "screen"]
         assert observations(model.requests[0])[0].text == "current"
 
@@ -243,10 +238,10 @@ async def test_observe_preserves_message_identity_and_snapshots_refs_without_sta
         refs.clear()
         assert session.messages == () and model.requests == []
         await session.run("Inspect")
-        recorded = session.last(ObservationRecordedEvent)
+        recorded = session.last(Observation.RecordedEvent)
         assert recorded.message == message
         assert recorded.source == "browser" and recorded.refs == ("external-frame",)
-        included = session.last(ObservationsIncludedEvent).observations
+        included = session.last(Observation.IncludedEvent).observations
         assert len(included) == 1
         assert included[0].message_id == "captured-frame"
         assert included[0].refs == ("external-frame",)

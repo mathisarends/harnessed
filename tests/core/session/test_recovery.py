@@ -8,13 +8,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from harnessed import Agent, Inject, Plugin, ToolContext, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import (
-    ControlState,
-    DurableEvent,
-    SessionControlChangedEvent,
-    TurnStartedEvent,
-    UserMessageEvent,
-)
+from harnessed.events import ControlState, DurableEvent, Message, Session, Turn
 from harnessed.events.registry import EventRegistry
 from harnessed.models import ImageReference, ModelChunk, UserMessage
 from harnessed.sessions import (
@@ -48,16 +42,16 @@ def _with_journal(*events) -> SessionRecovery:
 
 def test_checkpoint_has_typed_messages_and_nested_pydantic_roundtrip():
     value = SessionRecovery(
-        replace(snapshot(), control=SessionControlChangedEvent(ControlState.PAUSED)),
+        replace(snapshot(), control=Session.ControlChangedEvent(ControlState.PAUSED)),
         _with_journal(
-            TurnStartedEvent("turn"), UserMessageEvent(UserMessage("hello", id="user-id"))
+            Turn.StartedEvent("turn"), Message.UserEvent(UserMessage("hello", id="user-id"))
         ).journal,
     )
     envelope = BackendEnvelope(checkpoint=value)
     restored = BackendEnvelope.model_validate_json(envelope.model_dump_json()).checkpoint
     assert restored == value
     message = restored.events[1]
-    assert isinstance(message, UserMessageEvent)
+    assert isinstance(message, Message.UserEvent)
     assert message.message.id == "user-id" and message.message.text == "hello"
     assert restored.snapshot.control.state is ControlState.PAUSED
     schema = BackendEnvelope.model_json_schema()["$defs"]
@@ -68,7 +62,7 @@ def test_checkpoint_has_typed_messages_and_nested_pydantic_roundtrip():
 
 
 def test_boundaries_and_entries_roundtrip_as_separate_documents():
-    value = _with_journal(TurnStartedEvent("turn"), UserMessageEvent(UserMessage("hello")))
+    value = _with_journal(Turn.StartedEvent("turn"), Message.UserEvent(UserMessage("hello")))
     stored_snapshot = SessionSnapshot.from_json(value.snapshot.to_json())
     stored_entries = [JournalEntry.from_dict(entry.to_dict()) for entry in value.journal]
     assert SessionRecovery.from_journal(stored_snapshot, stored_entries) == value
@@ -80,7 +74,7 @@ def test_boundaries_and_entries_roundtrip_as_separate_documents():
 
 def test_checkpoint_extensions_are_immutable_and_roundtrip_without_a_registry():
     extension = JournalExtension(tag="project.details", data={"items": [{"name": "a"}]})
-    value = _with_journal(TurnStartedEvent("turn"), extension)
+    value = _with_journal(Turn.StartedEvent("turn"), extension)
     restored = SessionRecovery.from_json(value.to_json())
     assert restored == value
     assert (
@@ -102,7 +96,7 @@ def test_checkpoint_extensions_are_immutable_and_roundtrip_without_a_registry():
     ["old-version", "bool-version", "extra", "sequence", "seed", "end", "gap", "id", "blank-id"],
 )
 def test_checkpoint_rejects_invalid_documents(change):
-    data = json.loads(_with_journal(TurnStartedEvent("turn")).to_json())
+    data = json.loads(_with_journal(Turn.StartedEvent("turn")).to_json())
     if change == "old-version":
         data["version"] = 5
     elif change == "bool-version":
@@ -131,7 +125,7 @@ def test_checkpoint_construction_and_type_adapter_validate_without_json():
             session_id="session",
             sequence=-1,
             state=SessionState(),
-            control=SessionControlChangedEvent(ControlState.ACTIVE),
+            control=Session.ControlChangedEvent(ControlState.ACTIVE),
         )
     with pytest.raises(SessionFormatError):
         SessionRecovery.from_json("{}")

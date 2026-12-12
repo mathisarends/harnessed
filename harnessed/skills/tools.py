@@ -7,7 +7,7 @@ from typing import override
 from pydantic import BaseModel, ConfigDict
 
 from harnessed.errors import ConfigError
-from harnessed.events import ToolCallFinishedEvent, ToolCallRequestedEvent
+from harnessed.events import Tool
 from harnessed.hooks import PrepareRequest
 from harnessed.kernel import Next, PluginScope, hook, needs
 from harnessed.models import (
@@ -65,7 +65,7 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
     @hook(SessionAppended)
     async def recorded(self, event: SessionAppended) -> None:
         self._remember(event.event)
-        if isinstance(event.event, ToolCallFinishedEvent) and self._loaded:
+        if isinstance(event.event, Tool.CallFinishedEvent) and self._loaded:
             await self._retained.set(dict(self._loaded))
 
     @hook(PrepareRequest)
@@ -127,12 +127,12 @@ class SkillTools(Plugin, slot="skill_tools", provides=SKILL_TOOLS):
             raise ToolError(f"Cannot read skill file: {error}") from error
 
     def _remember(self, event: object) -> None:
-        if isinstance(event, ToolCallRequestedEvent):
+        if isinstance(event, Tool.CallRequestedEvent):
             if event.call.name == "load_skill":
                 self._calls.add(event.call.id)
             else:
                 self._calls.discard(event.call.id)
-        elif isinstance(event, ToolCallFinishedEvent) and event.call_id in self._calls:
+        elif isinstance(event, Tool.CallFinishedEvent) and event.call_id in self._calls:
             if event.result.status == ToolStatus.OK:
                 self._remember_instructions(event.result.text)
             self._calls.discard(event.call_id)

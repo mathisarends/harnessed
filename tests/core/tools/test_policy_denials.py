@@ -1,7 +1,7 @@
 import pytest
 
 from harnessed import Agent, Decision, Plugin, hook, tool
-from harnessed.events import ToolPolicyAppliedEvent
+from harnessed.events import Tool
 from harnessed.hooks import Denial, ToolPolicy
 from harnessed.models import ToolStatus
 from harnessed.models.messages import DenialSource
@@ -32,7 +32,7 @@ async def test_a_denial_reason_reaches_the_model_and_the_policy_record():
     model = ScriptedModel([call("write"), "done"])
     async with Agent(model=model, plugins=[Notes(), LookupFirst()]).session() as session:
         result = await session.run("Write it down")
-        applied = session.last(ToolPolicyAppliedEvent)
+        applied = session.last(Tool.PolicyAppliedEvent)
 
     denied = result.tool_calls[0][1]
     assert (denied.status, denied.denied_by, denied.content) == (
@@ -68,7 +68,7 @@ async def test_a_bare_deny_keeps_the_generic_reason_and_records_none():
     model = ScriptedModel([call("write"), "done"])
     async with Agent(model=model, plugins=[Notes(), DenyAll()]).session() as session:
         result = await session.run("Write it down")
-        applied = session.last(ToolPolicyAppliedEvent)
+        applied = session.last(Tool.PolicyAppliedEvent)
 
     assert result.tool_calls[0][1].content == "Denied by policy"
     assert (applied.decision, applied.reason) == (Decision.DENY, None)
@@ -94,4 +94,4 @@ def test_a_denial_needs_a_reason(reason):
 
 def test_only_a_denial_records_a_reason():
     with pytest.raises(ValueError, match="Only a denial carries a reason"):
-        ToolPolicyAppliedEvent("call", Decision.ALLOW, reason=REASON)
+        Tool.PolicyAppliedEvent("call", Decision.ALLOW, reason=REASON)

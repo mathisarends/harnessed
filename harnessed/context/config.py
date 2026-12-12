@@ -8,7 +8,7 @@ from pydantic import AfterValidator, Field
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import ConfigError
-from harnessed.events import CompactionAppliedEvent
+from harnessed.events import Compaction as CompactionEvents
 from harnessed.kernel import PluginScope
 from harnessed.models import Model, ModelRequest
 from harnessed.models.values import VALUE_CONFIG
@@ -244,7 +244,7 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
 
     async def compact(
         self, request: ModelRequest, *, model: Model
-    ) -> CompactionAppliedEvent | None:
+    ) -> CompactionEvents.AppliedEvent | None:
         """Summarize completed history now, with the configured ``Compaction`` settings if any."""
         applied, _ = await self.scope[CompactionManager].compact(request, model=model)
         return applied

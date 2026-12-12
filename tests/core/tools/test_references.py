@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from harnessed import Agent, Approvals, Decision, Plugin, tool
 from harnessed.approvals.responders import CallbackApprover
-from harnessed.events import ApprovalRequestedEvent
+from harnessed.events import Approval
 from harnessed.hooks import ReviewToolResult
 from harnessed.kernel import Next, hook
 from harnessed.models import ToolResult
@@ -41,7 +41,7 @@ async def test_explicit_ask_overrides_allow_readonly_and_policy():
     result = await agent.run("Echo")
     assert result.tool_calls[0][1].text == "hello"
     assert len(requests) == 1
-    assert isinstance(requests[0], ApprovalRequestedEvent)
+    assert isinstance(requests[0], Approval.RequestedEvent)
     assert requests[0].call.name == "echo_text"
 
 
@@ -86,7 +86,7 @@ def test_scripted_references_validate_arguments_without_self_or_injected_service
 
 
 async def test_callback_adapter_receives_the_same_request_as_policy_callbacks():
-    request = ApprovalRequestedEvent(
+    request = Approval.RequestedEvent(
         "request", call(Echo.echo, text="hi").message.tool_calls[0], "why", "test"
     )
     seen = []

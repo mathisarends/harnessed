@@ -3,20 +3,16 @@ from contextlib import aclosing
 
 import pytest
 
-from harnessed.events import (
-    ToolCallFinishedEvent,
-    ToolExecutionFinishedEvent,
-    UserMessageEvent,
-)
+from harnessed.events import Message, Tool
 from harnessed.kernel import Scope
 from harnessed.models import ToolCall, ToolResult, UserMessage
 from harnessed.sessions.log import SessionLog
 
 
-@pytest.mark.parametrize("event_type", [ToolExecutionFinishedEvent, ToolCallFinishedEvent])
+@pytest.mark.parametrize("event_type", [Tool.ExecutionFinishedEvent, Tool.CallFinishedEvent])
 async def test_cancelled_result_admission_drains_a_contended_lock(event_type):
     log = SessionLog("checkpoint")
-    call = ToolCall("work", id="call") if event_type is ToolCallFinishedEvent else "call"
+    call = ToolCall("work", id="call") if event_type is Tool.CallFinishedEvent else "call"
     receipt = event_type(call, ToolResult("finished result"))
     async with log._lock:  # smelt: ignore[TST002] -- Ownership invariant.
         append = asyncio.create_task(log.append(receipt))
@@ -29,10 +25,10 @@ async def test_cancelled_result_admission_drains_a_contended_lock(event_type):
     assert log.events == (receipt,)
 
 
-@pytest.mark.parametrize("event_type", [ToolExecutionFinishedEvent, ToolCallFinishedEvent])
+@pytest.mark.parametrize("event_type", [Tool.ExecutionFinishedEvent, Tool.CallFinishedEvent])
 async def test_result_is_admitted_before_observers_and_observers_remain_cancellable(event_type):
     observing = asyncio.Event()
-    call = ToolCall("work", id="call") if event_type is ToolCallFinishedEvent else "call"
+    call = ToolCall("work", id="call") if event_type is Tool.CallFinishedEvent else "call"
     receipt = event_type(call, ToolResult("finished result"))
     async with Scope() as scope:
         log = SessionLog("checkpoint", scope=scope)
@@ -54,9 +50,9 @@ async def test_result_is_admitted_before_observers_and_observers_remain_cancella
 async def test_mixed_concurrent_checkpoints_publish_in_durable_log_order():
     log = SessionLog("ordered")
     events = tuple(
-        ToolExecutionFinishedEvent(str(index), ToolResult("finished"))
+        Tool.ExecutionFinishedEvent(str(index), ToolResult("finished"))
         if index % 2
-        else UserMessageEvent(UserMessage(str(index)))
+        else Message.UserEvent(UserMessage(str(index)))
         for index in range(20)
     )
 

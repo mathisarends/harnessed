@@ -5,15 +5,7 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Plugin, Service, hook, tool
 from harnessed.approvals.responders import Approver, CallbackApprover
-from harnessed.events import (
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    ApprovalRevokedEvent,
-    ApprovalStatus,
-    ToolCallFinishedEvent,
-    ToolExecutionStartedEvent,
-    ToolPolicyAppliedEvent,
-)
+from harnessed.events import Approval, ApprovalStatus, Tool
 from harnessed.models import Decision, ModelChunk, ToolCall
 from harnessed.sessions.projections.approvals import ApprovalState
 from harnessed.testing import ScriptedModel
@@ -96,7 +88,7 @@ async def test_single_call_answers_are_logged_without_becoming_persistent_grants
             assert not agent.log.approvals.grants
             assert ApprovalState(agent_audit.events).records[-1].decision is decision
             policy = next(
-                e for e in reversed(agent_audit.events) if isinstance(e, ToolPolicyAppliedEvent)
+                e for e in reversed(agent_audit.events) if isinstance(e, Tool.PolicyAppliedEvent)
             )
         assert policy.decision is Decision(decision.value)
     assert len(asked) == 2
@@ -187,22 +179,22 @@ async def test_cancellation_closes_an_unanswered_approval_and_does_not_execute_t
             ApprovalState(agent_audit.events).records[-1].resolution.status
             == ApprovalStatus.INTERRUPTED
         )
-        assert not any(isinstance(e, ToolExecutionStartedEvent) for e in agent_audit.events)
+        assert not any(isinstance(e, Tool.ExecutionStartedEvent) for e in agent_audit.events)
         assert any(
-            isinstance(e, ToolCallFinishedEvent) and e.result.is_error for e in agent_audit.events
+            isinstance(e, Tool.CallFinishedEvent) and e.result.is_error for e in agent_audit.events
         )
 
 
 @pytest.mark.parametrize(
     "events",
     [
-        (ApprovalResolvedEvent("unknown", Decision.ALLOW),),
-        (ApprovalRevokedEvent("unknown"),),
-        (ApprovalRequestedEvent("id", ToolCall("work"), "reason", "scope", grant_id="missing"),),
+        (Approval.ResolvedEvent("unknown", Decision.ALLOW),),
+        (Approval.RevokedEvent("unknown"),),
+        (Approval.RequestedEvent("id", ToolCall("work"), "reason", "scope", grant_id="missing"),),
         (
-            ApprovalRequestedEvent("id", ToolCall("work"), "reason", "scope"),
-            ApprovalResolvedEvent("id", Decision.DENY),
-            ApprovalRevokedEvent("id"),
+            Approval.RequestedEvent("id", ToolCall("work"), "reason", "scope"),
+            Approval.ResolvedEvent("id", Decision.DENY),
+            Approval.RevokedEvent("id"),
         ),
     ],
 )

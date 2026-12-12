@@ -5,14 +5,7 @@ from pydantic import BaseModel, field_validator
 
 from harnessed import Agent, Plugin, PluginState, Turns, hook, needs, tool
 from harnessed.errors import SessionClosed
-from harnessed.events import (
-    ControlState,
-    InboxAddedEvent,
-    InboxRemovalReason,
-    InboxRemovedEvent,
-    SessionControlChangedEvent,
-    TurnEndedEvent,
-)
+from harnessed.events import ControlState, Inbox, InboxRemovalReason, Session, Turn
 from harnessed.hooks import PreStep, StepDecision
 from harnessed.models import ModelChunk, StopReason, UserMessage
 from harnessed.runtime.handles import RunHandle, RunStream
@@ -107,7 +100,7 @@ async def test_cancelled_submit_runs_once_after_its_input_commit_succeeds() -> N
     store = CommitRecorder()
 
     async def persist(commit: SessionCommit) -> None:
-        if any(isinstance(entry.record, InboxAddedEvent) for entry in commit.journal):
+        if any(isinstance(entry.record, Inbox.AddedEvent) for entry in commit.journal):
             saving.set()
             await asyncio.wait_for(release.wait(), timeout=3)
         await store.write(commit)
@@ -237,7 +230,7 @@ async def test_cancelling_the_cancel_waiter_still_finishes_cleanup_and_starts_th
 
     async with Agent(model=CallbackModel(chunks)).session() as session:
 
-        @session.scope.on(SessionControlChangedEvent)
+        @session.scope.on(Session.ControlChangedEvent)
         async def hold_cancellation(event):
             if event.state is ControlState.ABORTING:
                 cancelling.set()
@@ -342,7 +335,7 @@ async def test_reusing_a_consumed_message_does_not_overwrite_a_running_submissio
 async def test_removing_input_in_an_observer_before_submit_returns_still_completes_handle():
     async with Agent(model=ScriptedModel([])).session() as session:
 
-        @session.scope.on(InboxAddedEvent)
+        @session.scope.on(Inbox.AddedEvent)
         async def discard(event):
             await session.inbox.remove(event.message.id)
 
@@ -412,7 +405,7 @@ async def test_driver_failure_discards_queued_runs_its_handles_report_as_failed(
         assert await _settle(first) == "raised: provider down"
         assert await _settle(second) == "raised: provider down"
         assert session.inbox.pending == ()
-        discarded = [event for event in session.events if isinstance(event, InboxRemovedEvent)]
+        discarded = [event for event in session.events if isinstance(event, Inbox.RemovedEvent)]
         assert [(event.message_id, event.reason) for event in discarded] == [
             (second.id, InboxRemovalReason.DISCARDED)
         ]
@@ -427,8 +420,8 @@ async def test_driver_failure_discards_queued_runs_its_handles_report_as_failed(
 
 async def test_failing_turn_end_observer_leaves_no_queued_input_behind():
     class Boom(Plugin):
-        @hook(TurnEndedEvent)
-        async def boom(self, event: TurnEndedEvent) -> None:
+        @hook(Turn.EndedEvent)
+        async def boom(self, event: Turn.EndedEvent) -> None:
             raise RuntimeError("observer bug")
 
     model = ScriptedModel(["one", "two"])
@@ -451,7 +444,7 @@ async def test_discarded_queued_runs_reach_on_commit_and_stay_discarded_after_re
         second = await session.submit("second")
         assert await _settle(second) == "raised: provider down"
     assert any(
-        isinstance(entry.record, InboxRemovedEvent) and entry.record.message_id == second.id
+        isinstance(entry.record, Inbox.RemovedEvent) and entry.record.message_id == second.id
         for entry in store.entries("failing")
     )
     async with Agent(model=ScriptedModel([])).session(state=store.latest("failing")) as reopened:

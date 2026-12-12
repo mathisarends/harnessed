@@ -4,12 +4,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Plugin, hook, tool
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import (
-    ApprovalNeededEvent,
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    ToolCallFinishedEvent,
-)
+from harnessed.events import Approval, Tool
 from harnessed.models import ToolStatus
 from harnessed.testing import ScriptedModel, call
 from tests._commits import Writes
@@ -26,15 +21,15 @@ async def test_answer_and_run_report_the_failed_resolution_commit():
     failure = OSError("Could not save the approval")
 
     async def save(commit):
-        if any(isinstance(entry.record, ApprovalResolvedEvent) for entry in commit.journal):
+        if any(isinstance(entry.record, Approval.ResolvedEvent) for entry in commit.journal):
             raise failure
 
     async with _agent().session(store=Writes(save)) as session, session.stream("Publish") as run:
         async with asyncio.timeout(5):
             async for event in run:
-                if isinstance(event, ApprovalNeededEvent):
+                if isinstance(event, Approval.NeededEvent):
                     break
-            assert isinstance(event, ApprovalNeededEvent)
+            assert isinstance(event, Approval.NeededEvent)
             with pytest.raises(OSError) as answer:
                 await session.approvals.allow(event.request_id)
             with pytest.raises(OSError) as result:
@@ -61,7 +56,7 @@ async def _first[E](session, kind: type[E]) -> E:
 
 async def test_session_responder_answers_a_turn_started_by_steer():
     async with _agent().session() as session, session.approvals.responder():
-        needed = asyncio.create_task(_first(session, ApprovalNeededEvent))
+        needed = asyncio.create_task(_first(session, Approval.NeededEvent))
         await asyncio.sleep(0)
         await session.steer("Publish it.")
         async with asyncio.timeout(5):
@@ -71,7 +66,7 @@ async def test_session_responder_answers_a_turn_started_by_steer():
             ]
             await session.approvals.allow(event.request_id)
             await session.wait_until_idle()
-        finished = session.last(ToolCallFinishedEvent)
+        finished = session.last(Tool.CallFinishedEvent)
         assert finished is not None and finished.result.status is ToolStatus.OK
 
 
@@ -80,8 +75,8 @@ async def test_without_a_responder_allow_says_that_no_responder_held_the_request
     sessions: list = []
 
     class EagerUI(Plugin):
-        @hook(ApprovalRequestedEvent)
-        async def answer(self, event: ApprovalRequestedEvent) -> None:
+        @hook(Approval.RequestedEvent)
+        async def answer(self, event: Approval.RequestedEvent) -> None:
             try:
                 await sessions[0].approvals.allow(event.request_id)
             except ApprovalUnavailable as error:
@@ -97,7 +92,7 @@ async def test_without_a_responder_allow_says_that_no_responder_held_the_request
         await session.steer("Publish it.")
         async with asyncio.timeout(5):
             await session.wait_until_idle()
-        finished = session.last(ToolCallFinishedEvent)
+        finished = session.last(Tool.CallFinishedEvent)
         assert finished is not None and finished.result.status is ToolStatus.UNAVAILABLE
     (error,) = errors
     assert "No live responder held this approval" in str(error)
@@ -108,13 +103,13 @@ async def test_a_closing_stream_hands_its_question_to_the_session_responder():
         async with asyncio.timeout(5):
             async with session.stream("Publish it.") as run:
                 async for event in run:
-                    if isinstance(event, ApprovalNeededEvent):
+                    if isinstance(event, Approval.NeededEvent):
                         request_id = event.request_id
                         break
             assert [approval.request_id for approval in session.approvals.pending] == [request_id]
             await session.approvals.allow(request_id)
             await session.wait_until_idle()
-        finished = session.last(ToolCallFinishedEvent)
+        finished = session.last(Tool.CallFinishedEvent)
         assert finished is not None and finished.result.status is ToolStatus.OK
 
 
@@ -124,7 +119,7 @@ async def test_a_stream_keeps_answering_its_own_turn_while_a_responder_is_open()
         async with asyncio.timeout(5):
             async with session.stream("Publish it.") as run:
                 async for event in run:
-                    if isinstance(event, ApprovalNeededEvent):
+                    if isinstance(event, Approval.NeededEvent):
                         announced.append(event.request_id)
                         await session.approvals.deny(event.request_id)
                 result = await run.result()
@@ -138,17 +133,17 @@ async def test_unanswered_questions_expire_and_closing_the_responder_ends_held_o
             await session.steer("Publish it.")
             async with asyncio.timeout(5):
                 await session.wait_until_idle()
-        finished = session.last(ToolCallFinishedEvent)
+        finished = session.last(Tool.CallFinishedEvent)
         assert finished is not None and finished.result.status is ToolStatus.UNAVAILABLE
 
     async with _agent().session() as session:
         async with session.approvals.responder():
-            needed = asyncio.create_task(_first(session, ApprovalNeededEvent))
+            needed = asyncio.create_task(_first(session, Approval.NeededEvent))
             await asyncio.sleep(0)
             await session.steer("Publish it.")
             async with asyncio.timeout(5):
                 await needed
         async with asyncio.timeout(5):
             await session.wait_until_idle()
-        finished = session.last(ToolCallFinishedEvent)
+        finished = session.last(Tool.CallFinishedEvent)
         assert finished is not None and finished.result.status is ToolStatus.UNAVAILABLE

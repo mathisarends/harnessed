@@ -8,12 +8,7 @@ from harnessed.approvals.hooks import RequestApproval
 from harnessed.approvals.policy import ApprovalsConfig
 from harnessed.approvals.responders import Approver, CallbackApprover
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import (
-    ApprovalResolvedEvent,
-    ApprovalStatus,
-    ToolCallFinishedEvent,
-    ToolExecutionStartedEvent,
-)
+from harnessed.events import Approval, ApprovalStatus, Tool
 from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     ApprovalResponse,
@@ -83,7 +78,9 @@ async def test_approval_gate_without_a_ui_fails_closed_and_preserves_unrelated_c
         agent_audit = Audit(agent)
         await asyncio.wait_for(agent.run("go"), 2)
         results = [
-            event.result for event in agent_audit.events if isinstance(event, ToolCallFinishedEvent)
+            event.result
+            for event in agent_audit.events
+            if isinstance(event, Tool.CallFinishedEvent)
         ]
         assert [result.status for result in results] == ["unavailable", "ok"]
         assert "No approval responder" in results[0].content
@@ -186,7 +183,7 @@ async def test_unresponsive_approval_uses_the_session_timeout_and_cancels_the_re
             await asyncio.wait_for(agent.approvals.request(ToolCall("work"), "permission"), 2)
         assert stopped.is_set()
         assert not agent.log.approvals.pending
-        assert agent.last(ApprovalResolvedEvent).status == ApprovalStatus.UNAVAILABLE
+        assert agent.last(Approval.ResolvedEvent).status == ApprovalStatus.UNAVAILABLE
 
 
 @pytest.mark.parametrize("answer", [None, Decision.ASK, "allow", ValueError("disconnected")])
@@ -241,8 +238,10 @@ async def test_gate_stays_active_after_approver_service_is_removed():
         await agent.scope.settle()
         await agent.run("second")
         assert executed == [True]
-        assert agent.last(ApprovalResolvedEvent).status == ApprovalStatus.UNAVAILABLE
-        assert len([e for e in agent_audit.events if isinstance(e, ToolExecutionStartedEvent)]) == 1
+        assert agent.last(Approval.ResolvedEvent).status == ApprovalStatus.UNAVAILABLE
+        assert (
+            len([e for e in agent_audit.events if isinstance(e, Tool.ExecutionStartedEvent)]) == 1
+        )
 
 
 async def test_approval_wait_occurs_after_policy_hooks():
@@ -419,15 +418,15 @@ async def test_all_approval_sources_use_the_configured_response_timeout(source):
 
 def test_unavailable_resolution_is_not_an_answer_or_a_persistent_permission():
     with pytest.raises(ValueError):
-        ApprovalResolvedEvent("request", Decision.ALLOW, status=ApprovalStatus.UNAVAILABLE)
+        Approval.ResolvedEvent("request", Decision.ALLOW, status=ApprovalStatus.UNAVAILABLE)
     with pytest.raises(ValueError):
-        ApprovalResolvedEvent("request", Decision.ALLOW, reason=123)
+        Approval.ResolvedEvent("request", Decision.ALLOW, reason=123)
 
 
 def test_reviewer_allow_cannot_become_a_remembered_grant():
     with pytest.raises(ValueError, match="one request"):
         ApprovalResponse(Decision.ALLOW, source=ApprovalSource.REVIEWER, remember=True)
     with pytest.raises(ValueError, match="one request"):
-        ApprovalResolvedEvent(
+        Approval.ResolvedEvent(
             "request", Decision.ALLOW, source=ApprovalSource.REVIEWER, remember=True
         )

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from harnessed.events import ApprovalRequestedEvent
+from harnessed.events import Approval
 from harnessed.kernel import Bail
 from harnessed.models import ApprovalResponse, Decision, ToolCall
 from harnessed.sessions import SessionContext
@@ -8,7 +8,7 @@ from harnessed.sessions import SessionContext
 
 @dataclass(frozen=True)
 class RequestApproval(Bail[ApprovalResponse | Decision]):
-    request: ApprovalRequestedEvent
+    request: Approval.RequestedEvent
     session: SessionContext
 
     @property

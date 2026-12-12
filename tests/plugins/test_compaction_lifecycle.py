@@ -5,13 +5,8 @@ import pytest
 from harnessed import Agent, Compaction, Context, Plugin, hook
 from harnessed.context import every_turns
 from harnessed.context.compaction import Summary
-from harnessed.events import (
-    CompactionAppliedEvent,
-    CompactionFinishedEvent,
-    CompactionOutcome,
-    CompactionStartedEvent,
-    TransientEvent,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import CompactionOutcome, TransientEvent
 from harnessed.sessions.hooks import SessionPublished
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit
@@ -64,14 +59,14 @@ async def test_compaction_lifecycle_is_live_and_correlates_with_the_committed_pr
         else:
             await session.compact()
             stream = session.scope[Recorder].events
-        started = [e for e in stream if isinstance(e, CompactionStartedEvent)]
-        finished = [e for e in stream if isinstance(e, CompactionFinishedEvent)]
+        started = [e for e in stream if isinstance(e, CompactionEvents.StartedEvent)]
+        finished = [e for e in stream if isinstance(e, CompactionEvents.FinishedEvent)]
         assert len(started) == len(finished) == 1
         assert started[0].compaction_id == finished[0].compaction_id
         assert finished[0].outcome is outcome
         assert finished[0].before_tokens == started[0].before_tokens
         assert finished[0].context_window == started[0].context_window == 128_000
-        applied = session.last(CompactionAppliedEvent)
+        applied = session.last(CompactionEvents.AppliedEvent)
         if outcome is CompactionOutcome.APPLIED:
             assert applied.id == started[0].compaction_id
             assert finished[0].after_tokens == applied.after_tokens
@@ -116,10 +111,14 @@ async def test_compaction_failure_and_cancellation_always_close_the_started_life
         with pytest.raises(asyncio.CancelledError if cancel else ValueError):
             await asyncio.wait_for(task, timeout=5)
         started = [
-            e for e in session.scope[Recorder].events if isinstance(e, CompactionStartedEvent)
+            e
+            for e in session.scope[Recorder].events
+            if isinstance(e, CompactionEvents.StartedEvent)
         ]
         finished = [
-            e for e in session.scope[Recorder].events if isinstance(e, CompactionFinishedEvent)
+            e
+            for e in session.scope[Recorder].events
+            if isinstance(e, CompactionEvents.FinishedEvent)
         ]
         assert len(started) == len(finished) == 1
         assert finished[0].compaction_id == started[0].compaction_id
@@ -127,7 +126,7 @@ async def test_compaction_failure_and_cancellation_always_close_the_started_life
             CompactionOutcome.CANCELLED if cancel else CompactionOutcome.FAILED
         )
         assert session.messages == before
-        assert session.last(CompactionAppliedEvent) is None
+        assert session.last(CompactionEvents.AppliedEvent) is None
         assert finished[0].before_tokens == started[0].before_tokens
         assert finished[0].after_tokens is None
         assert finished[0].freed_tokens is None
@@ -135,8 +134,8 @@ async def test_compaction_failure_and_cancellation_always_close_the_started_life
 
 async def test_failure_after_durable_apply_still_reports_applied():
     class FailingObserver(Plugin):
-        @hook(CompactionAppliedEvent)
-        def fail(self, event: CompactionAppliedEvent) -> None:
+        @hook(CompactionEvents.AppliedEvent)
+        def fail(self, event: CompactionEvents.AppliedEvent) -> None:
             raise ValueError("observer failed")
 
     recorder = Recorder()
@@ -150,8 +149,10 @@ async def test_failure_after_durable_apply_still_reports_applied():
         with pytest.raises(ValueError, match="observer failed"):
             await session.compact()
         finished = [
-            e for e in session.scope[Recorder].events if isinstance(e, CompactionFinishedEvent)
+            e
+            for e in session.scope[Recorder].events
+            if isinstance(e, CompactionEvents.FinishedEvent)
         ]
         assert len(finished) == 1 and finished[0].outcome is CompactionOutcome.APPLIED
-        assert session.last(CompactionAppliedEvent).id == finished[0].compaction_id
-        assert finished[0].after_tokens == session.last(CompactionAppliedEvent).after_tokens
+        assert session.last(CompactionEvents.AppliedEvent).id == finished[0].compaction_id
+        assert finished[0].after_tokens == session.last(CompactionEvents.AppliedEvent).after_tokens

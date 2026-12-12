@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 
-from harnessed.events import InboxAddedEvent, InboxMode, InboxRemovalReason, InboxRemovedEvent
+from harnessed.events import Inbox, InboxMode, InboxRemovalReason
 from harnessed.events.turn import TurnLimits
 from harnessed.models import GenerationSettings, InputOrigin, OutputSchema, UserMessage, user
 from harnessed.sessions.log import SessionLog
@@ -27,7 +27,7 @@ class InboxItem:
     created_at: float
 
 
-def _item(event: InboxAddedEvent) -> InboxItem:
+def _item(event: Inbox.AddedEvent) -> InboxItem:
     return InboxItem(
         event.message.id,
         InboxKind.RUN if event.mode == InboxMode.FOLLOWUP else InboxKind.STEER,
@@ -67,7 +67,7 @@ class InboxWriter:
         settings: GenerationSettings | None = None,
         output_schema: OutputSchema | None = None,
         limits: TurnLimits | None = None,
-        prepared: Callable[[InboxAddedEvent], None] | None = None,
+        prepared: Callable[[Inbox.AddedEvent], None] | None = None,
         during_run: str | None = None,
     ) -> InboxItem:
         async with self._sending():
@@ -77,7 +77,7 @@ class InboxWriter:
             self.control.check_open()
             message = await self.log.retain_message(message)
             self.control.check_open()
-            event = InboxAddedEvent.create(
+            event = Inbox.AddedEvent.create(
                 message,
                 mode,
                 settings=settings,
@@ -112,7 +112,7 @@ class SessionInbox:
         if not any(item.id == item_id for item in self.pending):
             raise KeyError(item_id)
         try:
-            await self.log.append(InboxRemovedEvent(item_id, InboxRemovalReason.DISCARDED))
+            await self.log.append(Inbox.RemovedEvent(item_id, InboxRemovalReason.DISCARDED))
         except ValueError:
             # A model step may have claimed the item while admission observers were awaited.
             if not any(item.id == item_id for item in self.pending):

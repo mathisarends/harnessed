@@ -19,13 +19,8 @@ from harnessed.errors import (
     ContextLengthExceeded,
     ProviderError,
 )
-from harnessed.events import (
-    CompactionAppliedEvent,
-    CompactionFinishedEvent,
-    CompactionOutcome,
-    CompactionStartedEvent,
-    ModelUsageRecordedEvent,
-)
+from harnessed.events import Compaction, CompactionOutcome
+from harnessed.events import Model as ModelEvents
 from harnessed.kernel import Bail, Scope
 from harnessed.models import (
     ImagePart,
@@ -338,7 +333,7 @@ class CompactionManager:
 
     async def compact(
         self, request: ModelRequest, *, model: Model, force: bool = True
-    ) -> tuple[CompactionAppliedEvent | None, ModelRequest]:
+    ) -> tuple[Compaction.AppliedEvent | None, ModelRequest]:
         async with self._lock:
             policy = self.scope.get(CompactionPolicy)
             settings = policy.settings if policy is not None else CompactionSettings()
@@ -359,7 +354,7 @@ class CompactionManager:
             after = None
             try:
                 await self._session_log.publish(
-                    CompactionStartedEvent(
+                    Compaction.StartedEvent(
                         compaction_id,
                         before_tokens=state.input_tokens,
                         context_window=state.context_window,
@@ -390,12 +385,12 @@ class CompactionManager:
                 raise
             finally:
                 # Commit ownership survives observers raising or cancelling after append.
-                committed = self._session_log.last(CompactionAppliedEvent)
+                committed = self._session_log.last(Compaction.AppliedEvent)
                 if committed is not None and committed.id == compaction_id:
                     outcome = CompactionOutcome.APPLIED
                     after = committed.after_tokens
                 await self._session_log.publish(
-                    CompactionFinishedEvent(
+                    Compaction.FinishedEvent(
                         compaction_id,
                         outcome,
                         before_tokens=state.input_tokens,
@@ -433,10 +428,10 @@ class CompactionManager:
         state: ContextState,
         target: int | None,
         policy: CompactionPolicy | None,
-    ) -> tuple[CompactionAppliedEvent | None, ModelRequest]:
+    ) -> tuple[Compaction.AppliedEvent | None, ModelRequest]:
         original = plan.original
         previous = plan.previous
-        template = CompactionAppliedEvent(
+        template = Compaction.AppliedEvent(
             plan.through,
             "",
             preserve_inputs=plan.preserve_inputs,
@@ -468,7 +463,7 @@ class CompactionManager:
             return None, request
         notes = CompactionNotes()
         await self.scope.dispatch(PrepareCompaction(request, notes=notes))
-        best: tuple[CompactionAppliedEvent, ModelRequest] | None = None
+        best: tuple[Compaction.AppliedEvent, ModelRequest] | None = None
         usage: ModelUsage | None = None
         with span(
             "harnessed.compaction",
@@ -525,7 +520,7 @@ class CompactionManager:
                         1,
                     )
                     ceiling = max(1, min(ceiling - 1, size - excess))
-        if self._session_log.last(CompactionAppliedEvent) is not previous:
+        if self._session_log.last(Compaction.AppliedEvent) is not previous:
             return None, request
         if best is None:
             self._backoff(plan)
@@ -575,7 +570,7 @@ class CompactionManager:
         total = priced if total is None else sum_usage((total, priced))
         trace.set_attribute("usage", total)
         await self._session_log.append(
-            ModelUsageRecordedEvent(priced, purpose=purpose, model=model)
+            ModelEvents.UsageRecordedEvent(priced, purpose=purpose, model=model)
         )
         return total
 
@@ -614,7 +609,7 @@ class _CompactionPlan:
     preserve_inputs: tuple[int, ...]
     original: tuple[Message, ...]
     retained: tuple[Message, ...]
-    previous: CompactionAppliedEvent | None
+    previous: Compaction.AppliedEvent | None
     includes_imported_history: bool
 
 
@@ -651,7 +646,7 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
             inputs,
             session.messages,
             retained,
-            session.last(CompactionAppliedEvent),
+            session.last(Compaction.AppliedEvent),
             includes_imported_history=imported > session.compacted_through,
         )
         if messages
@@ -812,7 +807,7 @@ def _summary_budget(
     return _SummaryBudget(min(limits), feasible_target)
 
 
-def _with_summary(request: ModelRequest, applied: CompactionAppliedEvent) -> ModelRequest:
+def _with_summary(request: ModelRequest, applied: Compaction.AppliedEvent) -> ModelRequest:
     """Replace the projected summary placeholder with the applied summary text."""
     summary_id = f"compaction:{applied.id}"
     messages: list[Message] = []
@@ -824,7 +819,7 @@ def _with_summary(request: ModelRequest, applied: CompactionAppliedEvent) -> Mod
 
 
 async def _measure_candidate(
-    template: CompactionAppliedEvent,
+    template: Compaction.AppliedEvent,
     base: ModelRequest,
     text: str,
     *,
@@ -832,7 +827,7 @@ async def _measure_candidate(
     counter: TokenCounter,
     ceiling: int,
     feasible_target: bool,
-) -> tuple[CompactionAppliedEvent, ModelRequest]:
+) -> tuple[Compaction.AppliedEvent, ModelRequest]:
     combined = notes.prefix + text
     if notes.keys and counter.count_text(combined) <= ceiling:
         applied = replace(template, summary=combined, accepted_note_keys=notes.keys)

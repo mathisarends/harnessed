@@ -3,42 +3,21 @@ from typing import Any
 
 from harnessed.errors import SessionClosed
 from harnessed.events import (
-    ApprovalNeededEvent,
-    CompactionAppliedEvent,
-    CompactionFinishedEvent,
-    CompactionStartedEvent,
+    Approval,
+    Compaction,
     ControlState,
     DurableEvent,
-    InboxAddedEvent,
-    InboxRemovedEvent,
-    ModelAttemptFinishedEvent,
-    ModelAttemptStartedEvent,
-    ModelRequestedEvent,
-    ModelRequestFailedEvent,
-    ModelRetryScheduledEvent,
-    OutputValidatedEvent,
-    OutputValidationFailedEvent,
-    ReasoningDeltaEvent,
-    SessionControlChangedEvent,
-    SessionStatusChangedEvent,
-    SpillCreatedEvent,
-    SpillExpiredEvent,
-    SubagentApprovalRequestedEvent,
-    SubagentFinishedEvent,
-    SubagentLinkedEvent,
-    SubagentMessageSentEvent,
-    SubagentStartedEvent,
-    SubagentUpdatedEvent,
-    TextDeltaEvent,
-    ToolArgumentsDeltaEvent,
-    ToolCallFinishedEvent,
-    ToolCallGenerationStartedEvent,
-    ToolCallRequestedEvent,
-    ToolExecutionStartedEvent,
-    ToolProgressEvent,
+    Inbox,
+    Model,
+    Output,
+    Reasoning,
+    Session,
+    Spill,
+    Subagent,
+    Text,
+    Tool,
     TransientEvent,
-    TurnEndedEvent,
-    TurnStartedEvent,
+    Turn,
 )
 from harnessed.events.deltas import coalesce_deltas
 from harnessed.events.live import LIVE_EVENT_TYPES
@@ -63,27 +42,27 @@ async def project_stream_events(
         async for event in raw:
             match event:
                 case (
-                    OutputValidatedEvent(call_id=call_id)
-                    | OutputValidationFailedEvent(call_id=call_id)
+                    Output.ValidatedEvent(call_id=call_id)
+                    | Output.ValidationFailedEvent(call_id=call_id)
                 ):
                     if call_id is not None:
                         control_calls.add(call_id)
                 case (
-                    TextDeltaEvent()
-                    | ReasoningDeltaEvent()
-                    | ApprovalNeededEvent()
-                    | ToolCallGenerationStartedEvent()
-                    | ToolArgumentsDeltaEvent()
-                    | CompactionStartedEvent()
-                    | CompactionFinishedEvent()
-                    | ModelAttemptStartedEvent()
-                    | ModelAttemptFinishedEvent()
-                    | ModelRetryScheduledEvent()
-                    | ModelRequestedEvent()
-                    | ModelRequestFailedEvent()
-                    | CompactionAppliedEvent()
-                    | SpillCreatedEvent()
-                    | SpillExpiredEvent()
+                    Text.DeltaEvent()
+                    | Reasoning.DeltaEvent()
+                    | Approval.NeededEvent()
+                    | Tool.CallGenerationStartedEvent()
+                    | Tool.ArgumentsDeltaEvent()
+                    | Compaction.StartedEvent()
+                    | Compaction.FinishedEvent()
+                    | Model.AttemptStartedEvent()
+                    | Model.AttemptFinishedEvent()
+                    | Model.RetryScheduledEvent()
+                    | Model.RequestedEvent()
+                    | Model.RequestFailedEvent()
+                    | Compaction.AppliedEvent()
+                    | Spill.CreatedEvent()
+                    | Spill.ExpiredEvent()
                 ):
                     yield event
                 case DurableEvent() | TransientEvent() if (
@@ -91,30 +70,31 @@ async def project_stream_events(
                 ):
                     yield event
                 case (
-                    SubagentLinkedEvent()
-                    | SubagentStartedEvent()
-                    | SubagentFinishedEvent()
-                    | SubagentApprovalRequestedEvent()
-                    | SubagentUpdatedEvent()
-                    | SubagentMessageSentEvent()
+                    Subagent.LinkedEvent()
+                    | Subagent.StartedEvent()
+                    | Subagent.FinishedEvent()
+                    | Subagent.ApprovalRequestedEvent()
+                    | Subagent.UpdatedEvent()
+                    | Subagent.MessageSentEvent()
                 ):
                     yield event
-                case ToolCallRequestedEvent(call=call) if call.id not in control_calls:
+                case Tool.CallRequestedEvent(call=call) if call.id not in control_calls:
                     calls.add(call.id)
                     yield event
                 case (
-                    ToolExecutionStartedEvent(call_id=call_id) | ToolProgressEvent(call_id=call_id)
+                    Tool.ExecutionStartedEvent(call_id=call_id)
+                    | Tool.ProgressEvent(call_id=call_id)
                 ) if call_id in calls:
                     yield event
-                case ToolCallFinishedEvent(call_id=call_id) if call_id in calls:
+                case Tool.CallFinishedEvent(call_id=call_id) if call_id in calls:
                     yield event
                     calls.discard(call_id)
-                case TurnStartedEvent() | SessionControlChangedEvent():
+                case Turn.StartedEvent() | Session.ControlChangedEvent():
                     # A subsequent turn may already be running when this consumer resumes.
                     status = _stream_status(event)
                     if status != previous_status:
                         previous_status = status
-                        yield SessionStatusChangedEvent(status)
+                        yield Session.StatusChangedEvent(status)
         result = await completion()
         yield TurnResultEvent(result)
     finally:
@@ -171,17 +151,17 @@ class TurnStreams:
                         self._control.wake()
                         continue
                     return
-                if isinstance(event, TurnStartedEvent) and event.input_id == input_id:
+                if isinstance(event, Turn.StartedEvent) and event.input_id == input_id:
                     turn_id = event.turn_id
                 if turn_id is None:
-                    if isinstance(event, InboxAddedEvent) and event.message.id == input_id:
+                    if isinstance(event, Inbox.AddedEvent) and event.message.id == input_id:
                         yield event
-                    if isinstance(event, InboxRemovedEvent) and event.message_id == input_id:
+                    if isinstance(event, Inbox.RemovedEvent) and event.message_id == input_id:
                         yield event
                         return
                     continue
                 yield event
-                if isinstance(event, TurnEndedEvent) and event.turn_id == turn_id:
+                if isinstance(event, Turn.EndedEvent) and event.turn_id == turn_id:
                     if self._control.error is not None:
                         raise self._control.error
                     return
@@ -189,11 +169,11 @@ class TurnStreams:
             self._queues.discard(queue)
 
 
-def _stream_status(event: TurnStartedEvent | SessionControlChangedEvent) -> SessionStatus:
+def _stream_status(event: Turn.StartedEvent | Session.ControlChangedEvent) -> SessionStatus:
     match event:
-        case SessionControlChangedEvent(state=ControlState.PAUSED):
+        case Session.ControlChangedEvent(state=ControlState.PAUSED):
             return SessionStatus.PAUSED
-        case SessionControlChangedEvent(
+        case Session.ControlChangedEvent(
             state=ControlState.STOPPING | ControlState.ABORTING | ControlState.STOPPED
         ):
             return SessionStatus.STOPPING

@@ -3,11 +3,8 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Context, Decision, Plugin, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import (
-    InboxAddedEvent,
-    PluginValueChangedEvent,
-    ToolCallFinishedEvent,
-)
+from harnessed.events import Inbox, Tool
+from harnessed.events import Plugin as PluginEvents
 from harnessed.events.codec import builtin_codec
 from harnessed.kernel import PluginScope, PluginStatus
 from harnessed.models import ModelChunk, Role, ToolCall, ToolResult, ToolStatus
@@ -75,9 +72,9 @@ async def test_rule_note_context_steer_order_and_structured_exit_code():
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert result.exit_code == 1 and result.content == "failed\n\nOpen a PR."
-        inbox = [e for e in agent_audit.events if isinstance(e, InboxAddedEvent)]
+        inbox = [e for e in agent_audit.events if isinstance(e, Inbox.AddedEvent)]
         assert [e.mode for e in inbox] == ["followup", "steer"]
         assert inbox[-1].message.role == Role.USER
         assert any("Consider the failure." in m.text for m in model.requests[-1].messages)
@@ -125,7 +122,7 @@ async def test_repeated_failures_are_grouped_by_command_reset_on_success_and_fir
         messages = [
             e.value.get("rules:0")
             for e in agent_audit.events
-            if isinstance(e, PluginValueChangedEvent)
+            if isinstance(e, PluginEvents.ValueChangedEvent)
         ]
         assert messages.count("Third failure") == 1
 
@@ -232,7 +229,7 @@ async def test_size_predicate_and_missing_exit_code_and_tool_filters():
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert result.content.endswith("Use a line range.")
         assert sum(isinstance(e, RuleTriggeredEvent) for e in agent_audit.events) == 1
 
@@ -263,7 +260,7 @@ async def test_process_return_values_are_normalized_with_exit_codes():
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        event = next(e for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        event = next(e for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert event.result.status == ToolStatus.ERROR and event.result.exit_code == 7
         assert event.result.with_note("note").exit_code == 7
         assert builtin_codec().decode(builtin_codec().encode(event)) == event

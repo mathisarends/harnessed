@@ -55,5 +55,5 @@ async def test_contract_reports_early_failure_while_waiting_for_a_model() -> Non
 
 async def test_contract_surfaces_a_second_end_after_policy_rejection() -> None:
     contract = _BrokenContract(_EndsTwice)
-    with pytest.raises(ValueError, match="TurnEndedEvent must close the current turn"):
+    with pytest.raises(ValueError, match=r"Turn\.EndedEvent must close the current turn"):
         await contract.test_rejected_step_ends_turn_once()

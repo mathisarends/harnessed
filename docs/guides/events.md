@@ -1,29 +1,37 @@
 # Typed events and extensions
 
-Import domain event classes from `harnessed.events`. The terminal
+Import the domains you observe from `harnessed.events`. Each member is a
+class usable in patterns, annotations, `isinstance` and hooks. The terminal
 `TurnResultEvent` and typed stream unions live in `harnessed.events.stream`.
-Every concrete built-in class has a full name ending in `Event`.
 
 ```python
-from harnessed.events import (
-    CompactionAppliedEvent,
-    ReasoningDeltaEvent,
-    SpillCreatedEvent,
-    TextDeltaEvent,
-)
+from harnessed.events import Compaction, Model, Reasoning, Text, Tool
 
 async with session.stream("Inspect the project.") as run:
     async for event in run:
         match event:
-            case TextDeltaEvent(text=text):
+            case Text.DeltaEvent(text=text):
                 print(text, end="", flush=True)
-            case ReasoningDeltaEvent(text=text):
-                show_reasoning(text)
-            case CompactionAppliedEvent(summary=summary):
-                show_summary(summary)
-            case SpillCreatedEvent(ref=ref):
-                show_artifact(ref.path)
+            case Reasoning.DeltaEvent(text=text):
+                ui.show_reasoning(text)
+            case Compaction.StartedEvent():
+                ui.show_compacting()
+            case Compaction.AppliedEvent() as applied:
+                ui.show_tokens_saved(applied.freed_tokens)
+            case Compaction.FinishedEvent():
+                ui.hide_compacting()
+            case Model.RetryScheduledEvent() as retry:
+                ui.show_retry(retry.reason, retry.delay_seconds)
+            case Model.AttemptStartedEvent():
+                ui.hide_retry()
+            case Tool.ExecutionStartedEvent(call_id=call_id):
+                ui.show_tool(call_id)
 ```
+
+The provider may omit the delay. Clear pending UI indicators when leaving the
+stream, including cancellation during backoff. If a module also configures
+history reduction, use `import harnessed` and `harnessed.Compaction(...)`
+for the configuration, leaving `Compaction` free for the event namespace.
 
 Tags are stable namespaced strings, including `text.delta`, `reasoning.delta`,
 `tool.call.requested`, `approval.needed`, `compaction.applied` and `spill.created`.
@@ -33,6 +41,35 @@ The [event reference](../reference/events.md) lists every built-in event and its
 delivery surface. Start with the [minimal stream consumer](streaming.md) and add
 cases for the capabilities your application displays. Matching every event is
 not required.
+
+## Migrate flat event imports
+
+The flat event class exports from `harnessed.events` have been removed.
+Import the domain once and use its member wherever you previously used the
+class, including constructors, hooks, annotations and class patterns.
+
+| Previous import from `harnessed.events` | Import now | Use in Python |
+| --- | --- | --- |
+| `TextDeltaEvent` | `Text` | `Text.DeltaEvent` |
+| `ReasoningDeltaEvent` | `Reasoning` | `Reasoning.DeltaEvent` |
+| `CompactionAppliedEvent` | `Compaction` | `Compaction.AppliedEvent` |
+| `ModelRetryScheduledEvent` | `Model` | `Model.RetryScheduledEvent` |
+| `ToolExecutionStartedEvent` | `Tool` | `Tool.ExecutionStartedEvent` |
+| `SystemMessageEvent` | `Message` | `Message.SystemEvent` |
+| `UserMessageEvent` | `Message` | `Message.UserEvent` |
+| `AssistantMessageEvent` | `Message` | `Message.AssistantEvent` |
+| `ObservationsIncludedEvent` | `Observation` | `Observation.IncludedEvent` |
+
+If a module already imports `Plugin` from `harnessed` or `Model` from
+`harnessed.models`, qualify one of the imports to keep both meanings clear.
+For example, `from harnessed.events import Plugin as PluginEvents` makes
+`PluginEvents.ValueChangedEvent` available alongside the plugin base class.
+
+Keep using `TurnResultEvent` from `harnessed.events.stream` and the existing
+event tags in serialized data. The namespace change requires no data migration.
+Existing plugin event declarations continue to work. Use
+[generated types](#generate-types-for-editors-and-distributions) to expose
+members of `emits` automatically to downstream type checkers.
 
 ## Correlate event lifecycles
 
@@ -44,26 +81,20 @@ notifications.
 For application tools, distinguish pending calls, human approval, and execution:
 
 ```python
-from harnessed.events import (
-    ApprovalNeededEvent,
-    ToolCallRequestedEvent,
-    ToolExecutionStartedEvent,
-    ToolProgressEvent,
-    ToolCallFinishedEvent,
-)
+from harnessed.events import Approval, Tool
 
 async with session.stream("Publish the report") as run:
     async for event in run:
         match event:
-            case ToolCallRequestedEvent(call=call):
+            case Tool.CallRequestedEvent(call=call):
                 ui.tool_pending(call.id, call.name)
-            case ApprovalNeededEvent(call=call, reason=reason):
+            case Approval.NeededEvent(call=call, reason=reason):
                 ui.tool_awaiting_approval(call.id, reason)
-            case ToolExecutionStartedEvent(call_id=call_id):
+            case Tool.ExecutionStartedEvent(call_id=call_id):
                 ui.tool_running(call_id)
-            case ToolProgressEvent(call_id=call_id, text=text):
+            case Tool.ProgressEvent(call_id=call_id, text=text):
                 ui.tool_progress(call_id, text)
-            case ToolCallFinishedEvent(call=call, result=result):
+            case Tool.CallFinishedEvent(call=call, result=result):
                 ui.tool_done(call.id, result)
 ```
 
@@ -72,16 +103,16 @@ permission. Denied calls finish without an execution-start notification.
 
 | Activity | Identity | Completion |
 | --- | --- | --- |
-| Turn | `turn_id` | `TurnEndedEvent` in the execution stream; `TurnResultEvent.result.turn_id` on normal UI stream exhaustion |
-| Model request | `request_id` | `AssistantMessageEvent` or `ModelRequestFailedEvent` |
-| Observed provider attempt | `(retry_kind, retry_group_id, attempt)` with `retry_kind=PROVIDER` | `ModelAttemptFinishedEvent`; unknown provider counts remain `None` |
+| Turn | `turn_id` | `Turn.EndedEvent` in the execution stream; `TurnResultEvent.result.turn_id` on normal UI stream exhaustion |
+| Model request | `request_id` | `Message.AssistantEvent` or `Model.RequestFailedEvent` |
+| Observed provider attempt | `(retry_kind, retry_group_id, attempt)` with `retry_kind=PROVIDER` | `Model.AttemptFinishedEvent`; unknown provider counts remain `None` |
 | Runtime recovery or correction | `(retry_kind, retry_group_id)` | Attempt notifications correlate distinct model `request_id` values within that group |
-| Generated message | `message_id`, then `AssistantMessageEvent.message.id` | The accepted or interrupted assistant message, when admitted |
+| Generated message | `message_id`, then `Message.AssistantEvent.message.id` | The accepted or interrupted assistant message, when admitted |
 | Tool argument preview | `(message_id, call.index)` / `(message_id, delta.index)` | No paired terminal preview event; the completed assistant message is authoritative |
-| Scheduled tool call and its execution | `call.id` / `call_id` | `ToolCallFinishedEvent` for the call; `ToolExecutionFinishedEvent` for execution |
-| Approval question | Approval `request_id` | `ApprovalResolvedEvent`; answer through `session.approvals` |
-| Applied compaction | `CompactionAppliedEvent.id` | The event itself commits the history projection |
-| Compaction attempt | `compaction_id` | `CompactionFinishedEvent`, including discarded, failed and cancelled attempts |
+| Scheduled tool call and its execution | `call.id` / `call_id` | `Tool.CallFinishedEvent` for the call; `Tool.ExecutionFinishedEvent` for execution |
+| Approval question | Approval `request_id` | `Approval.ResolvedEvent`; answer through `session.approvals` |
+| Applied compaction | `Compaction.AppliedEvent.id` | The event itself commits the history projection |
+| Compaction attempt | `compaction_id` | `Compaction.FinishedEvent`, including discarded, failed and cancelled attempts |
 
 Model request IDs and approval request IDs identify separate activities despite
 sharing the field name `request_id`. Preview indexes are local to one generated
@@ -98,50 +129,54 @@ The same classes work with kernel hooks and session subscriptions:
 
 ```python
 from harnessed import Plugin, hook
-from harnessed.events import TurnEndedEvent
+from harnessed.events import Compaction, Model
 
 
-class TurnObserver(Plugin):
-    @hook(TurnEndedEvent)
-    async def on_turn(self, event: TurnEndedEvent) -> None:
-        print(event.turn_id, event.reason)
+class Telemetry(Plugin):
+    @hook(Compaction.AppliedEvent)
+    def compacted(self, event: Compaction.AppliedEvent) -> None:
+        print(event.freed_tokens)
+
+    @hook(Model.RetryScheduledEvent)
+    def retry(self, event: Model.RetryScheduledEvent) -> None:
+        print(event.reason, event.delay_seconds)
 ```
 
-`TurnEndedEvent` is the durable record closing a turn, with its ID and outcome.
+`Turn.EndedEvent` is the durable record closing a turn, with its ID and outcome.
 `TurnResultEvent[T]` is the terminal UI stream notification carrying the
-assembled `RunResult[T]`. Likewise, `ToolExecutionFinishedEvent` records execution
-before result review, while `ToolCallFinishedEvent` commits the final result to
+assembled `RunResult[T]`. Likewise, `Tool.ExecutionFinishedEvent` records execution
+before result review, while `Tool.CallFinishedEvent` commits the final result to
 history and the UI stream. These remain separate events.
 
 ## Model request lifecycle
 
-`ModelRequestedEvent(request, model=info, request_id=...)` records the final submitted
+`Model.RequestedEvent(request, model=info, request_id=...)` records the final submitted
 snapshot after request hooks, output configuration and compaction, alongside
 the selected `ModelInfo`. Effective generation settings are part of the request;
 the selected model is event metadata, not a request override. It marks a
 Harnessed model invocation, rather than an individual HTTP transport attempt.
 Harnessed assigns a fresh UUID to every invocation, including retries after a
-context limit. `AssistantMessageEvent` and response
-`ModelUsageRecordedEvent` carry that same `request_id`. Compaction usage has
+context limit. `Message.AssistantEvent` and response
+`Model.UsageRecordedEvent` carry that same `request_id`. Compaction usage has
 `purpose=UsagePurpose.COMPACTION` and no response request ID. Each usage event
 names the `ModelInfo` that served the request in `model`, which is `None` for
 events recorded before 0.35.0 and for summarizers that report no model.
 
 Every request closes exactly once with an assistant message, including an
-`interrupted=True` partial response, or `ModelRequestFailedEvent`. Its
+`interrupted=True` partial response, or `Model.RequestFailedEvent`. Its
 `ModelRequestOutcome` is `FAILED`, `CANCELLED` or `CONTEXT_EXCEEDED`. A request
 observer that fails after the start was committed also produces a failure.
 Completion writes drain cancellation before runtime cleanup proceeds.
 
 A partial assistant message is already the request's completion; there is no
-additional `ModelRequestFailedEvent` for that same request. Conversely, a failure
+additional `Model.RequestFailedEvent` for that same request. Conversely, a failure
 record does not imply that the whole turn cannot continue. A context-limit retry
 can start a new step and a new request after compaction. Inspect the turn result
 separately to determine its final outcome.
 
 Transport retries inside the provider SDK remain inside one Harnessed request.
 Observed attempts have transient diagnostics; they do not create additional
-durable `ModelRequestedEvent` snapshots. Runtime context recovery and output
+durable `Model.RequestedEvent` snapshots. Runtime context recovery and output
 correction create new requests whose durable retry metadata links them to the
 preceding request. See [model and retry activity](streaming.md#model-and-retry-activity)
 for counters, separate retry kinds and missing provider telemetry.
@@ -152,7 +187,7 @@ completion. Version 3 records require explicit request IDs and reject older
 formats without migration. Recovery closes orphan requests as
 cancelled before repairing their turn.
 
-`ObservationsIncludedEvent(request_id, observations)` records the observation
+`Observation.IncludedEvent(request_id, observations)` records the observation
 messages actually present after request transformation. It follows the request
 event even when the tuple is empty. Each `IncludedObservation` carries its source,
 refs, originating turn and step, and message ID. The receipt covers the complete
@@ -160,25 +195,25 @@ text/image snapshot; see [observation delivery](context.md).
 
 Compaction start/finish and model attempt/retry notifications are also public
 typed events. Their activity records are transient; successful compaction remains
-a durable `CompactionAppliedEvent`. See [compaction activity](compaction.md#display-compaction-activity)
+a durable `Compaction.AppliedEvent`. See [compaction activity](compaction.md#display-compaction-activity)
 and [model retry activity](streaming.md#model-and-retry-activity) for correlation,
 outcomes, unknown provider counters and cancellation semantics.
 
 ## Tool lifecycle
 
 For an application asking whether a tool is finished, observe
-`ToolCallFinishedEvent`. It includes the complete `call` and final `result`, also
+`Tool.CallFinishedEvent`. It includes the complete `call` and final `result`, also
 when policy denied the call or recovery supplied an interruption error.
 
 | Event | Meaning | Durable log | UI stream |
 | --- | --- | --- | --- |
-| `ToolCallGenerationStartedEvent` | The model began generating a call preview; no scheduling or execution yet | No | Yes |
-| `ToolCallRequestedEvent` | A complete call was accepted for scheduling, before policy checks | Yes | Yes |
-| `ToolExecutionStartedEvent` | Execution is about to be invoked, after policy permits it | Yes | No |
-| `ToolExecutionFinishedEvent` | Raw execution output is safely recorded, before result review | Yes | No |
-| `ToolCallFinishedEvent` | The final reviewed and limited result is committed in model order | Yes | Yes |
+| `Tool.CallGenerationStartedEvent` | The model began generating a call preview; no scheduling or execution yet | No | Yes |
+| `Tool.CallRequestedEvent` | A complete call was accepted for scheduling, before policy checks | Yes | Yes |
+| `Tool.ExecutionStartedEvent` | Execution is about to be invoked, after policy permits it | Yes | No |
+| `Tool.ExecutionFinishedEvent` | Raw execution output is safely recorded, before result review | Yes | No |
+| `Tool.CallFinishedEvent` | The final reviewed and limited result is committed in model order | Yes | Yes |
 
-`ToolArgumentsDeltaEvent` updates the generation preview and `ToolProgressEvent`
+`Tool.ArgumentsDeltaEvent` updates the generation preview and `Tool.ProgressEvent`
 reports progress. Neither is a completion signal. UI request and completion
 events are the same immutable objects recorded in the durable log. Structured
 output control calls remain hidden from the application tool UI.
@@ -187,7 +222,7 @@ Successful calls proceed from request through execution to completion. Denied
 calls skip execution. Recovery never publishes an unreviewed execution receipt as
 a final result or repeats a tool to recover its output.
 
-Each execution start has exactly one `ToolExecutionFinishedEvent`, including
+Each execution start has exactly one `Tool.ExecutionFinishedEvent`, including
 timeouts and cancellation. Its result uses `ToolStatus.TIMEOUT` or
 `ToolStatus.CANCELLED` for those outcomes. Recovery writes a cancelled receipt
 for an unfinished execution, including an execution whose call was never saved.
@@ -195,15 +230,15 @@ for an unfinished execution, including an execution whose call was never saved.
 
 ## Compaction records
 
-`CompactionAppliedEvent` is a durable commit, also forwarded to the UI stream.
+`Compaction.AppliedEvent` is a durable commit, also forwarded to the UI stream.
 Its `id` identifies the applied compaction, `through` selects the history prefix,
 and `before_tokens` / `after_tokens` describe the estimated request size change.
 It is emitted only after a useful summary has been validated and committed.
 Skipped, failed and non-reducing attempts do not produce this event. Summary
 usage can still be recorded with `UsagePurpose.COMPACTION`.
 
-`CompactionStartedEvent` and `CompactionFinishedEvent` describe the live attempt
-and share `compaction_id`. On success, `CompactionAppliedEvent.id` equals that
+`Compaction.StartedEvent` and `Compaction.FinishedEvent` describe the live attempt
+and share `compaction_id`. On success, `Compaction.AppliedEvent.id` equals that
 identity and the applied record precedes the finish. A failed or discarded
 attempt can finish without an applied record. Start and finish are transient;
 the applied record is durable. See
@@ -215,7 +250,7 @@ List event classes once in the plugin's `emits` tuple. Consumers can match
 them through the plugin alongside built-in events in the ordinary stream.
 
 ```python
-from harnessed.events import TextDeltaEvent
+from harnessed.events import Text
 from training.plugin import Training
 
 async with session.stream("Train the model") as run:
@@ -225,19 +260,20 @@ async with session.stream("Train the model") as run:
                 print("Completed epoch", epoch)
             case Training.ProgressEvent(percent=percent):
                 print("Training", percent)
-            case TextDeltaEvent(text=text):
+            case Text.DeltaEvent(text=text):
                 print(text, end="")
 ```
 
-In `training/events.py`, define frozen standard-library dataclasses.
+In `training/events.py`, define ordinary module-level classes. `@event`
+creates a frozen dataclass with a validated `Literal` discriminator and its
+matching default. Give each tag a stable, dot-separated `StrEnum` value.
 `TransientEvent` carries a live notification. `DurableEvent` also enters the
-session log. Give each class an explicit `Literal` tag and matching default.
+session log.
 
 ```python
-from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal
 
+from harnessed import event
 from harnessed.events import DurableEvent, TransientEvent
 
 
@@ -246,20 +282,14 @@ class TrainingEventKind(StrEnum):
     EPOCH_COMPLETED = "training.epoch.completed"
 
 
-@dataclass(frozen=True, slots=True)
+@event(TrainingEventKind.PROGRESS)
 class ProgressEvent(TransientEvent):
     percent: float
-    type: Literal[TrainingEventKind.PROGRESS] = field(
-        default=TrainingEventKind.PROGRESS, kw_only=True
-    )
 
 
-@dataclass(frozen=True, slots=True)
+@event(TrainingEventKind.EPOCH_COMPLETED)
 class EpochCompletedEvent(DurableEvent):
     epoch: int
-    type: Literal[TrainingEventKind.EPOCH_COMPLETED] = field(
-        default=TrainingEventKind.EPOCH_COMPLETED, kw_only=True
-    )
 ```
 
 In `training/plugin.py`, import the classes and emit their instances.
@@ -294,11 +324,6 @@ progress, give `Evaluation.ProgressEvent` its own class and tag, such as
 match it. Include a source identifier in the payload when callers need to
 distinguish individual producers of the same type.
 
-Static checkers cannot infer class members from a tuple. For typed consumers,
-declare the class names in a sibling `plugin.pyi` alongside the plugin's other
-public members, as in the [training example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/training/plugin.pyi).
-Alternatively, import the event classes directly from `training.events`.
-
 `await ctx.emit(event)` and `await session.emit(event)` admit execution records
 or publish transient notifications through the event catalog. Custom events also
 reach that turn's UI stream. Serializable records appear in current-turn buffers
@@ -317,6 +342,45 @@ non-finite or mutable payloads, and subclasses of built-in event kinds are
 rejected. Use scalar values, tuples and immutable nested dataclasses for payloads.
 Custom records are application data; they do not change the core turn/control
 state machine or become model messages automatically.
+
+### Generate types for editors and distributions
+
+The tuple is the single declaration for registration, hooks and matching.
+Consumers of a typed wheel can use `Training.ProgressEvent` in annotations
+and get completion for `percent` immediately. To prepare that wheel with
+setuptools, add Harnessed to the plugin's build requirements and select
+its build command in the plugin's `pyproject.toml`. Keep Harnessed in the
+plugin's runtime dependencies too.
+
+```toml
+[build-system]
+requires = ["setuptools>=77.0.3", "harnessed"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.cmdclass]
+build_py = "harnessed.stubs.build.BuildPy"
+```
+
+The command generates sibling `.pyi` files and a `py.typed` package marker
+in the wheel build directory. Editable installs generate stubs beside the
+sources. During development, run the watcher on the plugin package to pick
+up changes while editing. For other build backends, run the generator once
+and include the stubs and a `py.typed` marker as package data.
+
+```sh
+python -m harnessed.stubs training
+python -m harnessed.stubs training --watch
+python -m harnessed.stubs training --check
+```
+
+Generation reads Python syntax without importing the plugin. Use a direct
+`Plugin` base, plain event class references and a tuple literal or a tuple
+constant in the same module. The member name is the class name, so define
+`ProgressEvent` for `Training.ProgressEvent`. Name the plugin's other public
+attributes explicitly in the class body and annotate its methods. The stub
+describes the complete module, including these signatures. Hand-written
+stubs are protected. The read-only `--check` reports stale generated files
+for projects that check them in. See the [training package](https://github.com/mathisarends/harnessed/tree/main/examples/plugin_authoring/training).
 
 ## Discriminated unions and JSON
 

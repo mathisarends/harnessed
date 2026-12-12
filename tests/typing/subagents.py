@@ -2,13 +2,7 @@ from typing import assert_type
 
 from harnessed import Agent, Session
 from harnessed.children import ChildRuntime, ChildSessionFactory, ChildSessionRequest
-from harnessed.events import (
-    ChildActivity,
-    ChildReport,
-    ChildRuntimeState,
-    SubagentLinkedEvent,
-    SubagentStatus,
-)
+from harnessed.events import ChildActivity, ChildReport, ChildRuntimeState, Subagent, SubagentStatus
 from harnessed.models import ModelUsage
 from harnessed.plugins import Subagents
 from harnessed.sessions import ChildSession
@@ -23,7 +17,7 @@ async def inspect(
     session: Session, factory: ChildSessionFactory, request: ChildSessionRequest
 ) -> None:
     assert_type(session.children, tuple[ChildSession, ...])
-    assert_type(session.parent, SubagentLinkedEvent | None)
+    assert_type(session.parent, Subagent.LinkedEvent | None)
     assert_type(session.tree_usage, ModelUsage)
     for child in session.children:
         assert_type(child.status, SubagentStatus)

@@ -30,7 +30,7 @@ from starlette.routing import Route
 import harnessed.plugins.mcp.transport as mcp_transport
 from harnessed import Agent, Approvals, Compaction, Context, Decision, Plugin, Skill, SkillTools
 from harnessed.errors import PluginConflict
-from harnessed.events import ToolProgressEvent
+from harnessed.events import Tool
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
 from harnessed.plugins.mcp import MCP, MCPInputHandlers
 from harnessed.skills import SkillCatalog
@@ -241,7 +241,7 @@ async def test_socket_http_sessions_results_progress_and_shutdown(
         ).run("echo")
     assert calls == ["over a socket"]
     assert result.tool_calls[0][1].text.splitlines()[0] == "over a socket"
-    progress = [event for event in result.events if isinstance(event, ToolProgressEvent)]
+    progress = [event for event in result.events if isinstance(event, Tool.ProgressEvent)]
     assert [event.text for event in progress] == ([] if json_response else ["echo complete"])
     assert all(headers[b"authorization"] == b"Bearer test-token" for _, headers in requests)
     session_ids = {
@@ -942,7 +942,7 @@ async def test_task_progress_deadline_and_cancellation(
     assert len(result.tool_calls) == 1
     assert methods.count("tools/call") == 1
     assert any(
-        isinstance(event, ToolProgressEvent) and event.text == "In progress"
+        isinstance(event, Tool.ProgressEvent) and event.text == "In progress"
         for event in result.events
     )
     output = result.tool_calls[0][1]

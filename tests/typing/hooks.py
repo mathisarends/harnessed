@@ -1,13 +1,6 @@
 from typing import assert_type
 
-from harnessed.events import (
-    CompactionFinishedEvent,
-    CompactionStartedEvent,
-    DurableEvent,
-    ModelAttemptFinishedEvent,
-    ModelAttemptStartedEvent,
-    ModelRetryScheduledEvent,
-)
+from harnessed.events import Compaction, DurableEvent, Model
 from harnessed.kernel import Bail, Emit, Inject, Next, PluginBase, Scope, Waterfall, hook
 
 
@@ -38,22 +31,22 @@ class OtherTransform(Waterfall[str]):
 type TerminalEvent = (
     DurableEvent
     | Notice
-    | CompactionStartedEvent
-    | CompactionFinishedEvent
-    | ModelAttemptStartedEvent
-    | ModelRetryScheduledEvent
-    | ModelAttemptFinishedEvent
+    | Compaction.StartedEvent
+    | Compaction.FinishedEvent
+    | Model.AttemptStartedEvent
+    | Model.RetryScheduledEvent
+    | Model.AttemptFinishedEvent
 )
 
 
 class TerminalEvents(PluginBase):
     @hook(
         Notice,
-        CompactionStartedEvent,
-        CompactionFinishedEvent,
-        ModelAttemptStartedEvent,
-        ModelRetryScheduledEvent,
-        ModelAttemptFinishedEvent,
+        Compaction.StartedEvent,
+        Compaction.FinishedEvent,
+        Model.AttemptStartedEvent,
+        Model.RetryScheduledEvent,
+        Model.AttemptFinishedEvent,
     )
     def forward(self, event: TerminalEvent) -> None:
         pass

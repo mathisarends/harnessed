@@ -11,14 +11,9 @@ from harnessed.approvals.stream import StreamApprovals
 from harnessed.context import ContextMeter, ContextStrategy
 from harnessed.context.compaction import CompactionManager
 from harnessed.errors import SessionClosed, SessionStateError
-from harnessed.events import (
-    CompactionAppliedEvent,
-    DurableEvent,
-    SessionControlChangedEvent,
-    SubagentLinkedEvent,
-    TransientEvent,
-    TurnEndedEvent,
-)
+from harnessed.events import Compaction, DurableEvent, Subagent, TransientEvent
+from harnessed.events import Session as SessionEvents
+from harnessed.events import Turn as TurnEvents
 from harnessed.events.stream import StreamItem
 from harnessed.events.turn import TurnLimits
 from harnessed.hooks import SessionClosing
@@ -223,7 +218,7 @@ class Session:
 
     @property
     def model_request_count(self) -> int:
-        """Count local ModelRequestedEvent records, including failed invocations."""
+        """Count local ModelEvents.RequestedEvent records, including failed invocations."""
         return self.log.model_request_count
 
     @property
@@ -240,7 +235,7 @@ class Session:
         return self.log.children
 
     @property
-    def parent(self) -> SubagentLinkedEvent | None:
+    def parent(self) -> Subagent.LinkedEvent | None:
         return self.log.parent
 
     @property
@@ -347,7 +342,7 @@ class Session:
         """Wait for the session to become idle with an empty inbox."""
         await self.control.wait_until_idle()
 
-    async def compact(self) -> CompactionAppliedEvent | None:
+    async def compact(self) -> Compaction.AppliedEvent | None:
         """Let the context strategy reduce history while idle or paused; return its record.
 
         ``Context`` summarizes completed history. ``None`` means nothing was
@@ -356,7 +351,7 @@ class Session:
         with bind_tracer(self.scope):
             return await self._compact()
 
-    async def _compact(self) -> CompactionAppliedEvent | None:
+    async def _compact(self) -> Compaction.AppliedEvent | None:
         async with self.control.maintenance():
             strategy = self.scope.get(ContextStrategy)
             if strategy is None:
@@ -373,11 +368,11 @@ class Session:
             return applied
 
     def _session_event(self, event: SessionAppended) -> None:
-        if isinstance(event.event, TurnEndedEvent):
+        if isinstance(event.event, TurnEvents.EndedEvent):
             self._runner.record_turn(self.log.turns[-1])
             self._boundary_state = self.log.state()
         self._submissions.observe(event.event, boundary=self._boundary_state)
-        if isinstance(event.event, SessionControlChangedEvent):
+        if isinstance(event.event, SessionEvents.ControlChangedEvent):
             self.control.synchronize()
         else:
             self.control.notify()

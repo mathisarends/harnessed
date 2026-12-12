@@ -126,7 +126,7 @@ A model request lists every message it sends, so the journal stores it as a
 one in an earlier request of the same turn, is stored as its ID. A message that
 a `PrepareRequest` hook or compaction changed is stored in full, so replay
 rebuilds exactly the request the model received. `recovery.events` always
-holds the complete `ModelRequestedEvent`. A store therefore writes an amount of
+holds the complete `Model.RequestedEvent`. A store therefore writes an amount of
 data per turn that depends on that turn, not on the conversation before it.
 
 ### When commits arrive
@@ -157,7 +157,7 @@ from `harnessed.errors`, following the failed-commit path below. Subagent
 sessions share their parent's deadline. Choose a deadline that leaves room for
 storing large snapshots.
 
-Other durable events, such as `ToolProgressEvent`, are collected and travel with
+Other durable events, such as `Tool.ProgressEvent`, are collected and travel with
 the next barrier, `await session.flush()` or close. Text/reasoning deltas and
 tool-argument previews are `TransientEvent` values: they never enter a snapshot
 or a journal entry. The assembled assistant message, including a captured
@@ -222,8 +222,8 @@ not automatically enrolled.
 
 The executable
 [atomic store example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
-maps `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent` to
-an assistant message. `UserMessageEvent` also records an admitted input during
+maps `Inbox.AddedEvent` to an accepted user message and `Message.AssistantEvent` to
+an assistant message. `Message.UserEvent` also records an admitted input during
 execution, so treating both input events as separate domain messages would
 create duplicates. Applications choose their own projections, metadata and
 final/draft-message semantics; an assistant event can be an intermediate tool
@@ -574,7 +574,7 @@ with `SessionClosed`.
 
 When a turn fails with an exception, such as a model provider error or a raising
 plugin observer, its handle raises that error. The failure also discards every
-queued run: each is recorded as `InboxRemovedEvent(reason=DISCARDED)`, its handle
+queued run: each is recorded as `Inbox.RemovedEvent(reason=DISCARDED)`, its handle
 raises the same error, and none of them executes later. Submit them again once
 the cause is fixed. A failed commit is the exception: the session rejects further
 appends and keeps its queue in the last stored snapshot and journal, see

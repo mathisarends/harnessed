@@ -2,8 +2,8 @@ from dataclasses import replace
 
 from harnessed.models import ToolArgumentsMode
 
-from .messages import ReasoningDeltaEvent, TextDeltaEvent
-from .tools import ToolArgumentsDeltaEvent
+from .messages import Reasoning, Text
+from .tools import Tool
 
 
 def coalesce_deltas[E](previous: E, event: E) -> E | None:
@@ -14,14 +14,14 @@ def coalesce_deltas[E](previous: E, event: E) -> E | None:
     supersedes any earlier fragment of its call. Everything else stays separate.
     """
     if (
-        isinstance(previous, TextDeltaEvent)
-        and isinstance(event, TextDeltaEvent)
+        isinstance(previous, Text.DeltaEvent)
+        and isinstance(event, Text.DeltaEvent)
         and previous.text_part == event.text_part
-    ) or (isinstance(previous, ReasoningDeltaEvent) and isinstance(event, ReasoningDeltaEvent)):
+    ) or (isinstance(previous, Reasoning.DeltaEvent) and isinstance(event, Reasoning.DeltaEvent)):
         if previous.message_id == event.message_id:
             return replace(event, text=previous.text + event.text)
-    elif isinstance(previous, ToolArgumentsDeltaEvent) and isinstance(
-        event, ToolArgumentsDeltaEvent
+    elif isinstance(previous, Tool.ArgumentsDeltaEvent) and isinstance(
+        event, Tool.ArgumentsDeltaEvent
     ):
         before, after = previous.delta, event.delta
         if previous.message_id != event.message_id or before.index != after.index:

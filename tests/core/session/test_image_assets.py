@@ -4,11 +4,7 @@ from dataclasses import replace
 import pytest
 
 from harnessed import Agent, Compaction, Context, Plugin, hook
-from harnessed.events import (
-    ModelRequestedEvent,
-    ObservationRecordedEvent,
-    ObservationsIncludedEvent,
-)
+from harnessed.events import Model, Observation
 from harnessed.hooks import Next, PrepareRequest
 from harnessed.models import (
     AssetRef,
@@ -36,11 +32,11 @@ async def test_public_asset_access_preserves_storage_ownership_and_recorded_requ
             session.log.assets = backend
         assert session.assets is session.log.assets is backend
         await session.run(UserMessage((ImageReference(ref),)))
-        recorded = session.last(ModelRequestedEvent).request
+        recorded = session.last(Model.RequestedEvent).request
         wire = await session.log.resolve_request(recorded)
         assert wire.messages[0].content == (inline(b"pixels"),)
         assert recorded.messages[0].content == (ImageReference(ref),)
-        assert session.last(ModelRequestedEvent).request is recorded
+        assert session.last(Model.RequestedEvent).request is recorded
 
 
 async def test_compaction_does_not_load_images_removed_from_the_request(tmp_path):
@@ -60,7 +56,7 @@ async def test_compaction_does_not_load_images_removed_from_the_request(tmp_path
         session.observe(UserMessage((TextPart("state " * 500), inline(b"old"))), source="screen")
         await session.run("inspect")
         await session.run("kept")
-        old = session.last(ObservationRecordedEvent).message.content[1].asset
+        old = session.last(Observation.RecordedEvent).message.content[1].asset
         # Cold-cache compaction must not load discarded images.
         session.log._images.clear()
         # Neither the text-only summarizer nor the following request needs this file.
@@ -68,7 +64,7 @@ async def test_compaction_does_not_load_images_removed_from_the_request(tmp_path
         with pytest.raises(FileNotFoundError):
             await session.assets.read(old)
         await session.run("continue")
-        assert not session.last(ObservationsIncludedEvent).observations
+        assert not session.last(Observation.IncludedEvent).observations
         assert all(
             not isinstance(part, ImagePart)
             for message in model.requests[-1].messages
@@ -87,7 +83,7 @@ async def test_request_hook_inline_images_are_stored_before_recording(tmp_path):
     model = ScriptedModel(["done"])
     async with Agent(model=model, plugins=[Attach()]).session() as session:
         await session.run("inspect")
-        stored = session.last(ModelRequestedEvent).request
+        stored = session.last(Model.RequestedEvent).request
         assert isinstance(stored.messages[-1].content[0], ImageReference)
         assert model.requests[-1].messages[-1].content == (inline(b"hook"),)
         assert not session.state().assets  # Hook-owned images are supplied by the hook again.

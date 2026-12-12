@@ -1,9 +1,8 @@
 """Run with: uv run python -m examples.plugin_authoring.13_plugin_recipes"""
 
 import asyncio
-from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, Protocol, override
+from typing import Protocol, override
 
 from harnessed import (
     Agent,
@@ -15,6 +14,7 @@ from harnessed import (
     Service,
     SystemPrompt,
     ToolContext,
+    event,
     hook,
     needs,
     observes,
@@ -41,13 +41,10 @@ class FileEventKind(StrEnum):
     DOCUMENT_READ = "workspace.document.read"
 
 
-@dataclass(frozen=True, slots=True)
+@event(FileEventKind.DOCUMENT_READ)
 class DocumentReadEvent(DurableEvent):
     name: str
     characters: int
-    type: Literal[FileEventKind.DOCUMENT_READ] = field(
-        default=FileEventKind.DOCUMENT_READ, kw_only=True
-    )
 
 
 FILE_EVENTS = (DocumentReadEvent,)

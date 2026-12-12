@@ -57,6 +57,7 @@ dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=1,<2",
     "ruff>=0.17.3,<1",
+    "setuptools>=77.0.3",
     "smelt-cli==0.23.0",
     "twine>=6.2,<8",
     "ty>=0.0.93,<1.3",
@@ -102,6 +103,10 @@ ignore = ["ASYNC109", "RUF022", "FBT003"]
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
+# Pattern matching and hook dispatch need the original class at runtime.
+# PEP 695 type statements create TypeAliasType objects instead.
+"harnessed/events/*.py" = ["UP040"]
+"examples/plugin_authoring/training/plugin.pyi" = ["UP040"]
 # Provider SDKs are optional; importing the core must not require an extra.
 "harnessed/models/pydantic_ai/**/*.py" = ["PLC0415"]
 "harnessed/skills/files.py" = ["PLC0415"]

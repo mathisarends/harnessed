@@ -3,7 +3,7 @@ from collections.abc import Hashable
 import pytest
 from pydantic import ValidationError
 
-from harnessed.events import ModelRequestedEvent, ObservationRecordedEvent, TurnStartedEvent
+from harnessed.events import Model, Observation, Turn
 from harnessed.models import (
     AssistantMessage,
     ImagePart,
@@ -26,8 +26,8 @@ from harnessed.models import (
         ToolDefinition("read", "Read", {"type": "object"}),
         ModelRequest(()),
         ModelResponse(AssistantMessage("done")),
-        TurnStartedEvent("one"),
-        ModelRequestedEvent(ModelRequest(()), request_id="request", model=ModelInfo("test")),
+        Turn.StartedEvent("one"),
+        Model.RequestedEvent(ModelRequest(()), request_id="request", model=ModelInfo("test")),
     ],
 )
 def test_mapping_values_and_log_records_are_explicitly_unhashable(value):
@@ -42,8 +42,8 @@ def test_observations_reject_mutable_capture_buffers():
         UserMessage(parts)
     message = UserMessage(tuple(parts))
     with pytest.raises(ValidationError):
-        ObservationRecordedEvent(message, "browser", "turn", 1, ["frame"])
-    snapshot = ObservationRecordedEvent(message, "browser", "turn", 1, ("frame",))
+        Observation.RecordedEvent(message, "browser", "turn", 1, ["frame"])
+    snapshot = Observation.RecordedEvent(message, "browser", "turn", 1, ("frame",))
     parts.clear()
     assert snapshot.message.content == (
         TextPart("page"),

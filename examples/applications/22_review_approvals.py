@@ -6,7 +6,7 @@ from pathlib import Path
 
 from harnessed import Agent, Approvals, Decision
 from harnessed.approvals import RiskLevel
-from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
+from harnessed.events import Approval
 from harnessed.models import ApprovalSource, ShellExecution
 from harnessed.plugins import CustomWorkspace, Shell
 from harnessed.shell import ProcResult
@@ -80,13 +80,13 @@ async def main(model_name: str | None) -> None:
 
     async with agent.session() as session, session.stream(_TASK) as stream:
         async for event in stream:
-            if isinstance(event, ApprovalNeededEvent):
+            if isinstance(event, Approval.NeededEvent):
                 if event.review is not None:
                     print(event.review.risk, event.review.authorization, event.review.reason)
                 print(f"Simulated human approval for {event.call.arguments['argv']}")
                 await session.approvals.allow(event.request_id)
         result = await stream.result()
-    resolutions = [event for event in result.events if isinstance(event, ApprovalResolvedEvent)]
+    resolutions = [event for event in result.events if isinstance(event, Approval.ResolvedEvent)]
     for resolution in resolutions:
         print(resolution.source, resolution.decision, resolution.reason)
     if model_name is None:

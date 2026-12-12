@@ -59,7 +59,7 @@ def envelope_value[T: BaseModel](call: ToolCall, model: type[T]) -> T | None:
 
     Returns None when the call carries none of the model's fields (including calls
     with malformed arguments) or the values do not validate. Event consumers use
-    this to read labels from `ToolCallRequestedEvent.call` and later events, which
+    this to read labels from `ToolEvents.CallRequestedEvent.call` and later events, which
     keep the raw arguments for replay.
     """
     names = tuple(_envelope_schema(model).properties)

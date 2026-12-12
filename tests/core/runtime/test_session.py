@@ -17,16 +17,7 @@ from harnessed import (
     tool,
 )
 from harnessed.approvals.responders import Approver, CallbackApprover
-from harnessed.events import (
-    AssistantMessageEvent,
-    ModelRequestedEvent,
-    TextDeltaEvent,
-    ToolCallFinishedEvent,
-    ToolProgressEvent,
-    TurnEndedEvent,
-    TurnOutcome,
-    TurnStartedEvent,
-)
+from harnessed.events import Message, Model, Text, Tool, Turn, TurnOutcome
 from harnessed.hooks import PreStep, StepDecision
 from harnessed.models import (
     ApprovalResponse,
@@ -71,13 +62,15 @@ async def test_streaming_tool_loop_and_exact_recorded_requests():
         async with agent.stream("Add 1 and 2") as run_stream:
             events = [event async for event in run_stream]
         assert (
-            "".join(e.text for e in events if isinstance(e, TextDeltaEvent)) == "The result is 3."
+            "".join(e.text for e in events if isinstance(e, Text.DeltaEvent)) == "The result is 3."
         )
-        assert [e.text for e in events if isinstance(e, ToolProgressEvent)] == ["adding"]
-        assert any(isinstance(e, ToolCallFinishedEvent) and e.result.content == "3" for e in events)
-        recorded = [e.request for e in agent_audit.events if isinstance(e, ModelRequestedEvent)]
+        assert [e.text for e in events if isinstance(e, Tool.ProgressEvent)] == ["adding"]
+        assert any(
+            isinstance(e, Tool.CallFinishedEvent) and e.result.content == "3" for e in events
+        )
+        recorded = [e.request for e in agent_audit.events if isinstance(e, Model.RequestedEvent)]
         assert recorded == model.requests
-        assert agent.last(ModelRequestedEvent).model == model.info
+        assert agent.last(Model.RequestedEvent).model == model.info
         assert [m.role for m in model.requests[1].messages] == ["user", "assistant", "tool"]
         assert agent.status == "idle"
     assert agent.status == "closed"
@@ -110,7 +103,7 @@ async def test_steering_enters_next_step_while_another_run_gets_its_own_turn():
         await agent.control.join()
         users = [[m.content for m in r.messages if m.role == Role.USER] for r in model.requests]
         assert users == [["first"], ["first", "steering"], ["first", "steering", "second"]]
-        assert sum(isinstance(e, TurnStartedEvent) for e in agent_audit.events) == 2
+        assert sum(isinstance(e, Turn.StartedEvent) for e in agent_audit.events) == 2
         assert not agent.inbox.pending
 
 
@@ -145,7 +138,7 @@ async def test_denied_policy_never_enters_execution_or_review_regardless_of_orde
     )
     async with harness.session() as agent:
         result = await agent.run("remove")
-        outcomes = [e.result for e in result.events if isinstance(e, ToolCallFinishedEvent)]
+        outcomes = [e.result for e in result.events if isinstance(e, Tool.CallFinishedEvent)]
         assert outcomes[0].status == ToolStatus.DENIED
         assert stages == []
 
@@ -190,7 +183,7 @@ async def test_approval_always_is_session_local_and_review_can_steer_nudges():
         assert asked == ["work"]
         assert stages == ["policy", "tool", "review", "policy", "tool", "review"]
         assert any(m.content == "consider this" for m in model.requests[-1].messages)
-        results = [e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
+        results = [e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
         assert all(result.content == "done\n\nReviewed" for result in results)
 
 
@@ -229,7 +222,7 @@ async def test_class_plugin_state_is_fresh_for_every_session_and_methods_support
             result = await agent.run("count")
             assert (
                 next(
-                    e.result.content for e in result.events if isinstance(e, ToolCallFinishedEvent)
+                    e.result.content for e in result.events if isinstance(e, Tool.CallFinishedEvent)
                 )
                 == "1"
             )
@@ -286,7 +279,7 @@ async def test_explicit_and_live_registration():
     async with harness.session() as agent:
         handle = await agent.mount(Live())
         seen = []
-        agent.scope.on(ToolCallFinishedEvent, lambda event: seen.append(event.result.content))
+        agent.scope.on(Tool.CallFinishedEvent, lambda event: seen.append(event.result.content))
         await agent.run("echo")
         assert seen == ["hello\n\nok"]
         assert {d.name for d in own_tools(model.requests[0].tools)} == {"echo", "alias", "live"}
@@ -349,10 +342,10 @@ async def test_cancel_stream_preserves_visible_prefix_and_closes_turn():
         await agent.submit("go")
         await asyncio.wait_for(started.wait(), timeout=5)
         await agent.abort()
-        partial = next(e for e in agent_audit.events if isinstance(e, AssistantMessageEvent))
+        partial = next(e for e in agent_audit.events if isinstance(e, Message.AssistantEvent))
         assert partial.interrupted and partial.message.content == "visible prefix"
-        assert isinstance(agent.log.last(TurnEndedEvent), TurnEndedEvent)
-        assert agent.log.last(TurnEndedEvent).reason == TurnOutcome.ABORTED
+        assert isinstance(agent.log.last(Turn.EndedEvent), Turn.EndedEvent)
+        assert agent.log.last(Turn.EndedEvent).reason == TurnOutcome.ABORTED
 
 
 async def test_cancel_tool_answers_outstanding_call_and_sets_signal():
@@ -378,7 +371,7 @@ async def test_cancel_tool_answers_outstanding_call_and_sets_signal():
         await asyncio.wait_for(started.wait(), timeout=5)
         await agent.abort()
         assert calls[0].signal.is_set()
-        results = [e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
+        results = [e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
         assert len(results) == 1 and results[0].is_error
 
 
@@ -423,7 +416,7 @@ async def test_observer_failure_closes_model_iterator_before_run_returns():
         model=ResourceModel(), approvals=Approvals(default=Decision.ALLOW)
     ).session() as agent:
 
-        @agent.scope.on(TextDeltaEvent)
+        @agent.scope.on(Text.DeltaEvent)
         def broken(event):
             raise ValueError("observer failure")
 

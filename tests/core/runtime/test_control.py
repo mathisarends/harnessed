@@ -5,7 +5,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Inject, Plugin, ToolContext, tool
 from harnessed.errors import SessionClosed
-from harnessed.events import ControlState, SessionControlChangedEvent, ToolCallFinishedEvent
+from harnessed.events import ControlState, Session, Tool
 from harnessed.models import Decision, ModelChunk, StopReason, ToolCall
 from harnessed.sessions.control import SessionControl, SessionStatus
 from harnessed.testing import ScriptedModel, call
@@ -75,7 +75,9 @@ async def test_pause_waits_for_a_whole_step_and_resume_keeps_its_turn(phase):
         await wait(pause)
         assert session.status is SessionStatus.PAUSED
         assert not first.done() and not second.done() and len(model.requests) == 1
-        returned = [e.call_id for e in session_audit.events if isinstance(e, ToolCallFinishedEvent)]
+        returned = [
+            e.call_id for e in session_audit.events if isinstance(e, Tool.CallFinishedEvent)
+        ]
         assert returned == [c.id for c in calls] and sorted(executed) == [0, 1, 2]
         await session.pause()
         await session.resume()
@@ -168,7 +170,7 @@ async def test_abort_drains_tools_or_approvals_and_repairs_outstanding_calls(pha
         assert (await wait(running)).stop_reason is StopReason.ABORTED
         assert closed.is_set() and all(c.signal.is_set() for c in contexts)
         assert not session.approvals.pending
-        results = [e.result for e in session_audit.events if isinstance(e, ToolCallFinishedEvent)]
+        results = [e.result for e in session_audit.events if isinstance(e, Tool.CallFinishedEvent)]
         assert len(results) == 1 and results[0].is_error and "aborted" in results[0].content
 
 
@@ -239,7 +241,7 @@ async def test_control_service_rejects_self_waits_and_abort_before_runner_starts
 @pytest.mark.parametrize("state, keep_inbox", [("unknown", False), ("paused", True), ("active", 1)])
 def test_invalid_control_events_cannot_enter_the_log(state, keep_inbox):
     with pytest.raises(ValueError):
-        SessionControlChangedEvent(state, keep_inbox)
+        Session.ControlChangedEvent(state, keep_inbox)
 
 
 async def test_cancelling_a_stop_caller_does_not_cancel_the_step():
@@ -265,7 +267,7 @@ async def test_resume_from_a_durable_pause_listener_does_not_deadlock():
             if event.state == ControlState.PAUSED:
                 await session.resume()
 
-        session.scope.on(SessionControlChangedEvent, resume)
+        session.scope.on(Session.ControlChangedEvent, resume)
         await wait(session.pause())
         assert session.status is SessionStatus.IDLE
         assert (await session.run("task")).text == "done"

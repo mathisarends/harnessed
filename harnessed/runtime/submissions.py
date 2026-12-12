@@ -2,15 +2,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, overload
 
 from harnessed.errors import RunUnavailable, SessionClosed, SessionStateError
-from harnessed.events import (
-    DurableEvent,
-    InboxAddedEvent,
-    InboxMode,
-    InboxRemovalReason,
-    InboxRemovedEvent,
-    TurnEndedEvent,
-    TurnStartedEvent,
-)
+from harnessed.events import DurableEvent, Inbox, InboxMode, InboxRemovalReason, Turn
 from harnessed.events.turn import TurnLimits
 from harnessed.models import GenerationSettings, OutputSchema, UserMessage
 from harnessed.output.contracts import OutputValues
@@ -58,7 +50,7 @@ class RunSubmissions:
         settings: GenerationSettings | None = None,
         limits: TurnLimits,
         schema: OutputSchema | None,
-        on_prepared: Callable[[InboxAddedEvent], None] | None = None,
+        on_prepared: Callable[[Inbox.AddedEvent], None] | None = None,
         events: RunEvents[Any],
     ) -> RunStream[Any]: ...
 
@@ -71,7 +63,7 @@ class RunSubmissions:
         settings: GenerationSettings | None = None,
         limits: TurnLimits,
         schema: OutputSchema | None,
-        on_prepared: Callable[[InboxAddedEvent], None] | None = None,
+        on_prepared: Callable[[Inbox.AddedEvent], None] | None = None,
         events: None = None,
     ) -> RunHandle[Any]: ...
 
@@ -83,13 +75,13 @@ class RunSubmissions:
         settings: GenerationSettings | None = None,
         limits: TurnLimits,
         schema: OutputSchema | None,
-        on_prepared: Callable[[InboxAddedEvent], None] | None = None,
+        on_prepared: Callable[[Inbox.AddedEvent], None] | None = None,
         events: RunEvents[Any] | None = None,
     ) -> RunHandle[Any]:
         self._values.hold(schema)
         submitted = None
 
-        def prepared(item: InboxAddedEvent) -> None:
+        def prepared(item: Inbox.AddedEvent) -> None:
             nonlocal submitted
             submitted = SubmittedRun(item, schema, self._cancel, events)
             self._runs[submitted.handle] = submitted
@@ -122,16 +114,16 @@ class RunSubmissions:
         results while a turn is open or has just ended.
         """
         submitted = None
-        if isinstance(event, TurnStartedEvent):
+        if isinstance(event, Turn.StartedEvent):
             submitted = self._queued.pop(event.input_id, None)
             if submitted is not None:
                 submitted.turn_id = event.turn_id
                 self._turns[event.turn_id] = submitted
             return
-        if isinstance(event, InboxRemovedEvent):
+        if isinstance(event, Inbox.RemovedEvent):
             submitted = self._queued.pop(event.message_id, None)
             records = (submitted.input, event) if submitted is not None else ()
-        elif isinstance(event, TurnEndedEvent):
+        elif isinstance(event, Turn.EndedEvent):
             submitted = self._turns.get(event.turn_id)
             records = (
                 (submitted.input, *self._log.turns[-1].events) if submitted is not None else ()
@@ -149,7 +141,7 @@ class RunSubmissions:
                     schema=submitted.schema,
                     state=(
                         boundary
-                        if isinstance(event, TurnEndedEvent) or self._log.open_turn is not None
+                        if isinstance(event, Turn.EndedEvent) or self._log.open_turn is not None
                         else self._log.state()
                     ),
                 )
@@ -169,7 +161,7 @@ class RunSubmissions:
         if submitted.turn_id is None:
             try:
                 await self._log.append(
-                    InboxRemovedEvent(handle.id, InboxRemovalReason.DISCARDED),
+                    Inbox.RemovedEvent(handle.id, InboxRemovalReason.DISCARDED),
                     expected_input=submitted.input,
                 )
                 return

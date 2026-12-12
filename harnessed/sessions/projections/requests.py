@@ -1,12 +1,4 @@
-from harnessed.events import (
-    AssistantMessageEvent,
-    DurableEvent,
-    ModelRequestedEvent,
-    ModelRequestFailedEvent,
-    ModelUsageRecordedEvent,
-    ToolExecutionFinishedEvent,
-    ToolExecutionStartedEvent,
-)
+from harnessed.events import DurableEvent, Message, Model, Tool
 from harnessed.models import ModelRequest, ModelUsage
 from harnessed.models.model import sum_usage
 
@@ -50,18 +42,18 @@ class RequestProjection:
 
     def apply(self, event: DurableEvent) -> None:
         match event:
-            case ToolExecutionStartedEvent():
+            case Tool.ExecutionStartedEvent():
                 self._open_executions.add(event.call_id)
-            case ToolExecutionFinishedEvent():
+            case Tool.ExecutionFinishedEvent():
                 self._open_executions.discard(event.call_id)
-            case ModelRequestedEvent():
+            case Model.RequestedEvent():
                 self.model_request_count += 1
                 self._requests.append(event.request)
                 self._by_id[event.request_id] = event.request
                 self._snapshot = None
-            case AssistantMessageEvent() | ModelRequestFailedEvent():
+            case Message.AssistantEvent() | Model.RequestFailedEvent():
                 self._finished.add(event.request_id)
-            case ModelUsageRecordedEvent():
+            case Model.UsageRecordedEvent():
                 self._usage = (
                     event.usage if self._usage is None else sum_usage((self._usage, event.usage))
                 )

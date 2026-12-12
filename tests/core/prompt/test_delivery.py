@@ -4,7 +4,8 @@ from collections import Counter
 import pytest
 
 from harnessed import Agent, Approvals, Decision, Plugin, SystemPrompt, tool
-from harnessed.events import PluginValueChangedEvent, SystemMessageEvent
+from harnessed.events import Message
+from harnessed.events import Plugin as PluginEvents
 from harnessed.kernel import PluginScope, PluginStatus, needs
 from harnessed.prompts import Instructions, PromptFormat
 from harnessed.runtime.mounts import SessionMounts
@@ -44,7 +45,7 @@ async def test_mounted_instructions_join_the_system_prompt_until_unmount():
     async with Agent(model=model, instructions="Fixed.").session() as session:
         session_audit = Audit(session)
         handle = await session.mount(Feature())
-        assert not any(isinstance(e, PluginValueChangedEvent) for e in session_audit.events)
+        assert not any(isinstance(e, PluginEvents.ValueChangedEvent) for e in session_audit.events)
         assert await session.prompt.render() == "Fixed.\n\nRuntime guidance."
         await session.run("Use the capability")
         first = model.requests[-1]
@@ -58,7 +59,7 @@ async def test_mounted_instructions_join_the_system_prompt_until_unmount():
         assert all("Runtime guidance." not in m.text for m in model.requests[-1].messages)
         assert own_tools(model.requests[-1].tools) == ()
         assert await session.prompt.render() == "Fixed."
-        recorded = [e.content for e in session_audit.events if isinstance(e, SystemMessageEvent)]
+        recorded = [e.content for e in session_audit.events if isinstance(e, Message.SystemEvent)]
         assert recorded == ["Fixed.\n\nRuntime guidance.", "Fixed."]
 
 

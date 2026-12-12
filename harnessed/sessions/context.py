@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
-from harnessed.events import DurableEvent, MessageAppendedEvent, SessionStatus, TransientEvent
+from harnessed.events import DurableEvent, SessionStatus, TransientEvent
+from harnessed.events import Message as MessageEvents
 from harnessed.models import (
     ApprovalResponse,
     Decision,
@@ -145,7 +146,7 @@ class SessionContext:
         self._control.check_open()
         if not isinstance(message, UserMessage):
             raise TypeError("append_message requires a UserMessage")
-        await self.log.append(MessageAppendedEvent(message))
+        await self.log.append(MessageEvents.AppendedEvent(message))
         await self.log.flush()
 
     async def emit(self, event: DurableEvent | TransientEvent) -> None:

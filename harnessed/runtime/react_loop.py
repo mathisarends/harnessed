@@ -1,10 +1,5 @@
 from harnessed.errors import OutputTokenLimit
-from harnessed.events import (
-    AssistantMessageEvent,
-    OutputValidatedEvent,
-    OutputValidationFailedEvent,
-    StepOutcome,
-)
+from harnessed.events import Message, Output, StepOutcome
 from harnessed.models import StopReason, TokenLimitBehavior
 from harnessed.sessions.projections.turns import Step
 from harnessed.tools import ErrorFormatter
@@ -76,7 +71,7 @@ class ReActLoop(Loop[ReActLoopConfig]):
         if step.reason == StepOutcome.CONTEXT_LIMIT:
             return True
         response = next(
-            (event for event in reversed(step.events) if isinstance(event, AssistantMessageEvent)),
+            (event for event in reversed(step.events) if isinstance(event, Message.AssistantEvent)),
             None,
         )
         if response is not None and response.stop_reason == StopReason.MAX_TOKENS:
@@ -87,10 +82,10 @@ class ReActLoop(Loop[ReActLoopConfig]):
         verdicts = [
             e
             for e in step.events
-            if isinstance(e, OutputValidatedEvent | OutputValidationFailedEvent)
+            if isinstance(e, Output.ValidatedEvent | Output.ValidationFailedEvent)
         ]
         output_calls = {e.call_id for e in verdicts}
-        invalid = any(isinstance(e, OutputValidationFailedEvent) for e in verdicts)
+        invalid = any(isinstance(e, Output.ValidationFailedEvent) for e in verdicts)
         if (
             step.reason == StepOutcome.INTERRUPTED
             or response is None

@@ -12,8 +12,9 @@ from typing import Self
 from harnessed.approvals.hooks import RequestApproval
 from harnessed.context.compaction import DeferCompaction
 from harnessed.context.compaction_notes import PrepareCompaction
-from harnessed.events import UserMessageEvent
-from harnessed.events.turn import FinalStepPolicy, TurnOutcome, TurnStartedEvent
+from harnessed.events import Message as MessageEvents
+from harnessed.events import Turn, TurnOutcome
+from harnessed.events.turn import FinalStepPolicy
 from harnessed.kernel import Bail, Next, Priority, Waterfall
 from harnessed.models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role
 from harnessed.models.hooks import PriceUsage
@@ -48,7 +49,7 @@ class StepBudget:
     final_step: FinalStepPolicy = FinalStepPolicy.NONE
 
     @classmethod
-    def for_step(cls, start: TurnStartedEvent, step: int) -> Self | None:
+    def for_step(cls, start: Turn.StartedEvent, step: int) -> Self | None:
         """Read the recorded allowance, including when a turn resumes."""
         limit = start.limits.max_steps
         if limit is None:
@@ -99,7 +100,7 @@ class PreStep(Waterfall[StepDecision]):
         for message in reversed(self.messages):
             if message.role == Role.USER:
                 return message.text
-        event = self.session.log.last(UserMessageEvent)
+        event = self.session.log.last(MessageEvents.UserEvent)
         return event.message.text if event is not None else ""
 
 

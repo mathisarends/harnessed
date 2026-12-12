@@ -6,14 +6,8 @@ import pytest
 
 from harnessed import Agent, Approvals, Instructions, Plugin, PluginScope, SystemPrompt, tool
 from harnessed.errors import PluginConflict
-from harnessed.events import (
-    ApprovalResolvedEvent,
-    CompactionAppliedEvent,
-    PluginValueChangedEvent,
-    ToolPolicyAppliedEvent,
-    TurnEndedEvent,
-    TurnStartedEvent,
-)
+from harnessed.events import Approval, Compaction, Tool, Turn
+from harnessed.events import Plugin as PluginEvents
 from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     ApprovalResponse,
@@ -189,10 +183,10 @@ async def test_denial_provenance_is_recorded_in_log_and_result(source, denied_by
         denied = result.tool_calls[0][1]
         assert denied.denied_by == denied_by
         assert denied.content == message
-        applied = session.last(ToolPolicyAppliedEvent)
+        applied = session.last(Tool.PolicyAppliedEvent)
         assert applied.decision is Decision.DENY
         assert applied.source == ("policy" if source is None else "approval")
-        resolution = session.last(ApprovalResolvedEvent)
+        resolution = session.last(Approval.ResolvedEvent)
         if source is None:
             assert resolution is None
         else:
@@ -209,12 +203,12 @@ async def test_denial_provenance_is_recorded_in_log_and_result(source, denied_by
 async def test_feature_instruction_state_survives_compaction_without_creating_messages():
     session = SessionLog("context-compaction")
     values = PluginValues(session)
-    await session.append(TurnStartedEvent("first"))
+    await session.append(Turn.StartedEvent("first"))
     await values.commit("user", "old")
     await values.commit("user", "current")
-    await session.append(TurnEndedEvent("first"))
+    await session.append(Turn.EndedEvent("first"))
     await session.append(
-        CompactionAppliedEvent(len(session), "Earlier work.", before_tokens=0, after_tokens=0)
+        Compaction.AppliedEvent(len(session), "Earlier work.", before_tokens=0, after_tokens=0)
     )
     text = "\n".join(message.text for message in session.messages)
     assert "current" not in text and "old" not in text
@@ -261,5 +255,5 @@ async def test_raw_subscription_includes_dependent_teardown_before_it_finishes()
         await session.run("Go")
         assert not observing.done()
     await asyncio.wait_for(observing, 2)
-    changes = [event for event in seen if isinstance(event, PluginValueChangedEvent)]
+    changes = [event for event in seen if isinstance(event, PluginEvents.ValueChangedEvent)]
     assert [event.value for event in changes] == ["present", None]

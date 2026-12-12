@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from pydantic import BaseModel
 
-from harnessed.events import TurnEndedEvent, TurnOutcome, TurnStartedEvent
+from harnessed.events import Turn, TurnOutcome
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
@@ -44,7 +44,7 @@ class ActiveTurn:
         self._control = control
         self._steps = steps
         self._context = context
-        self._start: TurnStartedEvent | None = None
+        self._start: Turn.StartedEvent | None = None
         self._next_step = 1
         self._ended = False
 
@@ -66,7 +66,7 @@ class ActiveTurn:
         usage = recorded_usage(events)
         return usage.total_tokens
 
-    async def start(self) -> TurnStartedEvent:
+    async def start(self) -> Turn.StartedEvent:
         """Start the turn or restore its recorded budget and next step."""
         if self._start is not None:
             return self._start
@@ -126,11 +126,11 @@ class ActiveTurn:
 
     async def end(self, outcome: TurnOutcome = TurnOutcome.COMPLETED) -> None:
         """Record the outcome and remove the turn's queued input if it was rejected."""
-        await self._log.append(TurnEndedEvent(self.id, outcome))
+        await self._log.append(Turn.EndedEvent(self.id, outcome))
         self._ended = True
 
     async def _step_outcome(
-        self, start: TurnStartedEvent, step: int, *, budget: StepBudget | None
+        self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None
     ) -> TurnOutcome | None:
         if budget is not None and budget.remaining_steps == 0:
             return TurnOutcome.MAX_STEPS
@@ -141,7 +141,7 @@ class ActiveTurn:
             return None
         return await self._scope.dispatch(BeforeNextStep(self._context, step, budget))
 
-    def _queued_start(self) -> TurnStartedEvent:
+    def _queued_start(self) -> Turn.StartedEvent:
         candidates = self._log.inbox.next_turn or self._log.inbox.next_step
         first = candidates[0] if candidates else None
         limits = first.limits if first is not None else TurnLimits()
@@ -151,7 +151,7 @@ class ActiveTurn:
             final_step = policy.config.final_step
             if limits.max_steps is None:
                 limits = replace(limits, max_steps=policy.config.max_steps)
-        return TurnStartedEvent(
+        return Turn.StartedEvent(
             self.id,
             first.message.id if first is not None else None,
             first.settings if first is not None else GenerationSettings(),

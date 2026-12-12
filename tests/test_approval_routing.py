@@ -6,7 +6,7 @@ import pytest
 from harnessed import Agent, Approvals, AutoReview, Decision, Inject, Plugin, ToolContext, tool
 from harnessed.approvals import RiskLevel, UserAuthorization
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import ApprovalNeededEvent, ApprovalRequestedEvent, ApprovalResolvedEvent
+from harnessed.events import Approval
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import RequestApproval, ToolPolicy
 from harnessed.models import ApprovalResponse, ApprovalSource, ShellExecution, ToolCall, ToolStatus
@@ -66,7 +66,7 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
     assert backend.commands == [["git", "status"], ["git", "status"]]
     assert len(reviews.requests) == 2
     assert result.tool_calls[-1][1].status is ToolStatus.DENIED
-    requests = [event for event in result.events if isinstance(event, ApprovalRequestedEvent)]
+    requests = [event for event in result.events if isinstance(event, Approval.RequestedEvent)]
     assert requests[1].grant_id == requests[0].request_id
     assert requests[2].grant_id is None
 
@@ -135,7 +135,7 @@ async def test_human_confirmation_uses_live_ui_even_with_automatic_hooks(in_tool
         questions = []
         async with session.stream("Publish") as stream:
             async for event in stream:
-                if isinstance(event, ApprovalNeededEvent):
+                if isinstance(event, Approval.NeededEvent):
                     questions.append(event.request_id)
                     assert event.human
                     with pytest.raises(ValueError, match="cannot be remembered"):
@@ -211,11 +211,11 @@ async def test_risk_ceiling_carries_the_assessment_to_the_ui_and_durable_resolut
         session.stream("Publish revision 42") as stream,
     ):
         async for event in stream:
-            if isinstance(event, ApprovalNeededEvent):
+            if isinstance(event, Approval.NeededEvent):
                 questions.append(event)
                 await session.approvals.allow(event.request_id)
         result = await stream.result()
-    resolved = next(event for event in result.events if isinstance(event, ApprovalResolvedEvent))
+    resolved = next(event for event in result.events if isinstance(event, Approval.ResolvedEvent))
     assert resolved.source is ApprovalSource.USER
     assert resolved.decision is Decision.ALLOW
     assert questions[0].human and questions[0].review == resolved.review

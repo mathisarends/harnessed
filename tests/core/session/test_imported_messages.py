@@ -6,7 +6,7 @@ from harnessed import Agent, Compaction, Context
 from harnessed.context.compaction import SummaryError
 from harnessed.context.tokens import ApproximateTokenCounter
 from harnessed.errors import ContextBudgetExceeded, ContextLengthExceeded, SessionFormatError
-from harnessed.events import CompactionAppliedEvent
+from harnessed.events import Compaction as CompactionEvents
 from harnessed.models import (
     AssetRef,
     AssistantMessage,
@@ -145,7 +145,9 @@ async def test_long_import_is_compacted_in_batches_and_replays_from_the_journal(
     [stored] = during_turn
     assert stored is not None
     recovery = stored.recovery()
-    [applied] = [event for event in recovery.events if isinstance(event, CompactionAppliedEvent)]
+    [applied] = [
+        event for event in recovery.events if isinstance(event, CompactionEvents.AppliedEvent)
+    ]
     assert applied.through == len(imported)
     restored_store = CommitRecorder(documents=True)
     restored_store.put(recovery)
@@ -166,7 +168,7 @@ async def test_failed_batch_keeps_the_original_imported_history():
         with pytest.raises(SummaryError, match="did not complete"):
             await session.run("Continue.")
         assert imported in session.messages
-        assert session.last(CompactionAppliedEvent) is None
+        assert session.last(CompactionEvents.AppliedEvent) is None
     assert len(model.requests) == 2
 
 

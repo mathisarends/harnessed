@@ -3,18 +3,14 @@ from dataclasses import dataclass, field
 from typing import Self
 
 from harnessed.events import (
-    AssistantMessageEvent,
     ControlState,
     DurableEvent,
-    StepEndedEvent,
+    Message,
+    Step,
     StepOutcome,
-    StepStartedEvent,
-    ToolCallFinishedEvent,
-    ToolExecutionFinishedEvent,
-    ToolExecutionStartedEvent,
-    TurnEndedEvent,
+    Tool,
+    Turn,
     TurnOutcome,
-    TurnStartedEvent,
 )
 from harnessed.models import ToolCall, ToolResult, ToolStatus
 from harnessed.sessions.projections.control import RunControl
@@ -43,7 +39,7 @@ class InterruptedActivity:
     def repairs(self, control: RunControl) -> tuple[DurableEvent, ...]:
         """Return the records that answer every open call and close the open turn."""
         records: list[DurableEvent] = [
-            ToolExecutionFinishedEvent(
+            Tool.ExecutionFinishedEvent(
                 call_id,
                 ToolResult(
                     "Tool execution interrupted; external outcome is unknown",
@@ -53,45 +49,45 @@ class InterruptedActivity:
             for call_id in sorted(self.started - self.executed)
         ]
         records.extend(
-            ToolCallFinishedEvent(call, self._interrupted_result(call, control))
+            Tool.CallFinishedEvent(call, self._interrupted_result(call, control))
             for call in self.unanswered.values()
         )
         if self.turn is None:
             return tuple(records)
         if self.step is not None:
             outcome = StepOutcome.INTERRUPTED if control.paused else StepOutcome.ABORTED
-            records.append(StepEndedEvent(self.turn, self.step, outcome))
+            records.append(Step.EndedEvent(self.turn, self.step, outcome))
         if not control.paused:
             stopping = control.state in (ControlState.STOPPING, ControlState.STOPPED)
             reason = TurnOutcome.STOPPED if stopping and self.step is None else TurnOutcome.ABORTED
-            records.append(TurnEndedEvent(self.turn, reason))
+            records.append(Turn.EndedEvent(self.turn, reason))
         return tuple(records)
 
     def _observe(self, event: DurableEvent) -> None:
         match event:
-            case TurnStartedEvent(turn_id=turn_id):
+            case Turn.StartedEvent(turn_id=turn_id):
                 self.turn = turn_id
-            case StepStartedEvent(step=index):
+            case Step.StartedEvent(step=index):
                 self.step = index
-            case AssistantMessageEvent(message=message):
+            case Message.AssistantEvent(message=message):
                 for call in message.tool_calls:
                     self.batches[call.id] = message.id
                     self.unanswered[call.id] = call
                     self.started.discard(call.id)
                     self.executed.discard(call.id)
-            case ToolCallFinishedEvent(call_id=call_id, result=result):
+            case Tool.CallFinishedEvent(call_id=call_id, result=result):
                 self._break_batch(call_id, result)
                 self.unanswered.pop(call_id, None)
-            case ToolExecutionStartedEvent(call_id=call_id):
+            case Tool.ExecutionStartedEvent(call_id=call_id):
                 self.started.add(call_id)
-            case ToolExecutionFinishedEvent(call_id=call_id, result=result):
+            case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
                 self.executed.add(call_id)
                 self._break_batch(call_id, result)
                 if result.status is ToolStatus.CANCELLED:
                     self.cancelled.add(call_id)
-            case StepEndedEvent():
+            case Step.EndedEvent():
                 self.step = None
-            case TurnEndedEvent():
+            case Turn.EndedEvent():
                 self.turn = None
 
     def _break_batch(self, call_id: str, result: ToolResult) -> None:

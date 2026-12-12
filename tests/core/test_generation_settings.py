@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from harnessed import Agent, Plugin, PluginScope
-from harnessed.events import ModelRequestedEvent
+from harnessed.events import Model as ModelEvents
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
 from harnessed.models import GenerationSettings, Model, ModelInfo, ModelRequest
@@ -61,7 +61,7 @@ async def test_shared_model_defaults_are_not_changed_by_session_overrides():
     async with app.session() as first, app.session() as second:
         await first.run("Short", settings=GenerationSettings(max_tokens=512))
         await second.run("Normal")
-        event = first.last(ModelRequestedEvent)
+        event = first.last(ModelEvents.RequestedEvent)
         assert event.model == model.info
         assert event.request.settings == GenerationSettings(max_tokens=512, temperature=0.2)
         assert builtin_codec().decode(builtin_codec().encode(event)) == event
@@ -94,8 +94,8 @@ async def test_request_uses_the_model_binding_captured_before_request_hooks():
 
     async with Agent(model=original, plugins=[Swap()]).session() as session:
         assert (await session.run("First")).text == "original"
-        assert session.last(ModelRequestedEvent).model == original.info
+        assert session.last(ModelEvents.RequestedEvent).model == original.info
         assert original.requests[0].settings.max_tokens == 100
         assert (await session.run("Second")).text == "replacement"
-        assert session.last(ModelRequestedEvent).model == replacement.info
+        assert session.last(ModelEvents.RequestedEvent).model == replacement.info
         assert replacement.requests[0].settings.max_tokens == 200

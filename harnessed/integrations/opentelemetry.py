@@ -12,13 +12,8 @@ from typing import Any, Protocol, Self, runtime_checkable
 
 from pydantic import Field, JsonValue, SecretBytes
 
-from harnessed.events import (
-    AssistantMessageEvent,
-    OutputValidatedEvent,
-    TurnEndedEvent,
-    TurnOutcome,
-    UserMessageEvent,
-)
+from harnessed.events import Message, Output, TurnOutcome
+from harnessed.events import Turn as TurnEvents
 from harnessed.kernel import HookInstrumentation, PluginScope
 from harnessed.models import (
     AssistantMessage,
@@ -714,7 +709,7 @@ class _Span:
 
     def _turn(self, turn: Turn) -> None:
         end = turn.events[-1]
-        usage = end.usage if isinstance(end, TurnEndedEvent) else recorded_usage(turn.events)
+        usage = end.usage if isinstance(end, TurnEvents.EndedEvent) else recorded_usage(turn.events)
         self._aggregate_usage(usage)
         if turn.reason is not None:
             self._set("harnessed.outcome", turn.reason.value)
@@ -723,11 +718,11 @@ class _Span:
         messages = [
             portable_message(event.message, {})
             for event in turn.events
-            if isinstance(event, UserMessageEvent)
+            if isinstance(event, Message.UserEvent)
         ]
         self.content("input", TraceContentKind.TURN_INPUT, messages)
         final = next(
-            (event for event in reversed(turn.events) if isinstance(event, AssistantMessageEvent)),
+            (event for event in reversed(turn.events) if isinstance(event, Message.AssistantEvent)),
             None,
         )
         if final is None:
@@ -737,7 +732,7 @@ class _Span:
             (
                 event
                 for event in reversed(turn.events)
-                if isinstance(event, OutputValidatedEvent) and event.message_id == final.message.id
+                if isinstance(event, Output.ValidatedEvent) and event.message_id == final.message.id
             ),
             None,
         )

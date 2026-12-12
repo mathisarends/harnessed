@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import IncludedObservation, MessageLifetime, SubagentLinkedEvent
+from harnessed.events import IncludedObservation, MessageLifetime, Subagent
 from harnessed.models import (
     AssistantMessage,
     ImageReference,
@@ -115,7 +115,7 @@ class SessionState:
     assets: tuple[AssetValue, ...] = ()
     files: tuple[TextValue, ...] = ()
     children: tuple[ChildSession, ...] = ()
-    parent: SubagentLinkedEvent | None = None
+    parent: Subagent.LinkedEvent | None = None
 
     def __post_init__(self) -> None:
         self._check_links()

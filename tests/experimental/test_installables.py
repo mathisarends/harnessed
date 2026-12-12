@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from harnessed import Agent, Approvals, Decision, Plugin, ToolError
 from harnessed.errors import PluginConflict, PluginDependencyError
-from harnessed.events import ApprovalRequestedEvent
+from harnessed.events import Approval
 from harnessed.experimental import Extensions, Installable, Installables
 from harnessed.filesystem import LocalFilesystem
 from harnessed.integrations.sandbox import Sandbox, Workspace
@@ -400,7 +400,7 @@ async def test_approval_exposes_the_target_and_denial_runs_no_command(tmp_path):
     )
     result = await app.run("Install ruff")
     assert result.tool_calls[0][1].status is ToolStatus.DENIED
-    question = next(event for event in result.events if isinstance(event, ApprovalRequestedEvent))
+    question = next(event for event in result.events if isinstance(event, Approval.RequestedEvent))
     assert question.execution == backend.shell_execution(Path())
     assert backend.calls == []
 

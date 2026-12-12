@@ -11,7 +11,7 @@ from harnessed.errors import (
     SessionFormatError,
     SessionStateError,
 )
-from harnessed.events import ApprovalRequestedEvent, MessageAppendedEvent
+from harnessed.events import Approval, Message
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
 from harnessed.plugins import ToolOutputPreview
 from harnessed.plugins.spill import SpillStore
@@ -190,7 +190,7 @@ async def test_rejected_append_delivers_no_commit(recorder) -> None:
         await session.flush()
         delivered = len(recorder.commits)
         with pytest.raises(ValueError, match="queued inbox"):
-            await session.emit(MessageAppendedEvent(message))
+            await session.emit(Message.AppendedEvent(message))
         assert len(recorder.commits) == delivered
         assert session.messages == ()
     async with agent.session(state=recorder.latest("append-collision")) as restored:
@@ -333,7 +333,7 @@ async def test_cancelled_delivery_finishes_before_cancellation_is_delivered(oper
 
     async with Agent(model=ScriptedModel([])).session(store=Writes(slow)) as session:
         if operation == "flush":
-            await session.emit(MessageAppendedEvent(UserMessage("retained")))
+            await session.emit(Message.AppendedEvent(UserMessage("retained")))
             write = asyncio.create_task(session.flush())
         else:
             write = asyncio.create_task(session.append_message(UserMessage("retained")))
@@ -416,7 +416,7 @@ def test_corrupt_documents_raise_a_format_error():
 
 async def test_approval_grants_survive_reopening(recorder):
     class Allow:
-        async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
+        async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
             return ApprovalResponse(Decision.ALLOW, remember=True)
 
     agent = Agent(model=ScriptedModel([]))
@@ -473,8 +473,8 @@ async def test_intermediate_changes_wait_for_the_requested_boundary(boundary, co
     async with agent.session(id="batch", store=recorder) as session:
         await session.scope[PluginValues].commit("seed", "ready")
         before = len(recorder.commits)
-        await session.emit(MessageAppendedEvent(UserMessage("first")))
-        await session.emit(MessageAppendedEvent(UserMessage("second")))
+        await session.emit(Message.AppendedEvent(UserMessage("first")))
+        await session.emit(Message.AppendedEvent(UserMessage("second")))
         assert len(recorder.commits) == before
         if boundary == "flush":
             await session.flush()
@@ -495,7 +495,7 @@ async def test_undelivered_changes_are_reported_when_closing():
     agent = Agent(model=ScriptedModel([]))
     with pytest.raises(OSError, match="idle storage unavailable"):
         async with agent.session(store=recorder) as session:
-            await session.emit(MessageAppendedEvent(UserMessage("pending fact")))
+            await session.emit(Message.AppendedEvent(UserMessage("pending fact")))
 
 
 async def test_model_request_is_not_executed_when_its_intent_cannot_be_saved():

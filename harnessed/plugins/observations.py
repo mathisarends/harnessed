@@ -13,9 +13,9 @@ class LatestObservationOnly(Plugin):
     snapshots until compaction and preserve their text and images together.
     """
 
-    emits = (event_types.ObservationPolicyAppliedEvent,)
+    emits = (event_types.Observation.PolicyAppliedEvent,)
     if TYPE_CHECKING:
-        ObservationPolicyAppliedEvent = event_types.ObservationPolicyAppliedEvent
+        ObservationPolicyAppliedEvent = event_types.Observation.PolicyAppliedEvent
 
     session = needs(SessionLog)
 
@@ -23,10 +23,10 @@ class LatestObservationOnly(Plugin):
 
     @override
     async def setup(self, scope: PluginScope) -> None:
-        previous = self.session.last(event_types.ObservationPolicyAppliedEvent)
+        previous = self.session.last(event_types.Observation.PolicyAppliedEvent)
         self._previous = previous.max_observations if previous is not None else None
-        await self.session.append(event_types.ObservationPolicyAppliedEvent(1))
+        await self.session.append(event_types.Observation.PolicyAppliedEvent(1))
 
     @override
     async def teardown(self, scope: PluginScope) -> None:
-        await self.session.append(event_types.ObservationPolicyAppliedEvent(self._previous))
+        await self.session.append(event_types.Observation.PolicyAppliedEvent(self._previous))

@@ -7,7 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import TurnEndedEvent, TurnStartedEvent
+from harnessed.events import Turn
 from harnessed.models.assets import AssetValue
 from harnessed.models.values import JSONValue
 
@@ -82,7 +82,7 @@ class SessionRecovery:
         events: list[JournalEvent] = []
         for entry in self.journal:
             record = entry.record
-            if isinstance(record, TurnStartedEvent):
+            if isinstance(record, Turn.StartedEvent):
                 references = MessageReferences(self.snapshot.state.history)
             if isinstance(record, JournalRequest):
                 events.append(references.resolve(record))
@@ -127,8 +127,8 @@ class SessionRecovery:
 
 def _check_open_turn(events: tuple[JournalEvent, ...]) -> None:
     """Allow idle events followed by at most one turn that is still open."""
-    starts = sum(isinstance(event, TurnStartedEvent) for event in events)
-    if starts > 1 or any(isinstance(event, TurnEndedEvent) for event in events):
+    starts = sum(isinstance(event, Turn.StartedEvent) for event in events)
+    if starts > 1 or any(isinstance(event, Turn.EndedEvent) for event in events):
         raise ValueError("A journal after its snapshot can hold only one open turn")
 
 

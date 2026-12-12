@@ -2,7 +2,8 @@
 
 import asyncio
 
-from harnessed import Agent, events
+from harnessed import Agent
+from harnessed.events import Text
 from harnessed.models import ModelChunk
 from harnessed.testing import ScriptedModel
 
@@ -12,7 +13,7 @@ async def main() -> None:
     async with Agent(model=model).session() as session:
         async with session.stream("Review the patch.") as run:
             async for event in run:
-                if isinstance(event, events.TextDeltaEvent):
+                if isinstance(event, Text.DeltaEvent):
                     print(event.text, end="", flush=True)
         # The result remains available after live observation closes.
         result = await run.result()

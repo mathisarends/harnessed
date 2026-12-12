@@ -5,15 +5,7 @@ from contextlib import aclosing
 import pytest
 
 from harnessed.errors import StreamOverflow
-from harnessed.events import (
-    AssistantMessageEvent,
-    InboxAddedEvent,
-    InboxMode,
-    InboxTarget,
-    ModelRequestedEvent,
-    ToolCallFinishedEvent,
-    UserMessageEvent,
-)
+from harnessed.events import Inbox, InboxMode, InboxTarget, Message, Model, Tool
 from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     AssistantMessage,
@@ -38,7 +30,7 @@ async def test_slow_subscription_disconnects_without_affecting_other_consumers_o
         fast_next = asyncio.create_task(anext(fast))
         await asyncio.sleep(0)
         for index in range(4):
-            event = UserMessageEvent(UserMessage(str(index)))
+            event = Message.UserEvent(UserMessage(str(index)))
             await session.append(event)
             assert await asyncio.wait_for(fast_next, timeout=5) == event
             if index == 0:
@@ -57,8 +49,8 @@ async def test_slow_subscription_disconnects_without_affecting_other_consumers_o
 async def test_user_message_atomically_claims_its_inbox_identity():
     session = SessionLog("atomic-input")
     message = UserMessage("input")
-    await session.append(InboxAddedEvent(message, InboxTarget.NEXT_TURN, InboxMode.FOLLOWUP))
-    await session.append(UserMessageEvent(message))
+    await session.append(Inbox.AddedEvent(message, InboxTarget.NEXT_TURN, InboxMode.FOLLOWUP))
+    await session.append(Message.UserEvent(message))
     assert not session.inbox.pending
     assert session.messages == (message,)
     replay = AuditProjection(session.events)
@@ -68,8 +60,8 @@ async def test_user_message_atomically_claims_its_inbox_identity():
 def test_event_json_roundtrip_includes_requests_and_frozen_tool_data():
     call = ToolCall("nested", {"items": [{"a": 1}]}, id="call")
     events = (
-        AssistantMessageEvent(AssistantMessage(tool_calls=(call,)), request_id="request"),
-        ModelRequestedEvent(
+        Message.AssistantEvent(AssistantMessage(tool_calls=(call,)), request_id="request"),
+        Model.RequestedEvent(
             ModelRequest(
                 (UserMessage("hello"),),
                 (ToolDefinition("nested", "description", {"type": "object", "properties": {}}),),
@@ -77,7 +69,7 @@ def test_event_json_roundtrip_includes_requests_and_frozen_tool_data():
             request_id="request",
             model=ModelInfo("test"),
         ),
-        ToolCallFinishedEvent(call, ToolResult("ok")),
+        Tool.CallFinishedEvent(call, ToolResult("ok")),
     )
     restored = tuple(
         builtin_codec().decode(json.loads(json.dumps(builtin_codec().encode(e)))) for e in events

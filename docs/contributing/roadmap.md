@@ -28,12 +28,12 @@ Applications own persistence through a `SessionStore` and explicit
 `SessionState` values; see the [session guide](../guides/sessions.md). Candidates:
 
 - Store a tool result once. A tool result currently appears in its
-  `ToolCallFinishedEvent` entry and again in the next request, unless that
+  `Tool.CallFinishedEvent` entry and again in the next request, unless that
   request references it by ID.
 - Reference a contiguous range of the snapshot history from a model request
   instead of listing each message ID.
 - Add a typed `commit.messages` projection, so handlers need not map
-  `InboxAddedEvent` and `AssistantMessageEvent` themselves.
+  `Inbox.AddedEvent` and `Message.AssistantEvent` themselves.
 - Application-supplied blob storage for large resources; current snapshots
   and journal entries include their image and spill bytes. Each resource is written once, with
   the snapshot or with the journal entry that first stored it.
@@ -97,7 +97,7 @@ with the engine. A `ContextStrategy` shapes requests and answers overflows.
 Candidates:
 
 - Recording a summary from a custom context strategy. Only `Context` writes
-  `CompactionAppliedEvent` records today, through a compaction engine that is
+  `Compaction.AppliedEvent` records today, through a compaction engine that is
   not a public building block.
 - Loops that replace the step, for example to call several models in one step.
   Today a loop chooses the steps and the engine runs each one.

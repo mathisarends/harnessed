@@ -2,100 +2,60 @@ from typing import Annotated, get_args
 
 from pydantic import Field
 
-from .approvals import (
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    ApprovalRevokedEvent,
-)
+from .approvals import Approval
 from .base import DurableEvent
-from .compaction import CompactionAppliedEvent
-from .inbox import InboxAddedEvent, InboxRemovedEvent
-from .messages import (
-    AssistantMessageEvent,
-    MessageAppendedEvent,
-    PluginValueChangedEvent,
-    SystemMessageEvent,
-    UserMessageEvent,
-)
-from .model import (
-    ModelCacheMetricsEvent,
-    ModelRequestedEvent,
-    ModelRequestFailedEvent,
-    ModelUsageRecordedEvent,
-)
-from .observations import (
-    ObservationPolicyAppliedEvent,
-    ObservationRecordedEvent,
-    ObservationsIncludedEvent,
-    SpillCreatedEvent,
-    SpillExpiredEvent,
-)
-from .output import OutputValidatedEvent, OutputValidationFailedEvent
-from .session import SessionControlChangedEvent
-from .subagents import (
-    SubagentApprovalRequestedEvent,
-    SubagentFinishedEvent,
-    SubagentLinkedEvent,
-    SubagentMessageSentEvent,
-    SubagentStartedEvent,
-    SubagentUpdatedEvent,
-)
-from .tools import (
-    ToolCallFinishedEvent,
-    ToolCallRequestedEvent,
-    ToolExecutionFinishedEvent,
-    ToolExecutionStartedEvent,
-    ToolPolicyAppliedEvent,
-    ToolProgressEvent,
-)
-from .turn import (
-    StepEndedEvent,
-    StepStartedEvent,
-    TurnEndedEvent,
-    TurnStartedEvent,
-)
+from .compaction import Compaction
+from .inbox import Inbox
+from .messages import Message, Plugin
+from .model import Model
+from .observations import Observation, Spill
+from .output import Output
+from .session import Session
+from .subagents import Subagent
+from .tools import Tool
+from .turn import Step, Turn
 
 type LogEvent = Annotated[
     (
-        SessionControlChangedEvent
-        | ApprovalRequestedEvent
-        | ApprovalResolvedEvent
-        | ApprovalRevokedEvent
-        | ToolPolicyAppliedEvent
-        | ToolExecutionStartedEvent
-        | ToolExecutionFinishedEvent
-        | InboxAddedEvent
-        | InboxRemovedEvent
-        | TurnStartedEvent
-        | StepStartedEvent
-        | SystemMessageEvent
-        | UserMessageEvent
-        | MessageAppendedEvent
-        | PluginValueChangedEvent
-        | ObservationRecordedEvent
-        | ObservationsIncludedEvent
-        | ModelRequestedEvent
-        | ModelRequestFailedEvent
-        | ModelUsageRecordedEvent
-        | ModelCacheMetricsEvent
-        | CompactionAppliedEvent
-        | ObservationPolicyAppliedEvent
-        | SpillCreatedEvent
-        | SpillExpiredEvent
-        | AssistantMessageEvent
-        | ToolCallRequestedEvent
-        | ToolCallFinishedEvent
-        | ToolProgressEvent
-        | StepEndedEvent
-        | TurnEndedEvent
-        | OutputValidatedEvent
-        | OutputValidationFailedEvent
-        | SubagentLinkedEvent
-        | SubagentStartedEvent
-        | SubagentFinishedEvent
-        | SubagentApprovalRequestedEvent
-        | SubagentUpdatedEvent
-        | SubagentMessageSentEvent
+        Session.ControlChangedEvent
+        | Approval.RequestedEvent
+        | Approval.ResolvedEvent
+        | Approval.RevokedEvent
+        | Tool.PolicyAppliedEvent
+        | Tool.ExecutionStartedEvent
+        | Tool.ExecutionFinishedEvent
+        | Inbox.AddedEvent
+        | Inbox.RemovedEvent
+        | Turn.StartedEvent
+        | Step.StartedEvent
+        | Message.SystemEvent
+        | Message.UserEvent
+        | Message.AppendedEvent
+        | Plugin.ValueChangedEvent
+        | Observation.RecordedEvent
+        | Observation.IncludedEvent
+        | Model.RequestedEvent
+        | Model.RequestFailedEvent
+        | Model.UsageRecordedEvent
+        | Model.CacheMetricsEvent
+        | Compaction.AppliedEvent
+        | Observation.PolicyAppliedEvent
+        | Spill.CreatedEvent
+        | Spill.ExpiredEvent
+        | Message.AssistantEvent
+        | Tool.CallRequestedEvent
+        | Tool.CallFinishedEvent
+        | Tool.ProgressEvent
+        | Step.EndedEvent
+        | Turn.EndedEvent
+        | Output.ValidatedEvent
+        | Output.ValidationFailedEvent
+        | Subagent.LinkedEvent
+        | Subagent.StartedEvent
+        | Subagent.FinishedEvent
+        | Subagent.ApprovalRequestedEvent
+        | Subagent.UpdatedEvent
+        | Subagent.MessageSentEvent
     ),
     Field(discriminator="type"),
 ]

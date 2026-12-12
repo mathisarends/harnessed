@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from harnessed import Agent, FinalStepPolicy, Plugin, StepLimit, hook, tool
-from harnessed.events import ModelRequestedEvent
+from harnessed.events import Model
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
@@ -80,7 +80,7 @@ def test_requests_without_tools_may_rule_out_tool_calls():
 async def test_a_prepare_request_hook_requires_a_tool_for_one_step_and_the_audit_keeps_it():
     model = ScriptedModel([call("lookup"), "done"])
     result = await Agent(model=model, plugins=[Lookup(), RequireLookupFirst()]).run("Find it")
-    recorded = [event.request for event in result.events if isinstance(event, ModelRequestedEvent)]
+    recorded = [event.request for event in result.events if isinstance(event, Model.RequestedEvent)]
 
     assert result.text == "done"
     assert model.requests[0].tools == model.requests[1].tools
@@ -99,7 +99,7 @@ def test_recorded_requests_keep_their_requirement_through_the_codec():
     request = ModelRequest(
         (UserMessage("hi"),), (LOOKUP,), tool_requirement=ToolRequirement.tool("lookup")
     )
-    event = ModelRequestedEvent(request, model=ScriptedModel([]).info, request_id="request")
+    event = Model.RequestedEvent(request, model=ScriptedModel([]).info, request_id="request")
     assert codec.decode(codec.encode(event)).request.tool_requirement == ToolRequirement.tool(
         "lookup"
     )

@@ -8,12 +8,7 @@ from pydantic import BaseModel
 
 from harnessed import Agent, Decision, Plugin, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import (
-    ModelRequestedEvent,
-    ModelUsageRecordedEvent,
-    SessionStatus,
-    ToolPolicyAppliedEvent,
-)
+from harnessed.events import Model, SessionStatus, Tool
 from harnessed.models import ModelUsage, ToolMessage, ToolRequirement
 from harnessed.sessions import JournalExtension, SessionRecovery, StoredSession
 from harnessed.sessions.upcasting import DocumentFormat
@@ -68,7 +63,7 @@ async def test_reopen_v6_checkpoint_with_model_and_child_usage_from_0341():
     mixed_journal = [*raw["journal"][:-1], value.journal[-1].to_dict()]
     assert StoredSession(raw["snapshot"], mixed_journal).recovery() == value
 
-    (recorded,) = [event for event in value.events if isinstance(event, ModelUsageRecordedEvent)]
+    (recorded,) = [event for event in value.events if isinstance(event, Model.UsageRecordedEvent)]
     assert recorded.model is None
     assert recorded.usage == ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
     async with Agent(model=ScriptedModel([])).session(state=value) as session:
@@ -88,8 +83,8 @@ async def test_reopen_v7_checkpoint_with_a_denied_tool_from_0350():
     mixed_journal = [*raw["journal"][:-1], recovery.journal[-1].to_dict()]
     assert StoredSession(raw["snapshot"], mixed_journal).recovery() == recovery
 
-    (request,) = [event for event in recovery.events if isinstance(event, ModelRequestedEvent)]
-    (policy,) = [event for event in recovery.events if isinstance(event, ToolPolicyAppliedEvent)]
+    (request,) = [event for event in recovery.events if isinstance(event, Model.RequestedEvent)]
+    (policy,) = [event for event in recovery.events if isinstance(event, Tool.PolicyAppliedEvent)]
     assert request.request.tool_requirement == ToolRequirement.auto()
     assert (policy.decision, policy.reason) == (Decision.DENY, None)
 
@@ -158,7 +153,7 @@ async def test_reopen_released_paused_checkpoint_keeps_the_completed_tool_result
     old = json.loads(_CHECKPOINT.read_bytes())
     value = SessionRecovery.from_json(_CHECKPOINT.read_bytes())
     assert [e.sequence for e in value.journal] == list(range(old["offset"], old["offset"] + 16))
-    request = next(event for event in value.events if isinstance(event, ModelRequestedEvent))
+    request = next(event for event in value.events if isinstance(event, Model.RequestedEvent))
     assert request.request.messages[-1].text == "Work"
     store = CommitRecorder(documents=True)
     store.put(value)

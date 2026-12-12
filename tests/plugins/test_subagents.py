@@ -19,18 +19,7 @@ from harnessed import (
     tool,
 )
 from harnessed.approvals import ApprovalReviewRequest
-from harnessed.events import (
-    ApprovalNeededEvent,
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    ApprovalStatus,
-    SubagentApprovalRequestedEvent,
-    SubagentFinishedEvent,
-    SubagentLinkedEvent,
-    SubagentStartedEvent,
-    SubagentStatus,
-    ToolProgressEvent,
-)
+from harnessed.events import Approval, ApprovalStatus, Subagent, SubagentStatus, Tool
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import SessionOpened
 from harnessed.models import (
@@ -127,11 +116,11 @@ async def test_isolated_sessions_progress_receipts_and_usage():
         assert receipt["run_id"] == snapshot.run_id
         assert receipt["status"] == "completed"
         assert any(
-            isinstance(event, ToolProgressEvent) and "Inspecting" in event.text
+            isinstance(event, Tool.ProgressEvent) and "Inspecting" in event.text
             for event in result.events
         )
         for event in result.events:
-            if isinstance(event, SubagentStartedEvent | SubagentFinishedEvent):
+            if isinstance(event, Subagent.StartedEvent | Subagent.FinishedEvent):
                 assert builtin_codec().decode(builtin_codec().encode(event)) == event
         assert snapshot.id in store
     async with child.session(state=store.latest(snapshot.id)) as restored:
@@ -172,21 +161,21 @@ async def test_parent_stream_exposes_child_lifecycle_and_routes_approvals():
         async with session.stream("Delegate") as run_stream:
             async for event in run_stream:
                 events.append(event)
-                if isinstance(event, ApprovalNeededEvent):
+                if isinstance(event, Approval.NeededEvent):
                     assert "Subagent review" in event.reason
                     assert event.call.name == "write"
                     await session.approvals.allow(event.request_id)
         assert effects == ["written"]
         assert child_callbacks == []
-        requests = [event for event in events if isinstance(event, ApprovalNeededEvent)]
+        requests = [event for event in events if isinstance(event, Approval.NeededEvent)]
         assert len(requests) == 1
         result = events[-1].result
-        recorded = [event for event in result.events if isinstance(event, ApprovalRequestedEvent)]
+        recorded = [event for event in result.events if isinstance(event, Approval.RequestedEvent)]
         assert len(recorded) == 1
         assert recorded[0].scope.startswith("subagent:")
-    assert any(isinstance(event, SubagentStartedEvent) for event in events)
-    assert any(isinstance(event, SubagentFinishedEvent) for event in events)
-    assert any(isinstance(event, SubagentApprovalRequestedEvent) for event in events)
+    assert any(isinstance(event, Subagent.StartedEvent) for event in events)
+    assert any(isinstance(event, Subagent.FinishedEvent) for event in events)
+    assert any(isinstance(event, Subagent.ApprovalRequestedEvent) for event in events)
 
 
 async def test_forwarded_reviewer_denial_keeps_its_source_and_reason_in_the_child():
@@ -225,7 +214,7 @@ async def test_forwarded_reviewer_denial_keeps_its_source_and_reason_in_the_chil
     resolutions = [
         entry.record
         for entry in store.entries(child_id)
-        if isinstance(entry.record, ApprovalResolvedEvent)
+        if isinstance(entry.record, Approval.ResolvedEvent)
     ]
     assert len(resolutions) == 1
     assert resolutions[0].source is ApprovalSource.REVIEWER
@@ -469,11 +458,11 @@ async def test_persistent_parent_and_child_are_replayable_without_running_models
 
 
 async def test_interrupted_parent_marks_child_without_repeating_work():
-    from harnessed.events import TurnStartedEvent
+    from harnessed.events import Turn
 
     store = CommitRecorder()
-    started = SubagentStartedEvent("child-one", "review", "task", "turn", "call", 1)
-    suffix = (TurnStartedEvent("turn", "input"), started)
+    started = Subagent.StartedEvent("child-one", "review", "task", "turn", "call", 1)
+    suffix = (Turn.StartedEvent("turn", "input"), started)
     seed = SessionRecovery(
         replace(snapshot(), session_id="parent"),
         tuple(JournalEntry(sequence, event) for sequence, event in enumerate(suffix)),
@@ -487,7 +476,7 @@ async def test_interrupted_parent_marks_child_without_repeating_work():
     receipts = [
         entry.record
         for entry in store.entries("parent")
-        if isinstance(entry.record, SubagentFinishedEvent)
+        if isinstance(entry.record, Subagent.FinishedEvent)
     ]
     assert len(receipts) == 1
 
@@ -533,7 +522,7 @@ async def test_configuration_and_link_validation():
         Subagents({})
     with pytest.raises(TypeError):
         Subagents({"bad": object()})
-    link = SubagentLinkedEvent("parent", "turn", "call", "review", 1, 1)
+    link = Subagent.LinkedEvent("parent", "turn", "call", "review", 1, 1)
     assert builtin_codec().decode(builtin_codec().encode(link)) == link
     with pytest.raises(ValueError):
         from harnessed.sessions.log import SessionLog
@@ -613,7 +602,7 @@ async def test_always_grants_are_scoped_to_child_and_parent_revocation_is_effect
         parent_session.append(session)
         async with session.stream("Delegate") as run_stream:
             async for event in run_stream:
-                if isinstance(event, ApprovalNeededEvent):
+                if isinstance(event, Approval.NeededEvent):
                     requests.append(event)
                     if len(requests) == 1:
                         await session.approvals.allow(event.request_id, remember=True)
@@ -628,7 +617,7 @@ async def test_always_grants_are_scoped_to_child_and_parent_revocation_is_effect
     decisions = [
         entry.record.decision
         for entry in store.entries(child_id)
-        if isinstance(entry.record, ApprovalResolvedEvent)
+        if isinstance(entry.record, Approval.ResolvedEvent)
     ]
     assert decisions == [Decision.ALLOW, Decision.ALLOW, Decision.DENY]
 
@@ -656,7 +645,7 @@ async def test_parent_grants_do_not_authorize_a_sibling_child():
     async with parent.session() as session:
         async with session.stream("Delegate") as run_stream:
             async for event in run_stream:
-                if isinstance(event, ApprovalNeededEvent):
+                if isinstance(event, Approval.NeededEvent):
                     requests.append(event)
                     await session.approvals.allow(event.request_id, remember=True)
         assert len(requests) == 2
@@ -685,8 +674,8 @@ async def test_stable_call_identity_returns_recorded_receipt_without_starting_ch
 
 async def test_child_projection_rejects_invalid_receipt_sequences():
 
-    started = SubagentStartedEvent("child", "review", "task", "turn", "call", 1)
-    finished = SubagentFinishedEvent("child", SubagentStatus.COMPLETED)
+    started = Subagent.StartedEvent("child", "review", "task", "turn", "call", 1)
+    finished = Subagent.FinishedEvent("child", SubagentStatus.COMPLETED)
     log = SessionLog("parent")
     with pytest.raises(ValueError):
         await log.append(finished)
@@ -800,7 +789,7 @@ async def test_start_and_receipt_are_committed_before_crossing_session_boundarie
 
     async def child_response(request):
         parent_checkpoint = store.latest("parent")
-        starts = [e for e in parent_checkpoint.events if isinstance(e, SubagentStartedEvent)]
+        starts = [e for e in parent_checkpoint.events if isinstance(e, Subagent.StartedEvent)]
         assert len(starts) == 1
         child_checkpoint = store.latest(starts[0].child_session_id)
         assert child_checkpoint.state.parent is not None
@@ -818,7 +807,7 @@ async def test_start_and_receipt_are_committed_before_crossing_session_boundarie
             receipts = [
                 entry.record
                 for entry in store.entries("parent")
-                if isinstance(entry.record, SubagentFinishedEvent)
+                if isinstance(entry.record, Subagent.FinishedEvent)
             ]
             assert len(receipts) == 1
             assert receipts[0].text == "Child answer"

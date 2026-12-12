@@ -7,12 +7,7 @@ from examples.plugin_authoring.training import Training
 from examples.plugin_authoring.training.events import EpochCompletedEvent
 from examples.plugin_authoring.training.events import ProgressEvent as TrainingProgressEvent
 from harnessed import Agent, Inject, Plugin, ToolContext, hook, tool
-from harnessed.events import (
-    ObservationPolicyAppliedEvent,
-    SpillCreatedEvent,
-    SpillExpiredEvent,
-    TransientEvent,
-)
+from harnessed.events import Observation, Spill, TransientEvent
 from harnessed.events.stream import TurnResultEvent
 from harnessed.plugins import LatestObservationOnly, Rules, ToolOutputPreview
 from harnessed.plugins.rules import RuleTriggeredEvent
@@ -72,9 +67,9 @@ async def test_plugin_patterns_and_hooks_distinguish_same_named_events() -> None
 def test_sdk_plugins_expose_the_canonical_event_classes() -> None:
     assert Rules.RuleTriggeredEvent is RuleTriggeredEvent
     assert Rules.events == Rules.emits == (RuleTriggeredEvent,)
-    assert ToolOutputPreview.SpillCreatedEvent is SpillCreatedEvent
-    assert ToolOutputPreview.SpillExpiredEvent is SpillExpiredEvent
-    assert LatestObservationOnly.ObservationPolicyAppliedEvent is ObservationPolicyAppliedEvent
+    assert ToolOutputPreview.SpillCreatedEvent is Spill.CreatedEvent
+    assert ToolOutputPreview.SpillExpiredEvent is Spill.ExpiredEvent
+    assert LatestObservationOnly.ObservationPolicyAppliedEvent is Observation.PolicyAppliedEvent
 
 
 async def test_subclasses_keep_inherited_event_registrations() -> None:

@@ -5,7 +5,7 @@ from typing import Annotated
 import pytest
 
 from harnessed import Agent, Approvals, Decision, Plugin, PluginConfig, Service, ToolContext, tool
-from harnessed.events import ApprovalRequestedEvent, ToolCallFinishedEvent
+from harnessed.events import Approval, Tool
 from harnessed.kernel import Inject, InjectMarker, Key, PluginState, Scope
 from harnessed.models import ApprovalResponse, ToolCall
 from harnessed.testing import ScriptedModel, call, reply
@@ -33,7 +33,7 @@ class PointerTools(Plugin, needs=(PointerState,)):
 
 
 async def test_disabled_tool_is_hidden_and_unavailable_without_asking_for_approval():
-    def approve(request: ApprovalRequestedEvent) -> ApprovalResponse:
+    def approve(request: Approval.RequestedEvent) -> ApprovalResponse:
         pytest.fail("A disabled tool asked for approval")
 
     model = ScriptedModel([call(PointerTools.click_at, x=1.0, y=2.0), reply("done")])
@@ -44,10 +44,10 @@ async def test_disabled_tool_is_hidden_and_unavailable_without_asking_for_approv
     ).session() as session:
         await session.run("click")
         assert [definition.name for definition in own_tools(model.requests[0].tools)] == ["wait"]
-        result = session.last(ToolCallFinishedEvent).result
+        result = session.last(Tool.CallFinishedEvent).result
         assert result.status == "unavailable"
         assert "click_at" in result.text and "disabled" in result.text
-        assert session.last(ApprovalRequestedEvent) is None
+        assert session.last(Approval.RequestedEvent) is None
         assert session.tools.explain("click_at").availability is ToolAvailability.DISABLED
 
 

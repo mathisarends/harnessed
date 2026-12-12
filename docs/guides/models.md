@@ -7,7 +7,7 @@ native HTTP client, retry base class or SSE parser to configure.
 ## Assistant text in streams and results
 
 A model can emit a progress update and an answer in the same step. Each
-`TextDeltaEvent` carries a `text_part` when the model identifies the part.
+`Text.DeltaEvent` carries a `text_part` when the model identifies the part.
 Its `index` belongs to the event's `message_id`. Deltas with the same index
 extend that part. Its optional `purpose` is `TextPurpose.PROGRESS` or
 `TextPurpose.ANSWER`. OpenAI Responses supplies this distinction through
@@ -18,12 +18,12 @@ For example, a voice client can skip explicitly marked progress while speaking
 ordinary text as it arrives:
 
 ```python
-from harnessed.events import TextDeltaEvent
+from harnessed.events import Text
 from harnessed.models import TextPurpose
 
 async with session.stream("What is the temperature?") as stream:
     async for event in stream:
-        if isinstance(event, TextDeltaEvent):
+        if isinstance(event, Text.DeltaEvent):
             if event.text_part is None or event.text_part.purpose is not TextPurpose.PROGRESS:
                 await speak(event.text)
 ```
@@ -87,7 +87,7 @@ Replacing the `Model` service during a session updates the model name and inferr
 context window for subsequent requests and compaction. An explicit `ReActLoop`
 context window continues to take precedence; removing the replacement restores
 the previous model's metadata. Model selection belongs to this configured object,
-not to `ModelRequest`. Each `ModelRequestedEvent.model` records the selected
+not to `ModelRequest`. Each `Model.RequestedEvent.model` records the selected
 `ModelInfo` snapshot; changing a request cannot change the configured model.
 
 ## Settings and ownership
@@ -305,15 +305,15 @@ and `None` means it is unknown:
 
 PydanticAI models report a cost when
 [genai-prices](https://github.com/pydantic/genai-prices) knows the model. Each
-request is recorded as a `ModelUsageRecordedEvent` with the `model` that served it
+request is recorded as a `Model.UsageRecordedEvent` with the `model` that served it
 and a `purpose` of response or compaction, so costs can be split by model:
 
 ```python
-from harnessed.events import ModelUsageRecordedEvent
+from harnessed.events import Model
 
 # result comes from session.run(...).
 for event in result.events:
-    if isinstance(event, ModelUsageRecordedEvent):
+    if isinstance(event, Model.UsageRecordedEvent):
         print(event.model.name if event.model else None, event.purpose, event.usage.cost)
 ```
 
@@ -430,7 +430,7 @@ WebSocket dependency is required by Harnessed. A wrapper that changes chunks mus
 also keep `response()` consistent with those chunks and forward cumulative `usage`.
 
 `event.session` is the restricted `SessionContext`, `event.model` is the selected
-model, and `event.request_id` correlates the stream with `ModelRequestedEvent` and
+model, and `event.request_id` correlates the stream with `Model.RequestedEvent` and
 its completion. The hook runs after request logging, output preparation, budget
 checks and stored-image resolution. Its request contains transport-ready images
 and effective settings; the audit request keeps stored asset references. Put
@@ -575,7 +575,7 @@ and request, so a shared model does not mix concurrent sessions' counters.
 
 The PydanticAI bridge does **not** inspect private SDK retry methods or install
 HTTP hooks. Its default internal SDK retries remain unobserved. Without supplied
-instrumentation, the runtime emits a final `ModelAttemptFinishedEvent` with
+instrumentation, the runtime emits a final `Model.AttemptFinishedEvent` with
 `attempt=None`, `retry_count=None` and `max_retries=None`; it never claims that
 one Harnessed request equals one HTTP attempt. Supply instrumented SDK clients
 using public callbacks, or an adapter that emits diagnostic chunks, when your

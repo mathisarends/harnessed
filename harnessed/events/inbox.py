@@ -1,7 +1,7 @@
 from dataclasses import field
 from enum import StrEnum
 from time import time
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, TypeAlias
 
 from pydantic import Field
 from pydantic.dataclasses import dataclass
@@ -94,3 +94,8 @@ class InboxRemovedEvent(DurableEvent):
     type: Literal[EventKind.INBOX_REMOVED] = field(default=EventKind.INBOX_REMOVED, kw_only=True)
     message_id: Identifier
     reason: InboxRemovalReason = InboxRemovalReason.CLAIMED
+
+
+class Inbox:
+    AddedEvent: TypeAlias = InboxAddedEvent
+    RemovedEvent: TypeAlias = InboxRemovedEvent

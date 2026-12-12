@@ -214,7 +214,7 @@ Callbacks answer with `request.allow(remember=True)`, `request.allow()` or
 `request.deny()`. The corresponding session operations accept a request ID.
 Use `reviewer=AutoReview(model=...)` to assess the risk and user authorization
 of each pending call. Set `max_risk=` to require a human above a risk ceiling.
-`ApprovalResolvedEvent.review` keeps the recommendation across handoffs.
+`Approval.ResolvedEvent.review` keeps the recommendation across handoffs.
 Pass a sync or async `policy(request, assessment) -> Decision` for a Python
 decision rule. Import `ApprovalReviewRequest`, `ReviewAssessment`, `RiskLevel`
 and `UserAuthorization` from `harnessed.approvals`. Alternatively, pass
@@ -371,7 +371,7 @@ Opening decodes the documents with `StoredSession.recovery()`, skips entries
 before the snapshot and rejects gaps, invalid documents and documents of another
 session with `SessionFormatError`. With a store, `state=` accepts only a
 `SessionState` for an ID the store does not hold. In the journal, each
-`ModelRequestedEvent` becomes a `JournalRequest` whose `messages` hold the ID
+`Model.RequestedEvent` becomes a `JournalRequest` whose `messages` hold the ID
 of a message already in the turn's snapshot state or an earlier request, and the
 full message otherwise; `recovery.events` resolves them and rejects an unknown
 ID. `session.recovery()` captures the `SessionRecovery(snapshot, journal)` on
@@ -509,7 +509,7 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `Loop.run_turn(turn)` | Start the turn, run its steps and record its end. Returning with the turn open raises `RuntimeError` and fails the run |
 | `Loop.step_settings` | The `StepSettings` of this loop's steps, read once per turn; defaults to those of `ReActLoop()` |
 | `turn.id` | The turn's identifier |
-| `await turn.start()` | Record and return the `TurnStartedEvent` of the queued turn. A continued turn keeps its recorded start. A step limit submitted with the input takes precedence |
+| `await turn.start()` | Record and return the `Turn.StartedEvent` of the queued turn. A continued turn keeps its recorded start. A step limit submitted with the input takes precedence |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
 | `turn.steps` | The steps recorded so far, including those from before an interruption |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
@@ -532,7 +532,7 @@ with history compaction. See
 | --- | --- |
 | `await strategy.prepare(request, model=...)` | Return the `ModelRequest` to send for a step |
 | `await strategy.recover(request, model=...)` | Called after a context overflow when another step remains and no reply has been recorded for the attempt. `True` makes the next step eligible for a retry, and `False` propagates `ContextLengthExceeded`. `ReActLoop` allows one context retry per turn |
-| `await strategy.compact(request, model=...)` | Called for `session.compact()`; returns the recorded `CompactionAppliedEvent` or `None` |
+| `await strategy.compact(request, model=...)` | Called for `session.compact()`; returns the recorded `Compaction.AppliedEvent` or `None` |
 
 ## Composition
 
@@ -563,7 +563,7 @@ from `harnessed.models`. Configure `PydanticAIModel(..., settings=GenerationSett
 and optionally override concrete values with `session.run(..., settings=...)`.
 `max_tokens` and `temperature` are typed fields; JSON provider options use
 `provider_options`. None inherits a default. The effective request snapshot stores
-these settings once, and `ModelRequestedEvent.model` records the selected
+these settings once, and `Model.RequestedEvent.model` records the selected
 `ModelInfo`. See [model settings and ownership](../guides/models.md#settings-and-ownership).
 
 ## System prompt composition
@@ -597,7 +597,7 @@ its stable `scope.plugin_scope` view to the factory.
 content sources once per activation and adds the text to the system prompt, after
 the agent's own text, in mount order and in the session's prompt format. The text
 is removed on suspension or unmount, and failures roll back the mount. A change
-in effective system text is recorded as a `SystemMessageEvent` when the next step
+in effective system text is recorded as a `Message.SystemEvent` when the next step
 starts.
 See the [context guide](../guides/context.md#instructions-of-runtime-mounts).
 
@@ -608,7 +608,7 @@ have been removed.
 ## Session
 
 `session.children` exposes immutable child snapshots; `session.parent` is the
-child's `SubagentLinkedEvent` or `None`. `session.usage` remains local;
+child's `Subagent.LinkedEvent` or `None`. `session.usage` remains local;
 `session.tree_usage` adds recorded child receipts recursively. These inspection
 properties are also available on `SessionLog`. Running or interrupted children
 may have incomplete recorded usage.
@@ -637,7 +637,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | flush() | Await pending commits to the store; no I/O without a store |
 | subscribe(transient=False) | Independent raw log subscription |
 | events / turns | Current-turn execution buffers, released after terminal delivery |
-| model_request_count | Number of local `ModelRequestedEvent` records across turns, including failed and cancelled requests. Provider transport retries share one request. On reopen, only requests in a restored in-progress turn carry over. |
+| model_request_count | Number of local `Model.RequestedEvent` records across turns, including failed and cancelled requests. Provider transport retries share one request. On reopen, only requests in a restored in-progress turn carry over. |
 | messages / usage / last(Event) | Retained working context, live-session usage and recent diagnostics |
 | status | SessionStatus: IDLE, RUNNING, PAUSED, STOPPING, CLOSED |
 | emit(event) | Admit a declared execution event or publish a transient notification |
@@ -645,7 +645,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | `approvals.request_response(call, reason)` | Ask for approval and return the answer with its source and optional rationale |
 | `approvals.allow(id, remember=False)` / `approvals.deny(id)` | Answer a pending approval. Set `remember=True` to grant future calls for the same action and scope |
 | `approvals.revoke(id)` | Revoke a remembered grant. Use `pending`, `grants` and `grant_for()` to inspect approvals |
-| `async with approvals.responder():` | Keep questions of turns without an owning stream pending and announce them as `ApprovalNeededEvent` on `subscribe(transient=True)`; a closing stream hands its questions over |
+| `async with approvals.responder():` | Keep questions of turns without an owning stream pending and announce them as `Approval.NeededEvent` on `subscribe(transient=True)`; a closing stream hands its questions over |
 | id / prompt | Session ID / effective system prompt |
 | tools | Read-only `SessionTools` mapping of currently visible tool names to definitions; `.names` returns a frozenset |
 | inspection | Read live plugin, service and tool diagnostics with `snapshot()` and `explain_tool(name)` |
@@ -858,7 +858,7 @@ See [parameter objects](../guides/tools.md#pydantic-parameter-objects),
 
 `ToolPolicy` is a `Waterfall[Decision | Denial]`. `Denial(reason)` from
 `harnessed.hooks` denies a call and sends `reason` to the model as the denied
-tool result; `ToolPolicyAppliedEvent.reason` records it.
+tool result; `Tool.PolicyAppliedEvent.reason` records it.
 `ToolPolicy`, `ExecuteTool` and `ReviewToolResult` expose the captured
 `ToolInfo | None` as `event.tool`; `event.tool.metadata.get(T)` returns `T | None`.
 `event.matches(selector)` and `ToolInfo.matches(selector)` compare the captured
@@ -914,11 +914,10 @@ when a custom summarizer reports no model in its `Summary`.
 
 ## Event classes and data
 
-`harnessed.events` exposes `TextDeltaEvent`, `ReasoningDeltaEvent`, `ToolCallRequestedEvent`,
-`ToolCallGenerationStartedEvent`, `ToolArgumentsDeltaEvent`, `ToolCallFinishedEvent`, `ApprovalNeededEvent`,
-`CompactionAppliedEvent` and `SpillCreatedEvent`, among other
-classes. Import these full names directly; they are the canonical class names,
-also used by `@hook`. `TurnEndedEvent` is the durable turn-end record;
+Import domains with `from harnessed.events import Compaction, Model, Text, Tool, Turn`.
+Use their members directly in annotations, hooks and patterns, for example
+`@hook(Compaction.AppliedEvent)` and `case Text.DeltaEvent(text=text)`.
+`Turn.EndedEvent` is the durable turn-end record.
 `TurnResultEvent[T]` from `harnessed.events.stream` carries the assembled result at the end of a UI stream.
 Every event has an explicit namespaced `type` discriminator.
 See [events and schemas](../guides/events.md).
@@ -926,7 +925,8 @@ The [event reference](events.md) lists every built-in event, its discriminator
 and whether it is part of the UI stream or only the durable audit log.
 
 From `harnessed.events.stream`, `StreamEvent[T]` describes the built-in UI union and `StreamItem[T]` includes the
-application extension bases. Declare frozen dataclasses extending `DurableEvent`
+application extension bases. Use `@event` from `harnessed` with a `StrEnum` tag
+to define frozen dataclasses extending `DurableEvent`
 or `TransientEvent` and list them in the class-level `Plugin.emits` tuple.
 The plugin exposes each original class under its name for matching and
 hooks. See [declarations and static typing](../guides/events.md#declare-application-events).
@@ -1021,6 +1021,6 @@ permitted. Targets are best effort; hard request budgets remain mandatory.
 
 Plugins use `PrepareCompaction` from `harnessed.hooks` to contribute optional
 summary prefixes with `event.add_note(key=..., text=..., min_summary_tokens=1)`.
-`CompactionAppliedEvent.accepted_note_keys` reports which contributions were
+`Compaction.AppliedEvent.accepted_note_keys` reports which contributions were
 committed. See the [compaction guide](../guides/compaction.md#add-a-plugin-handover-note)
 for budgeting and lifecycle.
