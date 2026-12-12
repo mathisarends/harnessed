@@ -6,9 +6,9 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from harnessed.agent import Agent
-from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment
+from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment, RiskLevel
 from harnessed.approvals.transcript import review_transcript
-from harnessed.models import ApprovalResponse, ApprovalSource, Decision, Model
+from harnessed.models import ApprovalResponse, ApprovalSource, Decision, Model, ReviewOutcome
 from harnessed.models.values import to_dict
 from harnessed.runtime.react_loop import ReActLoop
 
@@ -44,11 +44,13 @@ class AutoReview:
         *,
         model: Model | str,
         instructions: str | None = None,
+        max_risk: RiskLevel | None = None,
         policy: Callable[[ApprovalReviewRequest, ReviewAssessment], Decision | Awaitable[Decision]]
         | None = None,
         context: Callable[[ApprovalReviewRequest, str], str] | None = None,
     ) -> None:
         """Apply a Python policy to a risk assessment, or give the model a policy in words."""
+        self._max_risk = _risk_ceiling(max_risk, instructions)
         self._assess_risk = instructions is None
         self._policy = policy
         self._agent = Agent(
@@ -64,21 +66,35 @@ class AutoReview:
             self._context is None
             and sum(map(len, request.user_instructions)) > _MAX_AUTHORIZATION_CHARS
         ):
+            if request.report is not None:
+                request.report(
+                    ReviewOutcome(Decision.ASK, "User instructions exceed the review budget")
+                )
             return None
         evidence = self._evidence(request)
         if self._assess_risk:
             result = await self._agent.run(evidence, output=ReviewAssessment, max_steps=2)
             assessment = result.require_output()
             decision = await self._decide(request, assessment)
-            reason = assessment.reason
+            if self._max_risk is not None and decision is not Decision.DENY:
+                levels = tuple(RiskLevel)
+                if levels.index(assessment.risk) > levels.index(self._max_risk):
+                    decision = Decision.HUMAN
+            outcome = ReviewOutcome(
+                decision, assessment.reason, assessment.risk, assessment.authorization
+            )
         else:
             verdict_result = await self._agent.run(evidence, output=_Verdict, max_steps=2)
             verdict = verdict_result.require_output()
             decision = verdict.decision
-            reason = verdict.reason
-        if decision is Decision.ASK:
+            outcome = ReviewOutcome(decision, verdict.reason)
+        if request.report is not None:
+            request.report(outcome)
+        if decision in (Decision.ASK, Decision.HUMAN):
             return None
-        return ApprovalResponse(decision, source=ApprovalSource.REVIEWER, reason=reason)
+        return ApprovalResponse(
+            decision, source=ApprovalSource.REVIEWER, reason=outcome.reason, review=outcome
+        )
 
     async def _decide(
         self, request: ApprovalReviewRequest, assessment: ReviewAssessment
@@ -127,6 +143,16 @@ class AutoReview:
 class _Verdict(BaseModel):
     decision: Decision
     reason: Annotated[str, Field(min_length=1, max_length=512)]
+
+
+def _risk_ceiling(max_risk: RiskLevel | None, instructions: str | None) -> RiskLevel | None:
+    if max_risk is None:
+        return None
+    if not isinstance(max_risk, RiskLevel):
+        raise TypeError("max_risk must be a RiskLevel")
+    if instructions is not None:
+        raise ValueError("max_risk requires a structured risk assessment")
+    return max_risk
 
 
 def _review_prompt(instructions: str | None, *, has_policy: bool) -> str:

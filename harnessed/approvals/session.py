@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Self
 from uuid import uuid4
 
@@ -17,8 +17,15 @@ from harnessed.events import (
     ApprovalStatus,
     TurnStartedEvent,
 )
-from harnessed.kernel import Priority, Scope
-from harnessed.models import ApprovalResponse, ApprovalSource, Decision, ExecutionContext, ToolCall
+from harnessed.kernel import Bail, Priority, Scope
+from harnessed.models import (
+    ApprovalResponse,
+    ApprovalSource,
+    Decision,
+    ExecutionContext,
+    ReviewOutcome,
+    ToolCall,
+)
 from harnessed.sessions import SessionContext
 from harnessed.sessions.control import SessionControl
 from harnessed.sessions.hooks import SessionAppended
@@ -29,16 +36,30 @@ from harnessed.tools.freshness import ReviewValidity, review_scope, validate_rev
 from harnessed.tracing import span
 
 from .hooks import RequestApproval
-from .policy import DEFAULT_APPROVALS, ApprovalsConfig, validate_approval_timeout
+from .policy import (
+    DEFAULT_APPROVALS,
+    Approvals,
+    ApprovalsConfig,
+    grant_identity,
+    validate_approval_timeout,
+)
 from .responders import PARENT_APPROVER, ApprovalReviewer, ApprovalReviewRequest, Approver
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _HumanRequest(Bail[ApprovalResponse]):
+    """Reach live UI responders without dispatching generic automation hooks."""
+
+    request: ApprovalRequestedEvent
 
 
 class LiveApproval:
     """A live approval handle; answer() waits for its decision's in-memory admission."""
 
     def __init__(self, request: ApprovalRequestedEvent) -> None:
+        self.human = request.human
         self.request_id = request.request_id
         self.call = request.call
         self.reason = request.reason
@@ -49,6 +70,8 @@ class LiveApproval:
     async def answer(self, decision: ApprovalResponse) -> None:
         if not isinstance(decision, ApprovalResponse):
             raise TypeError("Approval answers must be an allow or deny response")
+        if self.human and decision.remember:
+            raise ValueError("Human confirmation cannot be remembered")
         if self._decision.done():
             if self._decision.cancelled() or self._decision.result() is None:
                 raise ApprovalUnavailable("This approval is no longer pending")
@@ -139,11 +162,13 @@ class LiveResponder:
         self._remove_answer = self.scope.on(
             RequestApproval, self._answer, priority=Priority.OBSERVE
         )
+        self._remove_human = self.scope.on(_HumanRequest, self._answer)
         self._remove_ack = self.scope.on(SessionAppended, self._ack)
         return self
 
     async def __aexit__(self, *exc: object) -> None:
         await self._remove_answer()
+        await self._remove_human()
         await self._remove_ack()
 
     def adopt(self, request: LiveApproval) -> None:
@@ -169,14 +194,20 @@ class LiveResponder:
                 self._live.close(request.request_id, ApprovalUnavailable(message))
         self.pending.clear()
 
-    async def _answer(self, event: RequestApproval) -> ApprovalResponse | None:
+    async def _answer(self, event: RequestApproval | _HumanRequest) -> ApprovalResponse | None:
         if not self.answers():
             return None
         request = self._live.open(event.request)
         self.pending[request.request_id] = request
         try:
             await self.log.publish(
-                ApprovalNeededEvent(request.request_id, request.call, request.reason)
+                ApprovalNeededEvent(
+                    request.request_id,
+                    request.call,
+                    request.reason,
+                    human=request.human,
+                    review=event.request.review,
+                )
             )
             return await request.decision()
         except BaseException:
@@ -198,6 +229,33 @@ class LiveResponder:
                 if record.status == ApprovalStatus.ANSWERED
                 else ApprovalUnavailable(record.reason or "The approval was interrupted"),
             )
+
+
+class _Route:
+    """Snapshot one question's responders before any observers can change the policy."""
+
+    def __init__(
+        self, parent: Approver | None, reviewer: ApprovalReviewer | None, approver: Approver | None
+    ) -> None:
+        self.parent = parent
+        self.reviewer = reviewer
+        self.approver = approver
+        self.review: ReviewOutcome | None = None
+
+    def requires_human(self, request: ApprovalRequestedEvent) -> bool:
+        return request.human or (self.review is not None and self.review.decision is Decision.HUMAN)
+
+    def report(self, outcome: ReviewOutcome) -> None:
+        self.review = outcome
+
+    def handoff(self, request: ApprovalRequestedEvent) -> ApprovalRequestedEvent:
+        if self.review is None:
+            return request
+        return replace(
+            request,
+            review=self.review,
+            human=self.requires_human(request),
+        )
 
 
 _NO_RESPONDER = "No approval responder answered the request"
@@ -284,6 +342,7 @@ class SessionApprovals:
         scope: str = "tool-policy",
         identity: str | None = None,
         execution: ExecutionContext | None = None,
+        human: bool = False,
         approver: Approver | None = None,
         timeout_seconds: float | None = None,
     ) -> Decision:
@@ -300,6 +359,7 @@ class SessionApprovals:
             identity=identity,
             execution=execution,
             approver=approver,
+            human=human,
             timeout_seconds=timeout_seconds,
         )
         return response.decision
@@ -312,6 +372,7 @@ class SessionApprovals:
         scope: str = "tool-policy",
         identity: str | None = None,
         execution: ExecutionContext | None = None,
+        human: bool = False,
         approver: Approver | None = None,
         timeout_seconds: float | None = None,
     ) -> ApprovalResponse:
@@ -320,9 +381,14 @@ class SessionApprovals:
         if timeout_seconds is None:
             timeout_seconds = self.scope.get(ApprovalsConfig, DEFAULT_APPROVALS).timeout_seconds
         validate_approval_timeout(timeout_seconds)
-        grant = self.log.approval_grant(
-            identity if identity is not None else call.name, scope=scope
-        )
+        policy = self.scope.get(Approvals)
+        route = self._route(policy, approver)
+        grant = None
+        if not human:
+            identity = grant_identity(
+                call, identity, execution, key=policy.grant_key if policy is not None else None
+            )
+            grant = self.log.approval_grant(identity, scope=scope)
         request = ApprovalRequestedEvent(
             uuid4().hex,
             call,
@@ -330,6 +396,7 @@ class SessionApprovals:
             scope,
             grant.request_id if grant else None,
             identity,
+            human=human,
             execution=execution,
         )
         await self.log.append(request)
@@ -339,7 +406,7 @@ class SessionApprovals:
                     decision = ApprovalResponse(Decision.ALLOW, remember=True)
                 else:
                     decision = await self._answer_request(
-                        request, approver, timeout_seconds=timeout_seconds
+                        request, route, timeout_seconds=timeout_seconds
                     )
                 await self.log.append(
                     ApprovalResolvedEvent(
@@ -348,6 +415,7 @@ class SessionApprovals:
                         remember=decision.remember,
                         source=decision.source,
                         reason=decision.reason,
+                        review=decision.review,
                     )
                 )
                 validate_reviews()
@@ -363,6 +431,7 @@ class SessionApprovals:
                 await self.log.append(
                     ApprovalResolvedEvent(
                         request.request_id,
+                        review=route.review,
                         status=ApprovalStatus.UNAVAILABLE
                         if isinstance(exc, ApprovalUnavailable)
                         else ApprovalStatus.INTERRUPTED,
@@ -420,7 +489,7 @@ class SessionApprovals:
     async def _answer_request(
         self,
         request: ApprovalRequestedEvent,
-        approver: Approver | None,
+        route: _Route,
         *,
         timeout_seconds: float,
     ) -> ApprovalResponse:
@@ -431,27 +500,33 @@ class SessionApprovals:
             tool=request.call.name,
             call_id=request.call.id,
         ) as current:
-            decision = await self._wait(request, approver, timeout_seconds=timeout_seconds)
+            decision = await self._wait(request, route, timeout_seconds=timeout_seconds)
             current.set_attribute("decision", decision.decision)
             return decision
 
     async def _wait(
         self,
         request: ApprovalRequestedEvent,
-        approver: Approver | None,
+        route: _Route,
         *,
         timeout_seconds: float,
     ) -> ApprovalResponse:
         try:
             with suspend_tool_execution():
                 async with asyncio.timeout(timeout_seconds):
-                    decision = await self._respond(request, approver)
+                    decision = await self._respond(request, route)
             if decision is None:
                 raise ApprovalUnavailable(_NO_RESPONDER)
             if isinstance(decision, Decision):
-                return ApprovalResponse(decision)
+                decision = ApprovalResponse(decision)
             if not isinstance(decision, ApprovalResponse):
                 raise TypeError("Approvers must return an allow or deny response")
+            if route.requires_human(request) and (
+                decision.remember or decision.source is not ApprovalSource.USER
+            ):
+                raise ApprovalUnavailable("Human confirmation requires a one-off user answer")
+            if route.review is not None:
+                return replace(decision, review=route.review)
             return decision
         except ApprovalUnavailable:
             raise
@@ -463,16 +538,27 @@ class SessionApprovals:
             logger.exception("Approval responder failed for %s", request.call.name)
             raise ApprovalUnavailable(f"Approval responder failed: {type(exc).__name__}") from exc
 
+    def _route(self, policy: Approvals | None, approver: Approver | None) -> _Route:
+        reviewer = policy.reviewer if policy is not None else None
+        if approver is None and policy is not None:
+            approver = policy.approver
+        return _Route(
+            self.scope.get(PARENT_APPROVER),
+            reviewer if reviewer is not None else self.scope.get(ApprovalReviewer),
+            approver if approver is not None else self.scope.get(Approver),
+        )
+
     async def _respond(
-        self, request: ApprovalRequestedEvent, approver: Approver | None
+        self, request: ApprovalRequestedEvent, route: _Route
     ) -> ApprovalResponse | Decision | None:
-        if PARENT_APPROVER in self.scope:
-            return await self.scope[PARENT_APPROVER].ask(request)
-        reviewer = self.scope.get(ApprovalReviewer)
-        if reviewer is not None:
+        if route.parent is not None:
+            return await route.parent.ask(request)
+        if not request.human and route.reviewer is not None:
             instructions = self.log.review_instructions()
-            review = ApprovalReviewRequest(request, self.log.history_entries(), instructions)
-            answer = await reviewer.review(review)
+            review = ApprovalReviewRequest(
+                request, self.log.history_entries(), instructions, report=route.report
+            )
+            answer = await route.reviewer.review(review)
             if answer is not None:
                 if not isinstance(answer, ApprovalResponse):
                     raise TypeError("Reviewers must return an ApprovalResponse or None")
@@ -480,7 +566,9 @@ class SessionApprovals:
                     validity = ReviewValidity(instructions, self.log.review_instructions)
                     validity.retain()
                 return replace(answer, source=ApprovalSource.REVIEWER)
-        selected = approver if approver is not None else self.scope.get(Approver)
-        if selected is not None:
-            return await selected.ask(request)
+        request = route.handoff(request)
+        if route.approver is not None:
+            return await route.approver.ask(request)
+        if request.human:
+            return await self.scope.dispatch(_HumanRequest(request))
         return await self.scope.dispatch(RequestApproval(request, self.scope[SessionContext]))

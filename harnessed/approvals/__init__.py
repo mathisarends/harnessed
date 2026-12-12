@@ -1,4 +1,6 @@
-from .assessment import ReviewAssessment, RiskLevel, UserAuthorization
+from harnessed.models.messages import RiskLevel, UserAuthorization
+
+from .assessment import ReviewAssessment
 from .policy import Approvals
 from .responders import ApprovalReviewer, ApprovalReviewRequest
 

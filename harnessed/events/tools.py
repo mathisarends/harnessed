@@ -30,7 +30,7 @@ class ToolPolicyAppliedEvent(DurableEvent):
     reason: NonEmptyText | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
-        if self.decision is Decision.ASK:
+        if self.decision not in (Decision.ALLOW, Decision.DENY):
             raise ValueError("ToolPolicyAppliedEvent requires a final decision")
         if self.reason is not None and self.decision is not Decision.DENY:
             raise ValueError("Only a denial carries a reason")

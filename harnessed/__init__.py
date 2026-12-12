@@ -29,6 +29,9 @@ from .tools import ToolContext, ToolError, tool
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
+# The SDK owns the model-backed reviewer. The approval engine only knows its protocol.
+Approvals.reviewer_factory = AutoReview
+
 __all__ = [
     "ActiveTurn",
     "Agent",

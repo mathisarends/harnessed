@@ -9,7 +9,7 @@ from harnessed.events import (
     ApprovalStatus,
     DurableEvent,
 )
-from harnessed.models import Decision
+from harnessed.models import ApprovalSource, Decision
 
 
 @dataclass(frozen=True)
@@ -99,6 +99,8 @@ def _approval_transition(records: Mapping[str, Approval], event: DurableEvent) -
             record = records.get(event.request_id)
             if record is None or not record.pending:
                 raise ValueError("Approval resolution requires a pending request")
+            if record.request.human and (event.remember or event.source is ApprovalSource.REVIEWER):
+                raise ValueError("Human confirmation requires a one-off user answer")
             if record.request.grant_id is not None and event.status == ApprovalStatus.ANSWERED:
                 grant = records[record.request.grant_id]
                 if not grant.is_grant or not event.remember:
@@ -122,7 +124,7 @@ class ApprovalProjection:
     def __init__(self) -> None:
         self._records: dict[str, Approval] = {}
         self._by_call: dict[str, dict[str, Approval]] = {}
-        self._grants: dict[_GrantKey, dict[str, Approval]] = {}
+        self._grants: dict[_GrantKey, Approval] = {}
         self._state: ApprovalState | None = ApprovalState(())
 
     @property
@@ -135,8 +137,7 @@ class ApprovalProjection:
         return self._records.get(request_id)
 
     def grant(self, tool: str, *, scope: str) -> Approval | None:
-        grants = self._grants.get(_GrantKey(scope, tool), {})
-        return next(reversed(grants.values()), None)
+        return self._grants.get(_GrantKey(scope, tool))
 
     def latest(self, call_id: str) -> Approval | None:
         return next(reversed(self._by_call.get(call_id, {}).values()), None)
@@ -152,7 +153,7 @@ class ApprovalProjection:
         self._state = None
 
     def release_turn(self) -> None:
-        grants = {key for values in self._grants.values() for key in values}
+        grants = {grant.request_id for grant in self._grants.values()}
         self._records = {
             key: record
             for key, record in self._records.items()
@@ -168,12 +169,10 @@ class ApprovalProjection:
             if record.request.identity is not None
             else record.request.call.name,
         )
-        grants = self._grants.setdefault(key, {})
         if record.is_grant:
-            grants.clear()
-            grants[record.request_id] = record
-        else:
-            grants.pop(record.request_id, None)
+            self._grants[key] = record
+        elif (grant := self._grants.get(key)) is not None and grant.request_id == record.request_id:
+            del self._grants[key]
 
 
 class _GrantKey(NamedTuple):

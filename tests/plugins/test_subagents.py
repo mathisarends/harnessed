@@ -927,3 +927,34 @@ async def test_fork_carries_referenced_assets_and_model_neutral_assistant_messag
     (forked,) = [entry.message for entry in state.history if entry.message.id == answer.id]
     assert forked == replace(answer, reasoning="", provider_state=None)
     assert inherited.history[-1].message == answer
+
+
+async def test_forwarded_human_request_bypasses_the_parent_reviewer():
+    class Release(Plugin):
+        @tool
+        def release(self) -> str:
+            pytest.fail("A child may not proceed without confirmation")
+
+    class AutomaticReviewer:
+        async def review(self, request: ApprovalReviewRequest) -> ApprovalResponse:
+            pytest.fail("The parent must honor the child's human requirement")
+
+    questions = []
+
+    def confirm(request):
+        questions.append(request)
+        return request.deny()
+
+    child = Agent(
+        model=ScriptedModel([[ModelChunk(tool_call=ToolCall("release"))], "Blocked"]),
+        approvals=Approvals(human=[Release.release]),
+        plugins=[Release()],
+    )
+    parent = Agent(
+        model=ScriptedModel([[ModelChunk(tool_call=delegate())], "Done"]),
+        approvals=Approvals(reviewer=AutomaticReviewer(), approver=confirm),
+        plugins=[Subagents({"review": child})],
+    )
+    await parent.run("Delegate")
+    assert len(questions) == 1
+    assert questions[0].human and questions[0].scope.startswith("subagent:")

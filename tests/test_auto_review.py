@@ -53,6 +53,86 @@ class Documents(Plugin):
         return f"Published {revision}"
 
 
+@pytest.mark.parametrize(
+    ("risk", "authorization", "status"),
+    [
+        ("low", "implied", ToolStatus.OK),
+        ("low", "denied", ToolStatus.DENIED),
+        ("high", "unknown", ToolStatus.UNAVAILABLE),
+    ],
+)
+async def test_auto_reviews_unmatched_calls_and_blocks_unanswered_handoffs(
+    risk, authorization, status
+):
+    reviewer = ScriptedModel(
+        [call("final_answer", risk=risk, authorization=authorization, reason="Review result")]
+    )
+    agent = Agent(
+        model=ScriptedModel([call(Documents.inspect_revision, revision="42"), "Done."]),
+        plugins=[Documents()],
+        approvals=Approvals.auto(model=reviewer),
+    )
+    result = await agent.run("Check revision 42.")
+    assert result.tool_calls[0][1].status is status
+    assert len(reviewer.requests) == 1
+
+
+async def test_auto_keeps_reviewing_other_tools_when_some_are_allowed():
+    reviewer = ScriptedModel(
+        [call("final_answer", risk="medium", authorization="explicit", reason="Bounded change")]
+    )
+    questions = []
+
+    def confirm(request: ApprovalRequestedEvent) -> Decision:
+        questions.append(request)
+        return request.deny()
+
+    agent = Agent(
+        model=ScriptedModel(
+            [
+                call(Documents.inspect_revision, revision="42"),
+                call(Documents.publish_revision, revision="42"),
+                "Done.",
+            ]
+        ),
+        plugins=[Documents()],
+        approvals=Approvals.auto(
+            model=reviewer,
+            allow=[Documents.inspect_revision],
+            max_risk=RiskLevel.LOW,
+            approver=confirm,
+        ),
+    )
+    result = await agent.run("Check and publish revision 42.")
+    assert [r.status for _, r in result.tool_calls] == [ToolStatus.OK, ToolStatus.DENIED]
+    assert len(reviewer.requests) == 1
+    (question,) = questions
+    assert question.human and question.call.name == "publish_revision"
+    assert question.review.risk is RiskLevel.MEDIUM
+
+
+async def test_auto_respects_human_and_denied_rules_before_review():
+    reviewer = ScriptedModel([])
+    agent = Agent(
+        model=ScriptedModel(
+            [
+                call(Documents.inspect_revision, revision="42"),
+                call(Documents.publish_revision, revision="42"),
+                "Done.",
+            ]
+        ),
+        plugins=[Documents()],
+        approvals=Approvals.auto(
+            model=reviewer,
+            deny=[Documents.inspect_revision],
+            human=[Documents.publish_revision],
+        ),
+    )
+    result = await agent.run("Check and publish revision 42.")
+    assert [r.status for _, r in result.tool_calls] == [ToolStatus.DENIED, ToolStatus.UNAVAILABLE]
+    assert reviewer.requests == []
+
+
 async def test_auto_review_receives_the_pending_call_and_retained_conversation():
     review_model = ScriptedModel(
         [

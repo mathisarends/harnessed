@@ -9,6 +9,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Added
 
+- `Approvals.auto(model=review_model)` sends unmatched calls through automatic
+  review. Explicit allow, deny and human confirmation rules still apply.
+- Combine automatic review and one-off human confirmation with
+  `Approvals(human=..., guard=...)`, `Decision.HUMAN` and
+  `context.approve(reason, human=True)`. Structured reviews support a
+  `max_risk` ceiling and retain the assessment across handoffs.
 - `AutoReview(model=...)` assesses risk and user authorization for pending
   approvals. Python policies receive the original user instructions and the
   execution target. New user instructions invalidate an automatic approval
@@ -33,6 +39,11 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
+- Remembered approvals now match exact arguments and execution context by
+  default. Earlier broad grants remain readable but require fresh authorization.
+  Supply `grant_key(call)` to group equivalent arguments explicitly.
+- Mounting `Approvals` replaces its configured reviewer and approver together.
+  Standalone responder services are fallbacks for omitted settings.
 - **Breaking:** Consumers of the `delegate` tool result must read `child_id`
   in place of `child_session_id`. The result now has the same snapshot shape as
   `wait`, including `run_id`. Audit events retain `child_session_id`.

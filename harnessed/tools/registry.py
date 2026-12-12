@@ -210,10 +210,16 @@ class _RegisteredTool:
             return ToolResult.unavailable(f"Tool {name} is unreachable")
         return None
 
-    @property
-    def approval_identity(self) -> str:
+    def approval_identity(self, execution: ExecutionContext | None) -> str:
         action = self.spec.action
         if action is None:
+            return self.grant_key
+        # A backend without target metadata cannot transfer trust to a new activation.
+        if (
+            execution is None
+            and isinstance(self.callback, MethodType)
+            and isinstance(self.callback.__self__, ToolExecutionProvider)
+        ):
             return self.grant_key
         return f"{type(action).__module__}:{type(action).__qualname__}:{action.value}"
 
@@ -789,7 +795,7 @@ class ToolRegistry:
             execution=execution,
             output_limit=tool.spec.output_limit,
             tool=_tool_info(tool.spec, layout, callback=tool.callback),
-            grant_key=tool.approval_identity,
+            grant_key=tool.approval_identity(execution),
             envelope=envelope,
         )
 

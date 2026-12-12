@@ -113,6 +113,38 @@ class Decision(StrEnum):
     ALLOW = "allow"
     DENY = "deny"
     ASK = "ask"
+    HUMAN = "human"
+
+    def restrict(self, other: Self) -> Self:
+        """Combine independent requirements without weakening either one."""
+        if not isinstance(other, Decision):
+            raise TypeError("Approval restrictions must return a Decision")
+        order = (Decision.ALLOW, Decision.ASK, Decision.HUMAN, Decision.DENY)
+        return max(self, other, key=order.index)
+
+
+class RiskLevel(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class UserAuthorization(StrEnum):
+    UNKNOWN = "unknown"
+    IMPLIED = "implied"
+    EXPLICIT = "explicit"
+    DENIED = "denied"
+
+
+@dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
+class ReviewOutcome:
+    """The reviewer's recommendation before a possible handoff to a person."""
+
+    decision: Decision
+    reason: NonEmptyText
+    risk: RiskLevel | None = None
+    authorization: UserAuthorization | None = None
 
 
 class ApprovalSource(StrEnum):
@@ -129,10 +161,11 @@ class ApprovalResponse:
     decision: Decision
     remember: bool = field(default=False, kw_only=True)
     source: ApprovalSource = field(default=ApprovalSource.USER, kw_only=True)
+    review: ReviewOutcome | None = field(default=None, kw_only=True)
     reason: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
-        if self.decision is Decision.ASK:
+        if self.decision not in (Decision.ALLOW, Decision.DENY):
             raise ValueError("Answer an approval with ALLOW or DENY")
         if self.remember and self.decision is Decision.DENY:
             raise ValueError("Only an allow decision can be remembered")

@@ -34,6 +34,7 @@ class ApprovalRequests(Protocol):
         scope: str = ...,
         identity: str | None = None,
         execution: ExecutionContext | None = None,
+        human: bool = False,
         timeout_seconds: float | None = None,
     ) -> Decision:
         """Return the decision, inheriting the configured response timeout for ``None``."""
@@ -47,6 +48,7 @@ class ApprovalRequests(Protocol):
         scope: str = ...,
         identity: str | None = None,
         execution: ExecutionContext | None = None,
+        human: bool = False,
         timeout_seconds: float | None = None,
     ) -> ApprovalResponse:
         """Return the full answer with its source and optional rationale."""
