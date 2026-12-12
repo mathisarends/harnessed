@@ -120,6 +120,48 @@ fixture accepts `instructions=` for caller text or an explicit document. Provide
 and credentials are unnecessary for these tests. Configure pytest-asyncio as you
 normally would for asynchronous tests; Harnessed does not change its settings.
 
+## Test a custom loop
+
+Inherit `LoopContract` to run five offline tests against the installed SDK.
+Install `pytest` and `pytest-asyncio` as test dependencies and save this in
+`tests/test_my_loop.py` in your package.
+
+```python
+import pytest
+
+from harnessed.testing.contracts import LoopContract
+from my_package import MyLoop
+
+
+@pytest.mark.asyncio
+class TestMyLoop(LoopContract):
+    def create_loop(self) -> MyLoop:
+        return MyLoop()
+```
+
+Run `python -m pytest tests/test_my_loop.py`. The class mark works in strict
+mode. With `asyncio_mode = "auto"` you can omit the mark and the pytest import.
+The suite needs no fixture registration. Each test calls `create_loop()` for a
+fresh recipe and opens a real session with an offline model.
+
+The tests assume the loop accepts ordinary text, can answer it and can run a
+tool step. For a loop that filters these inputs or never requests a model,
+write tests with inputs and outcomes specific to that loop.
+
+| Scenario | What the test checks |
+| --- | --- |
+| Two turns | Each input gets its own start, steps and end. The first input's step override expires before the second turn. |
+| Repeated tool calls | The model gets at most two requests. A loop can finish after the first tool result. |
+| Policy rejection | A `PreStep` rejection ends the turn once without a model request. |
+| Cancellation | Cancelling a blocked request closes its stream, returns `ABORTED` and lets the queued run finish. |
+| Recovery | [Reopening a paused turn](sessions.md#persist-a-deliberate-pause) preserves its identity and counts the step already spent. |
+
+The runtime enforces the step limit and rejects an open turn when
+`run_turn()` returns. Your loop decides when to finish. If `turn.step()` returns
+`None`, the runtime has already ended the turn. Return immediately to avoid a
+second `turn.end()`. On recovery, check `turn.ended` and `turn.steps` after
+`turn.start()`, as in the [one-step loop](plugins.md#write-your-own-loop).
+
 ## Conversation-state benchmarks
 
 `uv run python -m scripts.benchmark_sessions` measures compacted conversations,

@@ -501,6 +501,8 @@ A `Loop` is the plugin in the `loop` slot. Import `Loop`, `ActiveTurn` and
 `StepSettings` from `harnessed`. The session reads the loop at the start of each
 turn and calls `run_turn(turn)`. `ReActLoop` is written against this contract.
 See [writing a loop](../guides/plugins.md#write-your-own-loop).
+For offline tests, inherit [`harnessed.testing.contracts.LoopContract`](../guides/testing.md#test-a-custom-loop)
+and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 
 | Member | Behavior |
 | --- | --- |

@@ -13,6 +13,8 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   traces unavailable tools to plugin mounts and missing services through
   `session.inspection`. Add `Introspection()` to give the model four read-only
   diagnostic tools.
+- Custom loop authors can inherit [`LoopContract`](docs/guides/testing.md#test-a-custom-loop)
+  from `harnessed.testing.contracts` to test their loop offline against the installed SDK.
 - Plugins can declare `emits = (ProgressEvent,)` and consumers can match
   `case Training.ProgressEvent(percent=percent)` in a regular stream.
   Existing `events` declarations continue to work. See the
