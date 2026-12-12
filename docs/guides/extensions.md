@@ -80,9 +80,11 @@ arguments. It may declare tools, hooks, `needs`, `PluginState` and `setup` or
 `teardown`. It cannot declare custom events: an event tag stays registered for
 the session, so a second version of the class could not be loaded.
 
-An extension can [declare sandbox CLIs](installables.md) alongside its skills
-with `@installables`. The application must supply a sandbox and opt in with
-`Installables()`. Loading or restoring the extension runs no installer.
+An extension can [declare sandbox packages](installables.md) alongside its
+skills by overriding `installables()`. With `Installables()` the model requests
+each installation. With `Installables(mode=InstallMode.ON_MOUNT)` loading or
+restoring the extension prepares its packages before setup, without another
+tool approval. Both modes require a sandbox.
 
 ## What loading does
 

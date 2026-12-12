@@ -48,6 +48,45 @@ class MCPServerContribution(Protocol):
         ...
 
 
+class InstallCommand(Protocol):
+    async def __call__(self, argv: list[str], *, absent_code: int | None = None) -> str:
+        """Run argv in the sandbox and return stdout, or empty text for an absent package.
+
+        A nonzero exit other than the specified absence code fails the installation.
+        """
+        ...
+
+
+@runtime_checkable
+class Installable(Protocol):
+    """A package recipe identified by its manager, package name and optional exact version."""
+
+    @property
+    def manager(self) -> str:
+        """Name the package manager used to resolve this package."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Name the package within this manager."""
+        ...
+
+    @property
+    def version(self) -> str | None:
+        """Return the exact release, or None to accept any installed release."""
+        ...
+
+    async def ensure(self, run: InstallCommand) -> None:
+        """Use the supplied sandbox runner to satisfy this requirement idempotently."""
+        ...
+
+
+class InstallableRegistry(Protocol):
+    async def register(self, items: Sequence[Installable], *, owner: PluginScope) -> None:
+        """Apply the installation policy before the contributor's setup can run."""
+        ...
+
+
 class PluginConfig(BaseModel):
     """Default external configuration policy; plugin schemas may extend it."""
 
@@ -110,7 +149,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         if "Config" in vars(cls):
             raise TypeError("Config aliases were removed; declare Plugin[YourConfig] instead")
         cls._configuration_type = cls._configuration_schema()
-        providers = ("instructions", "skills", "mcp_servers")
+        providers = ("instructions", "skills", "mcp_servers", "installables")
         for provider in providers:
             if provider in vars(cls) and not _synchronous(vars(cls)[provider]):
                 raise TypeError(f"{provider}() must be a synchronous content provider")
@@ -169,6 +208,14 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             return None
         name = as_plugin_spec(self).name
         return SkillContribution(self, name, tuple(self.skills()))
+
+    def installables(self) -> Sequence[Installable]:
+        """Declare sandbox packages from configuration for the lifetime of this activation.
+
+        Mark subclass implementations with ``@override`` from ``typing``. The application's
+        installation policy decides when to prepare them.
+        """
+        return ()
 
     def mcp_servers(self) -> Sequence[MCPServerContribution]:
         """Declare MCP server recipes from configuration. Each activation owns its connections.
@@ -278,11 +325,15 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
                     "one scope: PluginScope parameter"
                 )
         spec = super()._as_plugin_spec()
-        if type(self).mcp_servers is not Plugin.mcp_servers and ToolRegistry not in spec.needs:
-            return replace(spec, needs=(*spec.needs, ToolRegistry))
+        if type(self).mcp_servers is not Plugin.mcp_servers:
+            spec = replace(spec, needs=(*spec.needs, ToolRegistry))
+        if type(self).installables is not Plugin.installables:
+            spec = replace(spec, needs=(*spec.needs, InstallableRegistry))
         return spec
 
     async def _setup(self, scope: Scope) -> None:
+        if type(self).installables is not Plugin.installables:
+            await scope[InstallableRegistry].register(self.installables(), owner=scope.plugin_scope)
         await self.setup(scope.plugin_scope)
         registry = scope.get(SkillRegistry)
         # Isolated test mounts have no prompt and therefore no skills.

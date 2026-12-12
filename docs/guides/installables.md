@@ -1,16 +1,14 @@
-# Install sandbox CLIs on demand
+# Install sandbox packages for a plugin
 
-An [extension](extensions.md) or an ordinary plugin can ship a skill and
-declare the commands it needs. The application opts in with `Installables()`.
-Only an explicit `ensure_installable` call runs uv. Loading the plugin, reading
-a skill and reopening a conversation leave the sandbox unchanged.
+An [extension](extensions.md) or an ordinary plugin can declare its packages
+alongside its skills. The application supplies a [sandbox](sandboxes.md) and
+chooses when to install them with `Installables` from `harnessed.experimental`.
+This feature is experimental and may change or be removed in any release.
 
-This API lives in `harnessed.experimental` and may change or be removed in any
-release. It uses the existing plugin registration and dependency lifecycle.
+## Declare packages alongside a skill
 
-## Declare a CLI alongside its skill
-
-The following plugin also works as an extension file named `tube.py`.
+Save this plugin as `tube.py` to load it as an extension, or list `Tube()`
+directly in the application.
 
 ```python
 """Inspect local video metadata with yt-dlp."""
@@ -18,13 +16,13 @@ The following plugin also works as an extension file named `tube.py`.
 from typing import override
 
 from harnessed import Plugin, Skill
-from harnessed.experimental import UvTool, installables
+from harnessed.experimental import AptPackage, Installable, UvTool
 
 
 class Tube(Plugin):
-    @installables
-    def programs(self) -> list[UvTool]:
-        return [UvTool("yt-dlp")]
+    @override
+    def installables(self) -> list[Installable]:
+        return [AptPackage("ffmpeg"), UvTool("yt-dlp")]
 
     @override
     def skills(self) -> list[Skill]:
@@ -33,34 +31,40 @@ class Tube(Plugin):
                 name="tube",
                 description="Read video metadata from a saved info JSON file.",
                 instructions=(
-                    "Call ensure_installable with name yt-dlp. Then use run_command "
-                    "with yt-dlp --simulate --load-info-json FILE --print title."
+                    "Use run_command with yt-dlp --simulate --load-info-json FILE --print title."
                 ),
             )
         ]
 ```
 
-`@installables` marks a synchronous method that returns a sequence of
-`UvTool` values. Choose the method name freely. Use a normalized package name
-such as `yt-dlp` with lowercase ASCII letters, digits and single hyphens.
-For an exact numeric release use `UvTool("ruff", version="0.17.6")`.
-Paths, URLs, flags, extras and version ranges are rejected.
+Like `skills()`, `installables()` is synchronous and derives declarations from
+plugin configuration. Overriding it adds a dependency on the installation
+service. Reading a skill never runs an installer.
 
-## Configure the application
+## Choose an installation policy
 
-This example uses an application-provided Linux image containing Python 3.12+,
-uv and the required wheels in `/wheels`. The sandbox keeps its default network
-isolation. Give uv writable temporary storage and put the executable directory
-on the sandbox's `PATH`.
+| Policy | When a plugin activates |
+| --- | --- |
+| `Installables()` or `mode=InstallMode.ON_DEMAND` | Publish allowed requirements. The model calls `ensure_installable` when needed. |
+| `mode=InstallMode.ON_MOUNT` | Validate the whole declaration, then prepare packages in order before the plugin's `setup()`, tools and skills become available. |
+
+**Choosing `ON_MOUNT` authorizes installation during activation.** These calls
+run without a separate model tool approval, including when a saved session
+restores extensions. Use an allowlist to restrict what the installer prepares.
+Use `ON_DEMAND` for per-call [tool approvals](approvals.md).
+
+This example uses a pre-pulled application image with Python 3.12+, uv,
+Debian's ffmpeg package and the required Python wheels in `/wheels`. The
+sandbox keeps its default network isolation and read-only root filesystem.
 
 ```python
 from harnessed import Agent, Approvals
-from harnessed.experimental import Installables, UvTool
+from harnessed.experimental import Installables, InstallMode
 from harnessed.integrations.docker import DockerSandbox, SandboxLimits, Workspace
 from harnessed.plugins import Shell
 
 sandbox = DockerSandbox(
-    image="my-python-with-uv:local",
+    image="my-media-tools:local",
     workspace=Workspace.copy_from("./project"),
     limits=SandboxLimits(tmp_mb=256),
     env={
@@ -71,46 +75,93 @@ sandbox = DockerSandbox(
         "PATH": "/usr/local/bin:/usr/bin:/bin:/tmp/bin",
     },
 )
+installer = Installables(
+    mode=InstallMode.ON_MOUNT,
+    allow=[AptPackage("ffmpeg"), UvTool("yt-dlp")],
+)
 agent = Agent(
     model=model,
-    plugins=[sandbox, Shell(), Installables(allow=[UvTool("yt-dlp")]), Tube()],
-    approvals=Approvals(ask=[Installables.ensure_installable, Shell.run_command]),
+    plugins=[sandbox, Shell(), installer, Tube()],
+    approvals=Approvals(ask=[Shell.run_command, Installables.ensure_installable]),
 )
 ```
 
 Use a [responder or approver](approvals.md#respond-to-a-request) with this
-policy. The default agent allows all tools. The installer uses the shell service
-published by [Sandbox](sandboxes.md), including Docker and Bubblewrap. A
-`LocalWorkspace` or a standalone shell backend cannot satisfy this dependency.
-`Shell()` separately gives the model a general command runner. Omit it if a
-plugin owns the only commands the model should run.
+policy. The default agent allows all tools. For dynamic loading, replace
+`Tube()` with `Extensions("./extensions")` from `harnessed.experimental` and
+put `tube.py` in that host directory. The model can call `load_extension("tube")`
+and use the plugin at the next step.
 
-## Discover and install
+## Package managers
 
-- `list_installables()` returns the allowed declarations of active plugins as
-  name and version pairs. It runs no commands.
-- `ensure_installable(name="yt-dlp")` runs [uv tool install](https://docs.astral.sh/uv/concepts/tools/)
-  in the sandbox. For a pinned declaration supply the listed version too,
-  for example `ensure_installable(name="ruff", version="0.17.6")`.
-  The call goes through tool approvals with that exact requirement. Installer
-  calls serialize and recheck availability before running uv. Each call lets
-  uv check its own environment, so no installation flag survives a fresh sandbox.
+| Declaration | Behavior and prerequisites |
+| --- | --- |
+| `UvTool("yt-dlp")` | [uv tool install](https://docs.astral.sh/uv/concepts/tools/) checks the sandbox's uv environment. Only wheels are supported. Config discovery and Python downloads are disabled. Use a normalized package name and an optional numeric release. |
+| `NpmTool("@org/cli", "1.2.3")` | Check [global packages](https://docs.npmjs.com/cli/v11/commands/npm-ls/) and [install](https://docs.npmjs.com/cli/v11/commands/npm-install/) missing or mismatched releases with scripts, audit and funding messages disabled. Use lowercase names and optional exact three-part versions. Supply npm, an existing writable global prefix with its library directory and the prefix's bin directory on `PATH`. |
+| `AptPackage("ffmpeg")` | Check [dpkg status](https://manpages.debian.org/bookworm/dpkg/dpkg-query.1.en.html) first. Missing or mismatched packages use [apt-get install](https://manpages.debian.org/bookworm/apt/apt-get.8.en.html) without removals or recommended packages. Use simple lowercase names with digits or internal hyphens and an optional exact Debian version. |
 
-`Installables()` accepts all active declarations. `allow=` restricts the catalog
-and execution to exact declarations. An empty list denies all, and an unpinned
-entry matches only an unpinned declaration. The installer disables uv config
-discovery, automatic Python downloads and source builds. The application
-controls package sources, network access and storage through the sandbox.
-`timeout_seconds` defaults to 120 and is bounded by 600. Sandbox command timeout
-and cancellation [close the sandbox](sandboxes.md#approvals-and-cancellation).
+The built-in Docker and Bubblewrap sandboxes have read-only system files.
+**Include system packages in the image or rootfs.** Installing missing apt
+packages requires a custom sandbox with writable package state, suitable
+permissions and configured package indexes. The installer never elevates
+privileges or enables networking. A local workspace cannot provide the required
+sandbox shell. The separate `Shell()` plugin gives the model a general command
+runner and is optional for installation.
 
-Plugins using `@installables` require `Installables` to activate. Identical
-requirements share one entry until the last contributor leaves. Different
-requirements for the same package conflict at activation. Unloading a plugin
-removes its declaration and leaves installed files in the sandbox.
+## Discovery, approvals and lifetime
 
-Trusted Python plugins can use `installer = needs(Installables)` and
-`await self.installer.ensure_installable("yt-dlp")`. Direct Python calls are
-application operations and bypass model tool approvals. The allowlist governs
-this installer only. It cannot restrict arbitrary shell commands or isolate
-[extension code running on the host](extensions.md#trust-and-approvals).
+- `list_installables()` returns the manager, name and version of each allowed
+  requirement from active plugins. Listing runs no commands.
+- `ensure_installable(name="yt-dlp")` defaults to manager `"uv"`. For other
+  managers and pinned packages copy all listed fields, for example
+  `ensure_installable(manager="npm", name="@org/cli", version="1.2.3")`.
+  Calls serialize and recheck availability before executing.
+- `allow=None` accepts all declared recipes. `allow=[]` permits none. A match
+  requires the same recipe type, manager, name and version. The installer runs
+  the application's matching recipe. A denied requirement is hidden on demand
+  and fails activation in automatic mode.
+- Identical requirements share an entry. Conflicting versions within one
+  manager fail activation. Unloading the last contributor removes the entry.
+  Files already installed stay in the sandbox, including those installed before
+  a later failure. A new sandbox starts with a fresh catalog and applies the
+  configured policy again.
+- An automatic installation error fails the mount. `load_extension` reports the
+  cause to the model. The extension publishes no skills or tools. Fix the
+  declaration or sandbox and try loading again.
+
+## Provide another package manager
+
+Implement the `Installable` protocol with an immutable recipe. The supplied
+`InstallCommand` runs an argument vector in the sandbox workspace and returns
+stdout. A nonzero exit raises `ToolError`. Pass `absent_code=1` when a probe
+uses exit code 1 for a missing package and should return empty text instead.
+
+```python
+from dataclasses import dataclass
+
+from harnessed.experimental import InstallCommand
+
+
+@dataclass(frozen=True)
+class VendorTool:
+    name: str
+    version: str | None = None
+    manager = "vendor"
+
+    async def ensure(self, run: InstallCommand) -> None:
+        package = self.name if self.version is None else f"{self.name}@{self.version}"
+        await run(["vendor", "ensure", "--", package])
+```
+
+Here the application supplies an idempotent `vendor ensure` command. Return
+`VendorTool("analyze")` from `installables()` just like a built-in recipe.
+The default timeout is 120 seconds per requirement, configurable up to 600
+with `Installables(timeout_seconds=...)`. An enclosing tool call such as
+`load_extension` still has its own deadline. Sandbox command timeout or cancellation
+[closes the sandbox](sandboxes.md#approvals-and-cancellation).
+
+Trusted plugins can use `installer = needs(Installables)` and
+`await self.installer.ensure_installable("yt-dlp")`. Direct Python calls bypass
+model tool approvals. Recipes and [extension code](extensions.md#trust-and-approvals)
+execute in the host process. Only commands sent through the supplied runner
+execute inside the sandbox. The allowlist governs this installer alone.
