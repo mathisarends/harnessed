@@ -607,13 +607,13 @@ starts.
 See the [context guide](../guides/context.md#instructions-of-runtime-mounts).
 
 Use `await session.mount(plugin)` for a manually managed handle, and close it with
-`await handle.aclose()`. `SectionDelivery` and the `section_delivery=` argument
-have been removed.
+`await handle.aclose()`.
 
 ## Session
 
-`session.children` exposes immutable child snapshots; `session.parent` is the
-child's `Subagent.LinkedEvent` or `None`. `session.usage` remains local;
+`session.children` exposes immutable child snapshots. Use `child.runs` for
+all runs and `child.latest` for the latest one. `session.parent` is the
+child's `Subagent.LinkedEvent` or `None`. `session.usage` counts local usage.
 `session.tree_usage` adds recorded child receipts recursively. These inspection
 properties are also available on `SessionLog`. Running or interrupted children
 may have incomplete recorded usage.
@@ -702,8 +702,10 @@ Thresholds must satisfy `0 < warn_at < summarize_at < 1`. See
 [agent limits](../guides/sessions.md#set-limits-on-an-agent) for examples,
 request reservations, estimation limits and stop reasons.
 
-`StepLimit` shares the `limits` slot with `Limits` and retains its per-run
-override behavior. Use `StepLimit(max_steps=32)` to restore the previous 32-step default. Use `ReActLoop` for parallelism, tool timeouts and output retries.
+Step limits are opt-in. Set a default with `StepLimit(max_steps=32)`.
+An explicit `max_steps=` overrides this default for one run. `StepLimit`
+and `Limits` share the `limits` slot, so choose one policy per agent.
+Use `ReActLoop` for parallelism, tool timeouts and output retries.
 Use `Context` for input tokens, output reserve, tool result length and compaction.
 Per-run `max_steps=` and `token_budget=` configure a single turn.
 
@@ -713,9 +715,11 @@ step for an action-free text summary. Import `FinalStepPolicy` from
 `completed=False`, respects per-run limits and produces only `result.text`, even
 when the run requested structured output. See [reserved summaries](../guides/sessions.md#step-progress-and-a-reserved-summary).
 
+## Model request options
+
 `ModelRequest.append_message(message)` returns an extended request without
 mutating it or adding to conversation history. Transform requests through
-`PrepareRequest`; `ConfigureRequest` is removed.
+`PrepareRequest`.
 `ModelRequest.tool_requirement` takes a `ToolRequirement` from `harnessed.models`:
 `auto()` (the default), `any_tool()`, `no_tool()` or `tool(name)`, with its
 `mode` as a `ToolRequirementMode`. The PydanticAI adapter sends it as the
@@ -847,8 +851,7 @@ Each name has one import home:
 
 `class Files(Plugin[FilesConfig]): ...` inherits a typed constructor requiring
 `config=FilesConfig(...)`; the model is validated when it is constructed. Missing,
-non-model, mutable or mismatched configurations fail before activation. The
-`Config = ...` alias and arbitrary keyword forwarding were removed. Plain
+non-model, mutable or mismatched configurations fail before activation. Plain
 `class Observer(Plugin): ...` needs no config argument. Explicit feature constructors
 may build the model internally while preserving their own typed signatures.
 See [typed configuration](../guides/plugins.md#typed-configuration-without-duplicate-declarations).
@@ -857,8 +860,8 @@ Tool parameters supplied by the framework require `Inject[T]`, including
 `Inject[ToolContext]`. An unmarked `ToolContext` is rejected at registration.
 Declare stable service bindings with `needs` and `observes` from `harnessed`; add
 `needs=(...)` for lifetime requirements without an attribute. Optional fields are
-reported as `observes`. Class-level `Inject` fields were removed. Callable `Inject`
-parameters bind values without adding lifetime dependencies.
+reported as `observes`. Callable `Inject` parameters bind values without adding
+lifetime dependencies.
 Both fields are `ServiceView` descriptors. Subclass `ServiceView[S, V]` and
 override `present(service)` to expose a required service as a typed view, as
 `SessionValue` does; the binding remains a lifetime requirement of the plugin.

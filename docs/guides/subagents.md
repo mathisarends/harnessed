@@ -4,7 +4,7 @@
 only when explicitly configured. Each initial delegation opens a fresh child session.
 `spawn(agent, task)` returns a child ID immediately so the coordinator can continue;
 `delegate(agent, task)` waits for the answer and returns a JSON receipt containing
-the child session ID, status, text and usage. The feature uses the existing model,
+the child and run IDs, status, text and usage. The feature uses the existing model,
 tool, approval and persistence pipelines and requires no additional dependency.
 
 ## Configure specialists
@@ -66,8 +66,11 @@ model-private reasoning and signed provider responses with the parent. The
 child uses its configured system prompt, tools and approvals.
 Later parent messages reach it only when the parent explicitly sends them.
 
-Every admission returns `child_id` for the conversation and `run_id` for
-this task. After the answer arrives, the model can call
+`spawn`, `delegate`, `followup` and `wait` return a snapshot with `child_id`
+for the conversation and `run_id` for the task. Audit events identify the
+conversation with `child_session_id`.
+
+After the answer arrives, the model can call
 `followup(child_id, "Does your finding apply to Windows?")` and pass the new
 `run_id` to `wait(child_id, run_id=run_id)`. Calling `wait(child_id)` always
 retrieves the first run. Use `send` to steer a run that is still active.
@@ -120,6 +123,7 @@ recorded independently.
 ```json
 {
   "child_id": "child-123",
+  "run_id": "call-456",
   "status": "running",
   "activity": "tool",
   "steps_completed": 3,
@@ -195,8 +199,9 @@ child allowance caps its entire subtree. Unused tokens stay available to
 siblings. A background child retains its original allowance while queued
 and when its notification wakes the idle coordinator.
 
-With `Limits` or `BudgetHints`, concurrent requests reserve estimated input and capped output before calling
-the model. With no explicit generation cap, child requests share the ancestor's
+With `Limits` or `BudgetHints`, concurrent requests reserve estimated input
+and capped output before calling the model. With no explicit generation cap,
+child requests share the ancestor's
 available capacity according to `max_parallel`. A waiting request rechecks the
 budget as reservations settle. Provider counts can exceed the estimate.
 By itself, a per-delegation token budget is checked between steps.
@@ -290,12 +295,16 @@ references and receipts; it does not clone children.
 `Agent` implements the small `ChildSessionFactory` protocol. Applications may
 provide another implementation using `ChildSessionFactory` and
 `ChildSessionRequest` from `harnessed.children`. Its `child_session(request)`
-returns an asynchronous context manager yielding a `Session`. The factory must
-honor the requested ID, parent link, routed approver and optional status
-reporter before starting
-work, and own all session resources until the context exits. Plugins depend on
-this core protocol rather than importing the application-level `Agent`.
+returns an asynchronous context manager yielding a `ChildRuntime` from
+`harnessed.children`. A `Session` already implements this protocol. The
+factory must honor the requested ID, parent link, routed approver and optional
+status reporter before starting work, and own all session resources until
+the context exits.
 
 A custom factory must seed a fork from `request.state`. For `request.resume`,
 reopen the same child from that state or the parent store and validate its
 original parent link before running work.
+
+Forward the original `ChildSessionRequest` to `agent.child_session(request)`
+to keep shared token accounting. A custom runtime that makes its own model
+calls must coordinate reservations and usage with `request.parent_budget`.

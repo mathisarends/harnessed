@@ -1,26 +1,13 @@
 # Roadmap
 
-The [SDK reference](../reference/sdk.md) and topic guides describe implemented
-behavior. The initial release includes plugin composition and per-mount state,
-typed tools and hooks, fixed instructions and dynamic context, optional providers,
-explicit conversation state and live controls, structured output, streaming and custom events,
-approvals, skills, compaction, spill, tracing hooks and offline testing.
-An optional [OpenTelemetry integration](../guides/tracing.md) now exports runtime
-spans to Phoenix, Langfuse and other OTLP collectors.
-
-The following additions remain outside the current release scope. They are
-candidates for discussion, not committed APIs or release dates.
+These are proposals for discussion. The [SDK reference](../reference/sdk.md)
+and topic guides describe supported behavior.
 
 ## Hook and library tracing
 
-The public `harnessed.tracing` facade, ambient library tracing and opt-in hook
-invocation spans are implemented; see the [tracing guide](../guides/tracing.md).
-The neutral Kernel instrumentation boundary preserves the standalone Kernel's
-dependency rules. Automatic hook source-location caching and optional duration
-filtering in the OTel export pipeline, preserving parents of visible children,
-remain proposals.
-Library function tracing via `@traced` and `record(...)`, including source
-metadata cached at decoration, is implemented in the public facade.
+Consider caching hook source locations and filtering exported spans by
+duration while preserving the parents of visible children. See
+[tracing](../guides/tracing.md) for the instrumentation boundary.
 
 ## Conversation state follow-ups
 
@@ -38,21 +25,16 @@ Applications own persistence through a `SessionStore` and explicit
   and journal entries include their image and spill bytes. Each resource is written once, with
   the snapshot or with the journal entry that first stored it.
 
-The optional [MCP client](../guides/mcp.md) now exposes tools over stdio and
-Streamable HTTP. Resources, prompts, sampling, elicitation and live catalog
-refresh remain future candidates.
+## MCP
+
+Consider resource and prompt discovery and live catalog refresh for the
+[MCP client](../guides/mcp.md).
 
 ## Subagents
 
-[Subagents](../guides/subagents.md) support delegation until completion and owned
-background tasks with spawn/status/send/wait/cancel controls, on-demand child reports,
-isolated logs, routed approvals and cleanup. The default depth limit permits direct
-children only; applications can explicitly raise it. The feature accepts a small core factory protocol rather than
-importing the application-level `Agent` into its plugin.
-
-[Token limits](../guides/sessions.md#set-limits-on-an-agent) cover a turn's
-live delegation tree. Automatic cross-process continuation, structured
-delegation outputs and monetary spending limits remain future candidates.
+Potential additions include cross-process continuation, structured
+delegation outputs and monetary spending limits across a tree of
+[subagents](../guides/subagents.md).
 
 ## Skills
 
@@ -129,8 +111,8 @@ the output type. Candidates:
 
 ## Application-level scope
 
-UI applications, RAG and evaluation systems are not part of the initial SDK scope.
-Concrete consumers should establish their requirements before adding framework APIs.
+Use concrete requirements from UI, retrieval and evaluation applications
+to guide additions to the SDK.
 
 ## Compaction configuration and measurements
 
@@ -153,23 +135,3 @@ explicit typing and the existing once-per-session rendering semantics.
 Tools can ask for approval mid-call with `ToolContext.approve`. Free-text
 clarifying questions from inside a tool are deferred; today a tool returns its
 question and the turn ends, so the user answers in the next run.
-
-## Decisions that are already settled
-
-- Tools are plugin methods, and loop policies are plugins. There is one public
-  tool-registration path.
-- `Agent.run()` is available. Synchronous tools, dynamic-context callbacks and
-  approvers are supported; synchronous tools run in a worker thread.
-- Applications compose their own agents from plugins. There are no built-in
-  presets, legacy facade aliases or native provider clients to restore.
-- `Agent` adds no capability to `Harness`: each argument places one plugin, and
-  `agent.describe()` lists all of them, including the token counter and the
-  skill tools. The session log, tool registry and system prompt store are the
-  fixed vocabulary and are not listed.
-- SDK failures, including `ToolNameConflict` and `ContextBudgetExceeded`, derive
-  from `HarnessedError` and are importable from `harnessed.errors`.
-- Provider context windows come from native profile metadata or explicit
-  configuration. There is no duplicate hard-coded model table.
-
-Future work should build on these contracts rather than reintroducing superseded
-API sketches. Historical planning and completed review findings remain in Git history.

@@ -42,34 +42,9 @@ delivery surface. Start with the [minimal stream consumer](streaming.md) and add
 cases for the capabilities your application displays. Matching every event is
 not required.
 
-## Migrate flat event imports
-
-The flat event class exports from `harnessed.events` have been removed.
-Import the domain once and use its member wherever you previously used the
-class, including constructors, hooks, annotations and class patterns.
-
-| Previous import from `harnessed.events` | Import now | Use in Python |
-| --- | --- | --- |
-| `TextDeltaEvent` | `Text` | `Text.DeltaEvent` |
-| `ReasoningDeltaEvent` | `Reasoning` | `Reasoning.DeltaEvent` |
-| `CompactionAppliedEvent` | `Compaction` | `Compaction.AppliedEvent` |
-| `ModelRetryScheduledEvent` | `Model` | `Model.RetryScheduledEvent` |
-| `ToolExecutionStartedEvent` | `Tool` | `Tool.ExecutionStartedEvent` |
-| `SystemMessageEvent` | `Message` | `Message.SystemEvent` |
-| `UserMessageEvent` | `Message` | `Message.UserEvent` |
-| `AssistantMessageEvent` | `Message` | `Message.AssistantEvent` |
-| `ObservationsIncludedEvent` | `Observation` | `Observation.IncludedEvent` |
-
-If a module already imports `Plugin` from `harnessed` or `Model` from
-`harnessed.models`, qualify one of the imports to keep both meanings clear.
-For example, `from harnessed.events import Plugin as PluginEvents` makes
-`PluginEvents.ValueChangedEvent` available alongside the plugin base class.
-
-Keep using `TurnResultEvent` from `harnessed.events.stream` and the existing
-event tags in serialized data. The namespace change requires no data migration.
-Existing plugin event declarations continue to work. Use
-[generated types](#generate-types-for-editors-and-distributions) to expose
-members of `emits` automatically to downstream type checkers.
+When an event domain shares a name with another import, give it an alias.
+For example, `from harnessed.events import Plugin as PluginEvents` lets you
+match `PluginEvents.ValueChangedEvent` alongside the `Plugin` base class.
 
 ## Correlate event lifecycles
 
@@ -158,9 +133,8 @@ Harnessed model invocation, rather than an individual HTTP transport attempt.
 Harnessed assigns a fresh UUID to every invocation, including retries after a
 context limit. `Message.AssistantEvent` and response
 `Model.UsageRecordedEvent` carry that same `request_id`. Compaction usage has
-`purpose=UsagePurpose.COMPACTION` and no response request ID. Each usage event
-names the `ModelInfo` that served the request in `model`, which is `None` for
-events recorded before 0.35.0 and for summarizers that report no model.
+`purpose=UsagePurpose.COMPACTION` and no response request ID. Read `model` for the
+serving `ModelInfo`. It can be `None` when the model is unknown.
 
 Every request closes exactly once with an assistant message, including an
 `interrupted=True` partial response, or `Model.RequestFailedEvent`. Its
@@ -183,9 +157,8 @@ for counters, separate retry kinds and missing provider telemetry.
 
 Plugins can inject `SessionLog` from `harnessed` and call `log.request(id)` to
 retrieve the submitted snapshot, or `log.request_finished(id)` to inspect its
-completion. Version 3 records require explicit request IDs and reject older
-formats without migration. Recovery closes orphan requests as
-cancelled before repairing their turn.
+completion. Recovery closes orphan requests as cancelled before repairing
+their turn.
 
 `Observation.IncludedEvent(request_id, observations)` records the observation
 messages actually present after request transformation. It follows the request
@@ -354,7 +327,7 @@ plugin's runtime dependencies too.
 
 ```toml
 [build-system]
-requires = ["setuptools>=77.0.3", "harnessed"]
+requires = ["setuptools>=77.0.3", "harnessed>=0.37.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.cmdclass]

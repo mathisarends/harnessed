@@ -268,7 +268,7 @@ free of SDK imports and fills plain columns from the typed commit.
 | `state` | The snapshot's terminal `SessionState` |
 | `events` | The journal's records as events, with model requests resolved |
 | `assets` / `files` | Resources held by the snapshot and the journal |
-| `version` | Current recovery format, `Literal[8]` |
+| `version` | Current recovery format, `Literal[9]` |
 
 For example, `recovery.state.history[i].message` is the SDK's typed message
 union. Narrow with `isinstance(message, UserMessage)` from `harnessed.models`.
@@ -323,86 +323,26 @@ Python code.
 To create an independent branch, open the recovery value's terminal
 `recovery.state` under a new ID.
 
-### Read compatibility and offline migration
-
-The SDK reads the following released document versions. Writers always emit
-the current version of each document.
+### Document formats
 
 | Document | Readable versions | Written version |
 | --- | --- | --- |
-| Complete recovery (formerly a full checkpoint) | 5, 6, 7, 8, 9 | 9 |
-| Session snapshot | 1, 2, 3 | 3 |
-| Journal entry | 1, 2, 3, 4 | 4 |
-| Conversation state | 4, 5, 6 | 6 |
-| Standalone audit-event envelope | 9, 10, 11, 12 | 12 |
+| `SessionRecovery` | 5–9 | 9 |
+| `SessionSnapshot` | 1–3 | 3 |
+| `JournalEntry` | 1–4 | 4 |
+| `SessionState` | 4–6 | 6 |
+| Standalone audit-event envelope | 9–12 | 12 |
 
-For session documents, use `from_json()` or `from_dict()`. These readers
-apply consecutive upcasters in memory and validate the current result, including
-nested SDK documents. A store that returns snapshot and journal documents via
-`StoredSession` uses the same readers. Opening current-format data takes the
-ordinary typed JSON validation path. Reading performs no storage writes.
-Decode standalone audit envelopes with the session's event registry.
+Use `from_json()` or `from_dict()` for session documents. The SDK converts
+supported formats in memory and validates the result, including nested
+documents. Reading leaves storage untouched. A `StoredSession` can combine
+a snapshot and journal entries from different supported formats. Decode
+standalone audit envelopes with the session's event registry.
 
-Harnessed 0.36.0 opens sessions and audit events written by 0.35.0 directly.
-Older requests leave tool choice to the model, and older policy events have
-no denial reason. Upgrade session and audit readers before writers, and retain
-pre-upgrade data for rollback. A split store can read supported journal versions
-in the same session. See the [0.36.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0350).
-
-Harnessed 0.35.0 opens sessions and audit events written by 0.34.1 directly.
-Model identity and one-hour cache usage default to unknown in older documents.
-Upgrade readers before writers and retain pre-upgrade data for rollback. Split
-stores can reopen a snapshot and journal entries written by different supported
-versions. See the [0.35.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0341).
-
-Harnessed 0.34.0 reads session and audit data from 0.33.0 using the existing
-document versions. Reopen with `agent.session(state=...)` or with `id=` and
-`store=` as before. In a staged rollout, upgrade session and audit readers
-before writers. A 0.33.0 reader expects assistant message content to be a
-string and rejects the arrays written for multipart messages. Keep a copy of
-the pre-upgrade data for rollback. See the
-[0.34.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0330).
-
-Harnessed 0.33.0 opens sessions written by 0.32.1 directly. A runner from
-`host.bind(agent)` accepts the same `state=`, `id=` and `store=` arguments as
-the standalone agent. Choose where to open a session based on the services it
-needs. See the [0.33.0 upgrade notes](../../CHANGELOG.md#upgrade-from-0321).
-
-Sessions written by Harnessed 0.31.0 open directly in 0.32.0. Upgrade session and
-standalone audit-event readers before switching writers to 0.32.0. The earlier
-reader rejects the added fields in tool results, tool messages and recorded
-tool definitions when those fields are present. The document versions stay
-the same. See the [upgrade notes](../../CHANGELOG.md#upgrade-from-0310).
-
-To reopen a full checkpoint written by Harnessed 0.28, pass the decoded value
-directly to `agent.session(state=...)`. For example, if the saved turn was paused:
-
-```python
-from harnessed.sessions import SessionRecovery
-
-async with agent.session(state=SessionRecovery.from_json(old_checkpoint_json)) as session:
-    await session.resume()
-    await session.wait_until_idle()
-```
-
-Sessions already stored by 0.29.x need no migration. Open them with
-`agent.session(id=conversation_id, store=store)` and the SDK will decode the
-snapshot and journal.
-
-For an offline database migration, decode the checkpoint once as `recovery`.
-Use `recovery.to_json()` for a single-document destination. For a store with
-separate records, write `recovery.snapshot.to_dict()` and each entry's
-`to_dict()` from `recovery.journal` under `recovery.session_id`. Preserve the
-journal sequence numbers and write both in one application-owned transaction
-guarded by the revision you read. Reopen by ID with `store=`.
-
-If you stored a split `SessionExecution` document in 0.28.0, use that version
-to load it and its matching `SessionState`. Export the full checkpoint with
-`SessionCheckpoint.from_parts(state, execution).to_json()` and pass that JSON
-to the current `SessionRecovery` reader. The split execution document and the
-full recovery document introduced in 0.29.0 both used **6** for distinct formats.
-Application event data retains its original payload and is validated by the
-registered event class when the agent reopens the session.
+To store a recovery as one document, use `recovery.to_json()`. For a split
+store, write `recovery.snapshot.to_dict()` and each journal entry's
+`to_dict()` under `recovery.session_id` in one transaction. Preserve the
+sequence numbers and check the stored revision before committing.
 
 ## Continue from application-owned state
 
@@ -512,11 +452,8 @@ provided for each new turn. Python validators and pending output contracts are
 not imported. Approval grants and plugin counters belong to the live session;
 new sessions evaluate their current approval policy again.
 
-`SessionState.to_json()` and `SessionState.from_json()` use state format **6**.
-Unknown versions, unknown fields, incomplete tool pairs and corrupt stored
-resources fail explicitly. Old JSONL event logs are not conversation snapshots
-and are not automatically migrated. The standalone audit-event codec has its own
-versioned envelope.
+A conversation snapshot must contain complete tool pairs and valid resources.
+The reader rejects unknown fields and unsupported [document formats](#document-formats).
 
 ## Independent continuations
 
@@ -700,7 +637,7 @@ released when a request ends and provider usage is charged once. Estimates
 can differ from provider tokenization. A response can overshoot the allowance,
 and even a reserved summary needs enough room for its input. When that input
 cannot fit, the turn stops without another request. A standalone per-run
-`token_budget=` retains the existing step-boundary checks.
+`token_budget=` is checked between steps.
 
 Inspect `session.token_budget` or `event.session.token_budget` in a hook.
 It returns `None` for unbounded turns or an immutable `TokenBudget` from

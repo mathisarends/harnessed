@@ -1,7 +1,4 @@
-# Implemented ownership and composition boundaries
-
-The plugin-recipe design is implemented. Future API proposals belong in
-[the roadmap](roadmap.md), rather than this description of current boundaries.
+# Ownership and composition boundaries
 
 | Layer | Responsibility |
 | --- | --- |
@@ -38,5 +35,4 @@ result event. `events.stream` defines the public UI union. Keeping these catalog
 use the durable codec without a dependency cycle through the terminal event.
 `runtime.streaming` projects records for UIs; `approvals.stream`
 owns live approval waits. Neither mechanism belongs to the event vocabulary.
-See [implementation decisions](plugin-recipes.md) for the concrete ownership and
-fragment rules and [Smelt policy](smelt.md) for their executable constraints.
+See [implementation decisions](plugin-recipes.md) for recipe and activation ownership and [Smelt policy](smelt.md) for their executable constraints.

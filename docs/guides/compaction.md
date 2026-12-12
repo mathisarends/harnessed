@@ -99,11 +99,10 @@ a valid result. `Summarizer` is exported by `harnessed.context.compaction`.
 
 ## Budgets and targets
 
-Summary generation receives a finite budget derived from available request
-space, model output metadata/settings and optional `max_summary_tokens`. There
-is no fixed 2,048-token default. If no finite bound is available, `ConfigError`
-requests an explicit ceiling. Token measurements use the session counter and
-one calibration snapshot throughout an operation. The default counter estimates
+The SDK derives a summary budget from available request space, model output
+limits and the optional `max_summary_tokens`. If it cannot derive a finite
+bound, set an explicit ceiling to avoid `ConfigError`. Token measurements use
+one session counter and calibration snapshot per operation. The default counter estimates
 UTF-8 bytes / 4 and calibrates from reported provider usage. Supply a tokenizer
 through `Service(TokenCounter, counter)` when available. `Agent` lists the
 default counter as `TokenEstimates()`; a `Harness` that lists `Context` lists a

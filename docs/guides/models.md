@@ -36,9 +36,6 @@ progress-only message has empty answer text. `RunResult.text` and native
 structured-output validation use this same projection. Tool calls, reasoning
 and the loop's decision to continue have their own contracts.
 
-Existing sessions with string content remain readable. Upgrade readers before
-writing multipart assistant messages in a mixed-version deployment.
-
 ## Choose a model
 
 Start with a `provider:model` string. Harnessed selects the PydanticAI adapter

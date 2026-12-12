@@ -2,6 +2,16 @@
 
 ## Annotations and documentation
 
+Leave `README.md` unchanged unless the user explicitly requests a README edit.
+This applies to release preparation, documentation updates and automated formatting.
+
+Write guides, concepts and references for the current SDK. Show the supported
+API directly and keep examples concise. Put release history, comparisons with
+previous APIs and migration steps in `CHANGELOG.md` only. Group the steps once
+per release instead of repeating a breaking-change label on each item. Keep
+`docs/releases.md` focused on the compatibility policy and the session guide
+on the formats the SDK reads and writes. Keep proposals in the roadmap.
+
 Use `from __future__ import annotations` only when a module needs deferred names,
 such as forward references or types imported under `TYPE_CHECKING`. Python 3.12+
 already supports the native generic syntax; that alone needs no future import.
@@ -59,7 +69,7 @@ Only `models/pydantic_ai/` imports PydanticAI; only `skills/files.py` imports
 YAML. Internal modules import their owning layer, not the root facade.
 
 `harnessed.experimental` holds features outside the compatibility policy in
-`docs/releases.md`, currently `Extensions`. It imports the engine and lower
+`docs/releases.md`, including `Extensions` and `Installables`. It imports the engine and lower
 layers only, and no other SDK module imports it. Do not re-export its names from
 `harnessed.plugins` or the root; moving a feature out is a deliberate API change.
 

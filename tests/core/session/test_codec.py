@@ -4,12 +4,13 @@ from pathlib import Path
 import pytest
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import Model, Tool, Turn
+from harnessed.events import Approval, Inbox, Model, Subagent, Tool, Turn
 from harnessed.events.codec import builtin_codec
 from harnessed.events.registry import EventRegistry
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import (
     Decision,
+    InputOrigin,
     ModelInfo,
     ModelRequest,
     ModelUsage,
@@ -69,6 +70,30 @@ def test_v10_audit_records_from_0350_decode_with_tool_policy_defaults():
     assert request.request.tool_requirement == ToolRequirement.auto()
     assert isinstance(policy, Tool.PolicyAppliedEvent)
     assert (policy.decision, policy.reason) == (Decision.DENY, None)
+
+
+def test_v11_audit_from_0360_preserves_delegation_without_inventing_authorization():
+    fixture = Path(__file__).with_name("fixtures") / "audit-v11-delegation.jsonl"
+    records = [json.loads(line) for line in fixture.read_text(encoding="utf-8").splitlines()]
+    codec = builtin_codec()
+    events = [codec.decode(record) for record in records]
+    inbox, approval, started, finished = events
+
+    assert isinstance(inbox, Inbox.AddedEvent)
+    assert inbox.message.origin is InputOrigin.APPLICATION
+    assert inbox.user_instruction is None
+    assert isinstance(approval, Approval.RequestedEvent)
+    assert approval.execution is None and approval.review is None and not approval.human
+    assert isinstance(started, Subagent.StartedEvent)
+    assert started.call_id == approval.call.id == "original-call"
+    assert not started.fork and not started.followup
+    assert isinstance(finished, Subagent.FinishedEvent)
+    assert finished.child_session_id == started.child_session_id == "child"
+    assert finished.run_id is None
+
+    rewritten = [codec.encode(event) for event in events]
+    assert {record["version"] for record in rewritten} == {12}
+    assert [codec.decode(record) for record in rewritten] == events
 
 
 def test_model_request_fixture_uses_the_canonical_codec():
