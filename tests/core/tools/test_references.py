@@ -9,7 +9,7 @@ from harnessed.events import ApprovalRequestedEvent
 from harnessed.hooks import ReviewToolResult
 from harnessed.kernel import Next, hook
 from harnessed.models import ToolResult
-from harnessed.plugins import FilesystemTools
+from harnessed.plugins import Filesystem
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import tool_name
 
@@ -75,14 +75,14 @@ async def test_bound_recipe_reference_survives_per_session_mount_copy():
 
 
 def test_scripted_references_validate_arguments_without_self_or_injected_services():
-    response = call(FilesystemTools.read_file, path="large.log", offset=40, limit=40)
+    response = call(Filesystem.read_file, path="large.log", offset=40, limit=40)
     assert response.message.tool_calls[0].name == "read_file"
     with pytest.raises(ValidationError):
-        call(FilesystemTools.read_file, path="large.log", limit="40")
+        call(Filesystem.read_file, path="large.log", limit="40")
     with pytest.raises(ValidationError):
-        call(FilesystemTools.read_file, path="large.log", limit=0)
+        call(Filesystem.read_file, path="large.log", limit=0)
     with pytest.raises(ValidationError):
-        call(FilesystemTools.read_file, path="large.log", fs="injected")
+        call(Filesystem.read_file, path="large.log", fs="injected")
 
 
 async def test_callback_adapter_receives_the_same_request_as_policy_callbacks():

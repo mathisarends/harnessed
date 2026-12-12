@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 
 from harnessed import Plugin
-from harnessed.filesystem import Filesystem
+from harnessed.filesystem import FilesystemBackend
 from harnessed.kernel import PluginScope, PluginStatus, Scope, as_plugin_spec
 from harnessed.models import ToolCall
-from harnessed.plugins import FilesystemTools, ShellTools
+from harnessed.plugins import Filesystem, Shell
 from harnessed.runtime.services import RuntimeServices
-from harnessed.shell import ProcResult, Shell
+from harnessed.shell import ProcResult, ShellBackend
 from harnessed.tools import ToolRegistry
 
 
@@ -34,17 +34,17 @@ class MemoryShell:
 
 FEATURES = [
     (
-        FilesystemTools,
         Filesystem,
+        FilesystemBackend,
         MemoryFS,
         {"read_file", "write_file", "list_dir", "glob", "grep", "edit", "delete_file"},
     ),
-    (ShellTools, Shell, MemoryShell, {"run_command"}),
+    (Shell, ShellBackend, MemoryShell, {"run_command"}),
 ]
 
 
 async def invoke(registry, key):
-    if key is Filesystem:
+    if key is FilesystemBackend:
         return (await registry.execute(ToolCall("read_file", {"path": "example.txt"}))).content
     result = await registry.execute(ToolCall("run_command", {"argv": ["example"]}))
     assert not result.is_error

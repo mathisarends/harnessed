@@ -1,27 +1,24 @@
 # Background shell commands
 
-`BackgroundShellTools` is an opt-in plugin for commands that should keep running while
-the agent works on something else. It adds live output inspection, piped stdin,
-completion notifications and process-tree termination. No background tools are
-installed by default. `ShellTools()` exposes the foreground `run_command` tool.
+`Shell(background=True)` lets commands keep running while the agent works on
+something else. Beside the foreground `run_command` tool it adds live output
+inspection, piped stdin, completion notifications and process-tree termination.
+`Shell()` alone offers `run_command` only.
 
-## Register the plugin
-
-Compose a shell backend and the background tools explicitly:
+## Turn it on
 
 ```python
 from pathlib import Path
 
 from harnessed import Agent
-from harnessed.plugins import BackgroundShellTools, LocalWorkspace, ShellTools
+from harnessed.plugins import LocalWorkspace, Shell
 
 workspace = Path("my-project").resolve()
 agent = Agent(
     model="openai:gpt-4.1",
     plugins=[
         LocalWorkspace(root=workspace, max_output_bytes=1_048_576),
-        ShellTools(),
-        BackgroundShellTools(timeout_seconds=300, max_background_commands=8),
+        Shell(background=True, background_timeout_seconds=300, max_background_commands=8),
     ],
 )
 
@@ -36,32 +33,24 @@ async with agent.session() as session:
     await session.wait_until_idle()
 ```
 
-`LocalWorkspace` supplies the shell backend. `ShellTools` adds the foreground tool and
-`BackgroundShellTools` adds five tools for background jobs. Both run in the workspace
-root by default. Set `cwd=` on either tool plugin to use a subdirectory.
+`LocalWorkspace` supplies the shell backend. All commands run in the workspace
+root by default; set `cwd=` on `Shell` to use a subdirectory.
 The normal [approval policy](approvals.md) applies: starting, writing and
-terminating commands are mutating tools; reading and listing are readonly.
+terminating commands are mutating tools; reading and listing are readonly. A policy
+may name `Shell.start_command` whether or not background commands are on.
 
-For background tools without a foreground tool, select only the background tool plugin:
-
-```python
-from harnessed.plugins import BackgroundShellTools, LocalWorkspace
-
-plugins = [
-    LocalWorkspace(root=workspace, max_output_bytes=262_144),
-    BackgroundShellTools(),
-]
-```
-
-The plugin requires a `Shell` service, `ToolRegistry` and the live `SessionInbox`.
-Missing services follow the normal [startup validation](plugins.md#session-startup-validation).
-Mounting it on an already open session is also explicit:
+The option is part of the plugin's configuration and holds for its whole mount. To
+switch background commands on in an open session, mount the shell there instead of
+listing it in `plugins=`:
 
 ```python
-handle = await session.mount(BackgroundShellTools())
+handle = await session.mount(Shell(background=True))
 # Later: terminate all jobs owned by this mount and remove its tools.
 await handle.aclose()
 ```
+
+A session has one shell at a time: mounting a second `Shell` raises
+`ToolNameConflict`.
 
 ## What the agent can do
 
@@ -114,9 +103,10 @@ the owned process tree. Keep the session context open for background work;
 `agent.run(...)` closes its temporary session when that run returns.
 `wait_until_idle()` waits for the agent and its inbox, not for running shell jobs.
 
-The default command timeout is 600 seconds; `timeout_seconds` and `max_timeout_seconds` can narrow
-it, up to a hard maximum of 600 seconds. `max_background_commands=32` bounds
-retained commands per mount. At capacity, a new start evicts the oldest completed
+A background command may run for `background_timeout_seconds`, by default
+`max_timeout_seconds`. Both are at most 600 seconds. `max_background_commands`,
+by default 32, bounds retained commands per mount. `Shell` rejects the two
+background options without `background=True`. At capacity, a new start evicts the oldest completed
 command whose notification has been queued. If none can be evicted, the start
 fails without launching anything. An evicted ID is unavailable. Output capture
 is bounded independently for stdout and stderr by the backend's `max_output_bytes`.
@@ -130,7 +120,7 @@ are rejected.
 
 ## Backend extension
 
-`LocalShell` implements the optional `BackgroundShell` protocol from
+`LocalShell` implements the optional `BackgroundShellBackend` protocol from
 `harnessed.shell`. Additional backends implement `start(argv, *, cwd,
 timeout_seconds) -> ShellProcess` as well as the existing `run` contract. The returned
 handle supplies `snapshot()`, `wait()`, `write(text, *, eof=False)` and
@@ -139,8 +129,8 @@ cancelling `wait()` must not cancel the process. Terminal snapshots become visib
 after cleanup has drained.
 
 Run-only backends, including the current Docker/Bubblewrap worker transports,
-continue to support `ShellTools`. `start_command` rejects them explicitly before
-launching anything; there is no fallback to an unsandboxed local process.
+support `Shell()`. With `Shell(background=True)` they fail session startup with
+`ConfigError`; there is no fallback to an unsandboxed local process.
 
 Run `uv run python -m examples.applications.06_background_shell` for an offline example showing
 registration, stdin, inspection, termination, retry and completion notifications.

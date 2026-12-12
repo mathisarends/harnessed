@@ -15,7 +15,7 @@ from harnessed.integrations.sandbox import (
     Workspace,
 )
 from harnessed.integrations.sandbox.types import ProcessOutput
-from harnessed.plugins import FilesystemTools, ShellTools
+from harnessed.plugins import Filesystem, Shell
 from harnessed.testing import ScriptedModel
 
 ENGINE = json.dumps(
@@ -59,7 +59,7 @@ async def test_docker_configuration_and_partial_startup_cleanup(tmp_path, monkey
     with pytest.raises(SandboxError, match="not ready"):
         _ = backend.shell
     with pytest.raises(SandboxError, match="not ready"):
-        _ = backend.file_system
+        _ = backend.filesystem
     await backend.start(SandboxConfig(workspace=workspace, env={"EXPLICIT": "value"}))
     create = next(argv for argv, _ in calls if "create" in argv)
     for name in [
@@ -190,13 +190,13 @@ async def test_docker_typed_services_handle_connection_loss_without_replaying(
     backend = docker.DockerBackend(image="test")
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     shell = backend.shell
-    file_system = backend.file_system
+    filesystem = backend.filesystem
     with pytest.raises(SandboxError):
         await shell.run(["possibly-mutating-command"], cwd=Path(), timeout_seconds=1)
     assert sum("exec" in argv for argv in calls) == 2  # Initialization and exactly one command.
     assert sum("rm" in argv for argv in calls) == 1
     with pytest.raises(SandboxError, match="closed"):
-        await file_system.read(Path("file.txt"))
+        await filesystem.read(Path("file.txt"))
     with pytest.raises(SandboxError, match="closed"):
         _ = backend.shell
     assert sum("exec" in argv for argv in calls) == 2
@@ -229,7 +229,7 @@ async def test_docker_publishes_services_after_readiness_and_cannot_reopen_after
     with pytest.raises(SandboxError, match="not ready"):
         _ = backend.shell
     with pytest.raises(SandboxError, match="not ready"):
-        _ = backend.file_system
+        _ = backend.filesystem
     if close_during_start:
         await backend.aclose()
     ready.set()
@@ -237,10 +237,10 @@ async def test_docker_publishes_services_after_readiness_and_cannot_reopen_after
         with pytest.raises(SandboxError, match="stopped during startup"):
             await asyncio.wait_for(starting, timeout=5)
         with pytest.raises(SandboxError, match="closed"):
-            _ = backend.file_system
+            _ = backend.filesystem
     else:
         await asyncio.wait_for(starting, timeout=5)
-        assert backend.shell is backend.file_system
+        assert backend.shell is backend.filesystem
         await backend.aclose()
 
 
@@ -291,11 +291,11 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
     assert "--property=TasksMax=128" in argv
     assert verified == ["/user.slice/test.scope"]
     if disconnect:
-        file_system = backend.file_system
+        filesystem = backend.filesystem
         with pytest.raises(SandboxError, match="connection was lost"):
-            await file_system.read(Path("file.txt"))
+            await filesystem.read(Path("file.txt"))
         with pytest.raises(SandboxError, match="closed"):
-            await file_system.read(Path("file.txt"))
+            await filesystem.read(Path("file.txt"))
     await backend.aclose()
     await backend.aclose()
     assert any("kill" in call and "--signal=KILL" in call for call in calls)
@@ -392,7 +392,7 @@ async def test_live_docker_batched_search_and_transfer_failures(tmp_path, monkey
             return await original_run(argv, **kwargs)
 
         monkeypatch.setattr(docker, "run_process", counted)
-        files = services.file_system
+        files = services.filesystem
         result = await files.grep("needle", pattern="many/*.txt")
         assert result.matches == () and result.scanned_files == 1000 and result.notes == ()
         assert len(calls) == 1 and calls[0][1] == "exec"
@@ -424,11 +424,11 @@ async def exercise_live_sandbox(sandbox, tmp_path):
     (tmp_path / "input.txt").write_text("source", encoding="utf-8")
     agent = Agent(
         model=ScriptedModel([]),
-        plugins=[sandbox, FilesystemTools(), ShellTools()],
+        plugins=[sandbox, Filesystem(), Shell()],
     )
     async with agent.session() as session:
         services = sandbox.services(session)
-        files = services.file_system
+        files = services.filesystem
         shell = services.shell
         await files.write(Path("nested/data.txt"), "ä😀")
         assert await files.read(Path("nested/data.txt"), offset=1, limit=1) == "😀"

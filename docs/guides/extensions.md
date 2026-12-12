@@ -19,14 +19,14 @@ from pathlib import Path
 
 from harnessed import Agent
 from harnessed.experimental import Extensions
-from harnessed.plugins import FilesystemTools, LocalWorkspace
+from harnessed.plugins import Filesystem, LocalWorkspace
 
 root = Path.cwd()
 agent = Agent(
     model="deepseek:deepseek-chat",
     plugins=[
         LocalWorkspace(root=root),
-        FilesystemTools(),
+        Filesystem(),
         Extensions(root / ".harnessed" / "extensions"),
     ],
 )

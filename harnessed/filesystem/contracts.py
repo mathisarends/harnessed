@@ -21,7 +21,7 @@ class SearchResult:
     notes: tuple[str, ...] = ()
 
 
-class Filesystem(Protocol):
+class FilesystemBackend(Protocol):
     """Workspace operations with character-based text ranges and byte-based binary limits.
 
     Invalid UTF-8 raises UnicodeError. A read returns the requested range up to

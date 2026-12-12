@@ -16,7 +16,7 @@ from harnessed.integrations.sandbox.process import WorkerProcess
 from harnessed.integrations.sandbox.types import ProcessOutput
 from harnessed.integrations.sandbox.worker import filesystem as worker_filesystem
 from harnessed.integrations.sandbox.worker import runtime as worker_runtime
-from harnessed.plugins import FilesystemTools, WorkspaceBackends
+from harnessed.plugins import CustomWorkspace, Filesystem
 from harnessed.testing import mount_plugin
 
 
@@ -106,7 +106,7 @@ async def test_grep_skips_invalid_utf8_and_still_searches_later_text_files(tmp_p
     (tmp_path / "b.txt").write_text("needle", encoding="utf-8")
     for files in (LocalFilesystem(tmp_path), worker_files):
         async with mount_plugin(
-            FilesystemTools(), services=(WorkspaceBackends(filesystem=files),)
+            Filesystem(), services=(CustomWorkspace(filesystem=files),)
         ) as tools:
             result = await tools.grep("needle", pattern="*")
         assert result.matches == ("b.txt:1: needle",)
@@ -128,7 +128,7 @@ async def test_text_reads_fail_explicitly_when_byte_budget_is_too_small(
 async def test_read_file_never_returns_silently_shortened_content(tmp_path, worker_files):
     (tmp_path / "large.txt").write_text("x" * 2000, encoding="utf-8")
     async with mount_plugin(
-        FilesystemTools(), services=(WorkspaceBackends(filesystem=worker_files),)
+        Filesystem(), services=(CustomWorkspace(filesystem=worker_files),)
     ) as tools:
         with pytest.raises(ValueError, match="max_transfer_bytes"):
             await tools.read_file("large.txt", limit=1000)
@@ -235,14 +235,14 @@ async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source
         await backend.start(worker_files.config)
         assert operations == ["stat"]  # Mount readiness.
         async with mount_plugin(
-            FilesystemTools(), services=(WorkspaceBackends(filesystem=backend.file_system),)
+            Filesystem(), services=(CustomWorkspace(filesystem=backend.filesystem),)
         ) as tools:
             result = await tools.grep("needle", pattern="*")
         assert result.matches == () and result.scanned_files == 1000
         assert result.notes == ()
         assert operations == ["stat", "grep"]
         (tmp_path / "1000.txt").write_text("no matches", encoding="utf-8")
-        bounded = await backend.file_system.grep("needle", pattern="*")
+        bounded = await backend.filesystem.grep("needle", pattern="*")
         local = await LocalFilesystem(tmp_path).grep("needle", pattern="*")
         assert bounded == local and bounded.scanned_files == 1000
         assert bounded.notes == ("Path limit reached; narrow the glob pattern to search further.",)

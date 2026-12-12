@@ -32,7 +32,7 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
 
 
 class InMemoryFS:
-    """An observable in-memory filesystem for WorkspaceBackends."""
+    """An observable in-memory filesystem for CustomWorkspace."""
 
     def __init__(self, files: Mapping[str, str] | None = None) -> None:
         self.files = {

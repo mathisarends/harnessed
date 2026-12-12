@@ -9,21 +9,21 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 from pydantic.fields import FieldInfo
 
+from harnessed.errors import ConfigError
 from harnessed.hooks import SessionClosing
-from harnessed.kernel import PluginScope, needs
+from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import ShellExecution, ToolResult, ToolStatus
 from harnessed.models.execution import ShellExecutionProvider
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
-from harnessed.sessions.inbox import SessionInbox
 from harnessed.shell import (
-    BackgroundShell,
+    BackgroundShellBackend,
     ProcResult,
-    Shell,
+    ShellBackend,
 )
-from harnessed.tools import ToolError, ToolRegistry, tool
+from harnessed.tools import ToolContext, ToolError, ToolRegistry, tool
 
 from .background import BackgroundCommands, CommandInfo, CommandResult, command_result
 
@@ -48,27 +48,55 @@ def proc_result(value: ProcResult) -> ToolResult:
     )
 
 
-_SHELL_INSTRUCTIONS = Instructions(
+_COMMAND_INSTRUCTIONS = Instructions(
     text=("Run executables with argv. Filter large output and check exit codes before continuing.")
 )
+_BACKGROUND_INSTRUCTIONS = Instructions(
+    text=(
+        "Use start_command for long shell work, then continue other tasks. "
+        "Completion arrives through the session inbox, including while idle. "
+        "read_command inspects live output; write_command sends stdin or EOF; "
+        "terminate_command kills a dead end before retrying. list_commands finds retained IDs."
+    )
+)
+_MAX_BACKGROUND_COMMANDS = 32
 
 
-class ShellToolsConfig(PluginConfig):
+class ShellConfig(PluginConfig):
     cwd: Path = Path()
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
     max_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
+    background: bool = False
+    background_timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
+    max_background_commands: Annotated[int, Field(ge=1)] | None = None
 
     @model_validator(mode="after")
-    def validate_timeout(self) -> Self:
+    def validate_options(self) -> Self:
         if self.timeout_seconds > self.max_timeout_seconds:
             raise ValueError("timeout_seconds must not exceed max_timeout_seconds")
+        lifetime = self.background_timeout_seconds
+        if not self.background and (
+            lifetime is not None or self.max_background_commands is not None
+        ):
+            raise ValueError(
+                "background_timeout_seconds and max_background_commands require background=True"
+            )
+        if lifetime is not None and lifetime > self.max_timeout_seconds:
+            raise ValueError("background_timeout_seconds must not exceed max_timeout_seconds")
         return self
 
 
-class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
-    """Let the model run commands in the workspace's replaceable `Shell` service."""
+class Shell(Plugin[ShellConfig], slot="shell"):
+    """Let the model run commands in the mounted workspace.
 
-    backend = needs(Shell)
+    ``background=True`` adds tools for session-owned commands that keep running
+    while the agent works on something else. It requires a workspace whose shell
+    is a ``BackgroundShellBackend``. A background command may run for
+    ``background_timeout_seconds``, by default ``max_timeout_seconds``, and one
+    mount retains up to ``max_background_commands``, by default 32.
+    """
+
+    backend = needs(ShellBackend)
 
     def __init__(
         self,
@@ -76,29 +104,68 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
         *,
         timeout_seconds: float = 30.0,
         max_timeout_seconds: float = 600.0,
+        background: bool = False,
+        background_timeout_seconds: float | None = None,
+        max_background_commands: int | None = None,
     ) -> None:
         super().__init__(
-            config=ShellToolsConfig(
+            config=ShellConfig(
                 cwd=Path(cwd),
                 timeout_seconds=timeout_seconds,
                 max_timeout_seconds=max_timeout_seconds,
+                background=background,
+                background_timeout_seconds=background_timeout_seconds,
+                max_background_commands=max_background_commands,
             )
         )
 
     def review_execution(self, action: StrEnum | None) -> ShellExecution | None:
-        if action is ShellAction.EXECUTE and isinstance(self.backend, ShellExecutionProvider):
+        if action in (ShellAction.EXECUTE, ShellAction.START) and isinstance(
+            self.backend, ShellExecutionProvider
+        ):
             return self.backend.shell_execution(self.cwd)
         return None
 
-    def instructions(self) -> Instructions:
-        return _SHELL_INSTRUCTIONS
+    def instructions(self) -> Instructions | tuple[Instructions, ...]:
+        if self.config.background:
+            return (_COMMAND_INSTRUCTIONS, _BACKGROUND_INSTRUCTIONS)
+        return _COMMAND_INSTRUCTIONS
 
     async def setup(self, scope: PluginScope) -> None:
         self.cwd = self.config.cwd
-        scope[ToolRegistry].result_converter(ProcResult, proc_result, owner=scope)
+        registry = scope[ToolRegistry]
+        registry.result_converter(ProcResult, proc_result, owner=scope)
+        if not self.config.background:
+            return
+        if not isinstance(self.backend, BackgroundShellBackend):
+            raise ConfigError(
+                "Shell(background=True) requires a workspace that supports background commands; "
+                "the mounted one only runs commands to completion"
+            )
+        limit = self.config.max_background_commands
+        self._commands = BackgroundCommands(
+            self.backend, limit if limit is not None else _MAX_BACKGROUND_COMMANDS
+        )
+        scope.effect(self._commands.close)
+        scope.on(SessionClosing, self._close_commands)
+        registry.result_converter(CommandResult, command_result, owner=scope)
+
+    async def _close_commands(self, _event: SessionClosing) -> None:
+        await self._commands.close()
+
+    def _runs_in_background(self) -> bool:
+        return self.config.background
 
     def _command_fields(self) -> Mapping[str, FieldInfo]:
         return {"timeout_seconds": Field(le=self.config.max_timeout_seconds)}
+
+    def _limit(self, requested: float | None, default: float) -> float:
+        limit = requested if requested is not None else default
+        if limit > self.config.max_timeout_seconds:
+            raise ToolError(
+                f"timeout_seconds must not exceed {self.config.max_timeout_seconds:g} seconds"
+            )
+        return limit
 
     @tool(action=ShellAction.EXECUTE, timeout_seconds=600, parameter_fields=_command_fields)
     async def run_command(
@@ -107,78 +174,21 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
         timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None,
     ) -> ProcResult:
         """Run argv without shell expansion. Output and execution time are bounded."""
-        limit = timeout_seconds if timeout_seconds is not None else self.config.timeout_seconds
-        if limit > self.config.max_timeout_seconds:
-            raise ToolError(
-                f"timeout_seconds must not exceed {self.config.max_timeout_seconds:g} seconds"
-            )
+        limit = self._limit(timeout_seconds, self.config.timeout_seconds)
         return await self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit)
 
-
-class BackgroundShellToolsConfig(ShellToolsConfig):
-    timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
-    max_background_commands: Annotated[int, Field(ge=1)] = 32
-
-
-_BACKGROUNDSHELL_INSTRUCTIONS = Instructions(
-    text=(
-        "Use start_command for long shell work, then continue other tasks. "
-        "Completion arrives through the session inbox, including while idle. "
-        "read_command inspects live output; write_command sends stdin or EOF; "
-        "terminate_command kills a dead end before retrying. list_commands finds retained IDs."
+    @tool(
+        action=ShellAction.START,
+        timeout_seconds=600,
+        parameter_fields=_command_fields,
+        when=_runs_in_background,
     )
-)
-
-
-class BackgroundShellTools(Plugin[BackgroundShellToolsConfig]):
-    """Let the model run session-owned background commands on a `BackgroundShell` service."""
-
-    backend = needs(Shell)
-    inbox = needs(SessionInbox)
-
-    def __init__(
-        self,
-        cwd: str | Path = ".",
-        *,
-        timeout_seconds: float = 600.0,
-        max_timeout_seconds: float = 600.0,
-        max_background_commands: int = 32,
-    ) -> None:
-        super().__init__(
-            config=BackgroundShellToolsConfig(
-                cwd=Path(cwd),
-                timeout_seconds=timeout_seconds,
-                max_timeout_seconds=max_timeout_seconds,
-                max_background_commands=max_background_commands,
-            )
-        )
-
-    def review_execution(self, action: StrEnum | None) -> ShellExecution | None:
-        if action is ShellAction.START and isinstance(self.backend, ShellExecutionProvider):
-            return self.backend.shell_execution(self.cwd)
-        return None
-
-    def instructions(self) -> Instructions:
-        return _BACKGROUNDSHELL_INSTRUCTIONS
-
-    async def setup(self, scope: PluginScope) -> None:
-        self.cwd = self.config.cwd
-        self._commands = BackgroundCommands(self.config.max_background_commands)
-        scope.effect(self._commands.close)
-        scope.on(SessionClosing, self._close_commands)
-        scope[ToolRegistry].result_converter(CommandResult, command_result, owner=scope)
-
-    async def _close_commands(self, _event: SessionClosing) -> None:
-        await self._commands.close()
-
-    def _command_fields(self) -> Mapping[str, FieldInfo]:
-        return {"timeout_seconds": Field(le=self.config.max_timeout_seconds)}
-
-    @tool(action=ShellAction.START, timeout_seconds=600, parameter_fields=_command_fields)
     async def start_command(
         self,
         argv: Annotated[list[str], Field(min_length=1)],
         timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None,
+        *,
+        context: Inject[ToolContext],
     ) -> CommandResult:
         """Start argv without shell expansion and return a command_id without waiting for exit.
 
@@ -186,19 +196,21 @@ class BackgroundShellTools(Plugin[BackgroundShellToolsConfig]):
         for stdin and terminate_command to stop a dead end. The timeout bounds the
         command's entire lifetime, independently of this tool call.
         """
-        limit = timeout_seconds if timeout_seconds is not None else self.config.timeout_seconds
-        if limit > self.config.max_timeout_seconds:
-            raise ToolError(
-                f"timeout_seconds must not exceed {self.config.max_timeout_seconds:g} seconds"
-            )
-        shell = self.backend
-        if not isinstance(shell, BackgroundShell):
-            raise ToolError("This shell does not support background commands")
+        lifetime = self.config.background_timeout_seconds
+        limit = self._limit(
+            timeout_seconds, lifetime if lifetime is not None else self.config.max_timeout_seconds
+        )
         return await self._commands.start(
-            shell, argv, cwd=self.cwd, timeout_seconds=limit, inbox=self.inbox
+            argv, cwd=self.cwd, timeout_seconds=limit, inbox=context.inbox
         )
 
-    @tool(action=ShellAction.READ_OUTPUT, readonly=True, parallel=True, timeout_seconds=35)
+    @tool(
+        action=ShellAction.READ_OUTPUT,
+        readonly=True,
+        parallel=True,
+        timeout_seconds=35,
+        when=_runs_in_background,
+    )
     async def read_command(
         self, command_id: str, wait_seconds: Annotated[float, Field(ge=0, le=30)] = 0.0
     ) -> CommandResult:
@@ -216,7 +228,7 @@ class BackgroundShellTools(Plugin[BackgroundShellToolsConfig]):
                 pass
         return command.result()
 
-    @tool(action=ShellAction.WRITE_INPUT)
+    @tool(action=ShellAction.WRITE_INPUT, when=_runs_in_background)
     async def write_command(
         self,
         command_id: str,
@@ -232,7 +244,7 @@ class BackgroundShellTools(Plugin[BackgroundShellToolsConfig]):
         await command.process.write(text, eof=eof)
         return command.result()
 
-    @tool(action=ShellAction.TERMINATE, timeout_seconds=600)
+    @tool(action=ShellAction.TERMINATE, timeout_seconds=600, when=_runs_in_background)
     async def terminate_command(self, command_id: str) -> CommandResult:
         """Kill a background command and its descendants, draining cleanup before returning.
 
@@ -242,19 +254,17 @@ class BackgroundShellTools(Plugin[BackgroundShellToolsConfig]):
         await command.process.terminate()
         return command.result()
 
-    @tool(action=ShellAction.LIST, readonly=True, parallel=True)
+    @tool(action=ShellAction.LIST, readonly=True, parallel=True, when=_runs_in_background)
     def list_commands(self) -> tuple[CommandInfo, ...]:
         """List this mount's retained command IDs, argv, states and exit codes."""
         return self._commands.summaries()
 
 
 __all__ = [
-    "BackgroundShellTools",
-    "BackgroundShellToolsConfig",
     "CommandInfo",
     "CommandResult",
+    "Shell",
     "ShellAction",
-    "ShellTools",
-    "ShellToolsConfig",
+    "ShellConfig",
     "proc_result",
 ]

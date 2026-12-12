@@ -1,8 +1,8 @@
-from .contracts import Filesystem, SearchResult
+from .contracts import FilesystemBackend, SearchResult
 
 
 async def search_files(
-    fs: Filesystem, query: str, *, pattern: str = "**/*", limit: int = 100
+    fs: FilesystemBackend, query: str, *, pattern: str = "**/*", limit: int = 100
 ) -> SearchResult:
     """Implement the bounded literal-search contract using individual filesystem calls.
 

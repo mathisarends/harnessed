@@ -81,10 +81,10 @@ and hooks:
 ```python
 from harnessed import Agent, Approvals
 from harnessed.plugins import (
-    FilesystemTools,
+    Filesystem,
     LocalWorkspace,
+    Shell,
     ShellAction,
-    ShellTools,
     Skills,
     ToolOutputPreview,
 )
@@ -94,8 +94,8 @@ coder = Agent(
     instructions="You are a careful coding agent.",
     plugins=[
         LocalWorkspace(root="."),  # where files and commands live
-        FilesystemTools(),  # read_file, write_file, edit, grep, ...
-        ShellTools(),  # run_command
+        Filesystem(),  # read_file, write_file, edit, grep, ...
+        Shell(),  # run_command
         Skills(".agents/skills"),  # SKILL.md folders, loaded on demand
         ToolOutputPreview(),  # store large tool output, show the model a preview
     ],
@@ -121,13 +121,13 @@ middleware:
 from pathlib import Path
 
 from harnessed import Inject, Plugin, ToolContext, hook, needs, tool
-from harnessed.filesystem import Filesystem
+from harnessed.filesystem import FilesystemBackend
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ToolResult
 
 
 class LineCounter(Plugin):
-    files = needs(Filesystem)  # LocalWorkspace or a sandbox provides it
+    files = needs(FilesystemBackend)  # LocalWorkspace or a sandbox provides it
 
     @tool(readonly=True)
     async def count_lines(self, path: str, call: Inject[ToolContext]) -> int:

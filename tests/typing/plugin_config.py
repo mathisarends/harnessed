@@ -1,8 +1,8 @@
 from typing import assert_type
 
 from harnessed import Plugin, PluginConfig
-from harnessed.plugins import FilesystemTools, ShellTools
-from harnessed.plugins.shell import ShellToolsConfig
+from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins.shell import ShellConfig
 
 
 class FileToolsConfig(PluginConfig):
@@ -44,5 +44,5 @@ class ExtendedTools(GenericTools[ExtendedConfig]):
 
 assert_type(ExtendedTools(config=ExtendedConfig()).config, ExtendedConfig)
 assert_type(files.create_instance(), FileTools)
-assert_type(FilesystemTools().config, PluginConfig)
-assert_type(ShellTools().config, ShellToolsConfig)
+assert_type(Filesystem().config, PluginConfig)
+assert_type(Shell().config, ShellConfig)

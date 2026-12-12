@@ -11,7 +11,7 @@ class ProcResult:
     stderr: str
 
 
-class Shell(Protocol):
+class ShellBackend(Protocol):
     """Run argv with a deadline including queueing, launch and execution.
 
     Expiry raises TimeoutError; cancellation propagates CancelledError after
@@ -69,7 +69,7 @@ class ShellProcess(Protocol):
 
 
 @runtime_checkable
-class BackgroundShell(Shell, Protocol):
+class BackgroundShellBackend(ShellBackend, Protocol):
     """Optional interactive capability, independent of the foreground contract.
 
     start() returns promptly without waiting for exit. Cancellation during start

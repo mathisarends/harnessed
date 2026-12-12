@@ -1,7 +1,7 @@
 # Sandboxed shell and filesystem tools
 
-Sandbox integrations supply one shared workspace to `ShellTools` and
-`FilesystemTools`. Install only the tool plugins you want the model to use.
+Sandbox integrations supply one shared workspace to `Shell` and
+`Filesystem`. Install only the tool plugins you want the model to use.
 Both work on the mounted workspace; they never select a sandbox or the host themselves.
 
 These integrations use the standard library and the existing Pydantic dependency.
@@ -20,23 +20,23 @@ from pathlib import Path
 
 from harnessed import Agent
 from harnessed.integrations.docker import DockerSandbox, Workspace
-from harnessed.plugins import FilesystemTools, ShellTools
+from harnessed.plugins import Filesystem, Shell
 
 sandbox = DockerSandbox(
     image="python:3.12-slim",
     workspace=Workspace.copy_from("./project"),
 )
-agent = Agent(model=model, plugins=[sandbox, ShellTools(), FilesystemTools()])
+agent = Agent(model=model, plugins=[sandbox, Shell(), Filesystem()])
 
 async with agent.session() as session:
     await session.run("Create a report at reports/result.md.")
     services = sandbox.services(session)
     shell = services.shell
-    file_system = services.file_system
+    filesystem = services.filesystem
 
     result = await shell.run(["python3", "--version"], cwd=Path("."), timeout_seconds=30)
-    report = await file_system.read(Path("reports/result.md"))
-    matches = await file_system.grep("TODO", pattern="**/*.py", limit=20)
+    report = await filesystem.read(Path("reports/result.md"))
+    matches = await filesystem.grep("TODO", pattern="**/*.py", limit=20)
     await sandbox.export(
         session,
         source="reports/result.md",
@@ -45,9 +45,9 @@ async with agent.session() as session:
 ```
 
 `sandbox.services(session)` returns immutable, typed `SandboxServices` with
-`shell` and `file_system` fields for that recipe's live session mount. Resolve
-them once and call `shell.run(...)`, `file_system.read(...)`,
-`file_system.write(...)`, `file_system.read_bytes(...)` or `file_system.grep(...)`
+`shell` and `filesystem` fields for that recipe's live session mount. Resolve
+them once and call `shell.run(...)`, `filesystem.read(...)`,
+`filesystem.write(...)`, `filesystem.read_bytes(...)` or `filesystem.grep(...)`
 directly. The services are also available through the existing kernel injection
 contracts. These direct Python calls are application operations; model tool calls still pass through the
 tool registry and approval policy.
@@ -151,7 +151,7 @@ range exceeds the cap; it never silently shortens a range. `read_bytes()` uses
 byte limits. Invalid UTF-8 raises `UnicodeError` on both local and sandbox backends
 (the local implementation raises its `UnicodeDecodeError` subclass).
 
-`file_system.grep(query, pattern="**/*", limit=100)` returns a `SearchResult` with
+`filesystem.grep(query, pattern="**/*", limit=100)` returns a `SearchResult` with
 `matches`, `scanned_files` and `notes`. It skips invalid UTF-8, scans at most 1000
 paths and the first 200000 characters of each text file, and reports path, preview,
 line and match truncation in the result. Sandbox previews stay inside the runtime,
@@ -165,7 +165,7 @@ to the daemon host, with Docker Desktop applying its own sharing rules. The
 container's non-root user must have access to the selected directory. Read-only
 mounts are enforced by the runtime for both shell commands and filesystem tools.
 
-Tool paths and `ShellTools(cwd="nested")` are relative to the backend workspace.
+Tool paths and `Shell(cwd="nested")` are relative to the backend workspace.
 Sandbox backend paths use portable `/` separators; host-native `Path` arguments
 are normalized by the tool layer. Absolute paths, `..` and drive names are
 rejected. Reads and writes never follow symlinks and pin directory
@@ -197,7 +197,7 @@ reset when it acquires the lock. Owned cleanup may take additional time.
 ## Approvals and cancellation
 
 The existing approval policy still applies to sandboxed tools. A sandbox does not
-automatically grant tool execution. `FilesystemTools` includes read, write, list,
+automatically grant tool execution. `Filesystem` includes read, write, list,
 glob, grep, edit and delete operations; ordinary mutating operations and shell
 commands still ask for approval by default. Custom Python plugins and model
 clients run in the agent process and are outside this isolation boundary.
@@ -228,19 +228,19 @@ required from third-party backends:
 ```python
 from typing import Protocol
 
-from harnessed.filesystem import Filesystem
+from harnessed.filesystem import FilesystemBackend
 from harnessed.integrations.sandbox import SandboxConfig
-from harnessed.shell import Shell
+from harnessed.shell import ShellBackend
 
 
 class SandboxBackend(Protocol):
     async def start(self, config: SandboxConfig) -> None: ...
 
     @property
-    def shell(self) -> Shell: ...
+    def shell(self) -> ShellBackend: ...
 
     @property
-    def file_system(self) -> Filesystem: ...
+    def filesystem(self) -> FilesystemBackend: ...
 
     async def aclose(self) -> None: ...
 ```
@@ -249,16 +249,17 @@ class SandboxBackend(Protocol):
 | --- | --- |
 | `start(config: SandboxConfig)` | Return only after the workspace, shell and filesystem are ready and isolation/resource limits are enforced. |
 | `shell.run(...)` | Run a command with bounded capture and deadlines; handle later connection loss without replaying commands. |
-| `file_system.read(...)`, `write(...)`, `read_bytes(...)`, etc. | Perform typed workspace operations and handle later connection loss. Binary reads accept a byte limit for bounded export. |
+| `filesystem.read(...)`, `write(...)`, `read_bytes(...)`, etc. | Perform typed workspace operations and handle later connection loss. Binary reads accept a byte limit for bounded export. |
 | `aclose()` | Idempotently terminate all workloads and release resources, including after partial startup. |
 
 The class constructor or synchronous factory creates fresh state for every mount. It must not return
 a shared live backend. `Sandbox` owns cleanup with public kernel operations and
-publishes its `Shell` and `Filesystem` services only after startup succeeds. Neither tool plugin imports a sandbox integration.
+publishes its `ShellBackend` and `FilesystemBackend` services only after
+startup succeeds. Neither tool plugin imports a sandbox integration.
 
 Docker and Bubblewrap share an internal worker client and versioned JSON
 transport. This is an implementation detail; a backend using a vendor SDK can
-provide its own `Shell` and `Filesystem` implementations. Keep vendor SDK
+provide its own `ShellBackend` and `FilesystemBackend` implementations. Keep vendor SDK
 dependencies in the owning integration's optional extra and import that
 integration explicitly; the base SDK does not need them.
 
@@ -268,7 +269,7 @@ that only needs a Python fallback can delegate to
 `harnessed.filesystem.search_files(self, query, pattern=pattern, limit=limit)`.
 The fallback preserves search notes and skips `UnicodeError`; other read errors,
 including a preview that exceeds a backend's byte cap, propagate explicitly.
-`ShellTools(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures tool arguments
+`Shell(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures tool arguments
 and schema limits. Configure workload `env` and `max_output_bytes` on the sandbox
 or supplied shell backend. For local execution, configure these options on `LocalWorkspace`.
 

@@ -6,8 +6,8 @@ from pydantic import ValidationError
 
 from harnessed import Agent, ReActLoop
 from harnessed.models import ToolCall
-from harnessed.plugins import LocalWorkspace, ShellTools, WorkspaceBackends
-from harnessed.shell import LocalShell, ProcResult, Shell
+from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
+from harnessed.shell import LocalShell, ProcResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 
@@ -15,17 +15,17 @@ from harnessed.tools import ToolRegistry
 @pytest.mark.parametrize("options", [{"env": {}}, {"max_output_bytes": 256}])
 def test_shell_tools_reject_backend_configuration(options):
     with pytest.raises(TypeError, match="unexpected keyword argument"):
-        ShellTools(**options)
+        Shell(**options)
 
 
 async def test_owned_shell_configures_its_local_backend(tmp_path):
     workspace = LocalWorkspace(root=tmp_path, env={"EXPLICIT": "yes"}, max_output_bytes=256)
-    shell = ShellTools()
+    shell = Shell()
     async with Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
     ).session() as session:
-        backend = session.scope[Shell]
+        backend = session.scope[ShellBackend]
         assert isinstance(backend, LocalShell)
         assert backend.options.env == {"EXPLICIT": "yes"}
         assert backend.options.max_output_bytes == 256
@@ -97,7 +97,7 @@ async def test_shell_limits_are_schema_visible_and_configured_backends_are_used(
     with pytest.raises(ValidationError):
         await LocalShell().run([sys.executable], cwd=tmp_path, timeout_seconds=601)
     workspace = LocalWorkspace(root=tmp_path)
-    shell = ShellTools()
+    shell = Shell()
     async with Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
@@ -120,8 +120,8 @@ async def test_shell_command_deadline_overrides_the_generic_tool_timeout(tmp_pat
             await asyncio.sleep(0.03)
             return ProcResult(0, "finished", "")
 
-    workspace = WorkspaceBackends(shell=Backend())
-    shell = ShellTools(tmp_path, timeout_seconds=0.1, max_timeout_seconds=0.2)
+    workspace = CustomWorkspace(shell=Backend())
+    shell = Shell(tmp_path, timeout_seconds=0.1, max_timeout_seconds=0.2)
     async with Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
@@ -148,8 +148,8 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
         async def run(self, argv, *, cwd, timeout_seconds):
             return ProcResult(0, str(timeout_seconds), "")
 
-    workspace = WorkspaceBackends(shell=Backend())
-    shell = ShellTools(tmp_path, timeout_seconds=min(30, maximum), max_timeout_seconds=maximum)
+    workspace = CustomWorkspace(shell=Backend())
+    shell = Shell(tmp_path, timeout_seconds=min(30, maximum), max_timeout_seconds=maximum)
     app = Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
@@ -171,7 +171,7 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
         assert rejected.is_error and "ValidationError" in rejected.text
 
     # A second mount keeps its own constraints; neither mutates the declaration.
-    shell_3 = ShellTools()
+    shell_3 = Shell()
     async with Agent(
         model=ScriptedModel([]),
         plugins=[LocalWorkspace(root=tmp_path), shell_3],

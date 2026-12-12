@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from harnessed.filesystem import FileStat, Filesystem, SearchResult
+from harnessed.filesystem import FileStat, FilesystemBackend, SearchResult
 from harnessed.kernel import needs
 from harnessed.models import FilesystemExecution
 from harnessed.models.execution import FilesystemExecutionProvider
@@ -40,10 +40,10 @@ _INSTRUCTIONS = Instructions(
 )
 
 
-class FilesystemTools(Plugin[PluginConfig], slot="filesystem"):
-    """Let the model work on files of the workspace's replaceable `Filesystem` service."""
+class Filesystem(Plugin[PluginConfig], slot="filesystem"):
+    """Let the model work on the files of the mounted workspace."""
 
-    files = needs(Filesystem)
+    files = needs(FilesystemBackend)
 
     def review_execution(self, action: StrEnum | None) -> FilesystemExecution | None:
         if isinstance(action, FilesystemAction) and isinstance(

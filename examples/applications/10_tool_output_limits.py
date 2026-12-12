@@ -6,16 +6,16 @@ from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Context, Plugin, needs, tool
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.filesystem import Filesystem
+from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Role, ToolResult, ToolStatus
-from harnessed.plugins import FilesystemTools, LocalWorkspace
+from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
 MAX_TOOL_OUTPUT_CHARS = 1024
 
 
 class LargeResultsTools(Plugin):
-    fs = needs(Filesystem)
+    fs = needs(FilesystemBackend)
 
     @tool
     async def cat_log(self) -> ToolResult:
@@ -33,8 +33,8 @@ async def main():
         model = ScriptedModel(
             [
                 call(LargeResultsTools.cat_log),
-                call(FilesystemTools.read_file, path="large.log", offset=0, limit=40),
-                call(FilesystemTools.read_file, path="large.log", offset=40, limit=40),
+                call(Filesystem.read_file, path="large.log", offset=0, limit=40),
+                call(Filesystem.read_file, path="large.log", offset=40, limit=40),
                 "Read bounded outputs and continued with explicit character ranges.",
             ]
         )
@@ -42,7 +42,7 @@ async def main():
             model=model,
             plugins=[
                 LocalWorkspace(root=directory),
-                FilesystemTools(),
+                Filesystem(),
                 tools,
             ],
             context=Context(max_tool_output_chars=MAX_TOOL_OUTPUT_CHARS),

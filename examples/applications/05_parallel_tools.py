@@ -8,9 +8,9 @@ from typing import override
 
 from harnessed import Agent, Plugin, PluginScope, ReActLoop, needs, tool
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.filesystem import Filesystem
+from harnessed.filesystem import FilesystemBackend
 from harnessed.models import ModelChunk, Role, ToolCall
-from harnessed.plugins import FilesystemTools, LocalWorkspace
+from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel
 
 
@@ -61,7 +61,7 @@ async def writes_with_resource_keys(root: Path):
         return (f"file:{os.path.normcase(str(path))}",)
 
     class DocumentsTools(Plugin):
-        fs = needs(Filesystem)
+        fs = needs(FilesystemBackend)
 
         @tool(parallel=True, resources=resources)
         async def save_document(self, path: str, text: str) -> str:
@@ -78,7 +78,7 @@ async def writes_with_resource_keys(root: Path):
         ToolCall("save_document", {"path": "./a.txt", "text": "second version"}),
     ]
     model = ScriptedModel([[ModelChunk(tool_call=call) for call in calls], "Documents saved."])
-    filesystem = FilesystemTools()
+    filesystem = Filesystem()
     async with Agent(
         model=model, plugins=[LocalWorkspace(root=root), filesystem, tools]
     ).session() as session:
@@ -86,7 +86,7 @@ async def writes_with_resource_keys(root: Path):
         returned = [event for event in result.events if isinstance(event, ToolCallFinishedEvent)]
         assert all(not event.result.is_error for event in returned)
         assert writes.index("first version") < writes.index("second version")
-        assert await session.scope[Filesystem].read(Path("a.txt")) == "second version"
+        assert await session.scope[FilesystemBackend].read(Path("a.txt")) == "second version"
         print("Same-file writes kept their order; a.txt contains the second version.")
         print("b.txt may run concurrently. Built-in write_file remains a full barrier.")
 

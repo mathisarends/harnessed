@@ -7,7 +7,7 @@ import pytest
 from harnessed import Agent, Approvals, Decision
 from harnessed.filesystem import LocalFilesystem
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import FilesystemTools, LocalWorkspace
+from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
 
@@ -15,12 +15,12 @@ from harnessed.tools import ToolError, ToolRegistry
 async def test_binary_reads_preserve_bytes_and_apply_byte_limits(tmp_path):
     data = b"\xff\x00" + "ä😀".encode()
     (tmp_path / "binary.bin").write_bytes(data)
-    file_system = LocalFilesystem(tmp_path)
-    assert await file_system.read_bytes(Path("binary.bin")) == data
-    assert await file_system.read_bytes(Path("binary.bin"), limit=3) == data[:3]
-    assert await file_system.read_bytes(Path("binary.bin"), limit=0) == b""
+    filesystem = LocalFilesystem(tmp_path)
+    assert await filesystem.read_bytes(Path("binary.bin")) == data
+    assert await filesystem.read_bytes(Path("binary.bin"), limit=3) == data[:3]
+    assert await filesystem.read_bytes(Path("binary.bin"), limit=0) == b""
     with pytest.raises(ValueError, match="non-negative"):
-        await file_system.read_bytes(Path("binary.bin"), limit=-1)
+        await filesystem.read_bytes(Path("binary.bin"), limit=-1)
 
 
 async def test_ranged_reads_never_read_the_entire_file(tmp_path, monkeypatch):
@@ -78,7 +78,7 @@ async def test_edits_are_unambiguous_and_failed_atomic_replace_preserves_origina
 async def test_filesystem_plugin_schema_bounds_search_notices_and_safe_approvals(tmp_path):
     (tmp_path / "large.txt").write_text("match\n" + "x" * 200_001, encoding="utf-8")
     (tmp_path / "other.txt").write_text("match", encoding="utf-8")
-    filesystem = FilesystemTools()
+    filesystem = Filesystem()
     app = Agent(
         model=ScriptedModel([]),
         plugins=[LocalWorkspace(root=tmp_path), filesystem],
@@ -105,7 +105,7 @@ async def test_filesystem_plugin_schema_bounds_search_notices_and_safe_approvals
             "blocked",
         ]
     )
-    filesystem_2 = FilesystemTools()
+    filesystem_2 = Filesystem()
     result = await Agent(
         model=model,
         approvals=Approvals(default=Decision.ASK),

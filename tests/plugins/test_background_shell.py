@@ -5,10 +5,11 @@ import sys
 import pytest
 
 from harnessed import Agent, Approvals, Decision
+from harnessed.errors import ConfigError
 from harnessed.events import InboxAddedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import BackgroundShellTools, LocalWorkspace, ShellTools, WorkspaceBackends
-from harnessed.shell import LocalShell, ProcessState, ProcResult, Shell
+from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
+from harnessed.shell import LocalShell, ProcessState, ProcResult, ShellBackend
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
@@ -21,15 +22,12 @@ async def execute(session, name, **arguments):
 
 def agent(tmp_path, **options):
     backend = options.pop("backend", None)
-    workspace = (
-        LocalWorkspace(root=tmp_path) if backend is None else WorkspaceBackends(shell=backend)
-    )
+    workspace = LocalWorkspace(root=tmp_path) if backend is None else CustomWorkspace(shell=backend)
     return Agent(
         model=ScriptedModel([]),
         plugins=[
             workspace,
-            ShellTools(),
-            BackgroundShellTools(**options),
+            Shell(background=True, **options),
         ],
     )
 
@@ -58,7 +56,7 @@ async def eventually(predicate):
 async def test_background_tools_require_explicit_opt_in(tmp_path, shell_enabled):
     app = Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), ShellTools()] if shell_enabled else [],
+        plugins=[LocalWorkspace(root=tmp_path), Shell()] if shell_enabled else [],
     )
     async with app.session() as session:
         definitions = {
@@ -79,23 +77,50 @@ async def test_background_tools_require_explicit_opt_in(tmp_path, shell_enabled)
             assert "background" not in definitions["run_command"].parameters["properties"]
 
 
-async def test_background_plugin_can_use_an_explicit_backend_without_foreground_tools(tmp_path):
-    app = Agent(
-        model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), BackgroundShellTools()],
-    )
+async def test_background_option_adds_its_tools_and_instructions_to_the_same_plugin(tmp_path):
+    app = agent(tmp_path)
     async with app.session() as session:
-        await session.pause()
         assert {tool.name for tool in own_tools(session.scope[ToolRegistry].definitions)} == {
+            "run_command",
             "start_command",
             "read_command",
             "write_command",
             "terminate_command",
             "list_commands",
         }
-        command_id = await start(session, "print('explicit backend')")
-        result = await execute(session, "read_command", command_id=command_id, wait_seconds=5)
-        assert "explicit backend" in result.text and result.exit_code == 0
+    foreground = str(Shell().instructions())
+    assert "start_command" not in foreground
+    assert "start_command" in str(Shell(background=True).instructions())
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"max_background_commands": 4},
+        {"background_timeout_seconds": 60},
+        {"background": True, "background_timeout_seconds": 60, "max_timeout_seconds": 30},
+        {"background": True, "max_background_commands": 0},
+    ],
+)
+def test_background_options_without_effect_or_out_of_range_are_rejected(options):
+    with pytest.raises(ValueError, match="background"):
+        Shell(**options)
+
+
+async def test_background_timeout_defaults_to_the_maximum_and_accepts_its_own_default(tmp_path):
+    seen = []
+
+    class Recording(LocalShell):
+        async def start(self, argv, *, cwd, timeout_seconds):
+            seen.append(timeout_seconds)
+            return await super().start(argv, cwd=cwd, timeout_seconds=timeout_seconds)
+
+    for options in ({"max_timeout_seconds": 90}, {"background_timeout_seconds": 20}):
+        async with agent(tmp_path, backend=Recording(), **options).session() as session:
+            await session.pause()
+            await start(session, "print('done')")
+            await start(session, "print('done')", timeout_seconds=15)
+    assert seen == [90, 15, 20, 15]
 
 
 async def test_background_returns_live_output_and_accepts_stdin(tmp_path):
@@ -146,7 +171,7 @@ async def test_completion_wakes_idle_agent_once_and_does_not_leak_raw_output(tmp
 
     app = Agent(
         model=CallbackModel(respond),
-        plugins=[LocalWorkspace(root=tmp_path), ShellTools(), BackgroundShellTools()],
+        plugins=[LocalWorkspace(root=tmp_path), Shell(background=True)],
     )
     async with app.session() as session:
         session_audit = Audit(session)
@@ -195,7 +220,7 @@ async def test_completion_arrives_in_next_step_while_agent_keeps_working(tmp_pat
     app = Agent(
         model=CallbackModel(respond),
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[LocalWorkspace(root=tmp_path), ShellTools(), BackgroundShellTools()],
+        plugins=[LocalWorkspace(root=tmp_path), Shell(background=True)],
     )
     async with app.session() as session:
         await asyncio.wait_for(session.run("Run a command and continue"), 10)
@@ -281,17 +306,17 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
     )
     app = Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), BackgroundShellTools()],
+        plugins=[LocalWorkspace(root=tmp_path), Shell(background=True)],
     )
     if end == "unmount":
         app = Agent(
             model=ScriptedModel([]),
-            plugins=[LocalWorkspace(root=tmp_path), ShellTools()],
+            plugins=[LocalWorkspace(root=tmp_path)],
         )
     async with app.session() as session:
         await session.pause()
         if end == "unmount":
-            handle = await session.mount(BackgroundShellTools(tmp_path))
+            handle = await session.mount(Shell(tmp_path, background=True))
         command_id = await start(session, parent)
         heartbeat = tmp_path / "heartbeat"
         await eventually(lambda: heartbeat.exists() and heartbeat.stat().st_size > 0)
@@ -309,7 +334,7 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
         elif end == "unmount":
             await handle.aclose()
         else:
-            session.scope.provide(Shell, LocalShell())
+            session.scope.provide(ShellBackend, LocalShell())
             await session.scope.settle()
             stale = await execute(session, "read_command", command_id=command_id)
             assert stale.is_error and "Unknown command_id" in stale.text
@@ -364,7 +389,7 @@ async def test_capacity_and_command_ids_are_scoped_to_each_mount(tmp_path):
         assert stale.is_error
 
 
-async def test_run_only_backend_rejects_background_without_launching(tmp_path):
+async def test_run_only_backend_rejects_background_at_startup(tmp_path):
     seen = []
 
     class RunOnly:
@@ -372,9 +397,12 @@ async def test_run_only_backend_rejects_background_without_launching(tmp_path):
             seen.append(argv)
             return ProcResult(0, "foreground", "")
 
-    async with agent(tmp_path, backend=RunOnly()).session() as session:
-        result = await execute(session, "start_command", argv=["test"])
-        assert result.is_error and "does not support background" in result.text
-        assert seen == []
+    with pytest.raises(ConfigError, match="supports background commands"):
+        async with agent(tmp_path, backend=RunOnly()).session():
+            pytest.fail("Background commands need a capable backend")
+    app = Agent(
+        model=ScriptedModel([]), plugins=[CustomWorkspace(shell=RunOnly()), Shell(tmp_path)]
+    )
+    async with app.session() as session:
         result = await execute(session, "run_command", argv=["test"])
         assert not result.is_error and seen == [["test"]]

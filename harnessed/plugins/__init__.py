@@ -1,29 +1,28 @@
 from .envelopes import CallEnvelope
-from .filesystem import FilesystemAction, FilesystemTools
+from .filesystem import Filesystem, FilesystemAction
 from .observations import LatestObservationOnly
 from .rules import Rules, when
-from .shell import BackgroundShellTools, ShellAction, ShellTools
+from .shell import Shell, ShellAction
 from .skills import Skills
 from .spill import ToolOutputPreview
 from .subagents import SubagentAction, Subagents
 from .tool_search import ToolSearch
-from .workspace import LocalWorkspace, WorkspaceBackends
+from .workspace import CustomWorkspace, LocalWorkspace
 
 __all__ = [
-    "BackgroundShellTools",
     "CallEnvelope",
+    "CustomWorkspace",
+    "Filesystem",
     "FilesystemAction",
-    "FilesystemTools",
     "LatestObservationOnly",
     "LocalWorkspace",
     "Rules",
+    "Shell",
     "ShellAction",
-    "ShellTools",
     "Skills",
     "SubagentAction",
     "Subagents",
     "ToolOutputPreview",
     "ToolSearch",
-    "WorkspaceBackends",
     "when",
 ]

@@ -17,7 +17,7 @@ Use single-dot relative imports for re-exports from the same package.
 
 ```python
 from harnessed.kernel import Scope, Inject, hook
-from harnessed.shell import LocalShell, ProcResult, Shell
+from harnessed.shell import LocalShell, ProcResult, ShellBackend
 ```
 
 Consumer-facing code, meaning examples, documentation snippets and applications,
@@ -134,9 +134,12 @@ Schema-defined remote tools use `ToolRegistry.register_external()` as an explici
 integration boundary, with validation in the owning integration.
 Use module-level configuration models. Class-level `needs=` and `slot=` metadata
 are supported; do not introduce a second decorator-based plugin class system.
-`Filesystem` and `Shell` are the service protocols in `harnessed.filesystem` and
-`harnessed.shell`, with `LocalFilesystem` and `LocalShell` as local implementations.
-`FilesystemTools` and `ShellTools` are the plugins that expose them to the model.
+A workspace plugin (`LocalWorkspace`, `CustomWorkspace`, a sandbox) decides where
+work happens; the `Filesystem` and `Shell` plugins decide what the model may do
+there and never supply a backend themselves. `FilesystemBackend` and `ShellBackend`
+are the service protocols between them, in `harnessed.filesystem` and
+`harnessed.shell` with `LocalFilesystem` and `LocalShell`. Extend one of these
+plugins with a constructor option and `@tool(when=...)`, not with a second plugin.
 `harnessed.plugins` exports what an application lists in `plugins=` and the action
 keys and helpers that configure it; it does not re-export domain types.
 

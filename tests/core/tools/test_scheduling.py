@@ -12,9 +12,9 @@ from harnessed.events import (
     ToolProgressEvent,
 )
 from harnessed.events.codec import builtin_codec
-from harnessed.filesystem import Filesystem, LocalFilesystem
+from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.models import Decision, ModelChunk, Role, ToolCall, ToolStatus
-from harnessed.plugins import FilesystemTools
+from harnessed.plugins import Filesystem
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from harnessed.tools.hooks import ReviewToolResult
@@ -182,7 +182,7 @@ async def test_builtin_writes_are_barriers_between_read_groups_and_same_file_ali
 
     class TrackedProvider(Plugin):
         async def setup(self, scope: PluginScope) -> None:
-            scope.provide(Filesystem, ObservedFS(tmp_path))
+            scope.provide(FilesystemBackend, ObservedFS(tmp_path))
 
     calls = (
         ToolCall("read_file", {"path": "a.txt"}),
@@ -195,7 +195,7 @@ async def test_builtin_writes_are_barriers_between_read_groups_and_same_file_ali
     async with Application(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[TrackedProvider(), FilesystemTools()],
+        plugins=[TrackedProvider(), Filesystem()],
     ).session() as agent:
         agent_audit = Audit(agent)
         running = asyncio.create_task(agent.run("go"))

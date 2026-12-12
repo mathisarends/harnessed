@@ -7,9 +7,9 @@ from typing import Protocol, Self
 from pydantic import Field, model_validator
 
 from harnessed.errors import SandboxError as SandboxError
-from harnessed.filesystem import Filesystem
+from harnessed.filesystem import FilesystemBackend
 from harnessed.plugin import PluginConfig
-from harnessed.shell import Shell
+from harnessed.shell import ShellBackend
 
 
 class NetworkAccess(StrEnum):
@@ -87,16 +87,16 @@ class SandboxBackend(Protocol):
     """
 
     async def start(self, config: SandboxConfig) -> None:
-        """Establish and verify readiness before exposing shell or file_system."""
+        """Establish and verify readiness before exposing shell or filesystem."""
         ...
 
     @property
-    def shell(self) -> Shell:
+    def shell(self) -> ShellBackend:
         """Return the ready workspace's shell; fail before readiness or after close."""
         ...
 
     @property
-    def file_system(self) -> Filesystem:
+    def filesystem(self) -> FilesystemBackend:
         """Return the ready workspace's filesystem; fail before readiness or after close."""
         ...
 

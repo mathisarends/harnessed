@@ -9,7 +9,7 @@ from harnessed.models import ToolResult, ToolStatus
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 from harnessed.sessions.inbox import SessionInbox
-from harnessed.shell import BackgroundShell, ProcessState, ShellProcess
+from harnessed.shell import BackgroundShellBackend, ProcessState, ShellProcess
 from harnessed.tools import ToolError
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,8 @@ class _Command:
 class BackgroundCommands:
     """Mount-owned process handles; completed results survive until capacity eviction."""
 
-    def __init__(self, capacity: int) -> None:
+    def __init__(self, backend: BackgroundShellBackend, capacity: int) -> None:
+        self._backend = backend
         self.capacity = capacity
         self._commands: dict[str, _Command] = {}
         self._starting = asyncio.Lock()
@@ -72,7 +73,6 @@ class BackgroundCommands:
 
     async def start(
         self,
-        backend: BackgroundShell,
         argv: list[str],
         *,
         cwd: Path,
@@ -89,7 +89,7 @@ class BackgroundCommands:
                         break
                 else:
                     raise ToolError("Background command limit reached; terminate a running command")
-            process = await backend.start(argv, cwd=cwd, timeout_seconds=timeout_seconds)
+            process = await self._backend.start(argv, cwd=cwd, timeout_seconds=timeout_seconds)
             command = _Command(uuid4().hex, tuple(argv), process)
             self._commands[command.id] = command
             command.notification = asyncio.create_task(

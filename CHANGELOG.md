@@ -53,23 +53,26 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   skill exposes an asynchronous `SkillReader` as its source.
 - `LoadedSkill.directory` is `None` for a skill inside a zip archive. Its `files`
   and `read_skill_file` work as for a directory on the filesystem.
-- **Breaking:** `Filesystem`, `Shell` and `BackgroundShell` now name the service
-  protocols that plugins request with `needs()`. The plugins that expose them to
-  the model end in `Tools`. `harnessed.plugins` exports only plugins and what
-  configures them; the services and their values have their own packages:
+- **Breaking:** `Shell(background=True)` replaces the `BackgroundShell` plugin and
+  adds the background tools beside `run_command`. `background_timeout_seconds` and
+  `max_background_commands` configure them. A workspace that only runs commands to
+  completion, such as a sandbox, now fails session startup with `ConfigError`
+  instead of failing each `start_command` call. Background tools without
+  `run_command` and a separate `cwd` for them are no longer available.
+- **Breaking:** The workspace names are consistent, and every name has one import
+  path. `harnessed.plugins` exports only plugins and what configures them.
+  `LocalWorkspace`, `Filesystem` and `Shell` keep their names and paths:
 
   | Before | After |
   | --- | --- |
-  | `Filesystem` from `harnessed.plugins` | `FilesystemTools` from `harnessed.plugins` |
-  | `Shell` from `harnessed.plugins` | `ShellTools` from `harnessed.plugins` |
-  | `BackgroundShell` from `harnessed.plugins` | `BackgroundShellTools` from `harnessed.plugins` |
-  | `FileSystemBackend` from `harnessed.plugins.filesystem` | `Filesystem` from `harnessed.filesystem` |
+  | `BackgroundShell(...)` from `harnessed.plugins` | `Shell(background=True, ...)` |
+  | `WorkspaceBackends` from `harnessed.plugins` | `CustomWorkspace` from `harnessed.plugins` |
+  | `file_system` of `SandboxBackend` and `SandboxServices` | `filesystem` |
+  | `FileSystemBackend` from `harnessed.plugins.filesystem` | `FilesystemBackend` from `harnessed.filesystem` |
   | `LocalFileSystem` from `harnessed.plugins.filesystem` | `LocalFilesystem` from `harnessed.filesystem` |
   | `FileStat`, `SearchResult`, `search_files` from `harnessed.plugins.filesystem` | `harnessed.filesystem` |
-  | `ShellBackend` from `harnessed.plugins.shell` | `Shell` from `harnessed.shell` |
-  | `BackgroundShellBackend` from `harnessed.plugins.shell` | `BackgroundShell` from `harnessed.shell` |
-  | `LocalShell`, `ProcResult`, `ShellProcess`, `ProcessSnapshot`, `ProcessState` from `harnessed.plugins.shell` | `harnessed.shell` |
-  | `ShellConfig`, `BackgroundShellConfig` from `harnessed.plugins.shell` | `ShellToolsConfig`, `BackgroundShellToolsConfig` from `harnessed.plugins.shell` |
+  | `ShellBackend`, `BackgroundShellBackend`, `LocalShell`, `ProcResult`, `ShellProcess`, `ProcessSnapshot`, `ProcessState` from `harnessed.plugins.shell` | `harnessed.shell` |
+  | `BackgroundShellConfig` from `harnessed.plugins.shell` | `ShellConfig` from `harnessed.plugins.shell` |
   | `EnvelopePosition`, `InvalidEnvelope` from `harnessed.plugins` | `harnessed.tools` |
 
   Tool names, action keys, plugin slots and saved sessions are unchanged.
@@ -111,11 +114,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
    directory skill, `entry.source.root` is the location `entry.directory` held.
 4. Construct `SkillDirectory(root=...)` instead of `SkillDirectory(path=...)`,
    or use `Skill.from_dir(...)`.
-5. Rename the workspace plugins first: `Filesystem` to `FilesystemTools`, `Shell`
-   to `ShellTools` and `BackgroundShell` to `BackgroundShellTools`, also in
-   references such as `Approvals(ask=[ShellTools.run_command])`. Then rename the
-   backends, because `Filesystem`, `Shell` and `BackgroundShell` are their new
-   names: `needs(FileSystemBackend)` becomes `needs(Filesystem)`.
+5. Replace `Shell(), BackgroundShell(timeout_seconds=300)` with
+   `Shell(background=True, background_timeout_seconds=300)`, and references such
+   as `BackgroundShell.start_command` with `Shell.start_command`. Rename
+   `WorkspaceBackends` to `CustomWorkspace`, and import the backends from
+   `harnessed.filesystem` and `harnessed.shell`. A custom `SandboxBackend` renames
+   its `file_system` property to `filesystem`.
 6. Replace direct imports of moved engine modules using the table under *Changed*.
    Import hook points from `harnessed.hooks` and `Plugin`, `PluginConfig` and
    `Service` from `harnessed`.
