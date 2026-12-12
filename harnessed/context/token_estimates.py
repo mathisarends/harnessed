@@ -1,7 +1,7 @@
 from dataclasses import replace
 from typing import override
 
-from harnessed.events import ModelRequestedEvent, ModelUsageRecordedEvent
+from harnessed.events import Model
 from harnessed.kernel import PluginScope, PluginSpec, hook
 from harnessed.models.model import UsagePurpose
 from harnessed.plugin import Plugin
@@ -26,9 +26,12 @@ class TokenEstimates(Plugin):
     @hook(SessionAppended)
     async def calibrate(self, event: SessionAppended) -> None:
         usage = event.event
-        if not isinstance(usage, ModelUsageRecordedEvent) or usage.purpose != UsagePurpose.RESPONSE:
+        if (
+            not isinstance(usage, Model.UsageRecordedEvent)
+            or usage.purpose != UsagePurpose.RESPONSE
+        ):
             return
-        request = event.log.last(ModelRequestedEvent)
+        request = event.log.last(Model.RequestedEvent)
         if request is not None:
             self._counter.calibrate(request.request, usage.usage.input_tokens)
 

@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Self
 
-from harnessed.events import InboxAddedEvent
+from harnessed.events import Inbox
 from harnessed.events.stream import StreamItem
 from harnessed.models import OutputSchema
 from harnessed.output.result import RunResult
@@ -97,7 +97,7 @@ class RunStream[T](RunHandle[T]):
 class SubmittedRun:
     """Session-side state of one submitted run; only it completes the handle."""
 
-    input: InboxAddedEvent
+    input: Inbox.AddedEvent
     schema: OutputSchema | None
     cancel: Callable[[RunHandle[Any]], Awaitable[None]]
     events: RunEvents[Any] | None = None

@@ -128,7 +128,7 @@ argument. Enforce filesystem boundaries in the backend.
 fresh decision. A configured approver is a trusted bridge to a human. Make
 sure it actually prompts a person when `request.human` is true. The SDK
 cannot authenticate who is behind a callback. UI clients should hide the
-remember option when `ApprovalNeededEvent.human` is true. Only a one-off user
+remember option when `Approval.NeededEvent.human` is true. Only a one-off user
 answer is accepted. With no responder, the action is unavailable.
 
 Use `await context.approve(reason, human=True)` inside a tool, or
@@ -155,7 +155,7 @@ read tool can group page numbers by validated document ID. Use distinct
 to inspect all grants. `grant_for(name, scope=...)` returns the latest matching
 record by name and scope only and cannot predict authorization for new arguments.
 
-An active [UI stream](streaming.md) emits `ApprovalNeededEvent`. Use
+An active [UI stream](streaming.md) emits `Approval.NeededEvent`. Use
 `await session.approvals.allow(request_id)` or `await session.approvals.deny(request_id)`.
 A repeated identical response is idempotent. A contradictory response fails.
 A question without a responder yields an unavailable result.
@@ -169,13 +169,13 @@ session-scoped responder open for them:
 ```python
 async with session.approvals.responder():
     async for event in session.subscribe(transient=True):
-        if isinstance(event, ApprovalNeededEvent):
+        if isinstance(event, Approval.NeededEvent):
             await session.approvals.allow(event.request_id)
 ```
 
 While the context is open, approval questions that no open stream owns stay
 pending until they are answered or their response timeout expires. Each is
-announced as `ApprovalNeededEvent` on `session.subscribe(transient=True)` and
+announced as `Approval.NeededEvent` on `session.subscribe(transient=True)` and
 listed in `session.approvals.pending`, so a reconnecting client can find it. A
 stream keeps answering its own turn. When that stream closes, its pending
 questions are handed over to an open session responder instead of becoming
@@ -316,12 +316,12 @@ For a custom reviewer, implement
 `async review(request: ApprovalReviewRequest) -> ApprovalResponse | None`.
 Import the request and the optional `ApprovalReviewer` protocol from
 `harnessed.approvals` and `ApprovalResponse` from `harnessed.models`.
-A final reviewer answer applies to one call. `ApprovalResolvedEvent` records its
+A final reviewer answer applies to one call. `Approval.ResolvedEvent` records its
 source and optional rationale, and a denied tool result identifies the reviewer.
 The optional `review` on a resolution retains the recommendation, reason,
 risk and authorization separately from the final answer. On handoff it is
 also available to the approver as `request.review` and the UI as
-`ApprovalNeededEvent.review`. Written policies omit risk and authorization.
+`Approval.NeededEvent.review`. Written policies omit risk and authorization.
 
 When a policy returns `Decision.ASK`, the model answers `ask` under a written
 policy, or a custom reviewer returns `None`, the configured

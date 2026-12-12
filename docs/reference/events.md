@@ -1,7 +1,8 @@
 # Event reference
 
-Import concrete event classes directly from `harnessed.events`, or use
-`from harnessed import events`. Built-ins are immutable dataclasses with an
+Import namespaces such as `from harnessed.events import Model, Text` and use
+`Model.RetryScheduledEvent` or `Text.DeltaEvent` for hooks and pattern matching.
+Built-ins are immutable dataclasses with an
 explicit namespaced `type` discriminator. Tags are independent of class names.
 
 `StreamEvent[T]` is the discriminated union of built-in UI notifications below.
@@ -20,33 +21,33 @@ events. Live approval questions need an answer or a configured approver.
 
 | Event class | Tag | Durable | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
-| `TextDeltaEvent` | `text.delta` | No | Yes | Generated text for `message_id` |
-| `ReasoningDeltaEvent` | `reasoning.delta` | No | Yes | Generated reasoning for `message_id` |
-| `ToolCallGenerationStartedEvent` | `tool.call.generation.started` | No | Yes | Start or reset a preview keyed by `(message_id, call.index)` |
-| `ToolArgumentsDeltaEvent` | `tool.arguments.delta` | No | Yes | Append or replace preview arguments at `(message_id, delta.index)` |
-| `ToolCallRequestedEvent` | `tool.call.requested` | Yes | Yes | Complete application call accepted for scheduling, identified by `call.id` |
-| `ToolExecutionStartedEvent` | `tool.execution.started` | Yes | Yes | Invocation of permitted `call_id` is about to begin |
-| `ToolProgressEvent` | `tool.progress` | Yes | Yes | Progress for a scheduled `call_id` |
-| `ToolCallFinishedEvent` | `tool.call.finished` | Yes | Yes | Final reviewed result for `call.id`, including denial or interruption |
-| `ApprovalNeededEvent` | `approval.needed` | No | Yes | Live question identified by approval `request_id`; answer through `session.approvals` |
-| `SessionStatusChangedEvent` | `session.status.changed` | No | Yes | Session control status observed during this turn |
+| `Text.DeltaEvent` | `text.delta` | No | Yes | Generated text for `message_id` |
+| `Reasoning.DeltaEvent` | `reasoning.delta` | No | Yes | Generated reasoning for `message_id` |
+| `Tool.CallGenerationStartedEvent` | `tool.call.generation.started` | No | Yes | Start or reset a preview keyed by `(message_id, call.index)` |
+| `Tool.ArgumentsDeltaEvent` | `tool.arguments.delta` | No | Yes | Append or replace preview arguments at `(message_id, delta.index)` |
+| `Tool.CallRequestedEvent` | `tool.call.requested` | Yes | Yes | Complete application call accepted for scheduling, identified by `call.id` |
+| `Tool.ExecutionStartedEvent` | `tool.execution.started` | Yes | Yes | Invocation of permitted `call_id` is about to begin |
+| `Tool.ProgressEvent` | `tool.progress` | Yes | Yes | Progress for a scheduled `call_id` |
+| `Tool.CallFinishedEvent` | `tool.call.finished` | Yes | Yes | Final reviewed result for `call.id`, including denial or interruption |
+| `Approval.NeededEvent` | `approval.needed` | No | Yes | Live question identified by approval `request_id`; answer through `session.approvals` |
+| `Session.StatusChangedEvent` | `session.status.changed` | No | Yes | Session control status observed during this turn |
 | `TurnResultEvent[T]` | `turn.result` | No | Yes | Assembled `RunResult[T]`; terminal on normal stream exhaustion |
-| `ModelRequestedEvent` | `model.requested` | Yes | Yes | Final request and selected ModelInfo for `request_id`, with runtime retry metadata |
-| `ModelRequestFailedEvent` | `model.request.failed` | Yes | Yes | Close `request_id` without an assistant message |
-| `ModelAttemptStartedEvent` | `model.attempt.started` | No | Yes | Observed provider or runtime retry attempt starts, scoped by `retry_kind` |
-| `ModelRetryScheduledEvent` | `model.retry.scheduled` | No | Yes | Plan a successor to the reported attempt; counters have not advanced |
-| `ModelAttemptFinishedEvent` | `model.attempt.finished` | No | Yes | Attempt outcome and `partial` flag; not a turn completion |
-| `CompactionStartedEvent` | `compaction.started` | No | Yes | Summarization attempt starts, identified by `compaction_id` |
-| `CompactionAppliedEvent` | `compaction.applied` | Yes | Yes | Committed history projection, identified by `id` |
-| `CompactionFinishedEvent` | `compaction.finished` | No | Yes | Outcome of `compaction_id`, including discarded, failed and cancelled attempts |
-| `SpillCreatedEvent` | `spill.created` | Yes | Yes | Artifact `ref` created for a tool's `call_id` |
-| `SpillExpiredEvent` | `spill.expired` | Yes | Yes | Artifact `ref` expired for the given `reason` |
-| `SubagentLinkedEvent` | `subagent.linked` | Yes | Yes | Child origin: parent session, turn and delegation call, with inherited depth limit |
-| `SubagentStartedEvent` | `subagent.started` | Yes | Yes | Parent reference for `child_session_id`, specialist, task and delegation `call_id` |
-| `SubagentFinishedEvent` | `subagent.finished` | Yes | Yes | Terminal receipt for `child_session_id`, including run ID, answer and usage for that run and its descendants |
-| `SubagentApprovalRequestedEvent` | `subagent.approval.requested` | Yes | Yes | Link a forwarded parent call to the child's original approval request |
-| `SubagentUpdatedEvent` | `subagent.updated` | Yes | Yes | Bounded child runtime state and correlated on-demand report |
-| `SubagentMessageSentEvent` | `subagent.message.sent` | Yes | Yes | Parent-acknowledged guidance for a running or queued child |
+| `Model.RequestedEvent` | `model.requested` | Yes | Yes | Final request and selected ModelInfo for `request_id`, with runtime retry metadata |
+| `Model.RequestFailedEvent` | `model.request.failed` | Yes | Yes | Close `request_id` without an assistant message |
+| `Model.AttemptStartedEvent` | `model.attempt.started` | No | Yes | Observed provider or runtime retry attempt starts, scoped by `retry_kind` |
+| `Model.RetryScheduledEvent` | `model.retry.scheduled` | No | Yes | Plan a successor to the reported attempt; counters have not advanced |
+| `Model.AttemptFinishedEvent` | `model.attempt.finished` | No | Yes | Attempt outcome and `partial` flag; not a turn completion |
+| `Compaction.StartedEvent` | `compaction.started` | No | Yes | Summarization attempt starts, identified by `compaction_id` |
+| `Compaction.AppliedEvent` | `compaction.applied` | Yes | Yes | Committed history projection, identified by `id` |
+| `Compaction.FinishedEvent` | `compaction.finished` | No | Yes | Outcome of `compaction_id`, including discarded, failed and cancelled attempts |
+| `Spill.CreatedEvent` | `spill.created` | Yes | Yes | Artifact `ref` created for a tool's `call_id` |
+| `Spill.ExpiredEvent` | `spill.expired` | Yes | Yes | Artifact `ref` expired for the given `reason` |
+| `Subagent.LinkedEvent` | `subagent.linked` | Yes | Yes | Child origin: parent session, turn and delegation call, with inherited depth limit |
+| `Subagent.StartedEvent` | `subagent.started` | Yes | Yes | Parent reference for `child_session_id`, specialist, task and delegation `call_id` |
+| `Subagent.FinishedEvent` | `subagent.finished` | Yes | Yes | Terminal receipt for `child_session_id`, including run ID, answer and usage for that run and its descendants |
+| `Subagent.ApprovalRequestedEvent` | `subagent.approval.requested` | Yes | Yes | Link a forwarded parent call to the child's original approval request |
+| `Subagent.UpdatedEvent` | `subagent.updated` | Yes | Yes | Bounded child runtime state and correlated on-demand report |
+| `Subagent.MessageSentEvent` | `subagent.message.sent` | Yes | Yes | Parent-acknowledged guidance for a running or queued child |
 
 Structured-output control calls do not produce application tool lifecycle
 notifications. Generation previews may still include `final_answer`. Transient
@@ -56,8 +57,8 @@ ownership, delta coalescing and stream cleanup.
 
 ## Retry diagnostic fields
 
-`ModelAttemptStartedEvent`, `ModelRetryScheduledEvent` and
-`ModelAttemptFinishedEvent` carry these correlation and count fields:
+`Model.AttemptStartedEvent`, `Model.RetryScheduledEvent` and
+`Model.AttemptFinishedEvent` carry these correlation and count fields:
 
 | Field | Contract |
 | --- | --- |
@@ -76,7 +77,7 @@ a successor. A scheduled successor can be cancelled before starting.
 
 Provider telemetry can be absent, so a finish need not have an observed start.
 Runtime recovery first reports a retry start at attempt 2; the preceding
-decision describes attempt 1. The durable `ModelRequestedEvent.attempt` is a
+decision describes attempt 1. The durable `Model.RequestedEvent.attempt` is a
 runtime position, not an observed SDK counter. See
 [model and retry activity](../guides/streaming.md#model-and-retry-activity)
 for provider instrumentation, limits and restoration.
@@ -92,15 +93,15 @@ turn are also included in its final `RunResult.events`.
 
 | Event class | Tag | Durable | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
-| `InboxAddedEvent` | `inbox.added` | Yes | No | Queued input `message.id` with its target, context and turn options |
-| `InboxRemovedEvent` | `inbox.removed` | Yes | No | Input `message_id` removed for the given `reason` |
-| `TurnStartedEvent` | `turn.started` | Yes | No | Turn `turn_id` started from queued `input_id` |
-| `TurnEndedEvent` | `turn.ended` | Yes | No | Outcome of `turn_id` and aggregate `usage` (`ModelUsage`), including compaction |
-| `StepStartedEvent` | `step.started` | Yes | No | Step `(turn_id, step)` started |
-| `StepEndedEvent` | `step.ended` | Yes | No | Outcome of step `(turn_id, step)` |
-| `SessionControlChangedEvent` | `session.control.changed` | Yes | No | Committed control `state` and inbox retention policy |
+| `Inbox.AddedEvent` | `inbox.added` | Yes | No | Queued input `message.id` with its target, context and turn options |
+| `Inbox.RemovedEvent` | `inbox.removed` | Yes | No | Input `message_id` removed for the given `reason` |
+| `Turn.StartedEvent` | `turn.started` | Yes | No | Turn `turn_id` started from queued `input_id` |
+| `Turn.EndedEvent` | `turn.ended` | Yes | No | Outcome of `turn_id` and aggregate `usage` (`ModelUsage`), including compaction |
+| `Step.StartedEvent` | `step.started` | Yes | No | Step `(turn_id, step)` started |
+| `Step.EndedEvent` | `step.ended` | Yes | No | Outcome of step `(turn_id, step)` |
+| `Session.ControlChangedEvent` | `session.control.changed` | Yes | No | Committed control `state` and inbox retention policy |
 
-`TurnEndedEvent` records the durable outcome. `TurnResultEvent[T]` carries the
+`Turn.EndedEvent` records the durable outcome. `TurnResultEvent[T]` carries the
 assembled result to one UI stream. The latter can be absent when the stream
 raises or disconnects; neither event means that the session has no queued work.
 
@@ -108,16 +109,16 @@ raises or disconnects; neither event means that the session has no queued work.
 
 | Event class | Tag | Durable | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
-| `AssistantMessageEvent` | `assistant.message` | Yes | No | Accepted or interrupted partial message closing `request_id` |
-| `ModelUsageRecordedEvent` | `model.usage.recorded` | Yes | No | Usage and purpose; response usage has a model `request_id` |
-| `ModelCacheMetricsEvent` | `model.cache.metrics` | Yes | No | Recorded usage and derived cache hit rate |
-| `ObservationsIncludedEvent` | `observations.included` | Yes | No | Observation sources and forms present in `request_id` |
-| `SystemMessageEvent` | `system.message` | Yes | No | Effective system text at step start, including active runtime mounts |
-| `UserMessageEvent` | `user.message` | Yes | No | Accepted user `message` |
-| `MessageAppendedEvent` | `message.appended` | Yes | No | Scope `message` with its lifetime and optional `turn_id` |
-| `PluginValueChangedEvent` | `plugin.value.changed` | Yes | No | A plugin committed the JSON `value` of its `SessionValue` under `key` |
-| `ObservationRecordedEvent` | `observation.recorded` | Yes | No | User `message`, source and refs captured at `(turn_id, step)` |
-| `ObservationPolicyAppliedEvent` | `observation.policy.applied` | Yes | No | Explicit observation-count retention policy changed |
+| `Message.AssistantEvent` | `assistant.message` | Yes | No | Accepted or interrupted partial message closing `request_id` |
+| `Model.UsageRecordedEvent` | `model.usage.recorded` | Yes | No | Usage and purpose; response usage has a model `request_id` |
+| `Model.CacheMetricsEvent` | `model.cache.metrics` | Yes | No | Recorded usage and derived cache hit rate |
+| `Observation.IncludedEvent` | `observations.included` | Yes | No | Observation sources and forms present in `request_id` |
+| `Message.SystemEvent` | `system.message` | Yes | No | Effective system text at step start, including active runtime mounts |
+| `Message.UserEvent` | `user.message` | Yes | No | Accepted user `message` |
+| `Message.AppendedEvent` | `message.appended` | Yes | No | Scope `message` with its lifetime and optional `turn_id` |
+| `Plugin.ValueChangedEvent` | `plugin.value.changed` | Yes | No | A plugin committed the JSON `value` of its `SessionValue` under `key` |
+| `Observation.RecordedEvent` | `observation.recorded` | Yes | No | User `message`, source and refs captured at `(turn_id, step)` |
+| `Observation.PolicyAppliedEvent` | `observation.policy.applied` | Yes | No | Explicit observation-count retention policy changed |
 
 A model request closes with exactly one assistant message or request failure.
 Usage and included-observation records do not close it. Provider-internal
@@ -129,23 +130,23 @@ in a new step receives a new identity. See the
 
 | Event class | Tag | Durable | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
-| `ToolPolicyAppliedEvent` | `tool.policy.applied` | Yes | No | Policy decision, source and `Denial` reason for `call_id` |
-| `ToolExecutionFinishedEvent` | `tool.execution.finished` | Yes | No | Raw execution receipt for `call_id`, before result review |
-| `ApprovalRequestedEvent` | `approval.requested` | Yes | No | Durable approval question for `request_id`, including call and scope |
-| `ApprovalResolvedEvent` | `approval.resolved` | Yes | No | Durable outcome for approval `request_id`, including the answer's source and optional rationale |
-| `ApprovalRevokedEvent` | `approval.revoked` | Yes | No | Revoke a reusable grant identified by approval `request_id` |
-| `OutputValidatedEvent` | `output.validated` | Yes | No | Validated output data for `turn_id`, `schema_id` and `message_id` |
-| `OutputValidationFailedEvent` | `output.validation.failed` | Yes | No | Failed output-validation attempt and feedback for `turn_id` |
+| `Tool.PolicyAppliedEvent` | `tool.policy.applied` | Yes | No | Policy decision, source and `Denial` reason for `call_id` |
+| `Tool.ExecutionFinishedEvent` | `tool.execution.finished` | Yes | No | Raw execution receipt for `call_id`, before result review |
+| `Approval.RequestedEvent` | `approval.requested` | Yes | No | Durable approval question for `request_id`, including call and scope |
+| `Approval.ResolvedEvent` | `approval.resolved` | Yes | No | Durable outcome for approval `request_id`, including the answer's source and optional rationale |
+| `Approval.RevokedEvent` | `approval.revoked` | Yes | No | Revoke a reusable grant identified by approval `request_id` |
+| `Output.ValidatedEvent` | `output.validated` | Yes | No | Validated output data for `turn_id`, `schema_id` and `message_id` |
+| `Output.ValidationFailedEvent` | `output.validation.failed` | Yes | No | Failed output-validation attempt and feedback for `turn_id` |
 
 Execution completion and call completion describe different stages: the raw
-receipt precedes review and limits, while `ToolCallFinishedEvent` commits the
+receipt precedes review and limits, while `Tool.CallFinishedEvent` commits the
 final result. Calls denied before execution still finish without execution
 events. See the [tool lifecycle](../guides/events.md#tool-lifecycle).
 
 ## Application events and matching
 
-Applications declare custom frozen dataclasses extending `DurableEvent` or
-`TransientEvent` and list them in `Plugin.emits`. Each class is available by
+Use `@event` from `harnessed` with a `StrEnum` member on a `DurableEvent` or
+`TransientEvent` subclass. List the classes in `Plugin.emits`. Each class is available by
 name on the plugin, for example `Training.ProgressEvent`. A pattern matches
 the class regardless of which instance emitted the event. Custom tags must be
 unique in the session catalog. Custom events do not drive the built-in control

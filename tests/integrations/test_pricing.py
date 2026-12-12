@@ -11,7 +11,7 @@ from genai_prices import data_snapshot, types
 
 from harnessed import Agent, Compaction, Context
 from harnessed.context import every_turns
-from harnessed.events import ModelUsageRecordedEvent, UsagePurpose
+from harnessed.events import Model, UsagePurpose
 from harnessed.integrations.pricing import Pricing, live_prices
 from harnessed.models import ModelInfo, ModelUsage
 from harnessed.testing import ScriptedModel, reply
@@ -54,7 +54,7 @@ async def recorded_costs(info: ModelInfo, *usages: ModelUsage) -> list[float | N
         session_audit = Audit(session)
         for _ in usages:
             await session.run("Go")
-    return [e.usage.cost for e in session_audit.events if isinstance(e, ModelUsageRecordedEvent)]
+    return [e.usage.cost for e in session_audit.events if isinstance(e, Model.UsageRecordedEvent)]
 
 
 @pytest.mark.parametrize(
@@ -108,7 +108,7 @@ async def test_compaction_usage_is_priced_with_the_summarizer_model():
     [summary] = [
         event
         for event in session_audit.events
-        if isinstance(event, ModelUsageRecordedEvent) and event.purpose is UsagePurpose.COMPACTION
+        if isinstance(event, Model.UsageRecordedEvent) and event.purpose is UsagePurpose.COMPACTION
     ]
     assert (summary.model, summary.usage.cost) == (HOUSE, 2.0)
 

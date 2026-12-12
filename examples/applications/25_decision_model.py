@@ -27,7 +27,7 @@ from pydantic_ai.models.decision import (
 
 from harnessed import Agent, Plugin, hook, tool
 from harnessed.errors import HandOffError
-from harnessed.events import AssistantMessageEvent
+from harnessed.events import Message
 from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import UserMessage
 from harnessed.models.pydantic_ai import PydanticAIModel
@@ -145,7 +145,9 @@ async def main() -> None:
     )
     async with agent.session() as session:
         result = await session.run(f"The lamp is at level {TARGET_LEVEL}", output=Outcome)
-    replies = [event.message for event in result.events if isinstance(event, AssistantMessageEvent)]
+    replies = [
+        event.message for event in result.events if isinstance(event, Message.AssistantEvent)
+    ]
     calls = [call.name for reply in replies for call in reply.tool_calls]
     print(f"Calls: {', '.join(calls)}")
     print(f"Outcome: {result.output.reason}, lamp at level {levels['lamp']}")

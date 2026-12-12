@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from harnessed.events import DurableEvent, ToolProgressEvent, TransientEvent
+from harnessed.events import DurableEvent, Tool, TransientEvent
 from harnessed.models import Decision, ExecutionContext, ToolCall
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ class ToolContext:
         return self.signal.is_set()
 
     async def progress(self, text: str) -> None:
-        await self.log.append(ToolProgressEvent(self.call.id, text))
+        await self.log.append(Tool.ProgressEvent(self.call.id, text))
 
     async def emit(self, event: DurableEvent | TransientEvent) -> None:
         await self.log.emit(event)

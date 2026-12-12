@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import Field
 from pydantic.dataclasses import dataclass
@@ -142,3 +142,13 @@ class ModelRetryScheduledEvent(ModelRetryScheduled, TransientEvent):
     request_id: str
     retry_group_id: str
     retry_kind: RetryKind = field(default=RetryKind.PROVIDER, kw_only=True)
+
+
+class Model:
+    RequestedEvent: TypeAlias = ModelRequestedEvent
+    RequestFailedEvent: TypeAlias = ModelRequestFailedEvent
+    UsageRecordedEvent: TypeAlias = ModelUsageRecordedEvent
+    CacheMetricsEvent: TypeAlias = ModelCacheMetricsEvent
+    AttemptStartedEvent: TypeAlias = ModelAttemptStartedEvent
+    AttemptFinishedEvent: TypeAlias = ModelAttemptFinishedEvent
+    RetryScheduledEvent: TypeAlias = ModelRetryScheduledEvent

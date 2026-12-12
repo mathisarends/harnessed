@@ -21,7 +21,7 @@ from harnessed.context.budget import ContextBudget
 from harnessed.context.tokens import ApproximateTokenCounter, CalibratedTokenCounter
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.errors import ConfigError, PluginConflict
-from harnessed.events import ModelRequestedEvent
+from harnessed.events import Model
 from harnessed.models import ModelChunk, ModelInfo, ModelUsage, ToolStatus
 from harnessed.prompts.instructions import PromptRenderer
 from harnessed.testing import ScriptedModel, call
@@ -144,7 +144,7 @@ async def test_default_token_counter_calibrates_against_reported_input_tokens():
         text = "def handler(event): return event"
         assert counter.count_text(text) == ApproximateTokenCounter().count_text(text)
         await session.run("hello")
-        request = session.last(ModelRequestedEvent).request
+        request = session.last(Model.RequestedEvent).request
         estimate = ApproximateTokenCounter().count_request(request)
         assert counter.count_request(request) == min(1_000, estimate * 4)
         assert counter.count_text(text) > ApproximateTokenCounter().count_text(text)

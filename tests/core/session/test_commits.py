@@ -9,15 +9,8 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 from harnessed import Agent, Compaction, Context, Plugin
 from harnessed.context import every_turns
 from harnessed.context.compaction import CompactionRequest, Summary
-from harnessed.events import (
-    CompactionAppliedEvent,
-    DurableEvent,
-    MessageAppendedEvent,
-    ReasoningDeltaEvent,
-    TextDeltaEvent,
-    ToolArgumentsDeltaEvent,
-    UserMessageEvent,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import DurableEvent, Message, Reasoning, Text, Tool
 from harnessed.models import ModelChunk, ModelRequest, ToolCallDelta, UserMessage
 from harnessed.sessions import JournalEntry, JournalExtension, SessionCommit
 from harnessed.sessions.hooks import SessionAppended
@@ -44,7 +37,7 @@ async def test_token_deltas_are_live_without_entering_commits():
     entered, start = asyncio.Event(), asyncio.Event()
     ready, release = asyncio.Event(), asyncio.Event()
     before_tokens: list[int] = []
-    live: list[TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent] = []
+    live: list[Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent] = []
 
     async def tokens(_request: ModelRequest) -> AsyncIterator[ModelChunk]:
         entered.set()
@@ -57,13 +50,13 @@ async def test_token_deltas_are_live_without_entering_commits():
         ready.set()
         await asyncio.wait_for(release.wait(), timeout=5)
 
-    def observe(event: TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent) -> None:
+    def observe(event: Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent) -> None:
         live.append(event)
 
     async with Agent(model=CallbackModel(tokens)).session(id="stream", store=store) as session:
-        session.scope.on(TextDeltaEvent, observe)
-        session.scope.on(ReasoningDeltaEvent, observe)
-        session.scope.on(ToolArgumentsDeltaEvent, observe)
+        session.scope.on(Text.DeltaEvent, observe)
+        session.scope.on(Reasoning.DeltaEvent, observe)
+        session.scope.on(Tool.ArgumentsDeltaEvent, observe)
         handle = await session.submit("Stream")
         with release_on_exit(release):
             await asyncio.wait_for(entered.wait(), timeout=5)
@@ -77,7 +70,7 @@ async def test_token_deltas_are_live_without_entering_commits():
             assert len(store.commits) == before_tokens[0]
             assert not any(
                 isinstance(
-                    entry.record, TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent
+                    entry.record, Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent
                 )
                 for commit in store.commits
                 for entry in commit.journal
@@ -109,7 +102,7 @@ async def test_commits_cover_each_live_event_once_even_after_compaction_and_reop
         await session.run(first_input)
         await session.run("kept")
         await session.run("second input")
-        assert any(isinstance(event, CompactionAppliedEvent) for _, event in observed)
+        assert any(isinstance(event, CompactionEvents.AppliedEvent) for _, event in observed)
         assert first_input not in [entry.message.text for entry in session.state().history]
         entries = [entry for commit in store.commits for entry in commit.journal]
         assert [entry.sequence for entry in entries] == [seq for seq, _ in observed]
@@ -126,7 +119,7 @@ async def test_commits_cover_each_live_event_once_even_after_compaction_and_reop
         new = [entry for commit in store.commits[before:] for entry in commit.journal]
         assert new and new[0].sequence == next_sequence
         assert not any(
-            isinstance(entry.record, UserMessageEvent)
+            isinstance(entry.record, Message.UserEvent)
             and entry.record.message.text in {first_input, "second input"}
             for entry in new
         )
@@ -137,14 +130,14 @@ async def test_pending_changes_keep_their_order_and_empty_flush_does_not_deliver
     async with Agent(model=ScriptedModel([])).session(store=store) as session:
         await session.scope[PluginValues].commit("seed", "ready")
         before = len(store.commits)
-        await session.emit(MessageAppendedEvent(UserMessage("first")))
-        await session.emit(MessageAppendedEvent(UserMessage("second")))
+        await session.emit(Message.AppendedEvent(UserMessage("first")))
+        await session.emit(Message.AppendedEvent(UserMessage("second")))
         assert len(store.commits) == before
         await session.flush()
         commit = store.commits[-1]
         assert len(store.commits) == before + 1
         assert [entry.sequence for entry in commit.journal] == [1, 2]
-        assert all(isinstance(entry.record, MessageAppendedEvent) for entry in commit.journal)
+        assert all(isinstance(entry.record, Message.AppendedEvent) for entry in commit.journal)
         assert commit.snapshot is not None
         assert [entry.message.text for entry in commit.snapshot.state.history][-2:] == [
             "first",
@@ -172,7 +165,7 @@ async def test_idle_custom_events_are_available_as_changes_without_a_store_catal
 
 @pytest.mark.parametrize("sequences", [(0, 0), (1, 0), (0, 2)])
 def test_commit_rejects_duplicate_reversed_or_gapped_entries(sequences):
-    event = MessageAppendedEvent(UserMessage("fact"))
+    event = Message.AppendedEvent(UserMessage("fact"))
     with pytest.raises(ValidationError, match="contiguous"):
         SessionCommit("session", tuple(JournalEntry(sequence, event) for sequence in sequences))
 
@@ -181,7 +174,7 @@ def test_commit_validates_its_boundary_and_nested_backend_schema():
     class BackendEnvelope(BaseModel):
         commit: SessionCommit
 
-    entry = JournalEntry(0, MessageAppendedEvent(UserMessage("fact")))
+    entry = JournalEntry(0, Message.AppendedEvent(UserMessage("fact")))
     with pytest.raises(ValidationError, match="at least one"):
         SessionCommit("session", ())
     with pytest.raises(ValidationError, match="beyond its journal"):

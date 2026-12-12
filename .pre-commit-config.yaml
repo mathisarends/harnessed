@@ -22,6 +22,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock|\.python-version)$
+      - id: event-stubs
+        name: Generated plugin event types
+        entry: uv run --locked --no-sync python -m harnessed.stubs --check examples/plugin_authoring/training
+        language: system
+        pass_filenames: false
+        files: ^(harnessed/stubs/|examples/plugin_authoring/training/)
       - id: ruff-check
         name: Ruff lint
         entry: uv run --locked --no-sync ruff check --fix --force-exclude

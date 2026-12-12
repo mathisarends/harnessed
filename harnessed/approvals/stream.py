@@ -1,4 +1,4 @@
-from harnessed.events import InboxAddedEvent
+from harnessed.events import Inbox
 
 from .session import LiveResponder
 
@@ -14,7 +14,7 @@ class StreamApprovals(LiveResponder):
             self._live.release(self.input_id)
         self.hand_over("The approval stream was closed")
 
-    def prepared(self, item: InboxAddedEvent) -> None:
+    def prepared(self, item: Inbox.AddedEvent) -> None:
         self.input_id = item.message.id
         self._live.own(self.input_id)
 

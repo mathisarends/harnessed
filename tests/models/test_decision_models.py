@@ -21,7 +21,7 @@ from pydantic_ai.models.decision import (
 
 from harnessed import Agent, Plugin, RunResult, hook, tool
 from harnessed.errors import ConfigError, HandOffError
-from harnessed.events import AssistantMessageEvent, ModelRequestedEvent
+from harnessed.events import Message, Model
 from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import GenerationSettings, ToolCall, UserMessage
 from harnessed.models.pydantic_ai import PydanticAIModel
@@ -189,7 +189,7 @@ def _calls(result: RunResult[Arrival]) -> list[ToolCall]:
     return [
         call
         for event in result.events
-        if isinstance(event, AssistantMessageEvent)
+        if isinstance(event, Message.AssistantEvent)
         for call in event.message.tool_calls
     ]
 
@@ -209,7 +209,7 @@ async def test_decision_model_reaches_a_typed_result_through_closed_tools() -> N
         ("click", {"target": "search"}),
         ("final_answer", {"reason": "reached"}),
     ]
-    requested = [event for event in result.events if isinstance(event, ModelRequestedEvent)]
+    requested = [event for event in result.events if isinstance(event, Model.RequestedEvent)]
     assert [event.model.name for event in requested] == ["scripted-decisions"] * 3
     assert result.usage.input_tokens == 33
 
@@ -360,7 +360,7 @@ async def test_confidence_stays_with_the_recorded_assistant_message() -> None:
     async with Agent(model=PydanticAIModel(backend), plugins=[Page(state)]).session() as session:
         result = await session.run("Flight results for Oslo are listed", output=Arrival)
 
-    first = next(event for event in result.events if isinstance(event, AssistantMessageEvent))
+    first = next(event for event in result.events if isinstance(event, Message.AssistantEvent))
     provider_state = first.message.provider_state
     assert provider_state is not None
     assert provider_state.model == "scripted-decisions"

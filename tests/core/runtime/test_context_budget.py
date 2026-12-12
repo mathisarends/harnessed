@@ -19,14 +19,9 @@ from harnessed.context import at_ratio, every_turns
 from harnessed.context.budget import ContextBudget
 from harnessed.context.compaction import Summary
 from harnessed.errors import ContextBudgetExceeded, ContextLengthExceeded
-from harnessed.events import (
-    AssistantMessageEvent,
-    CompactionAppliedEvent,
-    ModelRequestedEvent,
-    ModelRequestFailedEvent,
-    ModelRequestOutcome,
-    TurnOutcome,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import Message, ModelRequestOutcome, TurnOutcome
+from harnessed.events import Model as ModelEvents
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import DeferCompaction, PrepareRequest
 from harnessed.models import (
@@ -86,7 +81,7 @@ async def test_sliding_window_preserves_recent_turns_first_turn_and_tool_pairs_v
         await agent.run("THIRD " + "c" * 800)
         await agent.run("CURRENT")
         events = agent_audit.events
-        applied = [e for e in events if isinstance(e, CompactionAppliedEvent)]
+        applied = [e for e in events if isinstance(e, CompactionEvents.AppliedEvent)]
         assert len(applied) == 2 and applied[0].preserve_turns == ()
         assert applied[0].policy == "Compaction"
         assert applied[0].after_tokens < applied[0].before_tokens
@@ -124,7 +119,9 @@ async def test_periodic_compaction_counts_new_closed_turns_since_last_event():
         counts = []
         for index in range(6):
             await agent.run(f"task {index} " + "x" * 500)
-            counts.append(sum(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events))
+            counts.append(
+                sum(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events)
+            )
         assert counts == [0, 0, 1, 1, 2, 2]
         assert any(m.text == "Conversation summary:\nsummary 1" for m in summaries.sources[1])
         assert sum(m.id.startswith("compaction:") for m in agent.log.messages) == 1
@@ -201,7 +198,7 @@ async def test_compaction_preserves_request_hook_context_and_combines_triggers_o
         await agent.run("kept")
         await agent.run("current")
         assert len(summaries.sources) == 1
-        assert sum(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events) == 1
+        assert sum(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events) == 1
         assert any(m.text == "HOOK CONTEXT" for m in model.requests[-1].messages)
 
 
@@ -232,7 +229,7 @@ async def test_inbox_arrival_during_summary_does_not_change_the_summary_identity
         await agent.steer("NEXT STEP CONTEXT")
         release.set()
         await agent.control.join()
-        event = next(e for e in agent_audit.events if isinstance(e, CompactionAppliedEvent))
+        event = next(e for e in agent_audit.events if isinstance(e, CompactionEvents.AppliedEvent))
         summary = next(m for m in model.requests[-1].messages if m.id.startswith("compaction:"))
         assert summary.id == f"compaction:{event.id}"
         assert summary in agent.log.messages
@@ -307,7 +304,7 @@ async def test_current_turn_and_tool_schemas_are_not_silently_discarded_to_fit_b
         with pytest.raises(ContextBudgetExceeded):
             await agent.run("current task")
         assert model.requests == []
-        assert not any(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events)
+        assert not any(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events)
         assert any(m.text == "current task" for m in agent.log.messages)
 
 
@@ -366,17 +363,19 @@ async def test_context_overflow_retry_uses_the_effective_turn_step_limit(default
             assert result.completed and result.text == "recovered"
             assert len(summaries.sources) == 1
             assert len(model.requests) == 4
-        requests = [e for e in session_audit.events if isinstance(e, ModelRequestedEvent)]
+        requests = [e for e in session_audit.events if isinstance(e, ModelEvents.RequestedEvent)]
         assert len({e.request_id for e in requests}) == len(model.requests)
         failure = next(
-            e for e in reversed(session_audit.events) if isinstance(e, ModelRequestFailedEvent)
+            e
+            for e in reversed(session_audit.events)
+            if isinstance(e, ModelEvents.RequestFailedEvent)
         )
         assert failure.request_id == requests[2].request_id
         assert failure.outcome is ModelRequestOutcome.CONTEXT_EXCEEDED
         for request in requests:
             assert (
                 sum(
-                    isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
+                    isinstance(event, Message.AssistantEvent | ModelEvents.RequestFailedEvent)
                     and event.request_id == request.request_id
                     for event in session_audit.events
                 )
@@ -409,7 +408,7 @@ async def test_model_replacement_refreshes_request_names_and_context_windows(
             assert not replacement.requests
         else:
             assert (await session.run("x" * 1000)).text == "second"
-            assert session.last(ModelRequestedEvent).model.name == "replacement"
+            assert session.last(ModelEvents.RequestedEvent).model.name == "replacement"
         assert windows[-1] == replacement_window
         await handle.aclose()
         if initial_window == 300:
@@ -418,7 +417,7 @@ async def test_model_replacement_refreshes_request_names_and_context_windows(
             assert error.value.limit == initial_window
         else:
             assert (await session.run("again")).text == "restored"
-            assert session.last(ModelRequestedEvent).model.name == "original"
+            assert session.last(ModelEvents.RequestedEvent).model.name == "original"
         assert windows[-1] == initial_window
 
 

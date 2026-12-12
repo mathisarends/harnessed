@@ -48,8 +48,8 @@ class _SessionSpills:
         self._operation = asyncio.Lock()
         self._active: dict[str, SpillRef] = {}
 
-    def apply(self, event: event_types.SpillCreatedEvent | event_types.SpillExpiredEvent) -> None:
-        if isinstance(event, event_types.SpillExpiredEvent):
+    def apply(self, event: event_types.Spill.CreatedEvent | event_types.Spill.ExpiredEvent) -> None:
+        if isinstance(event, event_types.Spill.ExpiredEvent):
             self._active.pop(event.ref.path, None)
         elif event.ref.path.startswith("spills/"):
             self._active[event.ref.path] = event.ref
@@ -65,11 +65,11 @@ class _SessionSpills:
     ) -> None:
         ref = self._active.pop(key, None)
         if ref is not None:
-            event = event_types.SpillExpiredEvent(ref, reason)
+            event = event_types.Spill.ExpiredEvent(ref, reason)
             try:
                 await self.session.append(event)
             except BaseException:
-                if self.session.last(event_types.SpillExpiredEvent) is not event:
+                if self.session.last(event_types.Spill.ExpiredEvent) is not event:
                     self._active[key] = ref
                 raise
         await self.files.remove(key)
@@ -143,10 +143,10 @@ _SPILL_INSTRUCTIONS = Instructions(
 class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
     """Show a preview of large text results and keep the full text available by range."""
 
-    emits = (event_types.SpillCreatedEvent, event_types.SpillExpiredEvent)
+    emits = (event_types.Spill.CreatedEvent, event_types.Spill.ExpiredEvent)
     if TYPE_CHECKING:
-        SpillCreatedEvent = event_types.SpillCreatedEvent
-        SpillExpiredEvent = event_types.SpillExpiredEvent
+        SpillCreatedEvent = event_types.Spill.CreatedEvent
+        SpillExpiredEvent = event_types.Spill.ExpiredEvent
 
     counter = needs(TokenCounter)
     session = needs(SessionLog)
@@ -179,7 +179,7 @@ class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
 
     @hook(SessionAppended, priority=Priority.GUARD)
     def recorded(self, event: SessionAppended) -> None:
-        if isinstance(event.event, event_types.SpillCreatedEvent | event_types.SpillExpiredEvent):
+        if isinstance(event.event, event_types.Spill.CreatedEvent | event_types.Spill.ExpiredEvent):
             self.store.apply(event.event)
 
     @hook(ReviewToolResult, priority=Priority.OBSERVE)
@@ -205,7 +205,7 @@ class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
         except OSError:
             logger.exception("Session spill write failed")
             return result.with_note("Tool output storage unavailable.")
-        await self.session.append(event_types.SpillCreatedEvent(event.call.id, ref, tokens))
+        await self.session.append(event_types.Spill.CreatedEvent(event.call.id, ref, tokens))
         preview = truncate(
             result.text, min(self.config.preview_tokens, self.config.threshold_tokens), self.counter
         )

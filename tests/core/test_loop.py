@@ -15,14 +15,7 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ConfigError, PluginConflict
-from harnessed.events import (
-    AssistantMessageEvent,
-    InboxRemovalReason,
-    InboxRemovedEvent,
-    StepStartedEvent,
-    TurnEndedEvent,
-    TurnOutcome,
-)
+from harnessed.events import Inbox, InboxRemovalReason, Message, Step, Turn, TurnOutcome
 from harnessed.hooks import BeforeNextStep
 from harnessed.models import ToolStatus, UserMessage
 from harnessed.testing import ScriptedModel, call
@@ -63,7 +56,7 @@ class Limited(Loop):
             if step is None:
                 return
             called_tools = any(
-                isinstance(event, AssistantMessageEvent) and event.message.tool_calls
+                isinstance(event, Message.AssistantEvent) and event.message.tool_calls
                 for event in step.events
             )
             if not called_tools and await turn.may_stop():
@@ -105,9 +98,9 @@ async def test_a_custom_loop_decides_the_steps_of_a_turn():
     ((_, output),) = result.tool_calls
     assert output.status is ToolStatus.OK
     ended = result.events[-1]
-    assert isinstance(ended, TurnEndedEvent)
+    assert isinstance(ended, Turn.EndedEvent)
     assert ended.reason is TurnOutcome.COMPLETED
-    assert [event.step for event in result.events if isinstance(event, StepStartedEvent)] == [1]
+    assert [event.step for event in result.events if isinstance(event, Step.StartedEvent)] == [1]
 
 
 async def test_a_loop_rejects_only_its_input_and_commits_the_turn_once() -> None:
@@ -123,9 +116,9 @@ async def test_a_loop_rejects_only_its_input_and_commits_the_turn_once() -> None
         async with asyncio.timeout(_DEADLINE_SECONDS):
             result = await rejected.result()
             ended = result.events[-1]
-            assert isinstance(ended, TurnEndedEvent)
+            assert isinstance(ended, Turn.EndedEvent)
             assert ended.reason is TurnOutcome.REJECTED
-            removed = InboxRemovedEvent(message.id, InboxRemovalReason.REJECTED)
+            removed = Inbox.RemovedEvent(message.id, InboxRemovalReason.REJECTED)
             assert result.events[-2:] == (removed, ended)
             reply = await accepted.result()
             await session.wait_until_idle()
@@ -182,7 +175,7 @@ async def test_a_step_limit_submitted_with_the_input_binds_a_custom_loop():
     outcomes = [
         ended.reason
         for ended in (first.events[-1], second.events[-1])
-        if isinstance(ended, TurnEndedEvent)
+        if isinstance(ended, Turn.EndedEvent)
     ]
     assert outcomes == [TurnOutcome.COMPLETED, TurnOutcome.MAX_STEPS]
 
@@ -196,7 +189,7 @@ async def test_a_loop_cannot_step_past_the_limit_of_its_turn():
     )
     async with harness.session() as session:
         result = await session.run("ping")
-        assert result.events[-1] == TurnEndedEvent(result.turn_id, TurnOutcome.MAX_STEPS)
+        assert result.events[-1] == Turn.EndedEvent(result.turn_id, TurnOutcome.MAX_STEPS)
         assert session.model_request_count == 2
 
 
@@ -231,5 +224,5 @@ async def test_plugin_can_end_an_unbounded_custom_loop_before_another_step():
     model = _scripted(call("ping"))
     agent = Agent(model=model, loop=Unbounded(), plugins=[Silent(), StopAfterTool()])
     result = await agent.run("ping")
-    assert result.events[-1] == TurnEndedEvent(result.turn_id, TurnOutcome.STOPPED)
+    assert result.events[-1] == Turn.EndedEvent(result.turn_id, TurnOutcome.STOPPED)
     assert len(model.requests) == 1

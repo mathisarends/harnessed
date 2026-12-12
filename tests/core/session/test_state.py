@@ -10,7 +10,7 @@ import pytest
 from harnessed import Agent, Compaction, Context, Plugin, tool
 from harnessed.context import every_turns
 from harnessed.errors import SessionClosed, SessionFormatError, SessionStateError
-from harnessed.events import TurnEndedEvent, TurnStartedEvent
+from harnessed.events import Turn
 from harnessed.events.stream import TurnResultEvent
 from harnessed.kernel import PluginScope, Scope, needs
 from harnessed.models import ImageReference, UserMessage
@@ -316,12 +316,12 @@ async def test_terminal_observer_failure_still_releases_execution_buffers():
     async with Scope() as scope:
         log = SessionLog("observer", scope=scope)
 
-        def fail(event: TurnEndedEvent) -> None:
+        def fail(event: Turn.EndedEvent) -> None:
             raise RuntimeError("audit unavailable")
 
-        scope.on(TurnEndedEvent, fail)
-        await log.append(TurnStartedEvent("turn"))
+        scope.on(Turn.EndedEvent, fail)
+        await log.append(Turn.StartedEvent("turn"))
         with pytest.raises(RuntimeError, match="audit unavailable"):
-            await log.append(TurnEndedEvent("turn"))
+            await log.append(Turn.EndedEvent("turn"))
         assert not log.events and not log.turns and not log.requests
         assert log.open_turn is None

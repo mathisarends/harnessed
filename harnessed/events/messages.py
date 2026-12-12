@@ -1,11 +1,12 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, TypeAlias
 from uuid import uuid4
 
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import AssistantMessage, Message, StopReason, TextPartRef, UserMessage
+from harnessed.models import AssistantMessage, StopReason, TextPartRef, UserMessage
+from harnessed.models import Message as ModelMessage
 from harnessed.models.values import VALUE_CONFIG, JSONValue
 
 from .base import DurableEvent, Identifier, TransientEvent
@@ -40,7 +41,7 @@ class MessageAppendedEvent(DurableEvent):
     type: Literal[EventKind.MESSAGE_APPENDED] = field(
         default=EventKind.MESSAGE_APPENDED, kw_only=True
     )
-    message: Message
+    message: ModelMessage
     lifetime: MessageLifetime = MessageLifetime.SESSION
     turn_id: str | None = None
 
@@ -93,3 +94,22 @@ class ReasoningDeltaEvent(TransientEvent):
     )
     message_id: str
     text: str
+
+
+class Message:
+    SystemEvent: TypeAlias = SystemMessageEvent
+    UserEvent: TypeAlias = UserMessageEvent
+    AppendedEvent: TypeAlias = MessageAppendedEvent
+    AssistantEvent: TypeAlias = AssistantMessageEvent
+
+
+class Plugin:
+    ValueChangedEvent: TypeAlias = PluginValueChangedEvent
+
+
+class Text:
+    DeltaEvent: TypeAlias = TextDeltaEvent
+
+
+class Reasoning:
+    DeltaEvent: TypeAlias = ReasoningDeltaEvent

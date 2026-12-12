@@ -4,7 +4,8 @@ import asyncio
 
 from harnessed import Agent, Compaction, Context, Plugin, hook, tool
 from harnessed.context import at_ratio
-from harnessed.events import CompactionAppliedEvent, SpillCreatedEvent
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import Spill
 from harnessed.hooks import PreStep
 from harnessed.models import ModelChunk, UserMessage
 from harnessed.plugins import LatestObservationOnly, ToolOutputPreview
@@ -59,9 +60,9 @@ async def main():
         result = await session.run("Inspect the report.")
         print(result.text)
         for event in result.events:
-            if isinstance(event, CompactionAppliedEvent):
+            if isinstance(event, CompactionEvents.AppliedEvent):
                 print(f"Compacted event prefix [0, {event.through}): {event.summary[:100]}")
-            elif isinstance(event, SpillCreatedEvent):
+            elif isinstance(event, Spill.CreatedEvent):
                 print(f"Spilled {event.tokens} estimated tokens to {event.ref.path}")
         print("Current observation:", model.requests[-1].messages[-1].text)
 

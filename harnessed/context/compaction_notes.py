@@ -55,7 +55,7 @@ class PrepareCompaction(Emit):
 
     The request is the effective agent request whose history will be compacted.
     Hooks run once per compaction in priority and registration order. Notes may
-    be skipped on any candidate. Observe CompactionAppliedEvent to learn which
+    be skipped on any candidate. Observe CompactionEvents.AppliedEvent to learn which
     keys were committed.
     """
 

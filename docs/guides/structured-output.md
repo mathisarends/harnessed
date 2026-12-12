@@ -47,7 +47,7 @@ runs return None from both output accessors.
 ## Output contracts and conversation state
 
 Each turn receives its output type or an explicit versioned `OutputContract`.
-`OutputValidatedEvent` records accepted JSON and `OutputValidationFailedEvent`
+`Output.ValidatedEvent` records accepted JSON and `Output.ValidationFailedEvent`
 records correction attempts. Neither imports or serializes Python code. Live
 results reuse the validated object so custom validators run once.
 
@@ -80,7 +80,7 @@ successful tool receipts so it also works after restoring paused execution:
 @hook(PrepareOutput)
 async def prepare_output(self, event: PrepareOutput, next_: Next[OutputDecision]) -> OutputDecision:
     finished = any(
-        isinstance(item, ToolCallFinishedEvent)
+        isinstance(item, Tool.CallFinishedEvent)
         and item.call.name == "done"
         and item.result.status is ToolStatus.OK
         for item in event.session.log.current_turn().events
@@ -88,7 +88,7 @@ async def prepare_output(self, event: PrepareOutput, next_: Next[OutputDecision]
     return await next_() if finished else OutputDecision.DEFER
 ```
 
-`ToolCallFinishedEvent` is public in `harnessed.events`; `ToolStatus` and `hook`
+`Tool.CallFinishedEvent` is public in `harnessed.events`; `ToolStatus` and `hook`
 come from `harnessed`. `next_()` preserves other policies; the default is
 `OutputDecision.ENFORCE`. The hook receives the assembled request and the declared
 schema, after `PrepareRequest` and before output preparation and token checks.

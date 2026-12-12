@@ -319,7 +319,7 @@ refused step and the next one both read the cache.
 
 A `ToolPolicy` hook returns `Decision.ALLOW`, `Decision.ASK`, `Decision.HUMAN`, `Decision.DENY` or a
 `Denial`. The reason of a `Denial` becomes the content of the denied tool result,
-and `ToolPolicyAppliedEvent.reason` records it. `Decision.DENY` still answers
+and `Tool.PolicyAppliedEvent.reason` records it. `Decision.DENY` still answers
 `"Denied by policy"`. A handler that awaits `next_()` receives either form of a
 denial, so annotate it with `Next[Decision | Denial]`.
 
@@ -583,7 +583,7 @@ the question; the user's answer arrives as the next run.
 
 Each finished invocation writes and flushes a `tool.execution.finished` receipt
 before waiting for ordered result review. The receipt contains unreviewed output in
-the audit log; it is not a model-visible result. `ToolCallFinishedEvent`
+the audit log; it is not a model-visible result. `Tool.CallFinishedEvent`
 (`tool.call.finished`) commits the reviewed and limited result in model order,
 once for both history and the UI stream. There is no separate completion event.
 If execution finished but review did not, recovery retains the receipt and returns
@@ -805,7 +805,7 @@ Envelopes require an object parameter schema.
 ### What stays raw
 
 `ToolCall.arguments` keeps everything the model sent, including envelope fields.
-`ToolCallRequestedEvent`, `ToolArgumentsDeltaEvent`, `ToolCallFinishedEvent`, the
+`Tool.CallRequestedEvent`, `Tool.ArgumentsDeltaEvent`, `Tool.CallFinishedEvent`, the
 model history and `ToolContext.call` therefore show the label as soon as it streams.
 Parsed envelopes are process-local hook data and are not persisted separately.
 Tests that execute scripted calls must include required envelope fields, e.g.
@@ -915,16 +915,16 @@ should receive it.
 ### Reading envelopes from events
 
 No extra events are emitted. `ToolCall.arguments` keeps the raw envelope fields, so
-the calls on `ToolCallRequestedEvent` and `ToolCallFinishedEvent` carry them, and
-replay keeps them. A UI can show the label from `ToolCallRequestedEvent` and look it
+the calls on `Tool.CallRequestedEvent` and `Tool.CallFinishedEvent` carry them, and
+replay keeps them. A UI can show the label from `Tool.CallRequestedEvent` and look it
 up by `call_id` for later execution events. Use `envelope_value` to read one model
 from a call without validating dictionaries yourself:
 
 ```python
 from harnessed.tools import envelope_value
-from harnessed.events import ToolCallRequestedEvent
+from harnessed.events import Tool
 
-if isinstance(event, ToolCallRequestedEvent):
+if isinstance(event, Tool.CallRequestedEvent):
     label = envelope_value(event.call, ActionLabel)  # ActionLabel | None
 ```
 
@@ -964,7 +964,7 @@ already-started invocations finish normally. Use a sequential tool for a hard
 context boundary. A review hook may also request a break. Review, spill and output
 limiting cannot clear a break already requested by execution.
 
-Skipped calls receive `ToolStatus.SKIPPED` through the usual `ToolCallFinishedEvent`
+Skipped calls receive `ToolStatus.SKIPPED` through the usual `Tool.CallFinishedEvent`
 and model history, in the original call order. They have no execution receipt and
 do not request approval. Prior effects remain intact. Break signals are durable
 in execution receipts and final results; recovery preserves skipped status for
@@ -1073,12 +1073,12 @@ Pass several event classes to `@hook(...)` to share one handler:
 
 ```python
 from harnessed import Plugin, hook
-from harnessed.events import CompactionFinishedEvent, CompactionStartedEvent
+from harnessed.events import Compaction
 
 
 class CompactionLog(Plugin):
-    @hook(CompactionStartedEvent, CompactionFinishedEvent)
-    def forward(self, event: CompactionStartedEvent | CompactionFinishedEvent) -> None:
+    @hook(Compaction.StartedEvent, Compaction.FinishedEvent)
+    def forward(self, event: Compaction.StartedEvent | Compaction.FinishedEvent) -> None:
         print(event.type)
 ```
 

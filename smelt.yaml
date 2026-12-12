@@ -97,6 +97,10 @@ architecture:
       modules: [harnessed.integrations]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
       third_party: {default: deny, allow: [pydantic, yaml, opentelemetry, genai_prices]}
+    stub_generation:
+      modules: [harnessed.stubs]
+      may_depend_on: [events, contracts, kernel]
+      third_party: {default: deny, allow: [pydantic, setuptools]}
     sdk:
       # The root package is the SDK facade. More specific prefixes take precedence.
       modules: [harnessed]

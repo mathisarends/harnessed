@@ -30,7 +30,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from harnessed import Agent, Approvals, Compaction, Plugin, tool
 from harnessed.context import every_turns
-from harnessed.events import ControlState, SessionControlChangedEvent
+from harnessed.events import ControlState, Session
 from harnessed.integrations.opentelemetry import (
     ContentCapture,
     OpenTelemetryTracer,
@@ -1700,7 +1700,7 @@ async def test_graceful_stop_is_not_recorded_as_an_exception(telemetry):
 
         def release_on_stop(event: SessionAppended) -> None:
             if (
-                isinstance(event.event, SessionControlChangedEvent)
+                isinstance(event.event, Session.ControlChangedEvent)
                 and event.event.state == ControlState.STOPPING
             ):
                 release.set()

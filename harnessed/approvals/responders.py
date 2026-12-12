@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from harnessed.events import ApprovalRequestedEvent
+from harnessed.events import Approval
 from harnessed.kernel import Key
 from harnessed.models import ApprovalResponse, Decision, ExecutionContext, ReviewOutcome
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 class ApprovalReviewRequest:
     """The pending approval and a snapshot of the session's retained history."""
 
-    approval: ApprovalRequestedEvent
+    approval: Approval.RequestedEvent
     history: tuple[HistoryEntry, ...]
     user_instructions: tuple[str, ...] = ()
     report: Callable[[ReviewOutcome], None] | None = field(
@@ -38,13 +38,13 @@ class ApprovalReviewer(Protocol):
 
 @runtime_checkable
 class Approver(Protocol):
-    async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse | Decision | None:
+    async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse | Decision | None:
         """Return an approval answer, or None when this responder cannot answer."""
         ...
 
 
 type ApprovalCallback = Callable[
-    [ApprovalRequestedEvent],
+    [Approval.RequestedEvent],
     ApprovalResponse
     | Decision
     | bool
@@ -59,7 +59,7 @@ class CallbackApprover:
     def __init__(self, callback: ApprovalCallback) -> None:
         self.callback = callback
 
-    async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse | Decision | None:
+    async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse | Decision | None:
         value = self.callback(request)
         value = await value if inspect.isawaitable(value) else value
         if value is None or isinstance(value, ApprovalResponse | Decision):

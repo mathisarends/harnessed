@@ -1,5 +1,5 @@
 from dataclasses import field
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from pydantic.dataclasses import dataclass
 
@@ -127,3 +127,14 @@ class ToolArgumentsDeltaEvent(TransientEvent):
     )
     message_id: str
     delta: ToolCallDelta
+
+
+class Tool:
+    PolicyAppliedEvent: TypeAlias = ToolPolicyAppliedEvent
+    ExecutionStartedEvent: TypeAlias = ToolExecutionStartedEvent
+    ExecutionFinishedEvent: TypeAlias = ToolExecutionFinishedEvent
+    CallRequestedEvent: TypeAlias = ToolCallRequestedEvent
+    CallFinishedEvent: TypeAlias = ToolCallFinishedEvent
+    ProgressEvent: TypeAlias = ToolProgressEvent
+    CallGenerationStartedEvent: TypeAlias = ToolCallGenerationStartedEvent
+    ArgumentsDeltaEvent: TypeAlias = ToolArgumentsDeltaEvent

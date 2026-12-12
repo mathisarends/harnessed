@@ -9,7 +9,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Decision
 from harnessed.errors import ConfigError
-from harnessed.events import InboxAddedEvent
+from harnessed.events import Inbox
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
 from harnessed.shell import LocalShell, ProcessState, ProcResult, ShellBackend, ShellProcess
@@ -186,7 +186,7 @@ async def test_completion_wakes_idle_agent_once_and_does_not_leak_raw_output(tmp
         assert command_id in notifications[0] and '"state": "exited"' in notifications[0]
         assert "unreviewed-output" not in notifications[0]
         assert (
-            len([event for event in session_audit.events if isinstance(event, InboxAddedEvent)])
+            len([event for event in session_audit.events if isinstance(event, Inbox.AddedEvent)])
             == 1
         )
         for _ in range(2):
@@ -214,7 +214,7 @@ async def test_completion_arrives_in_next_step_while_agent_keeps_working(tmp_pat
             started.set()
             await eventually(
                 lambda: any(
-                    isinstance(e, InboxAddedEvent)
+                    isinstance(e, Inbox.AddedEvent)
                     and "Background shell command finished" in e.message.text
                     for e in session.events
                 )

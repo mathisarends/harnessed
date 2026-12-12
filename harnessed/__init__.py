@@ -6,6 +6,7 @@ from .approvals import Approvals
 from .auto_review import AutoReview
 from .context import Compaction, Context, ContextStrategy, TokenEstimates
 from .events import SessionStatus
+from .events.authoring import event
 from .events.turn import FinalStepPolicy
 from .kernel import Inject, PluginScope, PluginState, hook, needs, observes
 from .models import Decision
@@ -72,6 +73,7 @@ __all__ = [
     "ToolContext",
     "ToolError",
     "Turns",
+    "event",
     "events",
     "hook",
     "needs",

@@ -6,15 +6,7 @@ from pydantic import BaseModel, Field
 
 from harnessed import Agent, FinalStepPolicy, Plugin, PluginScope, ReActLoop, StepLimit, hook, tool
 from harnessed.errors import OutputUnavailable, OutputValidationError
-from harnessed.events import (
-    ControlState,
-    OutputValidatedEvent,
-    OutputValidationFailedEvent,
-    SessionControlChangedEvent,
-    TextDeltaEvent,
-    ToolCallFinishedEvent,
-    TurnStartedEvent,
-)
+from harnessed.events import ControlState, Output, Session, Text, Tool, Turn
 from harnessed.hooks import Next, OutputDecision, PrepareOutput, TurnStopping
 from harnessed.models import ModelChunk, ModelInfo, ModelUsage, StopReason, ToolStatus
 from harnessed.testing import CallbackModel, ScriptedModel, call, reply
@@ -36,7 +28,7 @@ class Phased(Plugin):
     async def output(self, event: PrepareOutput, next_: Next[OutputDecision]) -> OutputDecision:
         turn = event.session.log.current_turn()
         if not any(
-            isinstance(item, ToolCallFinishedEvent)
+            isinstance(item, Tool.CallFinishedEvent)
             and item.call.name == "done"
             and item.result.status is ToolStatus.OK
             for item in turn.events
@@ -47,7 +39,7 @@ class Phased(Plugin):
     @hook(TurnStopping)
     def continue_work(self, event: TurnStopping) -> bool | None:
         if not any(
-            isinstance(item, ToolCallFinishedEvent) and item.call.name == "done"
+            isinstance(item, Tool.CallFinishedEvent) and item.call.name == "done"
             for item in event.session.log.current_turn().events
         ):
             return True
@@ -70,14 +62,14 @@ async def test_progress_streams_before_native_output_and_correction(native: bool
         result = events[-1].result
         assert result.output == Answer(count=2)
         assert any(
-            isinstance(event, TextDeltaEvent) and event.text == "Working" for event in events
+            isinstance(event, Text.DeltaEvent) and event.text == "Working" for event in events
         )
-        start = next(event for event in result.events if isinstance(event, TurnStartedEvent))
+        start = next(event for event in result.events if isinstance(event, Turn.StartedEvent))
         assert start.output_schema is not None
     assert all(request.output_schema is None for request in model.requests[:2])
     assert all("final_answer" not in {tool.name for tool in r.tools} for r in model.requests[:2])
     assert all(request.output_schema is not None for request in model.requests[2:])
-    failures = [event for event in result.events if isinstance(event, OutputValidationFailedEvent)]
+    failures = [event for event in result.events if isinstance(event, Output.ValidationFailedEvent)]
     assert len(failures) == 1 and failures[0].attempt == 1
 
 
@@ -143,7 +135,7 @@ async def test_step_limits_remain_incomplete_without_validated_output(
         plugins=[Phased(), StepLimit(max_steps=2, final_step=policy)],
     ).run("Count", output=Answer, max_steps=2)
     assert not result.completed
-    assert not any(isinstance(event, OutputValidatedEvent) for event in result.events)
+    assert not any(isinstance(event, Output.ValidatedEvent) for event in result.events)
     with pytest.raises(OutputUnavailable):
         result.require_output()
     assert model.requests[-1].output_schema is None
@@ -158,7 +150,7 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
         await asyncio.wait_for(release.wait(), 5)
         yield ModelChunk(tool_call=call("done").message.tool_calls[0])
 
-    def changed(event: SessionControlChangedEvent) -> None:
+    def changed(event: Session.ControlChangedEvent) -> None:
         if event.state is ControlState.PAUSING:
             pausing.set()
 
@@ -166,14 +158,14 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
     async with Agent(model=CallbackModel(respond), plugins=[Phased()]).session(
         id="phased", store=store
     ) as session:
-        session.scope.on(SessionControlChangedEvent, changed)
+        session.scope.on(Session.ControlChangedEvent, changed)
         await session.submit("Count", output=Answer, max_steps=3)
         await asyncio.wait_for(entered.wait(), 5)
         pause = asyncio.create_task(session.pause())
         with release_on_exit(release):
             await asyncio.wait_for(pausing.wait(), 5)
         await asyncio.wait_for(pause, 5)
-        assert session.last(ToolCallFinishedEvent).call.name == "done"
+        assert session.last(Tool.CallFinishedEvent).call.name == "done"
 
     model = ScriptedModel([answer(False, 4)])
     async with Agent(model=model, plugins=[Phased()]).session(
@@ -181,5 +173,5 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
     ) as session:
         await session.resume()
         await asyncio.wait_for(session.wait_until_idle(), 5)
-        assert session.last(OutputValidatedEvent).data == {"count": 4}
+        assert session.last(Output.ValidatedEvent).data == {"count": 4}
     assert len(model.requests) == 1 and model.requests[0].output_schema is not None

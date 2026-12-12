@@ -5,13 +5,14 @@ Iterate it for typed UI and application events; await `run.result()` for the
 assembled result independently of event consumption:
 
 ```python
-from harnessed import Session, events
+from harnessed import Session
+from harnessed.events import Text
 
 
 async def show(session: Session) -> None:
     async with session.stream("Review the patch.") as run:
         async for event in run:
-            if isinstance(event, events.TextDeltaEvent):
+            if isinstance(event, Text.DeltaEvent):
                 print(event.text, end="", flush=True)
     result = await run.result()
     print("\nFinished:", result.stop_reason)
@@ -21,6 +22,12 @@ Unmatched cases are ignored; `case _: pass` is optional. Informational events do
 not require exhaustive handling. If the turn can ask for approval, also
 [answer approval requests](#answer-approvals-by-id) or configure an approver.
 
+Import the domains used by the additional cases below as needed.
+
+```python
+from harnessed.events import Approval, Compaction, Model, Reasoning, Tool, ToolArgumentsMode
+```
+
 | Need | API |
 | --- | --- |
 | Await the assembled result | `await session.run(...)` |
@@ -28,7 +35,7 @@ not require exhaustive handling. If the turn can ask for approval, also
 | Queue and receive a `RunHandle[T]` without live observation | `run = await session.submit(...)` |
 | Cancel one queued or active run | `await run.cancel()` |
 | Observe the session's audit events across turns | `session.subscribe()` |
-| React inside the runtime to committed events | A plugin `@hook(TurnEndedEvent)`, or `@hook(DurableEvent)` for every event |
+| React inside the runtime to committed events | A plugin `@hook(Turn.EndedEvent)`, or `@hook(DurableEvent)` for every event |
 
 Run `uv run python -m examples.getting_started.03_basic_stream` for the minimal offline consumer.
 The sections below add individual capabilities; the
@@ -53,7 +60,7 @@ leaving the context also removes its approval responder. Neither operation
 cancels execution. `done()` always describes the run's completion, even after
 observation closes. Repeated `result()` waits return the same result.
 
-`events.SessionStatusChangedEvent` reports the control state. Turn completion does not
+`harnessed.events.Session.StatusChangedEvent` reports the control state. Turn completion does not
 imply an idle session: another queued turn may have started. Compaction, spill and
 [declared custom events](events.md) also pass through the UI stream.
 
@@ -78,26 +85,26 @@ handles the richer event vocabulary.
 
 ## Model and retry activity
 
-The UI stream includes the durable `ModelRequestedEvent` and
-`ModelRequestFailedEvent` as well as the following transient notifications from
+The UI stream includes the durable `Model.RequestedEvent` and
+`Model.RequestFailedEvent` as well as the following transient notifications from
 `harnessed.events`:
 
 | Event | Meaning |
 | --- | --- |
-| `ModelAttemptStartedEvent` | An observed provider attempt or runtime recovery request actually starts |
-| `ModelRetryScheduledEvent` | A further attempt is planned; its counter has not advanced yet |
-| `ModelAttemptFinishedEvent` | An attempt succeeds, will retry, fails, exhausts its limit or is cancelled |
+| `Model.AttemptStartedEvent` | An observed provider attempt or runtime recovery request actually starts |
+| `Model.RetryScheduledEvent` | A further attempt is planned; its counter has not advanced yet |
+| `Model.AttemptFinishedEvent` | An attempt succeeds, will retry, fails, exhausts its limit or is cancelled |
 
 To log retry diagnostics, add these cases independently of text and tools:
 
 ```python
-case events.ModelRetryScheduledEvent() as retry:
+case Model.RetryScheduledEvent() as retry:
     print("Retry planned:", retry.retry_kind, retry.retry_group_id,
           retry.reason, retry.status_code, retry.delay_seconds)
-case events.ModelAttemptStartedEvent() as attempt:
+case Model.AttemptStartedEvent() as attempt:
     print("Attempt started:", attempt.retry_kind, attempt.request_id,
           attempt.attempt, attempt.retry_count, attempt.max_retries)
-case events.ModelAttemptFinishedEvent() as attempt:
+case Model.AttemptFinishedEvent() as attempt:
     print("Attempt finished:", attempt.retry_kind, attempt.request_id,
           attempt.outcome, attempt.partial)
 ```
@@ -133,16 +140,16 @@ recovery diagnoses the original request as attempt 1 only once recovery is
 needed. Its first retry start is attempt 2. A scheduled retry may never start.
 
 Cancellation during backoff may leave a scheduled retry without a matching
-start. `ModelRequestFailedEvent(outcome=CANCELLED)` closes the overall request.
+start. `Model.RequestFailedEvent(outcome=CANCELLED)` closes the overall request.
 Clear activity at request failure or turn completion. On failure without a
-partial assistant message, queued diagnostics and `ModelRequestFailedEvent`
+partial assistant message, queued diagnostics and `Model.RequestFailedEvent`
 arrive before the stream raises its usual exception. A partial assistant message
 instead closes the request in the durable log; it is not followed by a request
 failure record. Attempt diagnostics mark visible response parts with `partial`.
 These events do not authorize additional retries or tool work.
 
 Retry diagnostics are live notifications and are not replayed. Runtime recovery
-correlation is retained on `ModelRequestedEvent` as `retry_group_id`, `retry_kind`,
+correlation is retained on `Model.RequestedEvent` as `retry_group_id`, `retry_kind`,
 `attempt` and `max_retries`, within the current live execution. Conversation snapshots do not restore pending retries. The initial ordinary request
 has `retry_kind=None`; its `attempt=1` is a runtime position, never an SDK count.
 Use `session.subscribe(transient=True)` to observe all live diagnostics alongside
@@ -153,18 +160,18 @@ the durable log. See also [compaction activity](compaction.md#display-compaction
 Add only the cases your UI displays to the loop above:
 
 ```python
-case events.ReasoningDeltaEvent(text=text):
+case Reasoning.DeltaEvent(text=text):
     print("Thinking:", text)
-case events.ToolCallRequestedEvent(call=call):
+case Tool.CallRequestedEvent(call=call):
     print("Requested:", call.name, call.id)
-case events.ToolProgressEvent(call_id=call_id, text=text):
+case Tool.ProgressEvent(call_id=call_id, text=text):
     print(call_id, text)
-case events.ToolCallFinishedEvent(call=call, result=result):
+case Tool.CallFinishedEvent(call=call, result=result):
     print(call.name, call.id, result.status)
 ```
 
 Use `call.id` / `call_id` to correlate a scheduled tool's lifecycle. A request
-can be denied before execution and still receives a `ToolCallFinishedEvent`.
+can be denied before execution and still receives a `Tool.CallFinishedEvent`.
 Generation previews have a different identity and lifetime, described below.
 See [tool lifecycle](events.md#tool-lifecycle) for the audit events emitted
 between request and completion.
@@ -174,27 +181,27 @@ between request and completion.
 To display calls while the model is still generating their arguments, add:
 
 ```python
-case events.ToolCallGenerationStartedEvent(message_id=message_id, call=preview):
+case Tool.CallGenerationStartedEvent(message_id=message_id, call=preview):
     print("Generating:", message_id, preview.index, preview.name)
-case events.ToolArgumentsDeltaEvent(message_id=message_id, delta=delta):
+case Tool.ArgumentsDeltaEvent(message_id=message_id, delta=delta):
     print("Arguments:", message_id, delta.index, delta.mode, delta.arguments)
 ```
 
-`events.ToolCallGenerationStartedEvent` (`tool.call.generation.started`) and
-`events.ToolArgumentsDeltaEvent`
+`Tool.CallGenerationStartedEvent` (`tool.call.generation.started`) and
+`Tool.ArgumentsDeltaEvent`
 (`tool.arguments.delta`) arrive during model generation. Both are transient and
-carry `message_id`. `ToolCallGenerationStartedEvent.call` is a typed `ToolCallStart`;
-`ToolArgumentsDeltaEvent.delta` is a typed `ToolCallDelta`. Their response-local `index`
+carry `message_id`. `Tool.CallGenerationStartedEvent.call` is a typed `ToolCallStart`;
+`Tool.ArgumentsDeltaEvent.delta` is a typed `ToolCallDelta`. Their response-local `index`
 correlates interleaved calls. Use `(message_id, index)` as the preview key, because
 provider call IDs and names may arrive in fragments or change during generation.
-A repeated `ToolCallGenerationStartedEvent` replaces that key's preview and resets its argument text.
+A repeated `Tool.CallGenerationStartedEvent` replaces that key's preview and resets its argument text.
 
 Each delta supplies the current `name` and `call_id`. With
-`events.ToolArgumentsMode.APPEND`, append `arguments` verbatim; with `REPLACE`,
+`ToolArgumentsMode.APPEND`, append `arguments` verbatim; with `REPLACE`,
 replace the argument text with the supplied JSON snapshot. Object patches from
 providers are normalized to snapshots. Argument text can be incomplete or invalid;
 it is display data and must never be executed. Previews may include the reserved
-`final_answer` output call. They are distinct from `events.ToolCallRequestedEvent`, which
+`final_answer` output call. They are distinct from `Tool.CallRequestedEvent`, which
 continues to describe the later application-tool lifecycle.
 
 The final assistant message and its complete calls remain authoritative. Execution,
@@ -208,7 +215,7 @@ from the durable log.
 Handle the approval request in the stream consumer:
 
 ```python
-case events.ApprovalNeededEvent(request_id=request_id, call=call):
+case Approval.NeededEvent(request_id=request_id, call=call):
     print("Denied:", call.name)
     await session.approvals.deny(request_id)
 ```
@@ -218,7 +225,7 @@ user's decision instead. Ignoring a live approval request can leave the turn
 waiting until the request expires or the stream closes.
 
 An active UI stream installs a responder scoped to its input and turn.
-`events.ApprovalNeededEvent` contains only data: request ID, call and reason.
+`Approval.NeededEvent` contains only data: request ID, call and reason.
 `await session.approvals.allow(request_id)` waits for the durable
 resolution. A configured approver or earlier answering hook takes precedence.
 Late answers fail with `ApprovalUnavailable`; identical acknowledged answers
@@ -243,15 +250,15 @@ Compaction can change the context between model requests. To display its
 lifecycle and committed changes, add:
 
 ```python
-case events.CompactionStartedEvent(compaction_id=compaction_id):
+case Compaction.StartedEvent(compaction_id=compaction_id):
     print("Compacting context:", compaction_id)
-case events.CompactionAppliedEvent() as applied:
+case Compaction.AppliedEvent() as applied:
     print("Scope tokens:", applied.before_tokens, "->", applied.after_tokens)
-case events.CompactionFinishedEvent(compaction_id=compaction_id, outcome=outcome):
+case Compaction.FinishedEvent(compaction_id=compaction_id, outcome=outcome):
     print("Compaction finished:", compaction_id, outcome)
 ```
 
-`CompactionAppliedEvent` records a committed history projection. It is absent
+`Compaction.AppliedEvent` records a committed history projection. It is absent
 when there is no eligible history, the summary fails, or the result does not
 reduce the request.
 
@@ -311,12 +318,12 @@ after the log committed it, so a hook sees exactly the persisted records:
 
 ```python
 from harnessed import Plugin, hook
-from harnessed.events import CompactionAppliedEvent, DurableEvent, TurnEndedEvent
+from harnessed.events import Compaction, DurableEvent, Turn
 
 
 class Recorder(Plugin):
-    @hook(CompactionAppliedEvent, TurnEndedEvent)
-    async def changed(self, event: CompactionAppliedEvent | TurnEndedEvent) -> None: ...
+    @hook(Compaction.AppliedEvent, Turn.EndedEvent)
+    async def changed(self, event: Compaction.AppliedEvent | Turn.EndedEvent) -> None: ...
 
     @hook(DurableEvent)
     def every_event(self, event: DurableEvent) -> None: ...

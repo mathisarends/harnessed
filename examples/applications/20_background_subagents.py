@@ -4,14 +4,14 @@ import asyncio
 import json
 
 from harnessed import Agent, Approvals, Plugin, tool
-from harnessed.events import ChildReportState, SubagentUpdatedEvent
+from harnessed.events import ChildReportState, Subagent
 from harnessed.models import ModelChunk, ModelRequest, ToolCall
 from harnessed.plugins import SubagentAction, Subagents
 from harnessed.testing import CallbackModel
 
 
 def _report_requested(event: object) -> bool:
-    if not isinstance(event, SubagentUpdatedEvent):
+    if not isinstance(event, Subagent.UpdatedEvent):
         return False
     report = event.runtime.report
     return report is not None and report.state is ChildReportState.PENDING

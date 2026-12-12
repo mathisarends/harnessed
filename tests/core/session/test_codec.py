@@ -4,13 +4,7 @@ from pathlib import Path
 import pytest
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import (
-    ModelRequestedEvent,
-    ModelUsageRecordedEvent,
-    ToolCallRequestedEvent,
-    ToolPolicyAppliedEvent,
-    TurnStartedEvent,
-)
+from harnessed.events import Model, Tool, Turn
 from harnessed.events.codec import builtin_codec
 from harnessed.events.registry import EventRegistry
 from harnessed.events.unions import SESSION_EVENT_TYPES
@@ -27,7 +21,7 @@ from harnessed.models import (
 
 def test_canonical_tags_roundtrip_with_discriminated_schema():
     assert set(EventRegistry().schema()["discriminator"]["mapping"]) == set(SESSION_EVENT_TYPES)
-    event = TurnStartedEvent("one")
+    event = Turn.StartedEvent("one")
     assert builtin_codec().encode(event) == {
         "version": 12,
         "type": "turn.started",
@@ -45,7 +39,7 @@ def test_canonical_tags_roundtrip_with_discriminated_schema():
 
 @pytest.mark.parametrize("version", [8, 13])
 def test_unsupported_audit_versions_are_rejected(version):
-    record = builtin_codec().encode(TurnStartedEvent("one"))
+    record = builtin_codec().encode(Turn.StartedEvent("one"))
     record["version"] = version
     with pytest.raises(SessionFormatError, match="Unsupported session record version"):
         builtin_codec().decode(record)
@@ -56,7 +50,7 @@ def test_v9_audit_record_from_0341_decodes_and_reencodes_in_current_format():
     old = json.loads(fixture.read_bytes())
     codec = builtin_codec()
     event = codec.decode(old)
-    assert isinstance(event, ModelUsageRecordedEvent)
+    assert isinstance(event, Model.UsageRecordedEvent)
     assert event.model is None
     assert event.usage == ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
     latest = codec.encode(event)
@@ -70,9 +64,9 @@ def test_v10_audit_records_from_0350_decode_with_tool_policy_defaults():
     codec = builtin_codec()
     request, policy = (codec.decode(record) for record in records)
 
-    assert isinstance(request, ModelRequestedEvent)
+    assert isinstance(request, Model.RequestedEvent)
     assert request.request.tool_requirement == ToolRequirement.auto()
-    assert isinstance(policy, ToolPolicyAppliedEvent)
+    assert isinstance(policy, Tool.PolicyAppliedEvent)
     assert (policy.decision, policy.reason) == (Decision.DENY, None)
 
 
@@ -81,7 +75,7 @@ def test_model_request_fixture_uses_the_canonical_codec():
     records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     events = [builtin_codec().decode(record) for record in records]
     assert len(events) == 7
-    assert isinstance(events[2], ModelRequestedEvent)
+    assert isinstance(events[2], Model.RequestedEvent)
     assert events[2].request_id == "request"
     assert events[2].request.messages[0].text == "hello"
     assert [builtin_codec().encode(event)["type"] for event in events] == [
@@ -113,12 +107,12 @@ def test_invalid_records_fail_at_the_codec_boundary(record):
 
 
 def test_nested_values_reject_non_json_keys_and_obsolete_fields():
-    record = builtin_codec().encode(ToolCallRequestedEvent(ToolCall("read")))
+    record = builtin_codec().encode(Tool.CallRequestedEvent(ToolCall("read")))
     record["data"]["call"]["arguments"] = {1: "not a JSON key"}
     with pytest.raises(SessionFormatError):
         builtin_codec().decode(record)
     record = builtin_codec().encode(
-        ModelRequestedEvent(
+        Model.RequestedEvent(
             ModelRequest((UserMessage("hello"),)), request_id="request", model=ModelInfo("test")
         )
     )

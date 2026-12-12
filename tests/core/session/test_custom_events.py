@@ -130,7 +130,7 @@ def test_mutable_untagged_and_builtin_subclass_events_are_not_extension_points()
         type: str = "project.untagged"
 
     @dataclass(frozen=True)
-    class Unsafe(events.ToolCallRequestedEvent, events.DurableEvent):
+    class Unsafe(events.Tool.CallRequestedEvent, events.DurableEvent):
         type: Literal["project.unsafe"] = field(default="project.unsafe", kw_only=True)
 
     @dataclass(frozen=True)
@@ -138,7 +138,7 @@ def test_mutable_untagged_and_builtin_subclass_events_are_not_extension_points()
         type: Literal["project.root"] = field(default="project.root", kw_only=True)
 
     @dataclass(frozen=True)
-    class UnsafeLive(events.TextDeltaEvent):
+    class UnsafeLive(events.Text.DeltaEvent):
         type: Literal["project.unsafe.live"] = field(default="project.unsafe.live", kw_only=True)
 
     for kind in (Mutable, Untagged, Unsafe, RootOnly, UnsafeLive):

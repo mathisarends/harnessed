@@ -36,7 +36,7 @@ from harnessed.errors import (
     ProviderUnavailable,
     RateLimited,
 )
-from harnessed.events import ModelUsageRecordedEvent
+from harnessed.events import Model
 from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     ImagePart,
@@ -177,9 +177,9 @@ async def test_native_tool_argument_previews_arrive_while_the_provider_is_still_
                 assert effects == [] and not stream.done()
             notifications += [event async for event in stream]
         start = next(
-            e for e in notifications if isinstance(e, events.ToolCallGenerationStartedEvent)
+            e for e in notifications if isinstance(e, events.Tool.CallGenerationStartedEvent)
         )
-        deltas = [e.delta for e in notifications if isinstance(e, events.ToolArgumentsDeltaEvent)]
+        deltas = [e.delta for e in notifications if isinstance(e, events.Tool.ArgumentsDeltaEvent)]
         assert start.call.name == "add" and start.call.call_id == "call"
         assert [delta.arguments for delta in deltas] == ['{"a":', '1,"b":2}']
         assert effects == [(1, 2)]
@@ -750,7 +750,7 @@ async def test_native_stream_usage_is_recorded_once_even_when_interrupted(outcom
         assert session.usage.input_tokens == usage.input_tokens
         assert session.usage.output_tokens == usage.output_tokens
         assert (
-            sum(isinstance(event, ModelUsageRecordedEvent) for event in session_audit.events) == 1
+            sum(isinstance(event, Model.UsageRecordedEvent) for event in session_audit.events) == 1
         )
 
 
@@ -881,8 +881,10 @@ async def test_real_sdk_retries_are_counted_only_when_public_http_hooks_report_t
             else:
                 await consume()
             assert requests == 3
-            starts = [e for e in notifications if isinstance(e, events.ModelAttemptStartedEvent)]
-            finished = [e for e in notifications if isinstance(e, events.ModelAttemptFinishedEvent)]
+            starts = [e for e in notifications if isinstance(e, events.Model.AttemptStartedEvent)]
+            finished = [
+                e for e in notifications if isinstance(e, events.Model.AttemptFinishedEvent)
+            ]
             if instrumented:
                 assert [e.attempt for e in starts] == [1, 2, 3]
                 assert finished[-1].retry_count == 2 and finished[-1].max_retries == 2
@@ -895,7 +897,7 @@ async def test_real_sdk_retries_are_counted_only_when_public_http_hooks_report_t
                 else events.ModelAttemptOutcome.SUCCEEDED
             )
             # A transport callback observes actual starts, not SDK retry decisions/delays.
-            assert not any(isinstance(e, events.ModelRetryScheduledEvent) for e in notifications)
+            assert not any(isinstance(e, events.Model.RetryScheduledEvent) for e in notifications)
 
 
 def _anthropic_sse(*, tool_call):

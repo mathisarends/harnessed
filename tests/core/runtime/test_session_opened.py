@@ -4,7 +4,7 @@ from time import monotonic
 import pytest
 
 from harnessed import Agent, Plugin, PluginScope, hook, needs
-from harnessed.events import TurnEndedEvent, TurnOutcome
+from harnessed.events import Turn, TurnOutcome
 from harnessed.hooks import SessionOpened
 from harnessed.models import ModelChunk, UserMessage
 from harnessed.sessions import SessionRecovery
@@ -82,8 +82,8 @@ async def test_reopening_repairs_the_interrupted_turn_after_every_plugin_is_acti
     class Watch(Plugin, needs=(SessionLog,)):
         log = needs(SessionLog)
 
-        @hook(TurnEndedEvent)
-        def ended(self, event: TurnEndedEvent) -> None:
+        @hook(Turn.EndedEvent)
+        def ended(self, event: Turn.EndedEvent) -> None:
             observed.append(f"turn.ended({event.reason})")
 
         @hook(SessionOpened)
@@ -100,6 +100,6 @@ async def test_reopening_repairs_the_interrupted_turn_after_every_plugin_is_acti
             "session.opened(open_turn=None)",
         ]
         assert any(
-            isinstance(entry.record, TurnEndedEvent) and entry.record.reason is TurnOutcome.ABORTED
+            isinstance(entry.record, Turn.EndedEvent) and entry.record.reason is TurnOutcome.ABORTED
             for entry in store.entries(checkpoint.session_id)
         )

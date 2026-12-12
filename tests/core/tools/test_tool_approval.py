@@ -13,7 +13,7 @@ from harnessed import (
     events,
     tool,
 )
-from harnessed.events import ApprovalRequestedEvent, ApprovalStatus
+from harnessed.events import Approval, ApprovalStatus
 from harnessed.models import ApprovalResponse, ModelChunk, ToolCall, ToolStatus
 from harnessed.sessions.projections.approvals import ApprovalState
 from harnessed.testing import ScriptedModel
@@ -48,7 +48,7 @@ async def test_a_tool_asks_the_configured_approver_mid_call():
         session_audit = Audit(session)
         result = await session.run("clean up")
         assert [r.text for _, r in result.tool_calls] == ["kept the files", "deleted", "deleted"]
-        requests = [e for e in session_audit.events if isinstance(e, ApprovalRequestedEvent)]
+        requests = [e for e in session_audit.events if isinstance(e, Approval.RequestedEvent)]
         assert [e.scope for e in requests] == ["tool-call"] * 3
         assert requests[-1].grant_id is not None  # the ALWAYS grant answered the third call
         assert tools.deleted == []
@@ -64,7 +64,7 @@ async def test_a_stream_consumer_answers_a_tool_approval():
     ).session() as session:
         async with session.stream("clean up") as run_stream:
             async for event in run_stream:
-                if isinstance(event, events.ApprovalNeededEvent):
+                if isinstance(event, events.Approval.NeededEvent):
                     assert event.reason == "Delete 3 generated files?"
                     await session.approvals.allow(event.request_id)
         assert tools.deleted == []
@@ -104,7 +104,7 @@ async def test_approval_waits_do_not_consume_tool_execution_time(transport):
             else:
                 async with session.stream("work") as stream:
                     async for event in stream:
-                        if isinstance(event, events.ApprovalNeededEvent):
+                        if isinstance(event, events.Approval.NeededEvent):
                             await asyncio.sleep(0.08)
                             await session.approvals.allow(event.request_id)
                     result = await stream.result()

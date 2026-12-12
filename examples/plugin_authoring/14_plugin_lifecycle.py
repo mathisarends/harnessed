@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, override
 
 from harnessed import Agent, Approvals, Plugin, PluginScope, PluginState, needs, tool
-from harnessed.events import TurnEndedEvent
+from harnessed.events import Turn
 from harnessed.hooks import ExecuteTool
 from harnessed.models import Decision, ModelChunk, ToolCall
 from harnessed.testing import ScriptedModel
@@ -74,8 +74,8 @@ class Trace(Plugin):
             return result
 
         # Committed durable events are hooks themselves; no wrapper event is needed.
-        @scope.on(TurnEndedEvent)
-        def record(event: TurnEndedEvent):
+        @scope.on(Turn.EndedEvent)
+        def record(event: Turn.EndedEvent):
             print(f"turn {event.turn_id} ended: {event.reason}")
 
 

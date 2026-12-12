@@ -7,7 +7,7 @@ from pydantic import Field, TypeAdapter
 
 from examples.plugin_authoring.training import Training
 from harnessed import Agent
-from harnessed.events import TextDeltaEvent
+from harnessed.events import Text
 from harnessed.events.stream import StreamEvent
 from harnessed.testing import ScriptedModel, call
 
@@ -33,7 +33,7 @@ async def main() -> None:
                 case Training.EpochCompletedEvent(epoch=epoch):
                     audit.append(event)
                     print("Completed epoch", epoch)
-                case TextDeltaEvent(text=text):
+                case Text.DeltaEvent(text=text):
                     print(text)
     payload = adapter.dump_json(audit[0])
     decoded = adapter.validate_json(payload)

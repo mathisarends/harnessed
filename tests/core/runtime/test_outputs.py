@@ -7,12 +7,7 @@ from pydantic import BaseModel, field_validator
 
 from harnessed import Agent, OutputContract, Plugin, PluginScope, ReActLoop, tool
 from harnessed.errors import ConfigError, OutputUnavailable, OutputValidationError
-from harnessed.events import (
-    OutputValidatedEvent,
-    OutputValidationFailedEvent,
-    TurnEndedEvent,
-    TurnOutcome,
-)
+from harnessed.events import Output, Turn, TurnOutcome
 from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
@@ -152,10 +147,10 @@ async def test_native_json_retries_once_and_preserves_the_accepted_raw_input():
         assert result.output.owner == "sdk" and len(model.requests) == 2
         assert own_tools(model.requests[0].tools) == ()
         assert model.requests[0].output_schema.mode == OutputMode.NATIVE
-        failures = [e for e in session_audit.events if isinstance(e, OutputValidationFailedEvent)]
+        failures = [e for e in session_audit.events if isinstance(e, Output.ValidationFailedEvent)]
         assert len(failures) == 1 and "severity" in failures[0].message
         assert any("Correct these fields" in m.text for m in model.requests[1].messages)
-        proof = session.last(OutputValidatedEvent)
+        proof = session.last(Output.ValidatedEvent)
         assert dict(proof.data) == {"severity": 1, "owner": "sdk"}
         with pytest.raises(TypeError):
             proof.data["owner"] = "changed"
@@ -169,10 +164,10 @@ async def test_fallback_retry_is_bounded_and_never_executes_a_registered_answer_
             await session.run("Triage", output=Triage)
         assert len(model.requests) == 2
         assert (
-            len([e for e in session_audit.events if isinstance(e, OutputValidationFailedEvent)])
+            len([e for e in session_audit.events if isinstance(e, Output.ValidationFailedEvent)])
             == 2
         )
-        assert session.last(TurnEndedEvent).reason == TurnOutcome.ABORTED
+        assert session.last(Turn.EndedEvent).reason == TurnOutcome.ABORTED
 
 
 async def test_mixed_answer_and_work_is_rejected_but_the_work_runs_only_once():
@@ -217,7 +212,7 @@ async def test_live_results_do_not_execute_non_idempotent_validators_twice():
 
     result = await Agent(model=ScriptedModel([answer(value=1)])).run("Answer", output=Validated)
     assert result.output.value == 2 and calls == [1]
-    proof = next(e for e in result.events if isinstance(e, OutputValidatedEvent))
+    proof = next(e for e in result.events if isinstance(e, Output.ValidatedEvent))
     assert proof.data["value"] == 1
 
 

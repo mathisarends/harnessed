@@ -18,15 +18,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import (
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    DurableEvent,
-    InboxAddedEvent,
-    LogEvent,
-    ModelRequestedEvent,
-    SessionControlChangedEvent,
-)
+from harnessed.events import Approval, DurableEvent, Inbox, LogEvent, Model, Session
 from harnessed.events.codec import CURRENT_VERSION, validate_event
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import Message
@@ -106,7 +98,7 @@ class JournalRequest:
 
     __hash__ = None
 
-    event: ModelRequestedEvent
+    event: Model.RequestedEvent
     messages: tuple[str | Message, ...]
     type: Literal[JournalRecordKind.REQUEST] = field(
         default=JournalRecordKind.REQUEST, kw_only=True
@@ -122,7 +114,7 @@ type JournalRecord = Annotated[
 """A durable event in the form a journal entry stores it."""
 
 type SnapshotSeed = Annotated[
-    InboxAddedEvent | ApprovalRequestedEvent | ApprovalResolvedEvent, Field(discriminator="type")
+    Inbox.AddedEvent | Approval.RequestedEvent | Approval.ResolvedEvent, Field(discriminator="type")
 ]
 """Queued input or an approval grant that a snapshot carries forward."""
 
@@ -147,7 +139,7 @@ class SessionSnapshot:
     session_id: Annotated[str, Field(min_length=1)]
     sequence: Annotated[int, Field(ge=0)]
     state: SessionState
-    control: SessionControlChangedEvent
+    control: Session.ControlChangedEvent
     seed: tuple[SnapshotSeed, ...] = ()
     assets: tuple[AssetValue, ...] = ()
     files: tuple[TextValue, ...] = ()
@@ -240,7 +232,7 @@ class MessageReferences:
     def __init__(self, history: Iterable[HistoryEntry] = ()) -> None:
         self._known: dict[str, Message] = {entry.message.id: entry.message for entry in history}
 
-    def refer(self, event: ModelRequestedEvent) -> JournalRequest:
+    def refer(self, event: Model.RequestedEvent) -> JournalRequest:
         """Store a request, naming each message that equals the known one by its ID."""
         slots: list[str | Message] = []
         for message in event.request.messages:
@@ -249,7 +241,7 @@ class MessageReferences:
         request = replace(event.request, messages=())
         return JournalRequest(replace(event, request=request), tuple(slots))
 
-    def resolve(self, record: JournalRequest) -> ModelRequestedEvent:
+    def resolve(self, record: JournalRequest) -> Model.RequestedEvent:
         """Rebuild the request that ``refer`` stored."""
         messages: list[Message] = []
         for slot in record.messages:

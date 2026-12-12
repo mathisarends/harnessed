@@ -18,14 +18,8 @@ from harnessed.context.budget import ContextBudget
 from harnessed.context.compaction import CompactionRequest, Summary
 from harnessed.context.tokens import CalibratedTokenCounter
 from harnessed.errors import ConfigError
-from harnessed.events import (
-    CompactionAppliedEvent,
-    CompactionFinishedEvent,
-    CompactionOutcome,
-    CompactionStartedEvent,
-    MessageAppendedEvent,
-    ModelUsageRecordedEvent,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import CompactionOutcome, Message, Model
 from harnessed.hooks import PrepareCompaction
 from harnessed.models import (
     AssistantMessage,
@@ -112,7 +106,9 @@ async def test_automatic_compaction_carries_fitting_notes_into_first_request_and
         await session.run("keep")
         audit = Audit(session)
         await session.run("next")
-        applied = next(event for event in audit.events if isinstance(event, CompactionAppliedEvent))
+        applied = next(
+            event for event in audit.events if isinstance(event, CompactionEvents.AppliedEvent)
+        )
         expected = f"{_NOTE}\n\ncontinue" if include_note else "continue"
         assert applied.summary == expected
         assert applied.accepted_note_keys == ((_NOTE_KEY,) if include_note else ())
@@ -200,8 +196,8 @@ async def test_targets_measure_complete_request_and_capture_reserve(target):
         original = session.messages
         audit = Audit(session)
         notices = []
-        session.scope.on(CompactionStartedEvent, notices.append)
-        session.scope.on(CompactionFinishedEvent, notices.append)
+        session.scope.on(CompactionEvents.StartedEvent, notices.append)
+        session.scope.on(CompactionEvents.FinishedEvent, notices.append)
         applied = await session.compact()
         assert applied is not None
         expected_before = 7 + _SKILL_SCHEMAS + sum(10 + len(m.text) for m in original)
@@ -223,7 +219,7 @@ async def test_targets_measure_complete_request_and_capture_reserve(target):
         assert [m.text for m in context.instructions] == ["RULES"]
         assert context.state.input_tokens == expected_before
         assert context.state.reserve_tokens == 100
-        assert len([e for e in audit.events if isinstance(e, ModelUsageRecordedEvent)]) == 1
+        assert len([e for e in audit.events if isinstance(e, Model.UsageRecordedEvent)]) == 1
 
 
 @pytest.mark.parametrize(
@@ -253,7 +249,7 @@ async def test_target_retry_is_bounded_and_keeps_best_complete_candidate(texts, 
         assert len(summaries.requests) == calls
         assert applied.target_reached == (len(expected) <= 9)
         assert session.usage.input_tokens == 11 * calls
-        usage = [e for e in audit.events if isinstance(e, ModelUsageRecordedEvent)]
+        usage = [e for e in audit.events if isinstance(e, Model.UsageRecordedEvent)]
         assert len(usage) == calls
         limits = [request.max_summary_tokens for request in summaries.requests]
         assert limits[0] > 0
@@ -303,7 +299,7 @@ async def test_explicit_summary_ceiling_retries_without_slicing_text(texts, expe
         await session.run("kept")
         original = session.messages
         finished = []
-        session.scope.on(CompactionFinishedEvent, finished.append)
+        session.scope.on(CompactionEvents.FinishedEvent, finished.append)
         applied = await session.compact()
         assert (applied.summary if applied is not None else None) == expected
         assert len(summaries.requests) == 2
@@ -433,7 +429,7 @@ async def test_calibration_and_request_snapshot_survive_start_observer_changes()
         def change(event):
             counter.ratio = 4.0
 
-        session.scope.on(CompactionStartedEvent, change)
+        session.scope.on(CompactionEvents.StartedEvent, change)
         applied = await session.compact()
         assert applied is not None
         assert applied.before_tokens == summaries.requests[0].context.state.input_tokens
@@ -456,9 +452,9 @@ async def test_context_arriving_at_start_is_outside_the_attempt_snapshot():
         late = UserMessage("arrived after snapshot")
 
         async def append(event):
-            await session.log.append(MessageAppendedEvent(late))
+            await session.log.append(Message.AppendedEvent(late))
 
-        session.scope.on(CompactionStartedEvent, append)
+        session.scope.on(CompactionEvents.StartedEvent, append)
         applied = await session.compact()
         assert applied is not None
         assert late in session.messages

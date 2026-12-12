@@ -3,44 +3,32 @@ from typing import Annotated
 from pydantic import Field
 
 from .base import DurableEvent, TransientEvent
-from .compaction import CompactionAppliedEvent
+from .compaction import Compaction
 from .completion import TurnResultEvent as TurnResultEvent
 from .live import LiveEvent
-from .model import ModelRequestedEvent, ModelRequestFailedEvent
-from .observations import SpillCreatedEvent, SpillExpiredEvent
-from .subagents import (
-    SubagentApprovalRequestedEvent,
-    SubagentFinishedEvent,
-    SubagentLinkedEvent,
-    SubagentMessageSentEvent,
-    SubagentStartedEvent,
-    SubagentUpdatedEvent,
-)
-from .tools import (
-    ToolCallFinishedEvent,
-    ToolCallRequestedEvent,
-    ToolExecutionStartedEvent,
-    ToolProgressEvent,
-)
+from .model import Model
+from .observations import Spill
+from .subagents import Subagent
+from .tools import Tool
 
 type StreamEvent[T] = Annotated[
     (
         LiveEvent[T]
-        | ToolCallRequestedEvent
-        | ToolExecutionStartedEvent
-        | ToolProgressEvent
-        | ToolCallFinishedEvent
-        | CompactionAppliedEvent
-        | ModelRequestedEvent
-        | ModelRequestFailedEvent
-        | SpillCreatedEvent
-        | SpillExpiredEvent
-        | SubagentLinkedEvent
-        | SubagentStartedEvent
-        | SubagentFinishedEvent
-        | SubagentApprovalRequestedEvent
-        | SubagentUpdatedEvent
-        | SubagentMessageSentEvent
+        | Tool.CallRequestedEvent
+        | Tool.ExecutionStartedEvent
+        | Tool.ProgressEvent
+        | Tool.CallFinishedEvent
+        | Compaction.AppliedEvent
+        | Model.RequestedEvent
+        | Model.RequestFailedEvent
+        | Spill.CreatedEvent
+        | Spill.ExpiredEvent
+        | Subagent.LinkedEvent
+        | Subagent.StartedEvent
+        | Subagent.FinishedEvent
+        | Subagent.ApprovalRequestedEvent
+        | Subagent.UpdatedEvent
+        | Subagent.MessageSentEvent
     ),
     Field(discriminator="type"),
 ]

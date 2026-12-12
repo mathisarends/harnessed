@@ -6,7 +6,7 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Plugin, ReActLoop, StepLimit, tool
 from harnessed.errors import OutputTokenLimit
-from harnessed.events import InboxAddedEvent, InboxMode, TextDeltaEvent
+from harnessed.events import Inbox, InboxMode, Text
 from harnessed.events.codec import builtin_codec
 from harnessed.events.stream import TurnResultEvent
 from harnessed.events.turn import TurnLimits
@@ -50,7 +50,7 @@ async def test_concurrent_runs_return_their_own_text_usage_and_turn_without_wait
     ).session() as session:
         queued = asyncio.Event()
 
-        @session.scope.on(InboxAddedEvent)
+        @session.scope.on(Inbox.AddedEvent)
         def sent(event):
             if event.message.text == "second":
                 queued.set()
@@ -90,7 +90,7 @@ async def test_stream_ends_with_its_turn_and_does_not_emit_the_following_turn():
             await asyncio.wait_for(model.started[1].wait(), timeout=_TURN_TIMEOUT_SECONDS)
             events = await asyncio.wait_for(asyncio.shield(streaming), timeout=1)
             assert (
-                "".join(event.text for event in events if isinstance(event, TextDeltaEvent))
+                "".join(event.text for event in events if isinstance(event, Text.DeltaEvent))
                 == "reply 1"
             )
             assert isinstance(events[-1], TurnResultEvent)
@@ -185,4 +185,4 @@ async def test_invalid_limits_fail_before_queueing_and_only_new_turns_carry_limi
                 await session.run("task", **limits)
         assert not session_audit.events
     with pytest.raises(ValueError, match="limits"):
-        InboxAddedEvent.create(user("look"), InboxMode.STEER, limits=TurnLimits(max_steps=1))
+        Inbox.AddedEvent.create(user("look"), InboxMode.STEER, limits=TurnLimits(max_steps=1))

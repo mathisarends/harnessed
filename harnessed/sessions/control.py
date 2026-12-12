@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 
 from harnessed.errors import RunUnavailable, SessionClosed, SessionStateError
-from harnessed.events import ControlState, SessionControlChangedEvent
+from harnessed.events import ControlState, Session
 from harnessed.events import SessionStatus as SessionStatus
 from harnessed.sessions.log import SessionLog
 
@@ -135,7 +135,7 @@ class SessionControl:
             if not self.log.control.paused:
                 running = self.task is not None and not self.task.done() and not self._finishing
                 await self.log.append(
-                    SessionControlChangedEvent(
+                    Session.ControlChangedEvent(
                         ControlState.PAUSING if running else ControlState.PAUSED
                     )
                 )
@@ -153,7 +153,7 @@ class SessionControl:
             if self.log.control.state in (ControlState.STOPPING, ControlState.ABORTING):
                 return
             if self.log.control.state != ControlState.ACTIVE:
-                await self.log.append(SessionControlChangedEvent(ControlState.ACTIVE))
+                await self.log.append(Session.ControlChangedEvent(ControlState.ACTIVE))
         self.wake()
 
     @asynccontextmanager
@@ -184,7 +184,7 @@ class SessionControl:
             if state == ControlState.ACTIVE:
                 return
             if state == ControlState.PAUSING:
-                await self.log.append(SessionControlChangedEvent(ControlState.PAUSED))
+                await self.log.append(Session.ControlChangedEvent(ControlState.PAUSED))
             elif state == ControlState.STOPPING:
                 raise StopAtBoundary
             elif state in (ControlState.ABORTING, ControlState.STOPPED):
@@ -224,7 +224,7 @@ class SessionControl:
         if self.log.control.stopped:
             await self.finish_termination()
         if self.log.control.state == ControlState.PAUSING:
-            await self.log.append(SessionControlChangedEvent(ControlState.PAUSED))
+            await self.log.append(Session.ControlChangedEvent(ControlState.PAUSED))
         self.synchronize()
 
     async def join(self) -> None:
@@ -286,7 +286,7 @@ class SessionControl:
             task = self._running_task()
             if task is None and self.log.open_turn is None and not self.log.inbox.pending:
                 if self.log.control.state != ControlState.ACTIVE:
-                    await self.log.append(SessionControlChangedEvent(ControlState.ACTIVE))
+                    await self.log.append(Session.ControlChangedEvent(ControlState.ACTIVE))
                 return
             entered = await self._enter_termination(
                 task, immediate=immediate, keep_inbox=keep_inbox, turn_id=turn_id
@@ -325,7 +325,7 @@ class SessionControl:
             return True
         try:
             await self.log.append(
-                SessionControlChangedEvent(requested, keep_inbox), expected_turn=turn_id
+                Session.ControlChangedEvent(requested, keep_inbox), expected_turn=turn_id
             )
             if immediate and turn_id is not None:
                 await self._abort_owned_work()

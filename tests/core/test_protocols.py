@@ -8,7 +8,7 @@ from harnessed import Approvals, Plugin, PluginScope
 from harnessed.approvals.responders import Approver
 from harnessed.context import TokenCounter
 from harnessed.context.compaction import Summarizer
-from harnessed.events import ToolCallFinishedEvent
+from harnessed.events import Tool
 from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Decision, Model, ModelChunk, ToolCall
 from harnessed.plugins import Filesystem, Shell
@@ -84,7 +84,7 @@ async def test_foreign_fs_and_model_work_through_di_without_framework_inheritanc
         assert result.text == "done"
         assert files.files == {"note.txt": "hello"}
         results = [
-            event.result for event in result.events if isinstance(event, ToolCallFinishedEvent)
+            event.result for event in result.events if isinstance(event, Tool.CallFinishedEvent)
         ]
         assert results[-1].content == "hello" and (not results[-1].is_error)
         definition = next(tool for tool in model.requests[0].tools if tool.name == "read_file")
@@ -139,7 +139,7 @@ async def test_foreign_shell_and_approver_are_accepted_structurally(tmp_path):
     async with harness.session() as agent:
         result = await agent.run("Run the tests.")
         returned = next(
-            event.result for event in result.events if isinstance(event, ToolCallFinishedEvent)
+            event.result for event in result.events if isinstance(event, Tool.CallFinishedEvent)
         )
         assert returned.exit_code == 7 and returned.is_error
         assert shell.calls == [(["python", "-m", "pytest"], tmp_path.resolve(), 30)]

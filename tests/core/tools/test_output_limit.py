@@ -6,7 +6,7 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Context, Decision, Plugin, hook, tool
 from harnessed.context.tool_output_limit import ToolOutputLimit
-from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent
+from harnessed.events import Tool
 from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus
 from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ToolOutputPreview
@@ -56,19 +56,19 @@ async def test_two_megabyte_result_is_bounded_in_model_log_and_replay_by_default
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("inspect")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert len(result.content) == 32000
         assert result.content.startswith("HEAD") and result.content.endswith("TAIL ERROR")
         assert model.requests[1].messages[-1].text == result.content
         assert result.truncation.original_chars == len(source)
-        receipt = agent.last(ToolExecutionFinishedEvent).result
+        receipt = agent.last(Tool.ExecutionFinishedEvent).result
         assert len(receipt.content) == 32000
         assert receipt.truncation.original_chars == len(source)
         restored = tuple(
             builtin_codec().decode(builtin_codec().encode(e)) for e in agent_audit.events
         )
         assert AuditProjection(restored).messages == agent.log.messages
-        replayed = next(e.result for e in restored if isinstance(e, ToolCallFinishedEvent))
+        replayed = next(e.result for e in restored if isinstance(e, Tool.CallFinishedEvent))
         assert replayed == result and replayed.exit_code == 3
     # The unreviewed receipt adds one bounded copy to the durable audit trail.
     assert (
@@ -104,18 +104,18 @@ async def test_final_guard_also_limits_review_enrichment_and_tool_errors(stage):
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert len(result.content) <= 512 and result.truncation is not None
         assert (result.status == ToolStatus.ERROR) == (stage == "error")
         assert builtin_codec().decode(
             json.loads(
                 json.dumps(
                     builtin_codec().encode(
-                        ToolCallFinishedEvent(ToolCall("call", id="call"), result)
+                        Tool.CallFinishedEvent(ToolCall("call", id="call"), result)
                     )
                 )
             )
-        ) == ToolCallFinishedEvent(ToolCall("call", id="call"), result)
+        ) == Tool.CallFinishedEvent(ToolCall("call", id="call"), result)
         assert model.requests[-1].messages[-1].text == result.content
 
 
@@ -138,7 +138,7 @@ async def test_output_budget_is_configured_on_the_loop():
     async with harness.session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert len(result.content) == 512
 
 
@@ -162,7 +162,7 @@ async def test_spill_retains_full_output_before_the_final_limit_is_applied(tmp_p
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert result.spill is not None and len(result.content) <= 4096
         files = agent.scope[SessionFiles]
         chunks = [
@@ -229,7 +229,7 @@ async def test_large_shell_stdout_stderr_and_exit_code_remain_bounded(tmp_path):
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert len(result.content) == 1024 and "TAIL_ERROR" in result.content
         assert result.status == ToolStatus.ERROR and result.exit_code == 3
         assert 500000 < result.truncation.original_chars < 1048576

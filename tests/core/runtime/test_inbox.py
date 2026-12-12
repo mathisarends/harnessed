@@ -6,13 +6,8 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision
 from harnessed.errors import SessionStateError
-from harnessed.events import (
-    InboxAddedEvent,
-    InboxMode,
-    InboxRemovalReason,
-    InboxRemovedEvent,
-    UserMessageEvent,
-)
+from harnessed.events import Inbox as InboxEvents
+from harnessed.events import InboxMode, InboxRemovalReason, Message
 from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, system, user
 from harnessed.sessions.projections.inbox import Inbox
@@ -51,7 +46,7 @@ async def test_run_scoped_steering_rejects_input_after_completion():
     ("mode", "target"), [(InboxMode.FOLLOWUP, "next_turn"), (InboxMode.STEER, "next_step")]
 )
 def test_input_modes_define_one_consistent_durable_route(mode, target):
-    event = InboxAddedEvent.create(user("input"), mode)
+    event = InboxEvents.AddedEvent.create(user("input"), mode)
     assert event.target == target
     assert builtin_codec().decode(builtin_codec().encode(event)) == event
 
@@ -67,21 +62,23 @@ def test_input_modes_define_one_consistent_durable_route(mode, target):
 )
 def test_inconsistent_inbox_routes_cannot_enter_the_log(mode, target):
     with pytest.raises(ValueError):
-        InboxAddedEvent(user("input"), target, mode)
+        InboxEvents.AddedEvent(user("input"), target, mode)
 
 
 def test_inbox_plans_one_followup_per_turn_and_preserves_pending_input_order():
-    first = InboxAddedEvent.create(user("first task"), InboxMode.FOLLOWUP)
-    correction = InboxAddedEvent.create(user("focus"), InboxMode.STEER)
-    second = InboxAddedEvent.create(user("second task"), InboxMode.FOLLOWUP)
+    first = InboxEvents.AddedEvent.create(user("first task"), InboxMode.FOLLOWUP)
+    correction = InboxEvents.AddedEvent.create(user("focus"), InboxMode.STEER)
+    second = InboxEvents.AddedEvent.create(user("second task"), InboxMode.FOLLOWUP)
     inbox = Inbox((first, correction, second))
     assert inbox.has_wakeup and inbox.has_step_wakeup
     assert inbox.for_step(1) == (first, correction)
     assert inbox.for_step(2) == (correction,)
     assert inbox.next_turn == (first, second)
-    claimed = Inbox((first, correction, second, UserMessageEvent(first.message)))
+    claimed = Inbox((first, correction, second, Message.UserEvent(first.message)))
     assert claimed.next_turn == (second,)
-    canceled = Inbox((first, InboxRemovedEvent(first.message.id, InboxRemovalReason.CANCELED)))
+    canceled = Inbox(
+        (first, InboxEvents.RemovedEvent(first.message.id, InboxRemovalReason.CANCELED))
+    )
     assert canceled.pending == () and (not canceled.has_wakeup)
     assert not canceled.has_step_wakeup
     with pytest.raises(FrozenInstanceError):
@@ -91,7 +88,7 @@ def test_inbox_plans_one_followup_per_turn_and_preserves_pending_input_order():
 @pytest.mark.parametrize("mode", [InboxMode.FOLLOWUP, InboxMode.STEER])
 def test_inbox_inputs_require_user_messages(mode):
     with pytest.raises(ValueError, match="UserMessage"):
-        InboxAddedEvent.create(system("context"), mode)
+        InboxEvents.AddedEvent.create(system("context"), mode)
 
 
 class PausingModel(CallbackModel):
@@ -155,6 +152,6 @@ async def test_public_inbox_removal_discards_only_the_selected_queued_run():
 
 
 def test_old_inbox_records_have_a_deterministic_creation_time():
-    record = builtin_codec().encode(InboxAddedEvent.create(user("old"), InboxMode.FOLLOWUP))
+    record = builtin_codec().encode(InboxEvents.AddedEvent.create(user("old"), InboxMode.FOLLOWUP))
     record["data"].pop("created_at")
     assert builtin_codec().decode(record).created_at == 0.0

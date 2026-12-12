@@ -6,12 +6,8 @@ import pytest
 
 from harnessed import Agent, Compaction, Context, Plugin, hook, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import (
-    CompactionAppliedEvent,
-    InboxAddedEvent,
-    MessageAppendedEvent,
-    ModelRequestedEvent,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import Inbox, Message, Model
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
     AssistantMessage,
@@ -85,7 +81,9 @@ async def test_only_the_first_commit_turn_ends_and_idle_changes_carry_a_snapshot
         return any(entry.record.type == "turn.ended" for entry in commit.journal)
 
     def compacts(commit: SessionCommit) -> bool:
-        return any(isinstance(entry.record, CompactionAppliedEvent) for entry in commit.journal)
+        return any(
+            isinstance(entry.record, CompactionEvents.AppliedEvent) for entry in commit.journal
+        )
 
     assert [commit.snapshot is not None for commit in rest if ends_turn(commit)] == [True, True]
     assert all(commit.snapshot is not None for commit in rest if compacts(commit))
@@ -117,7 +115,7 @@ async def test_idle_entries_after_the_boundary_are_replayed_when_reopening():
         latest = store.commits[-1]
         # Pausing and admitting input change no conversation state: entries only.
         assert latest.snapshot is None
-        assert isinstance(latest.journal[-1].record, InboxAddedEvent)
+        assert isinstance(latest.journal[-1].record, Inbox.AddedEvent)
         del handle
     stored = store.latest("idle")
     assert [event.type for event in stored.events][:2] == ["session.control.changed", "inbox.added"]
@@ -197,10 +195,10 @@ def test_a_journal_with_a_gap_or_an_invalid_document_is_rejected():
         '{"snapshot": {"session_id": "s", "sequence": 2, "state": {},'
         ' "control": {"type": "session.control.changed", "state": "active"}}}'
     ).snapshot
-    gap = JournalEntry(3, MessageAppendedEvent(UserMessage("late")))
+    gap = JournalEntry(3, Message.AppendedEvent(UserMessage("late")))
     with pytest.raises(SessionFormatError, match="does not continue"):
         SessionRecovery.from_journal(snapshot, [gap])
-    earlier = JournalEntry(1, MessageAppendedEvent(UserMessage("before")))
+    earlier = JournalEntry(1, Message.AppendedEvent(UserMessage("before")))
     assert SessionRecovery.from_journal(snapshot, [earlier]).journal == ()
     with pytest.raises(SessionFormatError, match="snapshot"):
         StoredSession({"snapshot": "not one"}).recovery()
@@ -295,7 +293,7 @@ async def test_requests_changed_by_a_hook_keep_the_messages_the_model_received()
     assert not isinstance(redacted, str) and redacted.text == "[redacted]"
     assert isinstance(answer, str)
     assert not isinstance(question, str) and question.text == "again"
-    (recorded,) = [event for event in last.events if isinstance(event, ModelRequestedEvent)]
+    (recorded,) = [event for event in last.events if isinstance(event, Model.RequestedEvent)]
     assert recorded.request.messages == model.requests[1].messages
 
 
@@ -323,7 +321,7 @@ async def test_rebuilt_request_preserves_provider_state_changed_by_a_hook():
         await session.run("one")
         await session.run("two")
     restored = SessionRecovery.from_json(_last_in_turn(store, "replay").to_json())
-    (event,) = [event for event in restored.events if isinstance(event, ModelRequestedEvent)]
+    (event,) = [event for event in restored.events if isinstance(event, Model.RequestedEvent)]
     (reply,) = [
         message for message in event.request.messages if isinstance(message, AssistantMessage)
     ]

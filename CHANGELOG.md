@@ -17,7 +17,9 @@ Version-specific breaking changes and upgrade instructions are recorded below.
   from `harnessed.testing.contracts` to test their loop offline against the installed SDK.
 - Plugins can declare `emits = (ProgressEvent,)` and consumers can match
   `case Training.ProgressEvent(percent=percent)` in a regular stream.
-  Existing `events` declarations continue to work. See the
+  Define event payloads with `@event` and a `StrEnum` tag. The new
+  `python -m harnessed.stubs` command and setuptools build hook generate typed
+  event members. Existing `events` declarations continue to work. See the
   [event guide](docs/guides/events.md#declare-application-events) for static typing.
 - Plugins and extensions can override `installables()` to declare sandbox
   requirements with the experimental [`Installable`](docs/guides/installables.md)
@@ -54,6 +56,10 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 
 ### Changed
 
+- **Breaking change** for Python event consumers. `harnessed.events` now
+  exports domain namespaces. The 50 flat event class exports have been
+  removed. [Migrate imports, hooks and patterns](docs/guides/events.md#migrate-flat-event-imports).
+  This change preserves event tags, JSON schemas and stored payloads.
 - `PluginConfig` now validates field defaults and values from default factories
   when constructing a model. Update any defaults that violate their field
   constraints to avoid a `ValidationError` when callers omit those fields.
@@ -152,6 +158,12 @@ Version-specific breaking changes and upgrade instructions are recorded below.
 6. Replace direct imports of moved engine modules using the table under *Changed*.
    Import hook points from `harnessed.hooks` and `Plugin`, `PluginConfig` and
    `Service` from `harnessed`.
+7. Replace `from harnessed.events import TextDeltaEvent` with
+   `from harnessed.events import Text` and match `Text.DeltaEvent(text=text)`.
+   Update annotations, `isinstance` checks and hooks the same way, for example
+   `@hook(Model.RetryScheduledEvent)`. Keep importing `TurnResultEvent` from
+   `harnessed.events.stream`. See the [event reference](docs/reference/events.md)
+   for the complete list.
 
 ## 0.36.0 (2026-12-11)
 

@@ -4,7 +4,7 @@ from examples.applications._atomic_repository import (
     MessageRow,
     Speaker,
 )
-from harnessed.events import AssistantMessageEvent, InboxAddedEvent
+from harnessed.events import Inbox, Message
 from harnessed.sessions import SessionCommit, SessionStore, StoredSession
 
 
@@ -30,9 +30,9 @@ class ConversationStore(SessionStore):
         rows: list[MessageRow] = []
         for entry in commit.journal:
             event = entry.record
-            if isinstance(event, InboxAddedEvent):
+            if isinstance(event, Inbox.AddedEvent):
                 rows.append(MessageRow(event.message.id, Speaker.CUSTOMER, event.message.text))
-            elif isinstance(event, AssistantMessageEvent):
+            elif isinstance(event, Message.AssistantEvent):
                 rows.append(MessageRow(event.message.id, Speaker.AGENT, event.message.text))
         journal = tuple(
             JournalRow(entry.sequence, entry.to_json().encode("utf-8")) for entry in commit.journal

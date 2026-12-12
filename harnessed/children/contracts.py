@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from harnessed.approvals.responders import Approver
-from harnessed.events import SubagentLinkedEvent
+from harnessed.events import Subagent
 from harnessed.sessions import SessionState, SessionStore
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ class ChildSessionRequest:
     """
 
     session_id: str
-    link: SubagentLinkedEvent
+    link: Subagent.LinkedEvent
     approver: Approver
     reporter: ChildStatusReporter | None = None
     store: SessionStore | None = None

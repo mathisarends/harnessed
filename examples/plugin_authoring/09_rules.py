@@ -3,7 +3,7 @@
 import asyncio
 
 from harnessed import Agent, Plugin, hook, tool
-from harnessed.events import ToolCallFinishedEvent
+from harnessed.events import Tool
 from harnessed.hooks import ReviewToolResult
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus, UserMessage, user
 from harnessed.plugins import Filesystem
@@ -72,7 +72,7 @@ async def demo(name, policy):
     async with agent.session() as session:
         async with session.stream("Run the tests and investigate failures.") as run_stream:
             async for event in run_stream:
-                if isinstance(event, ToolCallFinishedEvent):
+                if isinstance(event, Tool.CallFinishedEvent):
                     print(f"exit_code={event.result.exit_code}: {event.result.content}")
         prompts = [message.text for request in model.requests for message in request.messages]
         assert any("three times" in text for text in prompts)

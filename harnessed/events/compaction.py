@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import AfterValidator, Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
@@ -130,3 +130,9 @@ class CompactionFinishedEvent(TransientEvent):
         if self.after_tokens is None or self.target_tokens is None:
             return None
         return self.after_tokens <= self.target_tokens
+
+
+class Compaction:
+    AppliedEvent: TypeAlias = CompactionAppliedEvent
+    StartedEvent: TypeAlias = CompactionStartedEvent
+    FinishedEvent: TypeAlias = CompactionFinishedEvent

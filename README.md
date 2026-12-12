@@ -28,7 +28,7 @@ uv add "harnessed[openai]"
 import asyncio
 
 from harnessed import Agent, Plugin, hook, tool
-from harnessed.events import ToolCallFinishedEvent
+from harnessed.events import Tool
 
 
 class Calculator(Plugin):
@@ -40,8 +40,8 @@ class Calculator(Plugin):
         """Add two integers."""
         return a + b
 
-    @hook(ToolCallFinishedEvent)
-    def on_result(self, event: ToolCallFinishedEvent) -> None:
+    @hook(Tool.CallFinishedEvent)
+    def on_result(self, event: Tool.CallFinishedEvent) -> None:
         print(f"{event.call.name}: {event.result.status}")
 
 

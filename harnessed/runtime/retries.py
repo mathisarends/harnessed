@@ -1,11 +1,4 @@
-from harnessed.events import (
-    ModelAttemptFinishedEvent,
-    ModelAttemptStartedEvent,
-    ModelRequestedEvent,
-    ModelRetryScheduledEvent,
-    OutputValidationFailedEvent,
-    StepOutcome,
-)
+from harnessed.events import Model, Output, StepOutcome
 from harnessed.models import ModelAttemptOutcome, ModelInfo, ModelRequest, RetryKind, RetryReason
 from harnessed.sessions.log import SessionLog
 
@@ -21,7 +14,7 @@ class RequestRetries:
 
     def request(
         self, request: ModelRequest, request_id: str, model: ModelInfo
-    ) -> ModelRequestedEvent:
+    ) -> Model.RequestedEvent:
         steps = self.log.current_turn().steps
         previous = steps[-2] if len(steps) > 1 else None
         if previous is not None and previous.reason == StepOutcome.CONTEXT_LIMIT:
@@ -29,19 +22,21 @@ class RequestRetries:
         elif (
             previous is not None
             and request.output_schema is not None
-            and any(isinstance(e, OutputValidationFailedEvent) for e in previous.events)
+            and any(isinstance(e, Output.ValidationFailedEvent) for e in previous.events)
         ):
             kind = RetryKind.OUTPUT_CORRECTION
         else:
             kind = None
         prior = (
-            next((e for e in reversed(previous.events) if isinstance(e, ModelRequestedEvent)), None)
+            next(
+                (e for e in reversed(previous.events) if isinstance(e, Model.RequestedEvent)), None
+            )
             if previous is not None
             else None
         )
         if kind is None or prior is None:
-            return ModelRequestedEvent(request, model=model, request_id=request_id)
-        return ModelRequestedEvent(
+            return Model.RequestedEvent(request, model=model, request_id=request_id)
+        return Model.RequestedEvent(
             request,
             model=model,
             request_id=request_id,
@@ -51,10 +46,10 @@ class RequestRetries:
             max_retries=self._limit(prior, kind),
         )
 
-    async def started(self, request: ModelRequestedEvent) -> None:
+    async def started(self, request: Model.RequestedEvent) -> None:
         if request.retry_kind is not None and request.retry_group_id is not None:
             await self.log.publish(
-                ModelAttemptStartedEvent(
+                Model.AttemptStartedEvent(
                     request.request_id,
                     request.retry_group_id,
                     retry_kind=request.retry_kind,
@@ -63,7 +58,7 @@ class RequestRetries:
                 )
             )
 
-    def _limit(self, request: ModelRequestedEvent, kind: RetryKind) -> int:
+    def _limit(self, request: Model.RequestedEvent, kind: RetryKind) -> int:
         if kind == RetryKind.CONTEXT_RECOVERY:
             return 1
         if request.retry_kind == kind and request.max_retries is not None:
@@ -71,7 +66,7 @@ class RequestRetries:
         failures = [
             event
             for event in self.log.current_turn().events
-            if isinstance(event, OutputValidationFailedEvent)
+            if isinstance(event, Output.ValidationFailedEvent)
         ]
         # A new correction group receives only the turn's remaining retry budget.
         prior_failures = failures[-1].attempt - 1 if failures else 0
@@ -79,7 +74,7 @@ class RequestRetries:
 
     async def finished(
         self,
-        request: ModelRequestedEvent,
+        request: Model.RequestedEvent,
         outcome: ModelAttemptOutcome,
         *,
         kind: RetryKind | None = None,
@@ -88,7 +83,7 @@ class RequestRetries:
         if kind is None:
             return
         await self.log.publish(
-            ModelAttemptFinishedEvent(
+            Model.AttemptFinishedEvent(
                 request.request_id,
                 request.retry_group_id
                 if request.retry_kind == kind and request.retry_group_id
@@ -103,10 +98,10 @@ class RequestRetries:
             )
         )
 
-    async def scheduled(self, request: ModelRequestedEvent, kind: RetryKind) -> None:
+    async def scheduled(self, request: Model.RequestedEvent, kind: RetryKind) -> None:
         await self.finished(request, ModelAttemptOutcome.RETRYING, kind=kind)
         await self.log.publish(
-            ModelRetryScheduledEvent(
+            Model.RetryScheduledEvent(
                 request.request_id,
                 request.retry_group_id
                 if request.retry_kind == kind and request.retry_group_id

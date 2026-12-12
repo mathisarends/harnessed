@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from dataclasses import fields
 from typing import TypeAliasType, get_args, get_origin
 
-from harnessed.events import LogEvent, ToolArgumentsDeltaEvent
+from harnessed.events import LogEvent, Tool
 from harnessed.events.stream import StreamEvent, StreamItem
 
 
@@ -14,7 +14,7 @@ async def read_through_first_preview(
     received: list[StreamItem[None]] = []
     async for event in stream:
         received.append(event)
-        if isinstance(event, ToolArgumentsDeltaEvent):
+        if isinstance(event, Tool.ArgumentsDeltaEvent):
             return received
     raise AssertionError("The stream ended before the first argument preview")
 

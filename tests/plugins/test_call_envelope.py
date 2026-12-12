@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from harnessed import Agent, Plugin, ToolContext, hook, tool
-from harnessed.events import ToolCallRequestedEvent
+from harnessed.events import Tool
 from harnessed.hooks import ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.models import ToolCall, ToolDefinition, ToolResult
 from harnessed.plugins import CallEnvelope
@@ -111,7 +111,7 @@ async def test_call_envelope_reaches_tools_of_other_plugins_in_any_mount_order(e
     assert all(observed.get(ActionLabel) == label for _, observed, _ in seen)
     info = seen[0][2]
     assert info is not None and info.envelope == (ActionLabel,)
-    requested = next(event for event in result.events if isinstance(event, ToolCallRequestedEvent))
+    requested = next(event for event in result.events if isinstance(event, Tool.CallRequestedEvent))
     assert envelope_value(requested.call, ActionLabel) == label
 
 

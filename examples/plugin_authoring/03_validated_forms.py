@@ -7,7 +7,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from harnessed import Agent, Approvals, Inject, Plugin, StepLimit, ToolContext, tool
-from harnessed.events import ToolCallFinishedEvent
+from harnessed.events import Tool
 from harnessed.models import ModelChunk, ToolCall
 from harnessed.testing import ScriptedModel
 
@@ -70,7 +70,7 @@ async def validated_tool():
     ).session() as agent:
         result = await agent.run("Create an authentication issue for alice.")
         results = [
-            event.result for event in result.events if isinstance(event, ToolCallFinishedEvent)
+            event.result for event in result.events if isinstance(event, Tool.CallFinishedEvent)
         ]
         assert results[0].is_error and "ValidationError" in results[0].content
         assert not results[1].is_error and len(created) == 1

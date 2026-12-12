@@ -43,8 +43,8 @@ a model-generation limit and a post-generation text limit. The latter silently
 cuts text at the end. A result is accepted whenever the projected request is
 smaller, even by one token; there is no optional post-compaction context target.
 
-`CompactionAppliedEvent` already has `before_tokens` and `after_tokens` for the
-complete input requests. `CompactionStartedEvent` and `CompactionFinishedEvent`
+`Compaction.AppliedEvent` already has `before_tokens` and `after_tokens` for the
+complete input requests. `Compaction.StartedEvent` and `Compaction.FinishedEvent`
 carry no sizes. None of these events captures the effective context limit needed
 to interpret those sizes as percentages later.
 

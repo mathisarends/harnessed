@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from pydantic.dataclasses import dataclass
 
@@ -102,3 +102,12 @@ class SubagentApprovalRequestedEvent(DurableEvent):
     child_session_id: Identifier
     child_request_id: Identifier
     call_id: Identifier
+
+
+class Subagent:
+    LinkedEvent: TypeAlias = SubagentLinkedEvent
+    StartedEvent: TypeAlias = SubagentStartedEvent
+    UpdatedEvent: TypeAlias = SubagentUpdatedEvent
+    MessageSentEvent: TypeAlias = SubagentMessageSentEvent
+    FinishedEvent: TypeAlias = SubagentFinishedEvent
+    ApprovalRequestedEvent: TypeAlias = SubagentApprovalRequestedEvent

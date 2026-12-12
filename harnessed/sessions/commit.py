@@ -7,20 +7,7 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import CommitTimeout, SessionStateError
-from harnessed.events import (
-    ApprovalRequestedEvent,
-    ApprovalResolvedEvent,
-    ApprovalRevokedEvent,
-    CompactionAppliedEvent,
-    InboxAddedEvent,
-    InboxRemovedEvent,
-    PluginValueChangedEvent,
-    SessionControlChangedEvent,
-    ToolCallFinishedEvent,
-    ToolExecutionFinishedEvent,
-    ToolExecutionStartedEvent,
-    TurnEndedEvent,
-)
+from harnessed.events import Approval, Compaction, Inbox, Plugin, Session, Tool, Turn
 
 from .journal import (
     STORAGE_CONFIG,
@@ -35,19 +22,19 @@ from .journal import (
 from .state import SessionState
 
 _BARRIERS = (
-    InboxAddedEvent
-    | InboxRemovedEvent
+    Inbox.AddedEvent
+    | Inbox.RemovedEvent
     | JournalRequest
-    | ToolExecutionStartedEvent
-    | ToolExecutionFinishedEvent
-    | ToolCallFinishedEvent
-    | TurnEndedEvent
-    | SessionControlChangedEvent
-    | ApprovalRequestedEvent
-    | ApprovalResolvedEvent
-    | ApprovalRevokedEvent
-    | PluginValueChangedEvent
-    | CompactionAppliedEvent
+    | Tool.ExecutionStartedEvent
+    | Tool.ExecutionFinishedEvent
+    | Tool.CallFinishedEvent
+    | Turn.EndedEvent
+    | Session.ControlChangedEvent
+    | Approval.RequestedEvent
+    | Approval.ResolvedEvent
+    | Approval.RevokedEvent
+    | Plugin.ValueChangedEvent
+    | Compaction.AppliedEvent
     | JournalExtension
 )
 

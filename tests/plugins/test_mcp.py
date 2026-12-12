@@ -36,7 +36,8 @@ from mcp.types import (
 import harnessed.plugins.mcp.transport as mcp_transport
 from harnessed import Agent, Approvals, Plugin, tool
 from harnessed.errors import ToolNameConflict
-from harnessed.events import ApprovalRequestedEvent, ToolProgressEvent
+from harnessed.events import Approval
+from harnessed.events import Tool as ToolEvents
 from harnessed.models import ExternalExecution, ModelChunk, ToolCall, ToolStatus
 from harnessed.models.values import to_dict
 from harnessed.plugins.mcp import MCP
@@ -232,7 +233,7 @@ async def test_discovery_pagination_schemas_results_and_progress():
     assert {tool.name for tool in definitions} == {"docs__search", "docs__other"}
     assert definitions[0].description == "Search docs"
     assert to_dict(definitions[0].parameters) == SCHEMA
-    assert any(isinstance(event, ToolProgressEvent) for event in result.events)
+    assert any(isinstance(event, ToolEvents.ProgressEvent) for event in result.events)
 
 
 @pytest.mark.parametrize("arguments", [{}, {"query": 1}, {"query": "ok", "extra": True}])
@@ -298,7 +299,7 @@ async def test_policy_denial_happens_before_remote_execution():
     )
     result = await agent.run("search")
     assert result.tool_calls[0][1].status is ToolStatus.DENIED
-    question = next(event for event in result.events if isinstance(event, ApprovalRequestedEvent))
+    question = next(event for event in result.events if isinstance(event, Approval.RequestedEvent))
     assert question.execution == ExternalExecution(server="docs", tool="search")
     assert transport.calls == []
 

@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, PositiveInt, Strict
 
 from harnessed import Agent, Plugin, hook, tool
-from harnessed.events import PluginValueChangedEvent
+from harnessed.events import Plugin as PluginEvents
 from harnessed.sessions import SessionState, SessionValue
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
@@ -79,7 +79,9 @@ async def test_equal_values_append_nothing_and_updates_are_serialized():
         await asyncio.gather(*(add(str(index)) for index in range(5)))
         assert sorted(todo.title for todo in plugin.items.get()) == ["0", "1", "2", "3", "4"]
         await plugin.items.set(plugin.items.get())
-        changes = [event for event in audit.events if isinstance(event, PluginValueChangedEvent)]
+        changes = [
+            event for event in audit.events if isinstance(event, PluginEvents.ValueChangedEvent)
+        ]
         assert len(changes) == 5
 
 
@@ -122,7 +124,9 @@ async def test_invalid_writes_leave_the_last_good_value_and_emit_no_event():
         with pytest.raises(ValueError, match=r"tests.count"):
             await plugin.count.update(lambda count: -count)
         assert plugin.count.get() == 2
-        changes = [event for event in audit.events if isinstance(event, PluginValueChangedEvent)]
+        changes = [
+            event for event in audit.events if isinstance(event, PluginEvents.ValueChangedEvent)
+        ]
         assert [event.value for event in changes] == [2]
 
 
@@ -144,8 +148,8 @@ async def test_value_observer_can_commit_another_value():
         original = SessionValue(int, key="tests.original", default=0)
         mirrored = SessionValue(int, key="tests.mirrored", default=0)
 
-        @hook(PluginValueChangedEvent)
-        async def on_change(self, event: PluginValueChangedEvent) -> None:
+        @hook(PluginEvents.ValueChangedEvent)
+        async def on_change(self, event: PluginEvents.ValueChangedEvent) -> None:
             if event.key == "tests.original":
                 await self.mirrored.set(self.original.get())
 

@@ -10,19 +10,9 @@ from harnessed.context.compaction import (
 )
 from harnessed.context.tokens import ApproximateTokenCounter
 from harnessed.errors import ContextLengthExceeded
-from harnessed.events import (
-    AssistantMessageEvent,
-    CompactionAppliedEvent,
-    MessageAppendedEvent,
-    MessageLifetime,
-    ModelRequestedEvent,
-    StepEndedEvent,
-    StepStartedEvent,
-    ToolCallFinishedEvent,
-    TurnEndedEvent,
-    TurnStartedEvent,
-    UserMessageEvent,
-)
+from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import Message as MessageEvents
+from harnessed.events import MessageLifetime, Model, Step, Tool, Turn
 from harnessed.kernel import Scope
 from harnessed.models import (
     AssistantMessage,
@@ -68,14 +58,14 @@ def assert_pairs(messages: tuple[Message, ...]) -> None:
 
 async def append_step(log: SessionLog, turn: str, number: int) -> None:
     call = ToolCall("work", id=f"{turn}-{number}")
-    await log.append(StepStartedEvent(turn, number))
+    await log.append(Step.StartedEvent(turn, number))
     await log.append(
-        ModelRequestedEvent(
+        Model.RequestedEvent(
             ModelRequest(log.messages), request_id="request", model=ModelInfo("test")
         )
     )
     await log.append(
-        AssistantMessageEvent(
+        MessageEvents.AssistantEvent(
             AssistantMessage(
                 tool_calls=(call,),
                 provider_state=ProviderState(
@@ -89,11 +79,13 @@ async def append_step(log: SessionLog, turn: str, number: int) -> None:
             request_id="request",
         )
     )
-    await log.append(ToolCallFinishedEvent(call, ToolResult("x" * 2000)))
-    await log.append(StepEndedEvent(turn, number))
+    await log.append(Tool.CallFinishedEvent(call, ToolResult("x" * 2000)))
+    await log.append(Step.EndedEvent(turn, number))
 
 
-async def compact(log: SessionLog, *, keep_last_steps: int = 1) -> CompactionAppliedEvent | None:
+async def compact(
+    log: SessionLog, *, keep_last_steps: int = 1
+) -> CompactionEvents.AppliedEvent | None:
     settings = CompactionSettings(keep_last_steps=keep_last_steps)
     async with Scope() as scope:
         scope.provide(TokenCounter, ApproximateTokenCounter())
@@ -106,7 +98,7 @@ async def compact(log: SessionLog, *, keep_last_steps: int = 1) -> CompactionApp
         return applied
 
 
-async def apply_plan(log: SessionLog) -> CompactionAppliedEvent:
+async def apply_plan(log: SessionLog) -> CompactionEvents.AppliedEvent:
     applied = await compact(log)
     assert applied is not None
     assert_pairs(log.messages)
@@ -115,20 +107,20 @@ async def apply_plan(log: SessionLog) -> CompactionAppliedEvent:
 
 async def test_repeated_compaction_retains_inputs_and_signatures_but_releases_recent_turns():
     log = SessionLog("long-turn")
-    await log.append(TurnStartedEvent("prior"))
-    await log.append(UserMessageEvent(UserMessage("prior task")))
+    await log.append(Turn.StartedEvent("prior"))
+    await log.append(MessageEvents.UserEvent(UserMessage("prior task")))
     await append_step(log, "prior", 1)
-    await log.append(TurnEndedEvent("prior"))
-    await log.append(TurnStartedEvent("active"))
+    await log.append(Turn.EndedEvent("prior"))
+    await log.append(Turn.StartedEvent("active"))
     task = UserMessage("original task")
     steering = UserMessage("steering")
     context = SystemMessage("per-turn context")
     persistent_context = SystemMessage("session context")
-    await log.append(UserMessageEvent(task))
-    await log.append(MessageAppendedEvent(context, MessageLifetime.TURN, "active"))
-    await log.append(MessageAppendedEvent(persistent_context))
+    await log.append(MessageEvents.UserEvent(task))
+    await log.append(MessageEvents.AppendedEvent(context, MessageLifetime.TURN, "active"))
+    await log.append(MessageEvents.AppendedEvent(persistent_context))
     await append_step(log, "active", 1)
-    await log.append(UserMessageEvent(steering))
+    await log.append(MessageEvents.UserEvent(steering))
     await append_step(log, "active", 2)
     first = await apply_plan(log)
     assert first.retained_turns == ()
@@ -142,10 +134,10 @@ async def test_repeated_compaction_retains_inputs_and_signatures_but_releases_re
     second = await apply_plan(log)
     assert second.through > first.through
     assert all(message in log.messages for message in (task, steering, context))
-    await log.append(TurnEndedEvent("active"))
+    await log.append(Turn.EndedEvent("active"))
     assert context not in log.messages
-    await log.append(TurnStartedEvent("next"))
-    await log.append(UserMessageEvent(UserMessage("next task")))
+    await log.append(Turn.StartedEvent("next"))
+    await log.append(MessageEvents.UserEvent(UserMessage("next task")))
     await append_step(log, "next", 1)
     await append_step(log, "next", 2)
     third = await apply_plan(log)
@@ -157,7 +149,7 @@ async def test_repeated_compaction_retains_inputs_and_signatures_but_releases_re
 @pytest.mark.parametrize("keep_last_steps", [2, 3])
 async def test_fewer_than_retained_steps_leaves_history_unchanged(keep_last_steps):
     log = SessionLog("short-history")
-    await log.append(TurnStartedEvent("first"))
+    await log.append(Turn.StartedEvent("first"))
     await append_step(log, "first", 1)
     await append_step(log, "first", 2)
     original = log.messages
@@ -167,20 +159,22 @@ async def test_fewer_than_retained_steps_leaves_history_unchanged(keep_last_step
 
 async def test_a_completed_step_cannot_hide_an_unanswered_tool_call():
     log = SessionLog("invalid-boundary")
-    await log.append(TurnStartedEvent("t"))
-    await log.append(StepStartedEvent("t", 1))
+    await log.append(Turn.StartedEvent("t"))
+    await log.append(Step.StartedEvent("t", 1))
     await log.append(
-        ModelRequestedEvent(ModelRequest(()), request_id="request", model=ModelInfo("test"))
+        Model.RequestedEvent(ModelRequest(()), request_id="request", model=ModelInfo("test"))
     )
     await log.append(
-        AssistantMessageEvent(
+        MessageEvents.AssistantEvent(
             AssistantMessage(tool_calls=(ToolCall("work"),)), request_id="request"
         )
     )
-    await log.append(StepEndedEvent("t", 1))
+    await log.append(Step.EndedEvent("t", 1))
     with pytest.raises(ValueError, match="unanswered tool calls"):
         await log.append(
-            CompactionAppliedEvent(len(log.events), "summary", before_tokens=0, after_tokens=0)
+            CompactionEvents.AppliedEvent(
+                len(log.events), "summary", before_tokens=0, after_tokens=0
+            )
         )
 
 
@@ -276,7 +270,7 @@ async def test_nonshrinking_summary_retries_after_two_more_steps_in_the_same_tur
         session_audit = Audit(session)
         await session.run("task")
         assert len(brief.sources) == 2
-        assert sum(isinstance(e, CompactionAppliedEvent) for e in session_audit.events) == 1
+        assert sum(isinstance(e, CompactionEvents.AppliedEvent) for e in session_audit.events) == 1
         assert any(m.text.startswith("Conversation summary:") for m in model.requests[-1].messages)
 
 
@@ -321,15 +315,15 @@ async def test_provider_context_error_can_compact_completed_steps_in_the_first_t
 
 async def test_step_suffix_spans_turns_and_preserves_required_task_inputs():
     log = SessionLog("across-turns")
-    await log.append(TurnStartedEvent("prior"))
+    await log.append(Turn.StartedEvent("prior"))
     task = UserMessage("prior task")
-    await log.append(UserMessageEvent(task))
+    await log.append(MessageEvents.UserEvent(task))
     for number in range(1, 4):
         await append_step(log, "prior", number)
-    await log.append(TurnEndedEvent("prior"))
-    await log.append(TurnStartedEvent("active"))
+    await log.append(Turn.EndedEvent("prior"))
+    await log.append(Turn.StartedEvent("active"))
     active = UserMessage("active task")
-    await log.append(UserMessageEvent(active))
+    await log.append(MessageEvents.UserEvent(active))
     await append_step(log, "active", 1)
     await append_step(log, "active", 2)
     original = log.messages
@@ -349,11 +343,11 @@ async def test_step_suffix_spans_turns_and_preserves_required_task_inputs():
 
 async def test_idle_retention_uses_persisted_step_boundaries_after_restart():
     log = SessionLog("before-restart")
-    await log.append(TurnStartedEvent("prior"))
-    await log.append(UserMessageEvent(UserMessage("task")))
+    await log.append(Turn.StartedEvent("prior"))
+    await log.append(MessageEvents.UserEvent(UserMessage("task")))
     for number in range(1, 5):
         await append_step(log, "prior", number)
-    await log.append(TurnEndedEvent("prior"))
+    await log.append(Turn.EndedEvent("prior"))
     state = SessionState.from_json(log.state().to_json())
     assert len(state.steps) == 4
     restored = SessionLog("restored", state=state)

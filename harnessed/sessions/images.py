@@ -3,16 +3,8 @@ from collections import OrderedDict
 from dataclasses import replace
 from functools import partial
 
-from harnessed.events import (
-    DurableEvent,
-    InboxAddedEvent,
-    MessageAppendedEvent,
-    ModelRequestedEvent,
-    ObservationRecordedEvent,
-    ToolCallFinishedEvent,
-    ToolExecutionFinishedEvent,
-    UserMessageEvent,
-)
+from harnessed.events import DurableEvent, Inbox, Model, Observation, Tool
+from harnessed.events import Message as MessageEvents
 from harnessed.kernel import run_sync
 from harnessed.models import (
     ContentPart,
@@ -114,19 +106,19 @@ class SessionImages:
     async def retain_event(self, event: DurableEvent) -> DurableEvent:
         match event:
             case (
-                InboxAddedEvent()
-                | UserMessageEvent()
-                | MessageAppendedEvent()
-                | ObservationRecordedEvent()
+                Inbox.AddedEvent()
+                | MessageEvents.UserEvent()
+                | MessageEvents.AppendedEvent()
+                | Observation.RecordedEvent()
             ):
                 message = await self.retain_message(event.message)
                 if message is not event.message:
                     return replace(event, message=message)
-            case ToolExecutionFinishedEvent() | ToolCallFinishedEvent():
+            case Tool.ExecutionFinishedEvent() | Tool.CallFinishedEvent():
                 content = await self._retain_content(event.result.content)
                 if content is not event.result.content:
                     return replace(event, result=replace(event.result, content=content))
-            case ModelRequestedEvent():
+            case Model.RequestedEvent():
                 request = await self.retain_request(event.request)
                 if request is not event.request:
                     return replace(event, request=request)
