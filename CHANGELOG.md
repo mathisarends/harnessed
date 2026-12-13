@@ -10,6 +10,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   session, and the application owns the resources its sessions share.
 - A loop can supply a step's response with `ActiveTurn.exchange()` and use the
   session's tool execution, approvals, hooks and history without a model service.
+- `RealtimeLoop` runs typed and spoken turns over a session-owned connection.
+  Playback can continue during tool execution and approval.
 
 ### Removed
 

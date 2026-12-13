@@ -490,10 +490,39 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
 | `await turn.may_stop()` | `False` while steered input waits or a `TurnStopping` hook continues the turn |
 | `await turn.end(outcome=TurnOutcome.COMPLETED)` | Record the end of the turn. `REJECTED` also removes this turn's input if it is still queued, in the same commit |
+| `await turn.cancel()` | From an external listener, abort this turn if it is still active and preserve queued turns |
 | `turn.ended` | Whether the end is recorded |
 
 `StepSettings(tool_timeout_seconds=..., max_parallel_tools=..., on_max_tokens=...,
 output_retries=..., error_formatter=...)` is keyword-only and immutable.
+
+### Realtime loop
+
+`RealtimeLoop(model, *, settings=None)` from `harnessed.integrations.realtime`
+fills the loop slot. It accepts a `RealtimeModel` and optional `StepSettings`.
+Pass it as `Agent(loop=RealtimeLoop(model), plugins=...)`. Each activation
+owns its connection. Use `session.plugin(RealtimeLoop)` for the live instance.
+
+| Member | Behavior |
+| --- | --- |
+| `connected` | Whether the channel has a provider session |
+| `input_sample_rate`, `output_sample_rate` | Microphone and playback rates in Hz |
+| `await send_audio(chunk)` | Send mono PCM16 bytes, opening the connection on first use |
+| `audio()` | Subscribe one player to the async iterator of mono PCM16 bytes before sending input |
+| `await interrupt(played_ms=None)` | Stop speech where supported, optionally specifying how much of the current output the player has played |
+
+Implement `RealtimeModel`, `RealtimeConnection` and `RealtimeListener` contracts
+from `harnessed.models` to connect a transport. The loop gives the listener to
+`model.connect(listener)`. Call `listener.heard(message)` for each final spoken
+input and `listener.speech_started()` to publish a transient `SpeechStartedEvent`.
+A withdrawal through `listener.cancelled(call_ids)` aborts the matching active
+turn and its outstanding batch. An interruption of speech alone leaves work running.
+
+A connection returns a `ModelResponse` from `respond(request)` when it needs
+tool results or has a complete reply. The next request contains the reviewed
+results. Keep receiving media independently. Use `reset()` to forget an unfinished
+exchange on failure or cancellation. The loop accepts speech or text as input
+and does not accept structured output contracts.
 
 ### Context strategy
 

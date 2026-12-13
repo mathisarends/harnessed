@@ -61,6 +61,7 @@ from .model import (
     ToolRequirement,
     ToolRequirementMode,
 )
+from .realtime import RealtimeConnection, RealtimeListener, RealtimeModel
 
 __all__ = [
     "ApprovalResponse",
@@ -95,6 +96,9 @@ __all__ = [
     "OutputMode",
     "OutputSchema",
     "ProviderState",
+    "RealtimeConnection",
+    "RealtimeListener",
+    "RealtimeModel",
     "RetryKind",
     "RetryReason",
     "ReviewOutcome",

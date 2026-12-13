@@ -149,6 +149,14 @@ class ActiveTurn:
             return None
         return self.steps[-1]
 
+    async def cancel(self) -> None:
+        """Abort this turn from an external listener, preserving queued work.
+
+        A late cancellation cannot abort the next turn. The driver itself must
+        end its turn directly instead of waiting for its own cancellation.
+        """
+        await self._control.cancel_turn(self.id)
+
     async def may_stop(self) -> bool:
         """Ask whether the turn may end here.
 
