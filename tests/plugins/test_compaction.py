@@ -4,7 +4,16 @@ from dataclasses import replace
 
 import pytest
 
-from harnessed import Agent, Compaction, Context, Plugin, StepLimit, hook, tool
+from harnessed import (
+    Agent,
+    Compaction,
+    Context,
+    Plugin,
+    ServerSideCompaction,
+    StepLimit,
+    hook,
+    tool,
+)
 from harnessed.context import ContextState, at_ratio, every_turns
 from harnessed.context.compaction import Summary
 from harnessed.errors import ConfigError, ContextLengthExceeded, SessionStateError
@@ -39,6 +48,82 @@ class Brief:
         messages = request.context.history_to_compact
         self.sources.append(messages)
         return Summary(f"summary {len(self.sources)}")
+
+
+@pytest.mark.parametrize("threshold", [0, -1, True, 0.5])
+def test_server_threshold_requires_a_positive_integer(threshold):
+    with pytest.raises(ValueError, match="threshold_tokens"):
+        ServerSideCompaction(threshold_tokens=threshold)
+
+
+def test_server_side_compaction_only_accepts_a_local_fallback():
+    policy = ServerSideCompaction(threshold_tokens=8000)
+    assert policy.fallback is None
+    with pytest.raises(ValueError, match="fallback"):
+        ServerSideCompaction(threshold_tokens=8000, fallback=policy)
+
+
+async def test_server_compaction_falls_back_to_summary_on_an_ordinary_model():
+    summarizer = Brief()
+    model = ScriptedModel(["one", "two", "three"])
+    policy = ServerSideCompaction(
+        threshold_tokens=8000,
+        fallback=Compaction(trigger=every_turns(2), keep_last_steps=1, summarizer=summarizer),
+    )
+    async with Agent(model=model, context=Context(compaction=policy)).session() as session:
+        await session.run("old " * 500)
+        await session.run("keep")
+        await session.run("continue")
+
+    assert len(summarizer.sources) == 1
+    request = model.requests[-1]
+    assert request.settings.provider_options == {}
+    assert any(message.text == "Conversation summary:\nsummary 1" for message in request.messages)
+    assert request.messages[-1].text == "continue"
+
+
+class WindowModel(CallbackModel):
+    supports_server_compaction = True
+
+    def prepare_server_compaction(
+        self, request: ModelRequest, *, threshold_tokens: int
+    ) -> ModelRequest:
+        assert threshold_tokens == 8000
+        return replace(request, messages=request.messages[-2:])
+
+
+async def test_required_server_compaction_checks_replacement_before_transport():
+    async def chunks(request):
+        yield ModelChunk(text="ok")
+
+    replacement = ScriptedModel([])
+    context = Context(compaction=ServerSideCompaction(threshold_tokens=8000))
+    async with Agent(model=WindowModel(chunks), context=context).session() as session:
+        await session.run("start")
+        session.scope.provide(Model, replacement)
+        with pytest.raises(ConfigError, match=r"ServerSideCompaction.*scripted"):
+            await session.run("continue")
+    assert replacement.requests == []
+
+
+async def test_server_overflow_summarizes_the_original_history_behind_the_replay_window():
+    async def chunks(request):
+        if len(model.requests) == 3:
+            raise ContextLengthExceeded("Window exceeded")
+        yield ModelChunk(text="ok")
+
+    model = WindowModel(chunks)
+    brief = Brief()
+    policy = ServerSideCompaction(
+        threshold_tokens=8000, fallback=Compaction(summarizer=brief, keep_last_steps=1)
+    )
+    async with Agent(model=model, context=Context(compaction=policy)).session() as session:
+        await session.run("original " * 500)
+        await session.run("keep")
+        result = await session.run("continue")
+
+    assert result.text == "ok" and len(model.requests) == 4
+    assert [message.text for message in brief.sources[0]] == ["original " * 500, "ok"]
 
 
 @pytest.mark.parametrize("context_window", [None, 2000])

@@ -1017,7 +1017,17 @@ Reuse the same immutable state for independent continuations. See
 compaction, `ratio`) that compaction triggers receive. It counts with the
 session's `TokenCounter`.
 
-`Context(compaction=Compaction(...))` enables summarization. `Compaction` accepts these keyword arguments:
+`Context(compaction=...)` accepts two policies from `harnessed`:
+
+- `Compaction(...)` summarizes locally.
+- [`ServerSideCompaction(threshold_tokens=100_000)`](../guides/compaction.md#server-side-compaction-with-openai-responses)
+  requests compaction during generation. The threshold is a required positive
+  integer. With the default `fallback=None`, an unsupported adapter raises
+  `ConfigError` at session opening. Manual compaction returns `None`.
+  Pass `fallback=Compaction(...)` to allow local summaries for unsupported
+  models, local budget pressure, overflow recovery and manual compaction.
+
+`Compaction` accepts these keyword arguments:
 
 | Argument | Default | Contract |
 | --- | --- | --- |
@@ -1030,6 +1040,13 @@ session's `TokenCounter`.
 | `target_ratio` | `None` | Finite fraction in `(0, 1]` for the whole input after compaction; requires a known window. |
 | `target_tokens` | `None` | Positive absolute whole-input target; mutually exclusive with `target_ratio`. |
 | `max_summary_tokens` | `None` | Positive strict summary-text ceiling, measured by the session counter. |
+
+Models can implement the optional `SupportsServerSideCompaction` protocol from `harnessed.models`.
+The `supports_server_compaction` property reports support without a network call.
+On supporting models, `prepare_server_compaction(request, *, threshold_tokens)`
+returns a `ModelRequest` with provider settings and the effective replay window.
+The adapter owns opaque response
+state and its replay. The session keeps the original messages for recovery.
 
 `CompactionPrompt` and `DEFAULT_COMPACTION_PROMPT` are exported by `harnessed.context.compaction`.
 The same module exports frozen `CompactionContext`, `CompactionRequest`,

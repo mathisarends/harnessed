@@ -361,6 +361,25 @@ class ModelStream(Protocol):
 
 
 @runtime_checkable
+class SupportsServerSideCompaction(Protocol):
+    """Optional model capability for compaction inside ordinary response requests."""
+
+    @property
+    def supports_server_compaction(self) -> bool:
+        """Report support for this adapter and model without a provider request."""
+        ...
+
+    def prepare_server_compaction(
+        self, request: ModelRequest, *, threshold_tokens: int
+    ) -> ModelRequest:
+        """Configure the request and its replay window on a supporting model.
+
+        Keep the session history intact. The adapter owns replay of opaque provider state.
+        """
+        ...
+
+
+@runtime_checkable
 class Model(Protocol):
     @property
     def info(self) -> ModelInfo:

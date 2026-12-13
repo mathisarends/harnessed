@@ -204,6 +204,24 @@ response, so they never become harnessed tool calls: no policy, approval or
 message's provider state and replayed unchanged in later requests. Which tools a
 provider supports is decided by PydanticAI and the provider.
 
+For OpenAI Responses, `CodeExecutionTool` enables the hosted Code Interpreter.
+It runs in a provider container outside the harness workspace. Enable it only
+when provider-side execution without local approval is appropriate.
+
+```python
+from pydantic_ai import CodeExecutionTool
+
+from harnessed.models.pydantic_ai import PydanticAIModel
+
+model = PydanticAIModel(
+    "openai-responses:gpt-6.1-terra",
+    native_tools=[CodeExecutionTool()],
+)
+```
+
+[Server-side compaction](compaction.md#server-side-compaction-with-openai-responses)
+is configured independently through `Context`.
+
 ## Decision models
 
 A decision model answers typed questions about the text in front of it, each

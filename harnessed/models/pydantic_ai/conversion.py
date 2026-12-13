@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from pydantic_ai import ToolCallPart as NativeToolCall
     from pydantic_ai import ToolDefinition as NativeToolDefinition
     from pydantic_ai.messages import ToolSearchReturnPart as NativeSearchReturn
+    from pydantic_ai.models import Model as NativeModel
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
 
@@ -70,10 +71,15 @@ def history(
     """
     from pydantic_ai import messages as native
 
-    messages = request.messages
-    if instructions_apart:
-        messages = messages[len(opening_instructions(request)) :]
     history: list[NativeMessage] = []
+    messages = request.messages
+    if instructions_apart or responses_api:
+        opening = opening_instructions(request)
+        messages = messages[len(opening) :]
+        if opening and not instructions_apart:
+            # Responses keeps only the first native request's system parts across compaction.
+            parts = [native.SystemPromptPart(message.text) for message in opening]
+            history.append(native.ModelRequest(parts))
     calls: dict[str, str] = {}
     for message in request.messages:
         for call in message.tool_calls:
@@ -105,6 +111,31 @@ def history(
             content = _content(message.content)
             history.append(native.ModelRequest([native.UserPromptPart(content)]))
     return history
+
+
+def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) -> ModelRequest:
+    """Budget only the stateless window that Responses will replay after compaction."""
+    from pydantic_ai import messages as native
+
+    for index in reversed(range(len(request.messages))):
+        message = request.messages[index]
+        state = message.provider_state
+        if not isinstance(message, AssistantMessage) or state is None:
+            continue
+        if not any(part.get("part_kind") == "compaction" for part in state.data.get("parts", ())):
+            continue
+        response = _restored_response(message, state, info, responses_api=True)
+        for part in response.parts:
+            if (
+                isinstance(part, native.CompactionPart)
+                and part.provider_details
+                and part.provider_details.get("encrypted_content")
+                and model.accepts_stateless_artifacts(response, part)
+            ):
+                # Keep the entire signed response. PydanticAI trims within it on the wire.
+                messages = (*opening_instructions(request), *request.messages[index:])
+                return replace(request, messages=messages)
+    return request
 
 
 def request_parameters(
@@ -198,6 +229,11 @@ def model_response(
                 calls.append(_tool_call(part))
             case native.NativeToolCallPart() | native.NativeToolReturnPart():
                 # The provider already executed these; provider_state keeps them for replay.
+                continue
+            case native.CompactionPart() if responses_api:
+                # The encrypted item belongs only in provider_state, never in answer text.
+                if not part.provider_details or not part.provider_details.get("encrypted_content"):
+                    raise ProviderError("Incomplete OpenAI Responses compaction item")
                 continue
             case _:
                 raise ProviderError(f"Unsupported response part: {type(part).__name__}")

@@ -2,17 +2,19 @@ import inspect
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from copy import copy
+from dataclasses import replace
 from typing import Annotated, Self, override
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, InstanceOf
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import ConfigError
 from harnessed.events import Compaction as CompactionEvents
-from harnessed.kernel import PluginScope
-from harnessed.models import Model, ModelRequest
+from harnessed.kernel import PluginScope, hook
+from harnessed.models import Model, ModelRequest, SupportsServerSideCompaction
 from harnessed.models.values import VALUE_CONFIG
 from harnessed.plugin import PluginConfig
+from harnessed.sessions.hooks import SessionOpened
 
 from .budget import ContextBudget
 from .compaction import (
@@ -162,6 +164,28 @@ class Compaction:
         )
 
 
+@dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
+class ServerSideCompaction:
+    """Require compaction during generation unless a local fallback is supplied.
+
+    An explicit fallback also handles local budget pressure, overflow and manual compaction.
+    """
+
+    threshold_tokens: Annotated[int, Field(ge=1)]
+    fallback: InstanceOf[Compaction] | None = None
+
+    def adapter_for(self, model: Model) -> SupportsServerSideCompaction | None:
+        """Check the selected model at startup and again after any model change."""
+        if isinstance(model, SupportsServerSideCompaction) and model.supports_server_compaction:
+            return model
+        if self.fallback is None:
+            raise ConfigError(
+                f"ServerSideCompaction is unavailable for {model.info.name!r} with this adapter. "
+                "Use a supporting adapter such as OpenAI Responses or set fallback=Compaction()."
+            )
+        return None
+
+
 class ContextConfig(PluginConfig):
     max_tokens: Annotated[int, Field(ge=1)] | None = None
     max_tool_output_chars: Annotated[int, Field(ge=256)] = 32_000
@@ -183,11 +207,11 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
         *,
         max_tokens: int | None = _DEFAULT_CONTEXT.max_tokens,
         max_tool_output_chars: int = _DEFAULT_CONTEXT.max_tool_output_chars,
-        compaction: Compaction | None = None,
+        compaction: Compaction | ServerSideCompaction | None = None,
         reserve_tokens: int = _DEFAULT_CONTEXT.reserve_tokens,
     ) -> None:
-        if compaction is not None and not isinstance(compaction, Compaction):
-            raise ConfigError("compaction must be a Compaction")
+        if compaction is not None and not isinstance(compaction, Compaction | ServerSideCompaction):
+            raise ConfigError("compaction must be a Compaction or ServerSideCompaction")
         super().__init__(
             config=ContextConfig(
                 max_tokens=max_tokens,
@@ -209,13 +233,24 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
     def reserve_tokens(self) -> int:
         return self.config.reserve_tokens
 
+    @property
+    def summary_policy(self) -> Compaction | None:
+        """The local summary recipe, whether selected directly or as a fallback."""
+        if isinstance(self.compaction, ServerSideCompaction):
+            return self.compaction.fallback
+        return self.compaction
+
     def with_compaction_model(self, model: Model) -> Self:
         """Copy this recipe with a resolved model for its existing compaction policy."""
-        compaction = self.compaction
-        if compaction is None:
+        summary = self.summary_policy
+        if summary is None:
             raise ConfigError("Selecting a summarization model requires a Compaction policy")
         configured = self._configured_copy()
-        configured.compaction = compaction.with_llm(model)
+        resolved = summary.with_llm(model)
+        if isinstance(self.compaction, ServerSideCompaction):
+            configured.compaction = replace(self.compaction, fallback=resolved)
+        else:
+            configured.compaction = resolved
         return configured
 
     @override
@@ -228,23 +263,42 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
     async def setup(self, scope: PluginScope) -> None:
         scope.provide(ContextBudget, ContextBudget(self.max_tokens, self.reserve_tokens))
         scope.provide(ToolOutputLimit, ToolOutputLimit(self.max_tool_output_chars))
-        if self.compaction is not None:
-            await self.compaction.install(scope)
+        summary = self.summary_policy
+        if summary is not None:
+            await summary.install(scope)
 
     async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
-        """Summarize history first when the configured trigger fires or the budget is exceeded."""
-        return await self.scope[CompactionManager].prepare(request, model=model)
+        """Check the model captured for this step, including temporary replacements."""
+        server_request = None
+        if isinstance(self.compaction, ServerSideCompaction):
+            adapter = self.compaction.adapter_for(model)
+            if adapter is not None:
+                server_request = adapter.prepare_server_compaction(
+                    request, threshold_tokens=self.compaction.threshold_tokens
+                )
+                if self.compaction.fallback is None:
+                    return server_request
+        return await self.scope[CompactionManager].prepare(
+            request, model=model, server_request=server_request
+        )
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
         """Summarize history after an overflow; only a configured ``Compaction`` does so."""
-        if self.compaction is None:
+        if self.summary_policy is None:
             return False
-        applied, _ = await self.scope[CompactionManager].compact(request, model=model)
-        return applied is not None
+        return await self.scope[CompactionManager].recover(request, model=model)
 
     async def compact(
         self, request: ModelRequest, *, model: Model
     ) -> CompactionEvents.AppliedEvent | None:
         """Summarize completed history now, with the configured ``Compaction`` settings if any."""
+        if isinstance(self.compaction, ServerSideCompaction) and self.compaction.fallback is None:
+            return None
         applied, _ = await self.scope[CompactionManager].compact(request, model=model)
         return applied
+
+    @hook(SessionOpened)
+    def _validate_server_compaction(self, _event: SessionOpened) -> None:
+        # A Harness may list the model after Context, so check the settled composition.
+        if isinstance(self.compaction, ServerSideCompaction):
+            self.compaction.adapter_for(self.scope[Model])

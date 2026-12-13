@@ -333,27 +333,35 @@ class CompactionManager:
         self._deferred = False
         self._retry_after_step: tuple[str, int] | None = None
         self._retry_through = 0
+        self._recovery_request: ModelRequest | None = None
 
     async def state(self, request: ModelRequest, *, model: Model) -> ContextState:
         return await self._state(request, model, self.scope[TokenCounter])
 
-    async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
+    async def prepare(
+        self, request: ModelRequest, *, model: Model, server_request: ModelRequest | None = None
+    ) -> ModelRequest:
+        self._recovery_request = None
         if CompactionPolicy not in self.scope:
             return request
-        state = await self.state(request, model=model)
-        policy = self.scope[CompactionPolicy]
-        _target(policy.settings, state)
-        decision = policy.trigger(state)
-        if inspect.isawaitable(decision):
-            if inspect.iscoroutine(decision):
-                decision.close()
-            raise TypeError("Compaction triggers must return a synchronous boolean")
-        due = _TRIGGER_RESULT.validate_python(decision)
-        over_budget = state.ratio is not None and state.ratio > 1
-        if not due and not over_budget:
-            return request
-        _, compacted = await self.compact(request, model=model, force=over_budget)
+        if server_request is None:
+            return await self._prepare_summary(request, model, self.scope[CompactionPolicy])
+        state = await self.state(server_request, model=model)
+        if state.ratio is None or state.ratio <= 1:
+            # A text summarizer needs the original messages behind an opaque item.
+            self._recovery_request = request
+            return server_request
+        # The server cannot reduce a request blocked by our own input guard.
+        _, compacted = await self.compact(request, model=model)
         return compacted
+
+    async def recover(self, request: ModelRequest, *, model: Model) -> bool:
+        """Recover from provider overflow using the full request captured for this step."""
+        if self._recovery_request is not None:
+            request = self._recovery_request
+            self._recovery_request = None
+        applied, _ = await self.compact(request, model=model)
+        return applied is not None
 
     async def compact(
         self, request: ModelRequest, *, model: Model, force: bool = True
@@ -427,6 +435,23 @@ class CompactionManager:
                         target_tokens=target,
                     )
                 )
+
+    async def _prepare_summary(
+        self, request: ModelRequest, model: Model, policy: CompactionPolicy
+    ) -> ModelRequest:
+        state = await self.state(request, model=model)
+        _target(policy.settings, state)
+        decision = policy.trigger(state)
+        if inspect.isawaitable(decision):
+            if inspect.iscoroutine(decision):
+                decision.close()
+            raise TypeError("Compaction triggers must return a synchronous boolean")
+        due = _TRIGGER_RESULT.validate_python(decision)
+        over_budget = state.ratio is not None and state.ratio > 1
+        if not due and not over_budget:
+            return request
+        _, compacted = await self.compact(request, model=model, force=over_budget)
+        return compacted
 
     async def _defer(self, state: ContextState, *, force: bool) -> bool:
         if force or self._deferred:

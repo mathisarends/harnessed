@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
@@ -30,6 +30,7 @@ from .conversion import (
     model_usage,
     provider_error,
     request_parameters,
+    server_window,
     text_part_ref,
 )
 from .decisions import writes_text
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from pydantic_ai import PartDeltaEvent, PartStartEvent
     from pydantic_ai.models import Model as NativeModel
     from pydantic_ai.models import ModelRequestParameters, StreamedResponse
+    from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.native_tools import AbstractNativeTool
 
 
@@ -82,7 +84,7 @@ class PydanticAIModel:
         self.native_tools = _native_tools(native_tools)
         self._generation_settings = _generation_settings(self._native, settings)
         self._info = _model_info(self._native, context_window=context_window)
-        self._responses_api = _uses_openai_responses(self._native)
+        self._responses_model = _openai_responses(self._native)
         self._writes_text = writes_text(self._native)
 
     async def __aenter__(self) -> Self:
@@ -105,11 +107,41 @@ class PydanticAIModel:
     def settings(self) -> GenerationSettings:
         return self._generation_settings
 
+    @property
+    def supports_server_compaction(self) -> bool:
+        if self._responses_model is None:
+            return False
+        unsupported = self._responses_model.profile.get("openai_unsupported_model_settings", ())
+        return "openai_context_management" not in unsupported
+
+    def prepare_server_compaction(
+        self, request: ModelRequest, *, threshold_tokens: int
+    ) -> ModelRequest:
+        """Ask OpenAI Responses to compact during generation, leaving model defaults intact."""
+        if not self.supports_server_compaction:
+            raise ConfigError("ServerSideCompaction requires a compatible OpenAI Responses model")
+        options = request.settings.provider_options
+        if "openai_context_management" in options:
+            raise ConfigError("Choose ServerSideCompaction or openai_context_management")
+        management = [{"type": "compaction", "compact_threshold": threshold_tokens}]
+        settings = replace(
+            request.settings,
+            provider_options={**options, "openai_context_management": management},
+        )
+        chained = options.get("openai_previous_response_id") or options.get(
+            "openai_conversation_id"
+        )
+        if not chained:
+            request = server_window(request, self.info, self._native)
+        return replace(request, settings=settings)
+
     async def request(self, request: ModelRequest) -> ModelResponse:
         try:
             async with self:
                 native = await self._respond(request)
-                return model_response(native, self.info, responses_api=self._responses_api)
+                return model_response(
+                    native, self.info, responses_api=self._responses_model is not None
+                )
         except Exception as error:
             mapped = provider_error(error)
             if mapped is not None:
@@ -155,7 +187,7 @@ class PydanticAIModel:
         return history(
             request,
             self.info,
-            responses_api=self._responses_api,
+            responses_api=self._responses_model is not None,
             instructions_apart=not self._writes_text,
         )
 
@@ -172,7 +204,7 @@ class PydanticAIModel:
         try:
             async with self, AsyncExitStack() as stack:
                 native = await self._open_stream(stack, request)
-                yield _Stream(native, self.info, responses_api=self._responses_api)
+                yield _Stream(native, self.info, responses_api=self._responses_model is not None)
         except Exception as error:
             mapped = provider_error(error)
             if mapped is not None:
@@ -226,13 +258,13 @@ def _validate_context_window(context_window: int | None) -> None:
         raise ConfigError("context_window must be a positive integer")
 
 
-def _uses_openai_responses(model: NativeModel) -> bool:
+def _openai_responses(model: NativeModel) -> OpenAIResponsesModel | None:
     try:
         from pydantic_ai.models.openai import OpenAIResponsesModel
     except ImportError:
         # A model for another provider can run without the OpenAI extra.
-        return False
-    return isinstance(model, OpenAIResponsesModel)
+        return None
+    return model if isinstance(model, OpenAIResponsesModel) else None
 
 
 def _native_tools(tools: Sequence[AbstractNativeTool]) -> tuple[AbstractNativeTool, ...]:

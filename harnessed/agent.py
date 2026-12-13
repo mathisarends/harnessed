@@ -89,7 +89,7 @@ def _with_resolved_models(context: ContextStrategy) -> ContextStrategy:
     """Replace a summarization model name with its model; other settings are kept."""
     if not isinstance(context, Context):
         return context
-    compaction = context.compaction
+    compaction = context.summary_policy
     if compaction is None or not isinstance(compaction.llm, str):
         return context
     model = PydanticAIModel(compaction.llm)
