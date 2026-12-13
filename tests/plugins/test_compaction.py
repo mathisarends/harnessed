@@ -41,6 +41,58 @@ class Brief:
         return Summary(f"summary {len(self.sources)}")
 
 
+@pytest.mark.parametrize("threshold", [0, -1, True, 0.5])
+def test_server_threshold_requires_a_positive_integer(threshold):
+    with pytest.raises(ValueError, match="server_threshold_tokens"):
+        Compaction(server_threshold_tokens=threshold)
+
+
+async def test_server_compaction_falls_back_to_summary_on_an_ordinary_model():
+    summarizer = Brief()
+    model = ScriptedModel(["one", "two", "three"])
+    policy = Compaction(
+        server_threshold_tokens=8000,
+        trigger=every_turns(2),
+        keep_last_steps=1,
+        summarizer=summarizer,
+    )
+    async with Agent(model=model, context=Context(compaction=policy)).session() as session:
+        await session.run("old " * 500)
+        await session.run("keep")
+        await session.run("continue")
+
+    assert len(summarizer.sources) == 1
+    request = model.requests[-1]
+    assert request.settings.provider_options == {}
+    assert any(message.text == "Conversation summary:\nsummary 1" for message in request.messages)
+    assert request.messages[-1].text == "continue"
+
+
+async def test_server_overflow_summarizes_the_original_history_behind_the_replay_window():
+    class WindowModel(CallbackModel):
+        def prepare_server_compaction(
+            self, request: ModelRequest, *, threshold_tokens: int
+        ) -> ModelRequest:
+            assert threshold_tokens == 8000
+            return replace(request, messages=request.messages[-2:])
+
+    async def chunks(request):
+        if len(model.requests) == 3:
+            raise ContextLengthExceeded("Window exceeded")
+        yield ModelChunk(text="ok")
+
+    model = WindowModel(chunks)
+    brief = Brief()
+    policy = Compaction(server_threshold_tokens=8000, summarizer=brief, keep_last_steps=1)
+    async with Agent(model=model, context=Context(compaction=policy)).session() as session:
+        await session.run("original " * 500)
+        await session.run("keep")
+        result = await session.run("continue")
+
+    assert result.text == "ok" and len(model.requests) == 4
+    assert [message.text for message in brief.sources[0]] == ["original " * 500, "ok"]
+
+
 @pytest.mark.parametrize("context_window", [None, 2000])
 async def test_compaction_window_uses_captured_model(context_window: int | None) -> None:
     original = ScriptedModel(["original"], info=ModelInfo("original", context_window=8000))

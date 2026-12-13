@@ -1,6 +1,6 @@
 # Compact long conversations
 
-Compaction replaces older working history with a complete summary and retains
+Local compaction replaces older working history with a complete summary and retains
 the last complete model/tool steps unchanged. Exported `SessionState` values
 contain this compacted conversation. Store a complete audit externally when
 historical records are needed.
@@ -16,6 +16,39 @@ agent = Agent(
     ),
 )
 ```
+
+## Server-side compaction with OpenAI Responses
+
+Set `server_threshold_tokens` to ask the provider to compact during normal
+generation. Choose a threshold below the effective window with room for new
+input, tool results and output.
+
+```python
+from harnessed import Agent, Compaction, Context
+
+agent = Agent(
+    model="openai-responses:gpt-6.1-terra",
+    context=Context(compaction=Compaction(server_threshold_tokens=100_000)),
+)
+```
+
+In a `Harness`, list the same `Context` alongside a `PydanticAIModel` and
+`TokenEstimates()`. The adapter sends
+[`context_management`](https://developers.openai.com/api/docs/guides/compaction#server-side-compaction)
+on each Responses request. OpenAI decides when to compact. Its encrypted
+item travels in the assistant's provider state, including through a session
+restart. With stateless replay the next request keeps the opening system
+instructions, the response carrying the latest item and subsequent messages.
+PydanticAI handles trimming inside that response and chaining with response
+or conversation IDs. Local token estimates cannot measure the encrypted content.
+
+Server compaction leaves the local transcript intact. It does not emit local
+summary events or run handover hooks. Models without this capability use
+the configured summary trigger. A request over the local budget, recovery
+from a context overflow and `session.compact()` still use local summaries.
+Retention, prompts and summary targets apply to those summaries. Other
+provider errors propagate, including rejection of the option by a gateway.
+Choose either this setting or the raw `openai_context_management` option.
 
 ## Triggers and retention
 

@@ -94,6 +94,7 @@ class Compaction:
     Targets are best effort. max_summary_tokens is a strict text ceiling.
     prompt replaces the complete system prompt; llm selects its language model.
     A custom summarizer owns both and cannot be combined with either option.
+    server_threshold_tokens prefers in-response compaction on supporting models.
     """
 
     def __init__(
@@ -102,6 +103,7 @@ class Compaction:
         trigger: Callable[[ContextState], bool] | None = None,
         at: float | None = None,
         fallback_tokens: int | None = None,
+        server_threshold_tokens: int | None = None,
         llm: Model | str | None = None,
         prompt: CompactionPrompt | None = None,
         summarizer: Summarizer | None = None,
@@ -127,6 +129,7 @@ class Compaction:
             raise ConfigError("Compaction prompt must be a non-empty string or factory")
         self.config = CompactionConfig(
             trigger=_select_trigger(trigger, at, fallback_tokens),
+            server_threshold_tokens=server_threshold_tokens,
             keep_last_steps=keep_last_steps,
             target_ratio=target_ratio,
             target_tokens=target_tokens,
@@ -232,15 +235,14 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
             await self.compaction.install(scope)
 
     async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
-        """Summarize history first when the configured trigger fires or the budget is exceeded."""
+        """Prefer configured server compaction within budget, otherwise apply summary policy."""
         return await self.scope[CompactionManager].prepare(request, model=model)
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
         """Summarize history after an overflow; only a configured ``Compaction`` does so."""
         if self.compaction is None:
             return False
-        applied, _ = await self.scope[CompactionManager].compact(request, model=model)
-        return applied is not None
+        return await self.scope[CompactionManager].recover(request, model=model)
 
     async def compact(
         self, request: ModelRequest, *, model: Model

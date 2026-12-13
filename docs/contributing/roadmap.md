@@ -119,7 +119,7 @@ to guide additions to the SDK.
 The [compaction API design](compaction-api.md) is implemented. See the
 [compaction guide](../guides/compaction.md) for prompts, model selection, step
 retention, budgets and lifecycle measurements. Semantic triggers, token-based
-retention, background summarization and provider-native compaction remain future
+retention, background summarization and additional native compaction adapters remain future
 work. An automatic occupancy target still requires workload measurements.
 
 ## Instruction factory callbacks

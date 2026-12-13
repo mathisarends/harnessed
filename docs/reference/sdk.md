@@ -1017,12 +1017,13 @@ Reuse the same immutable state for independent continuations. See
 compaction, `ratio`) that compaction triggers receive. It counts with the
 session's `TokenCounter`.
 
-`Context(compaction=Compaction(...))` enables summarization. `Compaction` accepts these keyword arguments:
+`Context(compaction=Compaction(...))` configures automatic compaction. `Compaction` accepts these keyword arguments:
 
 | Argument | Default | Contract |
 | --- | --- | --- |
 | `at` / `fallback_tokens` | `0.8` / `None` | Ratio threshold and optional absolute trigger for unknown windows. |
 | `trigger` | ratio threshold | Synchronous `ContextState -> bool`; trigger ratio includes reserved output. |
+| `server_threshold_tokens` | `None` | Positive integer for [server-side compaction](../guides/compaction.md#server-side-compaction-with-openai-responses). On supporting models this takes precedence over the local trigger. |
 | `llm` | `None` | Harnessed `Model` or model name; omission captures the current session model. |
 | `prompt` | `None` | Complete system prompt, or sync/async `CompactionContext -> str` factory; omission uses `DEFAULT_COMPACTION_PROMPT`. |
 | `summarizer` | `None` | Custom `Summarizer`; mutually exclusive with explicit `llm` and `prompt`. |
@@ -1030,6 +1031,12 @@ session's `TokenCounter`.
 | `target_ratio` | `None` | Finite fraction in `(0, 1]` for the whole input after compaction; requires a known window. |
 | `target_tokens` | `None` | Positive absolute whole-input target; mutually exclusive with `target_ratio`. |
 | `max_summary_tokens` | `None` | Positive strict summary-text ceiling, measured by the session counter. |
+
+Models can implement the optional `ServerCompaction` protocol from `harnessed.models`.
+Its synchronous `prepare_server_compaction(request, *, threshold_tokens)` returns
+a `ModelRequest` with provider settings and the effective replay window, or
+`None` to select the local summary policy. The adapter owns opaque response
+state and its replay. The session keeps the original messages for recovery.
 
 `CompactionPrompt` and `DEFAULT_COMPACTION_PROMPT` are exported by `harnessed.context.compaction`.
 The same module exports frozen `CompactionContext`, `CompactionRequest`,

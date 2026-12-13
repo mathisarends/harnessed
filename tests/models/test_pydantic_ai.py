@@ -3,6 +3,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 
@@ -27,7 +28,18 @@ from pydantic_ai import RequestUsage, direct
 from pydantic_ai import messages as native
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
-from harnessed import Agent, Compaction, Context, Plugin, events, tool
+from harnessed import (
+    Agent,
+    Compaction,
+    Context,
+    Harness,
+    Plugin,
+    ReActLoop,
+    SystemPrompt,
+    TokenEstimates,
+    events,
+    tool,
+)
 from harnessed.errors import (
     AuthError,
     ConfigError,
@@ -42,6 +54,7 @@ from harnessed.models import (
     ImagePart,
     ModelRequest,
     StopReason,
+    SystemMessage,
     TextPart,
     ToolArgumentsMode,
     ToolDefinition,
@@ -50,6 +63,7 @@ from harnessed.models import (
 )
 from harnessed.models.pydantic_ai import PydanticAIModel
 from harnessed.plugins import ToolSearch
+from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
 from tests._skills import SKILL_TOOLS
 
@@ -1334,6 +1348,162 @@ async def test_providers_without_native_tool_search_receive_revealed_tools_in_fu
     ]
 
 
+def _responses_sse(response):
+    frames = [{"type": "response.created", "response": {**response, "output": []}}]
+    for index, item in enumerate(response["output"]):
+        if item["type"] == "compaction":
+            frames.append(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": index,
+                    "item": {**item, "encrypted_content": ""},
+                }
+            )
+            frames.append(
+                {"type": "response.output_item.done", "output_index": index, "item": item}
+            )
+            continue
+        frames.append(
+            {
+                "type": "response.output_item.added",
+                "output_index": index,
+                "item": {**item, "content": []},
+            }
+        )
+        text = item["content"][0]["text"]
+        for fragment in (text[:2], text[2:]):
+            frames.append(
+                {
+                    "type": "response.output_text.delta",
+                    "output_index": index,
+                    "content_index": 0,
+                    "item_id": item["id"],
+                    "delta": fragment,
+                }
+            )
+        frames.append({"type": "response.output_item.done", "output_index": index, "item": item})
+    frames.append({"type": "response.completed", "response": response})
+    return "".join(
+        f"data: {json.dumps({**frame, 'sequence_number': i})}\n\n" for i, frame in enumerate(frames)
+    )
+
+
+async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypted_window():
+    pytest.importorskip("openai")
+    import httpx2
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    bodies = []
+    item = {"type": "compaction", "id": "cmp_1", "encrypted_content": "opaque"}
+
+    def respond(request):
+        bodies.append(request.content)
+        response = _openai_response(f"reply {len(bodies)}")
+        if len(bodies) == 3:
+            response["output"].insert(0, item)
+        return httpx2.Response(
+            200, text=_responses_sse(response), headers={"content-type": "text/event-stream"}
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        provider = OpenAIProvider(api_key="test", http_client=client)
+        model = PydanticAIModel(OpenAIResponsesModel("gpt-6.1-terra", provider=provider))
+        harness = Harness(
+            model,
+            TokenEstimates(),
+            Context(compaction=Compaction(server_threshold_tokens=8000, trigger=lambda _: True)),
+            SystemPrompt("Use the calculator."),
+            ReActLoop(),
+            Calculator(),
+        )
+        async with harness.session() as session:
+            await session.run("first")
+            await session.run("second")
+            result = await session.run("third")
+            assert result.text == "reply 3"
+            state = SessionState.from_json(session.state().to_json())
+        async with harness.session(state=state) as session:
+            audit = Audit(session)
+            await session.run("fourth")
+            assert any(message.text == "first" for message in session.messages)
+            assert [message.text for message in audit.requests[-1].messages] == [
+                "Use the calculator.",
+                "reply 3",
+                "fourth",
+            ]
+
+    # Compare wire bytes directly. Parsing and re-encoding would hide serializer changes.
+    prefix = b'"input":[{"role":"system","content":"Use the calculator."},'
+    tools = (
+        b'"tools":[{"name":"add","parameters":{"additionalProperties":false,'
+        b'"properties":{"a":{"type":"integer"},"b":{"type":"integer"}},'
+        b'"required":["a","b"],"type":"object"},"type":"function","description":"",'
+        b'"strict":true}]'
+    )
+    assert len(bodies) == 4
+    for body in bodies:
+        assert prefix in body and tools in body
+        assert json.loads(body)["context_management"] == [
+            {"type": "compaction", "compact_threshold": 8000}
+        ]
+    for previous, current in pairwise(bodies[:3]):
+        encoded = previous.split(b'"input":', 1)[1].decode()
+        _, end = json.JSONDecoder().raw_decode(encoded)
+        assert b'"input":' + encoded[: end - 1].encode() + b"," in current
+    system, replayed, answer, followup = json.loads(bodies[-1])["input"]
+    assert system["role"] == "system" and replayed == item
+    assert answer["content"][0]["text"] == "reply 3"
+    assert followup == {"role": "user", "content": "fourth"}
+    assert "openai_context_management" not in model.settings.provider_options
+
+
+async def test_responses_compaction_round_trips_in_direct_requests():
+    pytest.importorskip("openai")
+    import httpx2
+    from pydantic_ai import CodeExecutionTool
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    bodies = []
+    item = {"type": "compaction", "id": "cmp_2", "encrypted_content": "carry"}
+
+    def respond(request):
+        bodies.append(json.loads(request.content))
+        response = _openai_response("ok")
+        response["output"].append(item)
+        return httpx2.Response(200, json=response)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        provider = OpenAIProvider(api_key="test", http_client=client)
+        model = PydanticAIModel(
+            OpenAIResponsesModel("gpt-6.1-terra", provider=provider),
+            native_tools=[CodeExecutionTool()],
+        )
+        request = ModelRequest(
+            (SystemMessage("task"), SystemMessage("summary"), UserMessage("before"))
+        )
+        prepared = model.prepare_server_compaction(request, threshold_tokens=9000)
+        assert prepared is not None
+        with pytest.raises(ConfigError, match="openai_context_management"):
+            model.prepare_server_compaction(prepared, threshold_tokens=8000)
+        response = await model.request(prepared)
+        assert response.message.answer_text == "ok"
+        await model.request(
+            request.append_message(response.message).append_message(UserMessage("go"))
+        )
+
+    assert bodies[0]["context_management"] == [{"type": "compaction", "compact_threshold": 9000}]
+    assert bodies[0]["tools"] == [{"type": "code_interpreter", "container": {"type": "auto"}}]
+    assert "context_management" not in bodies[1]
+    assert bodies[1]["input"] == [
+        {"role": "system", "content": "task"},
+        {"role": "system", "content": "summary"},
+        item,
+        {"role": "user", "content": "go"},
+    ]
+
+
 async def test_responses_phases_survive_request_stream_and_signed_history():
     pytest.importorskip("openai")
     import httpx2
@@ -1357,34 +1527,7 @@ async def test_responses_phases_survive_request_stream_and_signed_history():
         bodies.append(body)
         if not body.get("stream"):
             return httpx2.Response(200, json=response)
-        frames = [{"type": "response.created", "response": {**response, "output": []}}]
-        for index, item in enumerate(response["output"]):
-            frames.append(
-                {
-                    "type": "response.output_item.added",
-                    "output_index": index,
-                    "item": {**item, "content": []},
-                }
-            )
-            text = item["content"][0]["text"]
-            for fragment in (text[:2], text[2:]):
-                frames.append(
-                    {
-                        "type": "response.output_text.delta",
-                        "output_index": index,
-                        "content_index": 0,
-                        "item_id": item["id"],
-                        "delta": fragment,
-                    }
-                )
-            frames.append(
-                {"type": "response.output_item.done", "output_index": index, "item": item}
-            )
-        frames.append({"type": "response.completed", "response": response})
-        sse = "".join(
-            f"data: {json.dumps({**frame, 'sequence_number': i})}\n\n"
-            for i, frame in enumerate(frames)
-        )
+        sse = _responses_sse(response)
         return httpx2.Response(200, text=sse, headers={"content-type": "text/event-stream"})
 
     request = ModelRequest((UserMessage("work"),))

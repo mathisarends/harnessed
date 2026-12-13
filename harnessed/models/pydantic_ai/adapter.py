@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
@@ -30,6 +30,7 @@ from .conversion import (
     model_usage,
     provider_error,
     request_parameters,
+    server_window,
     text_part_ref,
 )
 from .decisions import writes_text
@@ -104,6 +105,27 @@ class PydanticAIModel:
     @property
     def settings(self) -> GenerationSettings:
         return self._generation_settings
+
+    def prepare_server_compaction(
+        self, request: ModelRequest, *, threshold_tokens: int
+    ) -> ModelRequest | None:
+        """Ask OpenAI Responses to compact during generation, leaving model defaults intact."""
+        if not self._responses_api:
+            return None
+        options = request.settings.provider_options
+        if "openai_context_management" in options:
+            raise ConfigError("Choose server_threshold_tokens or openai_context_management")
+        management = [{"type": "compaction", "compact_threshold": threshold_tokens}]
+        settings = replace(
+            request.settings,
+            provider_options={**options, "openai_context_management": management},
+        )
+        chained = options.get("openai_previous_response_id") or options.get(
+            "openai_conversation_id"
+        )
+        if not chained:
+            request = server_window(request, self.info, self._native)
+        return replace(request, settings=settings)
 
     async def request(self, request: ModelRequest) -> ModelResponse:
         try:
