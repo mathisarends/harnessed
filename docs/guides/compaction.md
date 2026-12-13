@@ -19,18 +19,27 @@ agent = Agent(
 
 ## Server-side compaction with OpenAI Responses
 
-Set `server_threshold_tokens` to ask the provider to compact during normal
+Use `ServerSideCompaction` to ask the provider to compact during normal
 generation. Choose a threshold below the effective window with room for new
 input, tool results and output.
 
 ```python
-from harnessed import Agent, Compaction, Context
+from harnessed import Agent, Compaction, Context, ServerSideCompaction
 
 agent = Agent(
     model="openai-responses:gpt-6.1-terra",
-    context=Context(compaction=Compaction(server_threshold_tokens=100_000)),
+    context=Context(
+        compaction=ServerSideCompaction(
+            threshold_tokens=100_000,
+            fallback=Compaction(at=0.8, keep_last_steps=2),
+        ),
+    ),
 )
 ```
+
+Omit `fallback` to use the default local policy, `Compaction()`. The provider
+uses `threshold_tokens` for its own decision. The fallback's `at` applies
+when the active model lacks server-side compaction.
 
 In a `Harness`, list the same `Context` alongside a `PydanticAIModel` and
 `TokenEstimates()`. The adapter sends
@@ -48,7 +57,7 @@ the configured summary trigger. A request over the local budget, recovery
 from a context overflow and `session.compact()` still use local summaries.
 Retention, prompts and summary targets apply to those summaries. Other
 provider errors propagate, including rejection of the option by a gateway.
-Choose either this setting or the raw `openai_context_management` option.
+Choose either `ServerSideCompaction` or the raw `openai_context_management` option.
 
 ## Triggers and retention
 

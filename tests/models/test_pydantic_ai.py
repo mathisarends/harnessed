@@ -35,6 +35,7 @@ from harnessed import (
     Harness,
     Plugin,
     ReActLoop,
+    ServerSideCompaction,
     SystemPrompt,
     TokenEstimates,
     events,
@@ -1412,7 +1413,7 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
         harness = Harness(
             model,
             TokenEstimates(),
-            Context(compaction=Compaction(server_threshold_tokens=8000, trigger=lambda _: True)),
+            Context(compaction=ServerSideCompaction(threshold_tokens=8000)),
             SystemPrompt("Use the calculator."),
             ReActLoop(),
             Calculator(),

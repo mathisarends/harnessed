@@ -114,7 +114,7 @@ class PydanticAIModel:
             return None
         options = request.settings.provider_options
         if "openai_context_management" in options:
-            raise ConfigError("Choose server_threshold_tokens or openai_context_management")
+            raise ConfigError("Choose ServerSideCompaction or openai_context_management")
         management = [{"type": "compaction", "compact_threshold": threshold_tokens}]
         settings = replace(
             request.settings,

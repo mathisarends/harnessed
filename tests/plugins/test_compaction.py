@@ -4,7 +4,16 @@ from dataclasses import replace
 
 import pytest
 
-from harnessed import Agent, Compaction, Context, Plugin, StepLimit, hook, tool
+from harnessed import (
+    Agent,
+    Compaction,
+    Context,
+    Plugin,
+    ServerSideCompaction,
+    StepLimit,
+    hook,
+    tool,
+)
 from harnessed.context import ContextState, at_ratio, every_turns
 from harnessed.context.compaction import Summary
 from harnessed.errors import ConfigError, ContextLengthExceeded, SessionStateError
@@ -43,18 +52,24 @@ class Brief:
 
 @pytest.mark.parametrize("threshold", [0, -1, True, 0.5])
 def test_server_threshold_requires_a_positive_integer(threshold):
-    with pytest.raises(ValueError, match="server_threshold_tokens"):
-        Compaction(server_threshold_tokens=threshold)
+    with pytest.raises(ValueError, match="threshold_tokens"):
+        ServerSideCompaction(threshold_tokens=threshold)
+
+
+def test_server_side_compaction_has_an_independent_local_fallback():
+    policy = ServerSideCompaction(threshold_tokens=8000)
+    assert isinstance(policy.fallback, Compaction)
+    assert policy.fallback is not ServerSideCompaction(threshold_tokens=8000).fallback
+    with pytest.raises(ValueError, match="fallback"):
+        ServerSideCompaction(threshold_tokens=8000, fallback=policy)
 
 
 async def test_server_compaction_falls_back_to_summary_on_an_ordinary_model():
     summarizer = Brief()
     model = ScriptedModel(["one", "two", "three"])
-    policy = Compaction(
-        server_threshold_tokens=8000,
-        trigger=every_turns(2),
-        keep_last_steps=1,
-        summarizer=summarizer,
+    policy = ServerSideCompaction(
+        threshold_tokens=8000,
+        fallback=Compaction(trigger=every_turns(2), keep_last_steps=1, summarizer=summarizer),
     )
     async with Agent(model=model, context=Context(compaction=policy)).session() as session:
         await session.run("old " * 500)
@@ -83,7 +98,9 @@ async def test_server_overflow_summarizes_the_original_history_behind_the_replay
 
     model = WindowModel(chunks)
     brief = Brief()
-    policy = Compaction(server_threshold_tokens=8000, summarizer=brief, keep_last_steps=1)
+    policy = ServerSideCompaction(
+        threshold_tokens=8000, fallback=Compaction(summarizer=brief, keep_last_steps=1)
+    )
     async with Agent(model=model, context=Context(compaction=policy)).session() as session:
         await session.run("original " * 500)
         await session.run("keep")

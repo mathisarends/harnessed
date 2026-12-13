@@ -1,5 +1,5 @@
 from .compaction import CompactionPolicy
-from .config import Compaction, Context, at_ratio, every_turns
+from .config import Compaction, Context, ServerSideCompaction, at_ratio, every_turns
 from .meter import ContextMeter, ContextState
 from .strategy import ContextStrategy
 from .token_estimates import TokenEstimates
@@ -12,6 +12,7 @@ __all__ = [
     "ContextMeter",
     "ContextState",
     "ContextStrategy",
+    "ServerSideCompaction",
     "TokenCounter",
     "TokenEstimates",
     "at_ratio",

@@ -9,6 +9,7 @@ from harnessed import (
     Harness,
     Plugin,
     ReActLoop,
+    ServerSideCompaction,
     Service,
     SystemPrompt,
     TokenEstimates,
@@ -196,6 +197,25 @@ async def test_a_harness_needs_a_summarization_model_instead_of_its_name():
     with pytest.raises(ConfigError, match="names a model"):
         async with Harness(_scripted(), ReActLoop(), TokenEstimates(), named).session():
             pytest.fail("A model name must not reach a harness session")
+
+
+async def test_agent_resolves_the_fallback_model_and_keeps_server_side_compaction():
+    pytest.importorskip("pydantic_ai")
+    policy = ServerSideCompaction(
+        threshold_tokens=8000, fallback=Compaction(llm="test", keep_last_steps=1)
+    )
+    agent = Agent(model=_scripted("one", "two"), context=Context(compaction=policy))
+    async with agent.session() as session:
+        active = session.plugin(Context).compaction
+        assert isinstance(active, ServerSideCompaction)
+        assert active.threshold_tokens == 8000
+        assert isinstance(active.fallback.llm, Model)
+        assert policy.fallback.llm == "test"
+        await session.run("old " * 500)
+        await session.run("keep")
+        applied = await session.compact()
+        assert applied is not None
+        assert applied.summary == "success (no tool calls)"
 
 
 async def test_an_agent_resolves_a_summarization_model_without_replacing_the_strategy():

@@ -361,7 +361,7 @@ class ModelStream(Protocol):
 
 
 @runtime_checkable
-class ServerCompaction(Protocol):
+class SupportsServerSideCompaction(Protocol):
     """Optional model capability for compaction inside ordinary response requests."""
 
     def prepare_server_compaction(

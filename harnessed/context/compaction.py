@@ -31,7 +31,6 @@ from harnessed.models import (
     ModelRequest,
     ModelResponse,
     ModelUsage,
-    ServerCompaction,
     StopReason,
     SystemMessage,
     UserMessage,
@@ -303,7 +302,6 @@ class CompactionSettings(BaseModel):
     )
 
     keep_last_steps: Annotated[int, Field(ge=1)] = 2
-    server_threshold_tokens: Annotated[int, Field(ge=1)] | None = None
     target_ratio: Annotated[float, Field(gt=0, le=1)] | None = None
     target_tokens: Annotated[int, Field(ge=1)] | None = None
     max_summary_tokens: Annotated[int, Field(ge=1)] | None = None
@@ -340,24 +338,22 @@ class CompactionManager:
     async def state(self, request: ModelRequest, *, model: Model) -> ContextState:
         return await self._state(request, model, self.scope[TokenCounter])
 
-    async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
+    async def prepare(
+        self, request: ModelRequest, *, model: Model, server_request: ModelRequest | None = None
+    ) -> ModelRequest:
         self._recovery_request = None
         if CompactionPolicy not in self.scope:
             return request
-        policy = self.scope[CompactionPolicy]
-        threshold = policy.settings.server_threshold_tokens
-        if threshold is not None and isinstance(model, ServerCompaction):
-            native = model.prepare_server_compaction(request, threshold_tokens=threshold)
-            if native is not None:
-                state = await self.state(native, model=model)
-                if state.ratio is None or state.ratio <= 1:
-                    # A text summarizer needs the original messages behind an opaque item.
-                    self._recovery_request = request
-                    return native
-                # The server cannot reduce a request blocked by our own input guard.
-                _, compacted = await self.compact(request, model=model)
-                return compacted
-        return await self._prepare_summary(request, model, policy)
+        if server_request is None:
+            return await self._prepare_summary(request, model, self.scope[CompactionPolicy])
+        state = await self.state(server_request, model=model)
+        if state.ratio is None or state.ratio <= 1:
+            # A text summarizer needs the original messages behind an opaque item.
+            self._recovery_request = request
+            return server_request
+        # The server cannot reduce a request blocked by our own input guard.
+        _, compacted = await self.compact(request, model=model)
+        return compacted
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
         """Recover from provider overflow using the full request captured for this step."""
