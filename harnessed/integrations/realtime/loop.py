@@ -15,6 +15,7 @@ from harnessed.models import (
     SystemMessage,
     UserMessage,
 )
+from harnessed.models.pydantic_ai import PydanticAIRealtime
 from harnessed.prompts import SystemPromptStore
 from harnessed.runtime.loop import ActiveTurn, Loop
 from harnessed.runtime.options import StepSettings
@@ -51,9 +52,9 @@ class RealtimeLoop(Loop):
     _active = PluginState[ActiveTurn | None](lambda: None)
     _pending = PluginState[set[str]](set)
 
-    def __init__(self, model: RealtimeModel, *, settings: StepSettings | None = None) -> None:
+    def __init__(self, model: str | RealtimeModel, *, settings: StepSettings | None = None) -> None:
         super().__init__()
-        self.model = model
+        self.model = PydanticAIRealtime(model) if isinstance(model, str) else model
         self._settings = settings if settings is not None else StepSettings()
 
     def __repr__(self) -> str:

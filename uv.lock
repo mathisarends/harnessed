@@ -766,6 +766,9 @@ otel = [
 pricing = [
     { name = "genai-prices" },
 ]
+realtime = [
+    { name = "pydantic-ai-slim", extra = ["google-realtime", "openai-realtime"] },
+]
 skills = [
     { name = "pyyaml" },
 ]
@@ -798,9 +801,10 @@ requires-dist = [
     { name = "pydantic-ai-slim", extras = ["anthropic"], marker = "extra == 'anthropic'", specifier = ">=2.63,<3" },
     { name = "pydantic-ai-slim", extras = ["google"], marker = "extra == 'google'", specifier = ">=2.63,<3" },
     { name = "pydantic-ai-slim", extras = ["openai"], marker = "extra == 'openai'", specifier = ">=2.63,<3" },
+    { name = "pydantic-ai-slim", extras = ["openai-realtime", "google-realtime"], marker = "extra == 'realtime'", specifier = ">=2.63,<3" },
     { name = "pyyaml", marker = "extra == 'skills'", specifier = ">=6.0.3,<7" },
 ]
-provides-extras = ["openai", "anthropic", "google", "skills", "pricing", "mcp", "otel"]
+provides-extras = ["realtime", "openai", "anthropic", "google", "skills", "pricing", "mcp", "otel"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1618,9 +1622,18 @@ anthropic = [
 google = [
     { name = "google-genai" },
 ]
+google-realtime = [
+    { name = "google-genai" },
+    { name = "websockets" },
+]
 openai = [
     { name = "openai" },
     { name = "tiktoken" },
+]
+openai-realtime = [
+    { name = "openai" },
+    { name = "tiktoken" },
+    { name = "websockets" },
 ]
 
 [[package]]

@@ -499,7 +499,10 @@ output_retries=..., error_formatter=...)` is keyword-only and immutable.
 ### Realtime loop
 
 `RealtimeLoop(model, *, settings=None)` from `harnessed.integrations.realtime`
-fills the loop slot. It accepts a `RealtimeModel` and optional `StepSettings`.
+fills the loop slot. It accepts a `RealtimeModel` or a provider string and optional
+`StepSettings`. Install `harnessed[realtime]` for provider strings. Use
+`PydanticAIRealtime` from `harnessed.models.pydantic_ai` for a native model
+or provider settings. See [realtime agents](../guides/realtime.md).
 Pass it as `Agent(loop=RealtimeLoop(model), plugins=...)`. Each activation
 owns its connection. Use `session.plugin(RealtimeLoop)` for the live instance.
 

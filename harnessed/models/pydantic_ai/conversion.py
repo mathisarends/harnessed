@@ -215,7 +215,7 @@ def model_response(
             case native.ThinkingPart():
                 thinking.append(part.content)
             case native.ToolCallPart():
-                calls.append(_tool_call(part))
+                calls.append(tool_call(part))
             case native.NativeToolCallPart() | native.NativeToolReturnPart():
                 # The provider already executed these; provider_state keeps them for replay.
                 continue
@@ -242,17 +242,18 @@ def model_response(
             data=raw,
         ),
     )
+    reason = stop_reason(response.finish_reason, calls=bool(calls))
+    return ModelResponse(message, model_usage(response.usage), reason)
+
+
+def stop_reason(finish_reason: str | None, *, calls: bool) -> StopReason:
     reason = _STOP_REASONS.get(
-        response.finish_reason or "", StopReason.TOOL_CALLS if calls else StopReason.END
+        finish_reason or "", StopReason.TOOL_CALLS if calls else StopReason.END
     )
     if reason is StopReason.TOOL_CALLS and not calls:
         # Native calls finish inside the response; nothing is left to execute.
         reason = StopReason.END
-    return ModelResponse(
-        message,
-        model_usage(response.usage),
-        reason,
-    )
+    return reason
 
 
 def model_usage(usage: NativeUsage) -> ModelUsage:
@@ -311,6 +312,23 @@ def provider_error(error: Exception) -> ProviderError | None:
         body=str(getattr(error, "body", "")) or None,
         retry_after=getattr(error, "retry_after", None),
     )
+
+
+def tool_call(part: NativeToolCall) -> ToolCall:
+    # Native convenience serializers may wrap invalid JSON in an ordinary
+    # object. Validate the original payload so it cannot become executable.
+    raw = part.args if isinstance(part.args, str) else repr(part.args)
+    try:
+        if not isinstance(part.args, str):
+            raw = json.dumps(part.args or {})
+        return ToolCall(part.tool_name, json.loads(raw or "{}"), part.tool_call_id)
+    except (ValueError, TypeError):
+        return ToolCall(
+            part.tool_name,
+            {},
+            part.tool_call_id,
+            malformed=MalformedArguments(raw),
+        )
 
 
 def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
@@ -518,23 +536,6 @@ def _content(content: str | tuple[ContentPart, ...]) -> str | list[str | NativeI
                 )
             )
     return parts
-
-
-def _tool_call(part: NativeToolCall) -> ToolCall:
-    # Native convenience serializers may wrap invalid JSON in an ordinary
-    # object. Validate the original payload so it cannot become executable.
-    raw = part.args if isinstance(part.args, str) else repr(part.args)
-    try:
-        if not isinstance(part.args, str):
-            raw = json.dumps(part.args or {})
-        return ToolCall(part.tool_name, json.loads(raw or "{}"), part.tool_call_id)
-    except (ValueError, TypeError):
-        return ToolCall(
-            part.tool_name,
-            {},
-            part.tool_call_id,
-            malformed=MalformedArguments(raw),
-        )
 
 
 _SEARCH_TOOLS = "search_tools"

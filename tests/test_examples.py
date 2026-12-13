@@ -22,6 +22,7 @@ _EXTERNAL_EXAMPLES = frozenset(
     {
         "examples.getting_started.05_deepseek",
         "examples.applications.09_mcp",
+        "examples.applications.25_realtime",
     }
 )
 _OFFLINE_EXAMPLES = (

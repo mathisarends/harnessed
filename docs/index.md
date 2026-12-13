@@ -8,6 +8,7 @@ a feature or inspect a running session.
 | --- | --- |
 | Understand the application API | [SDK reference](reference/sdk.md) |
 | Connect DeepSeek or another provider | [Models](guides/models.md) |
+| Connect a microphone or save a spoken reply | [Realtime agents](guides/realtime.md) |
 | Register tools and validate arguments | [Tools](guides/tools.md) |
 | Run, inspect and cancel background commands | [Background shell](guides/background-shell.md) |
 | Receive typed answers | [Structured output](guides/structured-output.md) |

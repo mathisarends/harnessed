@@ -12,6 +12,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   session's tool execution, approvals, hooks and history without a model service.
 - `RealtimeLoop` runs typed and spoken turns over a session-owned connection.
   Playback can continue during tool execution and approval.
+- Connect [Gemini Live, GPT Live and GPT Realtime](docs/guides/realtime.md)
+  with `harnessed[realtime]` and a provider string or `PydanticAIRealtime`.
 
 ### Removed
 

@@ -97,6 +97,10 @@ architecture:
       modules: [harnessed.integrations]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
       third_party: {default: deny, allow: [pydantic, yaml, opentelemetry, genai_prices]}
+    realtime_integration:
+      modules: [harnessed.integrations.realtime]
+      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters]
+      third_party: {default: deny, allow: [pydantic, yaml, pydantic_ai]}
     stub_generation:
       modules: [harnessed.stubs]
       may_depend_on: [events, contracts, kernel]

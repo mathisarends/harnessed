@@ -18,8 +18,8 @@ uv run python -m examples.getting_started.01_tool_agent
 
 The examples run offline with scripted models from `harnessed.testing`, and the
 test suite executes them. `ScriptedModel` replays fixed replies; `call()` scripts a
-tool call from a decorated method or tool name. Only the DeepSeek example needs
-provider credentials, and only the MCP example needs an external endpoint.
+tool call from a decorated method or tool name. The DeepSeek and realtime examples need
+provider credentials. The MCP example needs an external endpoint.
 
 ## Getting started
 
@@ -68,6 +68,7 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 22 | [Reviewing approvals](#reviewing-approvals) | Review shell calls with a separate model and pass uncertain decisions to a UI responder |
 | 23 | [Journal commits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_journal_commits.py) | Append journal entries per commit and replace the snapshot once per turn |
 | 24 | [Extensions](https://github.com/mathisarends/harnessed/blob/main/examples/applications/24_extensions.py) | An agent that writes, loads, replaces and unloads its own plugin |
+| 25 | [Realtime](realtime.md) | Save a spoken answer from Gemini Live, GPT Live or GPT Realtime as a WAV file |
 
 ### UI streaming
 
