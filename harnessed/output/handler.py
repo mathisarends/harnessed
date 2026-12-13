@@ -5,7 +5,7 @@ from harnessed.events import Message, MessageLifetime, Output
 from harnessed.kernel import Scope
 from harnessed.models import (
     AssistantMessage,
-    Model,
+    ModelInfo,
     ModelRequest,
     OutputMode,
     OutputSchema,
@@ -43,7 +43,7 @@ class OutputHandler:
         request: ModelRequest,
         schema: OutputSchema | None,
         *,
-        model: Model,
+        model: ModelInfo,
         enforce: bool = True,
     ) -> ModelRequest:
         """Expose either native JSON output or one reserved, side-effect-free answer tool."""
@@ -54,7 +54,7 @@ class OutputHandler:
             raise ConfigError("The tool name 'final_answer' is reserved for structured output")
         if not enforce:
             return replace(request, output_schema=None)
-        mode = OutputMode.NATIVE if model.info.supports_structured_output else OutputMode.TOOL
+        mode = OutputMode.NATIVE if model.supports_structured_output else OutputMode.TOOL
         schema = replace(schema, mode=mode)
         tools = request.tools
         if mode == OutputMode.TOOL:

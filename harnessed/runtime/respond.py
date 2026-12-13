@@ -11,6 +11,7 @@ from harnessed.models import (
     ModelAttemptOutcome,
     ModelChunk,
     ModelRequest,
+    ModelResponse,
     ModelStream,
     ModelUsage,
     ToolCall,
@@ -22,6 +23,7 @@ from harnessed.sessions.log import SessionLog
 from harnessed.tracing import Span, span
 
 from .diagnostics import RequestDiagnostics
+from .exchange import Exchange
 
 
 class ModelResponder:
@@ -31,7 +33,7 @@ class ModelResponder:
         self.context = context
 
     async def respond(
-        self, request: ModelRequest, *, model: Model, request_id: str
+        self, request: ModelRequest, *, model: Model | Exchange, request_id: str
     ) -> AssistantMessage:
         with span(
             "harnessed.model",
@@ -43,15 +45,26 @@ class ModelResponder:
             diagnostics = RequestDiagnostics(self.log, request_id)
             try:
                 with model_diagnostics(diagnostics.receive):
-                    response = await self._stream_response(
-                        request,
-                        model=model,
-                        request_id=request_id,
-                        trace=current,
-                        diagnostics=diagnostics,
+                    transport = await self.log.resolve_request(request)
+                    current.set_attribute("request", transport)
+                    message_id = uuid4().hex
+                    if isinstance(model, Exchange):
+                        response = await model.respond(transport)
+                        await self._publish_answer(message_id, response.message)
+                    else:
+                        response = await self._stream_response(
+                            transport,
+                            model=model,
+                            request_id=request_id,
+                            message_id=message_id,
+                            trace=current,
+                            diagnostics=diagnostics,
+                        )
+                    answer = await self._commit(
+                        response, model, message_id=message_id, request_id=request_id, trace=current
                     )
                 await diagnostics.finish(ModelAttemptOutcome.SUCCEEDED)
-                return response
+                return answer
             except BaseException as error:
                 await diagnostics.failed(error)
                 raise
@@ -60,23 +73,20 @@ class ModelResponder:
 
     async def _stream_response(
         self,
-        request: ModelRequest,
+        transport: ModelRequest,
         *,
+        message_id: str,
         model: Model,
         request_id: str,
         trace: Span,
         diagnostics: RequestDiagnostics,
-    ) -> AssistantMessage:
-        message_id = uuid4().hex
+    ) -> ModelResponse:
         calls: list[ToolCall] = []
         text = AssistantTextBuffer()
         reasoning: list[str] = []
         stream: ModelStream | None = None
 
         try:
-            transport = await self.log.resolve_request(request)
-            # Trace the transport request: stored image references are resolved to data.
-            trace.set_attribute("request", transport)
             manager = await self.scope.dispatch(
                 StreamModel(self.context, transport, model, request_id=request_id),
                 default=lambda: model.stream(transport),
@@ -100,6 +110,7 @@ class ModelResponder:
                         calls.append(chunk.tool_call)
                     await self._publish_deltas(message_id, chunk)
                 response = stream.response()
+
         except BaseException:
             if stream is not None and (usage := stream.usage) is not None:
                 usage = await self._record_usage(usage, model=model, request_id=request_id)
@@ -114,8 +125,34 @@ class ModelResponder:
                     Message.AssistantEvent(partial, request_id=request_id, interrupted=True)
                 )
             raise
+
+        call_ids = {call.id for call in calls}
+        if len(call_ids) != len(calls):
+            raise ValueError("The model returned duplicate tool call ids")
+        return response
+
+    async def _publish_answer(self, message_id: str, message: AssistantMessage) -> None:
+        if message.reasoning:
+            await self.log.publish(Reasoning.DeltaEvent(message_id, message.reasoning))
+        if isinstance(message.content, str):
+            if message.content:
+                await self.log.publish(Text.DeltaEvent(message_id, message.content))
+        else:
+            for part in message.content:
+                await self.log.publish(Text.DeltaEvent(message_id, part.text, text_part=part.ref))
+
+    async def _commit(
+        self,
+        response: ModelResponse,
+        model: Model | Exchange,
+        *,
+        message_id: str,
+        request_id: str,
+        trace: Span,
+    ) -> AssistantMessage:
         trace.set_attribute("output", response.message)
         trace.set_attribute("stop_reason", response.stop_reason)
+        calls = response.message.tool_calls
         call_ids = {call.id for call in calls}
         if len(call_ids) != len(calls):
             raise ValueError("The model returned duplicate tool call ids")
@@ -128,7 +165,7 @@ class ModelResponder:
         return final
 
     async def _record_usage(
-        self, usage: ModelUsage, *, model: Model, request_id: str
+        self, usage: ModelUsage, *, model: Model | Exchange, request_id: str
     ) -> ModelUsage:
         """Price the usage through PriceUsage hooks and record it with its model."""
         priced = await self.scope.dispatch(PriceUsage(usage, model.info), default=lambda: usage)

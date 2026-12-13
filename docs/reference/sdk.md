@@ -480,10 +480,12 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | Member | Behavior |
 | --- | --- |
 | `Loop.run_turn(turn)` | Start the turn, run its steps and record its end. Returning with the turn open raises `RuntimeError` and fails the run |
+| `Loop.requires_model` | Defaults to `True`. Set to `False` on a loop that can run without a session model |
 | `Loop.step_settings` | The `StepSettings` of this loop's steps, read once per turn; defaults to those of `ReActLoop()` |
 | `turn.id` | The turn's identifier |
 | `await turn.start()` | Record and return the `Turn.StartedEvent` with resolved limits. A continued turn keeps its recorded start |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
+| `await turn.exchange(info, respond)` | Run one step with a loop-supplied async `respond(ModelRequest) -> ModelResponse` and its `ModelInfo`. Returns a recorded step or `None` under the same conditions as `step()` |
 | `turn.steps` | The steps recorded so far, including those from before an interruption |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
 | `await turn.may_stop()` | `False` while steered input waits or a `TurnStopping` hook continues the turn |

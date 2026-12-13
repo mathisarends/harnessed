@@ -19,6 +19,7 @@ from harnessed.tools import ToolRegistry
 from harnessed.tracing import bind_tracer
 
 from .composition import PluginValidation, validate_plugins
+from .loop import Loop
 from .session import Session
 
 
@@ -76,8 +77,6 @@ async def open_session(
     if recovery is not None:
         await log.restore(recovery)
         _restore_output_schemas(scope[OutputTypes], log)
-    # Require a model before opening the runtime, without caching its metadata.
-    scope[Model]
     runtime = Session(scope, log)
     try:
         await scope.install(
@@ -97,8 +96,7 @@ async def open_session(
         if reporter is not None:
             await scope.plugin(ChildReports(reporter))
     await scope.settle()
-    validate_plugins(scope, plugin_validation)
-    scope[ToolRegistry].validate_references()
+    _validate_session(scope, plugin_validation)
     if selected is not None:
         # Repair once every plugin is active, so all of them observe the records.
         await log.repair_interrupted()
@@ -106,6 +104,13 @@ async def open_session(
         await scope.dispatch(SessionOpened(runtime.plugin_context, at=monotonic()))
     runtime.start()
     return runtime
+
+
+def _validate_session(scope: Scope, policy: PluginValidation) -> None:
+    validate_plugins(scope, policy)
+    if scope[Loop].requires_model:
+        scope[Model]
+    scope[ToolRegistry].validate_references()
 
 
 def _check_options(

@@ -1,6 +1,7 @@
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
+from typing import ClassVar
 
 from pydantic import BaseModel
 
@@ -9,7 +10,7 @@ from harnessed.events import Turn, TurnOutcome
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
-from harnessed.models import GenerationSettings
+from harnessed.models import GenerationSettings, ModelInfo, ModelRequest, ModelResponse
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext
 from harnessed.sessions.budgets import BudgetThresholds, TokenLedger
@@ -18,6 +19,7 @@ from harnessed.sessions.log import SessionLog
 from harnessed.sessions.projections.turns import Step, recorded_usage
 from harnessed.tracing import span
 
+from .exchange import Exchange
 from .limits import Limits
 from .options import StepSettings
 from .step_limit import StepLimit
@@ -50,6 +52,7 @@ class ActiveTurn:
         self._start: Turn.StartedEvent | None = None
         self._next_step = 1
         self._ended = False
+        self._running = False
 
     @property
     def ended(self) -> bool:
@@ -98,6 +101,29 @@ class ActiveTurn:
 
     async def step(self) -> Step | None:
         """Run one model step with its tools, or return None when the turn ends."""
+        return await self._advance(None)
+
+    async def exchange(
+        self, info: ModelInfo, respond: Callable[[ModelRequest], Awaitable[ModelResponse]]
+    ) -> Step | None:
+        """Let the loop answer one admitted request, then run its tools and record the step.
+
+        Return a complete decision, including any tool calls, from ``respond``. A
+        connection may stay open while the runtime authorizes and executes them.
+        The callback runs only after input, hook and budget checks succeed.
+        """
+        return await self._advance(Exchange(info, respond))
+
+    async def _advance(self, exchange: Exchange | None) -> Step | None:
+        if self._running:
+            raise RuntimeError("A turn can run only one step at a time")
+        self._running = True
+        try:
+            return await self._run_step(exchange)
+        finally:
+            self._running = False
+
+    async def _run_step(self, exchange: Exchange | None) -> Step | None:
         start = self._start
         if start is None:
             raise RuntimeError("Start the turn before running a step")
@@ -109,17 +135,17 @@ class ActiveTurn:
         await self._scope.settle()
         outcome = await self._step_outcome(step, budget=budget)
         if outcome is not None:
-            await self.end(outcome)
+            await self._finish(outcome)
             return None
         with self._step_span(step):
-            ran = await self._steps.run(start, step, budget=budget)
+            ran = await self._steps.run(start, step, budget=budget, exchange=exchange)
         if not ran:
             self._ended = True
             return None
         self._next_step += 1
         await self._control.checkpoint()
         if budget is not None and budget.is_final_step:
-            await self.end(TurnOutcome.MAX_STEPS)
+            await self._finish(TurnOutcome.MAX_STEPS)
             return None
         return self.steps[-1]
 
@@ -136,6 +162,11 @@ class ActiveTurn:
 
     async def end(self, outcome: TurnOutcome = TurnOutcome.COMPLETED) -> None:
         """Record the outcome and remove the turn's queued input if it was rejected."""
+        if self._running:
+            raise RuntimeError("Cannot end a turn during a step")
+        await self._finish(outcome)
+
+    async def _finish(self, outcome: TurnOutcome) -> None:
         await self._log.append(Turn.EndedEvent(self.id, outcome))
         self._ended = True
 
@@ -217,6 +248,9 @@ class Loop[ConfigT: BaseModel](Plugin[ConfigT], slot="loop", provides=True):
     The session reads the loop at the start of every turn, so a loop mounted
     later drives the following turns. ``ReActLoop`` is the built-in loop.
     """
+
+    # Loops that source every response themselves can open without a Model service.
+    requires_model: ClassVar[bool] = True
 
     @property
     def step_settings(self) -> StepSettings:

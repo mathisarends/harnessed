@@ -74,15 +74,16 @@ Candidates:
 
 `Agent` places the model, system prompt, approvals, context strategy and loop in
 slots next to the application's plugins. A `Loop`
-decides the steps of a turn through `ActiveTurn`, and the step itself stays
-with the engine. A `ContextStrategy` shapes requests and answers overflows.
+decides the steps of a turn through `ActiveTurn` and can supply a response with
+`exchange()`; the step itself stays with the engine. A `ContextStrategy` shapes
+requests and answers overflows.
 Candidates:
 
 - Recording a summary from a custom context strategy. Only `Context` writes
   `Compaction.AppliedEvent` records today, through a compaction engine that is
   not a public building block.
-- Loops that replace the step, for example to call several models in one step.
-  Today a loop chooses the steps and the engine runs each one.
+- Recording several independent model requests within one step. Each step
+  currently records one request, including when a loop supplies the response.
 
 Tool visibility and tool execution stay hooks (`PrepareRequest`, `ExecuteTool`),
 because replacing the executor would also replace approval checks and tool

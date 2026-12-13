@@ -32,6 +32,7 @@ from harnessed.models import (
     Message,
     Model,
     ModelAttemptOutcome,
+    ModelInfo,
     ModelRequest,
     RetryKind,
     Role,
@@ -44,6 +45,7 @@ from harnessed.sessions.context import PendingObservations, SessionContext
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import ToolRegistry
 
+from .exchange import Exchange
 from .executor import ToolExecutor
 from .options import StepSettings
 from .requests import admit_request, summary_policy, summary_request
@@ -73,11 +75,18 @@ class StepRunner:
         self.observations = observations
         self._retries = RequestRetries(log, options)
 
-    async def run(self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None) -> bool:
+    async def run(
+        self,
+        start: Turn.StartedEvent,
+        step: int,
+        *,
+        budget: StepBudget | None,
+        exchange: Exchange | None,
+    ) -> bool:
         if not await self._start_step(start.turn_id, step, budget=budget):
             return False
         turn = start.turn_id
-        model = self.scope[Model]
+        model = self.scope[Model] if exchange is None else exchange
         final_step = budget is not None and budget.is_final_step
         token_summary = not final_step and self.log.budget.summary_due
         prepared = await self._prepare_request(
@@ -181,7 +190,7 @@ class StepRunner:
         self,
         settings: GenerationSettings,
         *,
-        model: Model,
+        model: Model | Exchange,
         step: int,
         budget: StepBudget | None,
         final: bool,
@@ -199,11 +208,12 @@ class StepRunner:
         if final:
             request = summary_request(request, token_summary=self.log.budget.summary_due)
         else:
-            request = await self._prepare_output(request, model)
-        request = resolve_request_settings(request, model.settings)
+            request = await self._prepare_output(request, model.info)
+        if not isinstance(model, Exchange):
+            request = resolve_request_settings(request, model.settings)
         request = await self.log.retain_request(request)
         strategy = self.scope.get(ContextStrategy)
-        if strategy is not None:
+        if strategy is not None and not isinstance(model, Exchange):
             request = await strategy.prepare(request, model=model)
             if final:
                 # Context strategies can change the request after the summary instruction.
@@ -216,7 +226,7 @@ class StepRunner:
             )
         return request
 
-    async def _prepare_output(self, request: ModelRequest, model: Model) -> ModelRequest:
+    async def _prepare_output(self, request: ModelRequest, model: ModelInfo) -> ModelRequest:
         schema = self.log.current_turn().start.output_schema
         output_decision = await self.scope.dispatch(
             PrepareOutput(self.context, request, schema),
@@ -234,7 +244,7 @@ class StepRunner:
         request: ModelRequest,
         exceeded: ContextLengthExceeded,
         *,
-        model: Model,
+        model: Model | Exchange,
         turn: str,
         step: int,
         last: bool,
@@ -243,7 +253,8 @@ class StepRunner:
         current = self.log.current_turn()
         strategy = self.scope.get(ContextStrategy)
         if (
-            strategy is None
+            isinstance(model, Exchange)
+            or strategy is None
             or last
             or any(item.reason == StepOutcome.CONTEXT_LIMIT for item in current.steps)
             or any(
@@ -311,7 +322,9 @@ class StepRunner:
         tokens = self.context.token_budget
         return tokens is None or (tokens.spent < tokens.limit and not self.log.budget.summary_due)
 
-    async def _request(self, record: ModelEvents.RequestedEvent, model: Model) -> AssistantMessage:
+    async def _request(
+        self, record: ModelEvents.RequestedEvent, model: Model | Exchange
+    ) -> AssistantMessage:
         request = record.request
         request_id = record.request_id
         try:

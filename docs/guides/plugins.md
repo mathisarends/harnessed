@@ -149,6 +149,43 @@ drives the following turns until it is unmounted.
 Run the [loop contract tests](testing.md#test-a-custom-loop) against your
 recipe to check turn boundaries, step limits, rejection, cancellation and recovery.
 
+### Supply a step's response
+
+Use `turn.exchange(info, respond)` when the loop gets a decision from a
+persistent connection, a rule or another source. The runtime calls `respond`
+with the admitted request. Return one complete response as soon as the source
+needs tool results. The connection can keep receiving events during approval
+and execution. The next request contains the reviewed tool results.
+
+```python
+from harnessed import ActiveTurn, Agent, Loop
+from harnessed.models import AssistantMessage, ModelInfo, ModelRequest, ModelResponse
+
+
+class Echo(Loop):
+    requires_model = False
+
+    async def run_turn(self, turn: ActiveTurn) -> None:
+        await turn.start()
+        step = await turn.exchange(ModelInfo("echo"), self.reply)
+        if step is not None:
+            await turn.end()
+
+    async def reply(self, request: ModelRequest) -> ModelResponse:
+        return ModelResponse(AssistantMessage(request.messages[-1].text))
+
+
+agent = Agent(loop=Echo())
+```
+
+A loop can also use `step()` and `exchange()` in the same turn if a model
+is installed. Run one step at a time. Both paths apply `PreStep`,
+`PrepareRequest`, output validation, context and token limits, the tool
+pipeline and usage pricing. `StreamModel`, model defaults and model-based
+context compaction apply only to `step()`. Each exchange records its own
+request and assistant message. Only include complete calls in that message.
+Use a fresh call ID for each action.
+
 ## Per-mount state and cleanup
 
 The configuration object is a reusable recipe. Declare mutable runtime state with
