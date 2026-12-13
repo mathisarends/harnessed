@@ -199,6 +199,23 @@ async def test_a_harness_needs_a_summarization_model_instead_of_its_name():
             pytest.fail("A model name must not reach a harness session")
 
 
+async def test_agent_rejects_unsupported_server_compaction_before_the_first_turn():
+    model = _scripted()
+    context = Context(compaction=ServerSideCompaction(threshold_tokens=8000))
+    with pytest.raises(ConfigError, match=r"ServerSideCompaction.*scripted.*fallback"):
+        async with Agent(model=model, context=context).session():
+            pytest.fail("A required capability must be validated before the session opens")
+    assert model.requests == []
+
+
+async def test_harness_checks_server_compaction_even_when_the_model_is_listed_last():
+    policy = ServerSideCompaction(threshold_tokens=8000)
+    harness = Harness(TokenEstimates(), Context(compaction=policy), ReActLoop(), _scripted())
+    with pytest.raises(ConfigError, match=r"ServerSideCompaction.*scripted"):
+        async with harness.session():
+            pytest.fail("The plugin list must enforce the same startup check as Agent")
+
+
 async def test_agent_resolves_the_fallback_model_and_keeps_server_side_compaction():
     pytest.importorskip("pydantic_ai")
     policy = ServerSideCompaction(

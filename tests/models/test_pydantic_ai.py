@@ -1389,6 +1389,34 @@ def _responses_sse(response):
     )
 
 
+async def test_chat_completions_rejects_required_compaction_even_for_a_gpt_model():
+    pytest.importorskip("openai")
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    model = PydanticAIModel(OpenAIChatModel("gpt-5", provider=OpenAIProvider(api_key="test")))
+    context = Context(compaction=ServerSideCompaction(threshold_tokens=8000))
+    with pytest.raises(ConfigError, match=r"ServerSideCompaction.*gpt-5.*OpenAI Responses"):
+        async with Agent(model=model, context=context).session():
+            pytest.fail("The Chat Completions adapter cannot request Responses compaction")
+
+
+async def test_responses_compaction_honors_a_profile_that_disables_context_management():
+    pytest.importorskip("openai")
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.profiles.openai import OpenAIModelProfile
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    profile = OpenAIModelProfile(openai_unsupported_model_settings=["openai_context_management"])
+    model = PydanticAIModel(
+        OpenAIResponsesModel("gpt-5", provider=OpenAIProvider(api_key="test"), profile=profile)
+    )
+    context = Context(compaction=ServerSideCompaction(threshold_tokens=8000))
+    with pytest.raises(ConfigError, match=r"ServerSideCompaction.*gpt-5"):
+        async with Agent(model=model, context=context).session():
+            pytest.fail("An unsupported profile would silently discard the setting")
+
+
 async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypted_window():
     pytest.importorskip("openai")
     import httpx2
@@ -1423,6 +1451,7 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
             await session.run("second")
             result = await session.run("third")
             assert result.text == "reply 3"
+            assert await session.compact() is None
             state = SessionState.from_json(session.state().to_json())
         async with harness.session(state=state) as session:
             audit = Audit(session)
@@ -1485,7 +1514,6 @@ async def test_responses_compaction_round_trips_in_direct_requests():
             (SystemMessage("task"), SystemMessage("summary"), UserMessage("before"))
         )
         prepared = model.prepare_server_compaction(request, threshold_tokens=9000)
-        assert prepared is not None
         with pytest.raises(ConfigError, match="openai_context_management"):
             model.prepare_server_compaction(prepared, threshold_tokens=8000)
         response = await model.request(prepared)

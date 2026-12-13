@@ -2,7 +2,7 @@ import inspect
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from copy import copy
-from dataclasses import field, replace
+from dataclasses import replace
 from typing import Annotated, Self, override
 
 from pydantic import AfterValidator, Field, InstanceOf
@@ -10,10 +10,11 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.errors import ConfigError
 from harnessed.events import Compaction as CompactionEvents
-from harnessed.kernel import PluginScope
+from harnessed.kernel import PluginScope, hook
 from harnessed.models import Model, ModelRequest, SupportsServerSideCompaction
 from harnessed.models.values import VALUE_CONFIG
 from harnessed.plugin import PluginConfig
+from harnessed.sessions.hooks import SessionOpened
 
 from .budget import ContextBudget
 from .compaction import (
@@ -165,19 +166,24 @@ class Compaction:
 
 @dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
 class ServerSideCompaction:
-    """Ask the model to compact during generation when it supports the operation.
+    """Require compaction during generation unless a local fallback is supplied.
 
-    The fallback also handles local budget pressure, overflow and manual compaction.
+    An explicit fallback also handles local budget pressure, overflow and manual compaction.
     """
 
     threshold_tokens: Annotated[int, Field(ge=1)]
-    fallback: InstanceOf[Compaction] = field(default_factory=Compaction)
+    fallback: InstanceOf[Compaction] | None = None
 
-    def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest | None:
-        """Return the provider's replay window or defer to the summary policy."""
-        if not isinstance(model, SupportsServerSideCompaction):
-            return None
-        return model.prepare_server_compaction(request, threshold_tokens=self.threshold_tokens)
+    def adapter_for(self, model: Model) -> SupportsServerSideCompaction | None:
+        """Check the selected model at startup and again after any model change."""
+        if isinstance(model, SupportsServerSideCompaction) and model.supports_server_compaction:
+            return model
+        if self.fallback is None:
+            raise ConfigError(
+                f"ServerSideCompaction is unavailable for {model.info.name!r} with this adapter. "
+                "Use a supporting adapter such as OpenAI Responses or set fallback=Compaction()."
+            )
+        return None
 
 
 class ContextConfig(PluginConfig):
@@ -262,17 +268,23 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
             await summary.install(scope)
 
     async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
-        """Prefer configured server compaction within budget, otherwise apply summary policy."""
+        """Check the model captured for this step, including temporary replacements."""
         server_request = None
         if isinstance(self.compaction, ServerSideCompaction):
-            server_request = self.compaction.prepare(request, model=model)
+            adapter = self.compaction.adapter_for(model)
+            if adapter is not None:
+                server_request = adapter.prepare_server_compaction(
+                    request, threshold_tokens=self.compaction.threshold_tokens
+                )
+                if self.compaction.fallback is None:
+                    return server_request
         return await self.scope[CompactionManager].prepare(
             request, model=model, server_request=server_request
         )
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
         """Summarize history after an overflow; only a configured ``Compaction`` does so."""
-        if self.compaction is None:
+        if self.summary_policy is None:
             return False
         return await self.scope[CompactionManager].recover(request, model=model)
 
@@ -280,5 +292,13 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
         self, request: ModelRequest, *, model: Model
     ) -> CompactionEvents.AppliedEvent | None:
         """Summarize completed history now, with the configured ``Compaction`` settings if any."""
+        if isinstance(self.compaction, ServerSideCompaction) and self.compaction.fallback is None:
+            return None
         applied, _ = await self.scope[CompactionManager].compact(request, model=model)
         return applied
+
+    @hook(SessionOpened)
+    def _validate_server_compaction(self, _event: SessionOpened) -> None:
+        # A Harness may list the model after Context, so check the settled composition.
+        if isinstance(self.compaction, ServerSideCompaction):
+            self.compaction.adapter_for(self.scope[Model])

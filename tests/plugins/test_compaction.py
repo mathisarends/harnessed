@@ -56,10 +56,9 @@ def test_server_threshold_requires_a_positive_integer(threshold):
         ServerSideCompaction(threshold_tokens=threshold)
 
 
-def test_server_side_compaction_has_an_independent_local_fallback():
+def test_server_side_compaction_only_accepts_a_local_fallback():
     policy = ServerSideCompaction(threshold_tokens=8000)
-    assert isinstance(policy.fallback, Compaction)
-    assert policy.fallback is not ServerSideCompaction(threshold_tokens=8000).fallback
+    assert policy.fallback is None
     with pytest.raises(ValueError, match="fallback"):
         ServerSideCompaction(threshold_tokens=8000, fallback=policy)
 
@@ -83,14 +82,31 @@ async def test_server_compaction_falls_back_to_summary_on_an_ordinary_model():
     assert request.messages[-1].text == "continue"
 
 
-async def test_server_overflow_summarizes_the_original_history_behind_the_replay_window():
-    class WindowModel(CallbackModel):
-        def prepare_server_compaction(
-            self, request: ModelRequest, *, threshold_tokens: int
-        ) -> ModelRequest:
-            assert threshold_tokens == 8000
-            return replace(request, messages=request.messages[-2:])
+class WindowModel(CallbackModel):
+    supports_server_compaction = True
 
+    def prepare_server_compaction(
+        self, request: ModelRequest, *, threshold_tokens: int
+    ) -> ModelRequest:
+        assert threshold_tokens == 8000
+        return replace(request, messages=request.messages[-2:])
+
+
+async def test_required_server_compaction_checks_replacement_before_transport():
+    async def chunks(request):
+        yield ModelChunk(text="ok")
+
+    replacement = ScriptedModel([])
+    context = Context(compaction=ServerSideCompaction(threshold_tokens=8000))
+    async with Agent(model=WindowModel(chunks), context=context).session() as session:
+        await session.run("start")
+        session.scope.provide(Model, replacement)
+        with pytest.raises(ConfigError, match=r"ServerSideCompaction.*scripted"):
+            await session.run("continue")
+    assert replacement.requests == []
+
+
+async def test_server_overflow_summarizes_the_original_history_behind_the_replay_window():
     async def chunks(request):
         if len(model.requests) == 3:
             raise ContextLengthExceeded("Window exceeded")

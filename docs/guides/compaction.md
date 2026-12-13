@@ -24,25 +24,63 @@ generation. Choose a threshold below the effective window with room for new
 input, tool results and output.
 
 ```python
-from harnessed import Agent, Compaction, Context, ServerSideCompaction
+from harnessed import Agent, Context, ServerSideCompaction
 
 agent = Agent(
     model="openai-responses:gpt-6.1-terra",
-    context=Context(
-        compaction=ServerSideCompaction(
-            threshold_tokens=100_000,
-            fallback=Compaction(at=0.8, keep_last_steps=2),
-        ),
+    context=Context(compaction=ServerSideCompaction(threshold_tokens=100_000)),
+)
+```
+
+Without a fallback, opening the session raises `ConfigError` if the adapter
+lacks server-side compaction. OpenAI Chat Completions fails this check even
+for GPT models. The check uses the adapter and its local model profile. It
+does not contact the endpoint, so a gateway can still reject the first request.
+The strategy checks the selected model again on each step.
+
+### Configure the Context plugin in a Harness
+
+`Context` fills the context slot. Pass the compaction policy to that plugin.
+List a model instance, a token counter and a loop in the same `Harness`.
+
+```python
+from harnessed import Context, Harness, ReActLoop, ServerSideCompaction, TokenEstimates
+from harnessed.models.pydantic_ai import PydanticAIModel
+
+harness = Harness(
+    PydanticAIModel("openai-responses:gpt-6.1-terra"),
+    TokenEstimates(),
+    Context(compaction=ServerSideCompaction(threshold_tokens=100_000)),
+    ReActLoop(),
+)
+```
+
+### Allow local summaries
+
+Pass an explicit fallback to allow models without server support in either
+composition. The fallback's trigger applies when the active model lacks the
+capability.
+
+```python
+from harnessed import Compaction, Context, ServerSideCompaction
+
+context = Context(
+    compaction=ServerSideCompaction(
+        threshold_tokens=100_000,
+        fallback=Compaction(at=0.8, keep_last_steps=2),
     ),
 )
 ```
 
-Omit `fallback` to use the default local policy, `Compaction()`. The provider
-uses `threshold_tokens` for its own decision. The fallback's `at` applies
-when the active model lacks server-side compaction.
+With a fallback, a request over the local budget, recovery from a context
+overflow and `session.compact()` use local summaries. Without one, the usual
+budget and provider errors propagate and `session.compact()` returns `None`.
+Other provider errors always propagate, including rejection of the option by
+a gateway.
 
-In a `Harness`, list the same `Context` alongside a `PydanticAIModel` and
-`TokenEstimates()`. The adapter sends
+### Replay and persistence
+
+The adapter sends
 [`context_management`](https://developers.openai.com/api/docs/guides/compaction#server-side-compaction)
 on each Responses request. OpenAI decides when to compact. Its encrypted
 item travels in the assistant's provider state, including through a session
@@ -52,11 +90,8 @@ PydanticAI handles trimming inside that response and chaining with response
 or conversation IDs. Local token estimates cannot measure the encrypted content.
 
 Server compaction leaves the local transcript intact. It does not emit local
-summary events or run handover hooks. Models without this capability use
-the configured summary trigger. A request over the local budget, recovery
-from a context overflow and `session.compact()` still use local summaries.
-Retention, prompts and summary targets apply to those summaries. Other
-provider errors propagate, including rejection of the option by a gateway.
+summary events or run handover hooks. Retention, prompts and summary targets
+apply to local summaries.
 Choose either `ServerSideCompaction` or the raw `openai_context_management` option.
 
 ## Triggers and retention
@@ -273,7 +308,8 @@ compaction while idle or paused. Start/finish are not persisted history.
 ## Compact manually
 
 `await session.compact()` returns the committed record, or `None` when there is
-no eligible prefix or smaller valid projection. It works with a plain
+no eligible prefix or smaller valid projection, or when `ServerSideCompaction`
+has no local fallback. It works with a plain
 `Context()`, which `Agent` always places, using the session model and retaining
 the latest two complete steps. With `Context(compaction=...)` it uses that
 configuration. Pause a running turn first;
