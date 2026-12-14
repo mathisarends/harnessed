@@ -11,8 +11,8 @@ class ContextStrategy[ConfigT: BaseModel](Plugin[ConfigT], slot="context", provi
     The session asks the strategy in its scope at each of the three points
     below, so a strategy mounted later answers from then on. Without one,
     requests are sent as they are and nothing is compacted. Every operation
-    defaults to doing nothing; override the ones a strategy needs. ``Context``
-    is the built-in strategy.
+    defaults to doing nothing. The built-in strategies are ``Context`` for
+    conversation history and ``CurrentState`` for a fresh view each step.
     """
 
     async def prepare(

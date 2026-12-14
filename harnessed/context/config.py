@@ -195,7 +195,27 @@ class ContextConfig(PluginConfig):
 _DEFAULT_CONTEXT = ContextConfig()
 
 
-class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
+class BudgetedContext[ConfigT: ContextConfig](ContextStrategy[ConfigT], needs=(TokenCounter,)):
+    """Share the request and tool limits across the built-in context strategies."""
+
+    @property
+    def max_tokens(self) -> int | None:
+        return self.config.max_tokens
+
+    @property
+    def max_tool_output_chars(self) -> int:
+        return self.config.max_tool_output_chars
+
+    @property
+    def reserve_tokens(self) -> int:
+        return self.config.reserve_tokens
+
+    async def setup(self, scope: PluginScope) -> None:
+        scope.provide(ContextBudget, ContextBudget(self.max_tokens, self.reserve_tokens))
+        scope.provide(ToolOutputLimit, ToolOutputLimit(self.max_tool_output_chars))
+
+
+class Context(BudgetedContext[ContextConfig]):
     """Bound model input and individual tool results. Summarize history when configured.
 
     Budgets are measured with the session's ``TokenCounter``, which ``TokenEstimates``
@@ -220,18 +240,6 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
             )
         )
         self.compaction = compaction
-
-    @property
-    def max_tokens(self) -> int | None:
-        return self.config.max_tokens
-
-    @property
-    def max_tool_output_chars(self) -> int:
-        return self.config.max_tool_output_chars
-
-    @property
-    def reserve_tokens(self) -> int:
-        return self.config.reserve_tokens
 
     @property
     def summary_policy(self) -> Compaction | None:
@@ -261,8 +269,7 @@ class Context(ContextStrategy[ContextConfig], needs=(TokenCounter,)):
         return instance
 
     async def setup(self, scope: PluginScope) -> None:
-        scope.provide(ContextBudget, ContextBudget(self.max_tokens, self.reserve_tokens))
-        scope.provide(ToolOutputLimit, ToolOutputLimit(self.max_tool_output_chars))
+        await super().setup(scope)
         summary = self.summary_policy
         if summary is not None:
             await summary.install(scope)

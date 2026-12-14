@@ -213,6 +213,27 @@ async def test_snapshots_continue_with_images_and_observation_refs():
             assert restored.last(Observation.IncludedEvent).observations == receipt
 
 
+async def test_repeated_observation_ids_match_each_occurrence_after_a_hook_removes_one():
+    async def remove_second(_event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        return replace(request, messages=request.messages[:-1])
+
+    model = ScriptedModel(["one", "two", "three"])
+    async with Agent(model=model).session() as session:
+        session.observe(UserMessage("same", id="snapshot"), source="screen", refs=("first",))
+        await session.run("one")
+        session.observe(UserMessage("same", id="snapshot"), source="screen", refs=("second",))
+        remove = session.scope.on(PrepareRequest, remove_second)
+        await session.run("two")
+        assert [o.refs for o in session.last(Observation.IncludedEvent).observations] == [
+            ("first",)
+        ]
+        await remove()
+        await session.run("three")
+        included = session.last(Observation.IncludedEvent).observations
+        assert [o.refs for o in included] == [("first",), ("second",)]
+
+
 async def test_only_the_latest_pending_snapshot_per_source_is_recorded():
     model = ScriptedModel(["done"])
     async with Agent(model=model).session() as session:

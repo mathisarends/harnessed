@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import TypedDict, Unpack
 
@@ -128,11 +128,18 @@ class WorkingHistory:
     def included_observations(
         self, messages: tuple[Message, ...]
     ) -> tuple[IncludedObservation, ...]:
-        selected = {message.id: message for message in messages}
+        observations = [item for item in self.items() if item.observation is not None]
+        if not observations:
+            return ()
+        selected = {
+            entry.position
+            for message, entry in match_history(messages, observations)
+            if entry is not None and message == entry.message
+        }
         return tuple(
             item.observation
-            for item in self.items()
-            if item.observation is not None and selected.get(item.message.id) == item.message
+            for item in observations
+            if item.observation is not None and item.position in selected
         )
 
     def _apply_boundary(self, event: DurableEvent, seq: int) -> None:
@@ -282,6 +289,35 @@ class _EntryMetadata(TypedDict, total=False):
     observation: IncludedObservation
     resources: tuple[SpillRef, ...]
     is_input: bool
+
+
+def match_history(
+    messages: tuple[Message, ...], entries: Sequence[HistoryEntry]
+) -> Iterable[tuple[Message, HistoryEntry | None]]:
+    """Match each request message to at most one recorded occurrence.
+
+    Hooks can drop, reorder or edit messages. For a reused ID prefer the
+    original object, then the newest remaining occurrence of that ID.
+    """
+    if len(messages) == len(entries) and all(
+        message is entry.message for message, entry in zip(messages, entries, strict=True)
+    ):
+        return zip(messages, entries, strict=True)
+    available: dict[str, list[HistoryEntry]] = {}
+    for entry in entries:
+        available.setdefault(entry.message.id, []).append(entry)
+    matches: list[tuple[Message, HistoryEntry | None]] = []
+    for message in reversed(messages):
+        candidates = available.get(message.id)
+        if not candidates:
+            matches.append((message, None))
+            continue
+        index = -1
+        if len(candidates) > 1 and candidates[-1].message is not message:
+            index = next((i for i, item in enumerate(candidates) if item.message is message), -1)
+        matches.append((message, candidates.pop(index)))
+    matches.reverse()
+    return matches
 
 
 def derive_requests(events: Iterable[DurableEvent]) -> tuple[ModelRequest, ...]:

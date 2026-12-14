@@ -295,3 +295,36 @@ records the final assembled request, not provider acceptance or model perception
 Large optional knowledge bases fit retrieval tools: injected services perform
 the search when the model requests it, instead of adding all knowledge to every
 request. Advice about one tool result can use `result.with_note(...)`.
+
+## Show only the current state
+
+Use `CurrentState` when the environment can report everything the agent needs
+to see on each step. For example, a browser agent can send the current page
+with the last three steps and their results.
+
+```python
+from harnessed import Agent, CurrentState
+
+agent = Agent(
+    model=model,
+    plugins=[browser_controls],
+    context=CurrentState(past_steps=3),
+)
+```
+
+In the plugin's `PreStep` hook, publish the page with `session.observe()` as
+above. On step six the model sees the system prompt, the task and any steering
+from this turn, the assistant replies and tool results from steps three through
+five, and the observations recorded for step six. Parallel tool calls and
+their results count as one step. `CurrentState()` omits all past steps.
+
+Each source needs to supply a complete snapshot on every step that needs it.
+If a source is silent, its previous snapshot stays out of the request. Use
+the default `Context()` for a conversation that relies on earlier messages,
+page deltas or screenshots reused across steps.
+
+`CurrentState` filters the request after `PrepareRequest` hooks and before
+the input budget check. Request-only additions survive. The session keeps
+its history, and `session.compact()` returns `None`. Use `max_tokens`,
+`reserve_tokens` and `max_tool_output_chars` to set the same limits as
+with `Context`.

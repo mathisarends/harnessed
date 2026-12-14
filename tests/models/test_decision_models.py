@@ -1,5 +1,4 @@
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from typing import Annotated, Literal
 
 import pytest
@@ -19,7 +18,7 @@ from pydantic_ai.models.decision import (
     NoulAnswer,
 )
 
-from harnessed import Agent, Plugin, RunResult, hook, tool
+from harnessed import Agent, CurrentState, Plugin, RunResult, hook, tool
 from harnessed.errors import ConfigError, HandOffError
 from harnessed.events import Message, Model
 from harnessed.hooks import Next, PreStep, StepDecision
@@ -140,12 +139,11 @@ class Pager(Plugin):
 
     @hook(PreStep)
     async def show_page(self, event: PreStep, next_: Next[StepDecision]) -> StepDecision:
-        del event
         decision = await next_()
-        if not self.shown:
-            return decision
-        page = UserMessage(f"Page {self.pages['current']} of 3 is shown.")
-        return replace(decision, messages=(*decision.messages, page))
+        if self.shown:
+            page = UserMessage(f"Page {self.pages['current']} of 3 is shown.")
+            event.session.observe(page, source="page")
+        return decision
 
 
 class Form(Plugin):
@@ -351,6 +349,24 @@ async def test_called_tool_is_not_offered_again_within_one_user_message() -> Non
 
     assert backend.routes(0) == ["final_answer", "click", "reload"]
     assert backend.routes(1) == ["final_answer", "reload"]
+
+
+async def test_current_state_keeps_the_goal_beside_each_new_page() -> None:
+    pages = {"current": 1}
+    backend = ScriptedDecisions(_toward_last_page(pages))
+    agent = Agent(
+        model=PydanticAIModel(backend),
+        instructions=INSTRUCTIONS,
+        context=CurrentState(),
+        plugins=[Pager(pages, shown=True)],
+    )
+    result = await agent.run("Reach the last page", output=Arrival)
+
+    assert result.output == Arrival(reason="reached")
+    assert [request.state for request in backend.requests] == [
+        {"history": [{"user": "Reach the last page"}], "text": f"Page {number} of 3 is shown."}
+        for number in (1, 2, 3)
+    ]
 
 
 async def test_confidence_stays_with_the_recorded_assistant_message() -> None:

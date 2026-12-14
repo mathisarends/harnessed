@@ -297,9 +297,11 @@ like other [provider failures](#provider-failures-and-retries).
 A tool that has returned is not offered again until the next user message. A
 decision model judges the text and does not know it already made a call, so it
 would pick the same tool again. To use a tool repeatedly, show the changed
-state as a user message before each step, for example from a `PreStep` hook as
-the offline example does. This follows PydanticAI's mapping and can change with
-it.
+state as a user message before each step. The offline example calls
+`event.session.observe()` in `PreStep` and sets
+[`context=CurrentState(past_steps=1)`](context.md#show-only-the-current-state)
+to send the goal, the previous action and its result, and the new lamp reading.
+This follows PydanticAI's mapping and can change with it.
 
 The probabilities of each pick are stored with the assistant message, under
 `provider_state.data["provider_details"]`. To test an agent offline, script

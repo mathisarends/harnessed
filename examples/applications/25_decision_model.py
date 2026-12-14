@@ -10,7 +10,6 @@ selects a hosted decision model with the ``harnessed[typesafe]`` extra.
 import asyncio
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from typing import Literal, override
 
 from pydantic import BaseModel, Field, JsonValue
@@ -25,7 +24,7 @@ from pydantic_ai.models.decision import (
     NoulAnswer,
 )
 
-from harnessed import Agent, Plugin, hook, tool
+from harnessed import Agent, CurrentState, Plugin, hook, tool
 from harnessed.errors import HandOffError
 from harnessed.events import Message
 from harnessed.hooks import Next, PreStep, StepDecision
@@ -118,15 +117,12 @@ class Lamp(Plugin):
 
     @hook(PreStep)
     async def show_level(self, event: PreStep, next_: Next[StepDecision]) -> StepDecision:
-        """Show the current state before each step.
-
-        A decision model judges the latest user message. A tool it has called is
-        offered again only after a new one, so a repeated tool needs this.
-        """
-        del event
+        """A fresh observation lets the model choose the same tool on consecutive steps."""
         decision = await next_()
-        shown = UserMessage(f"The lamp is at level {self.levels['lamp']} of 5.")
-        return replace(decision, messages=(*decision.messages, shown))
+        if decision.accepted:
+            shown = UserMessage(f"The lamp is at level {self.levels['lamp']} of 5.")
+            event.session.observe(shown, source="lamp")
+        return decision
 
 
 class Labels(Plugin):
@@ -141,6 +137,7 @@ async def main() -> None:
     agent = Agent(
         model=PydanticAIModel(RuleDecisions(toward_target)),
         instructions="Bring the lamp to the state the user describes, one change at a time.",
+        context=CurrentState(past_steps=1),
         plugins=[Lamp(levels)],
     )
     async with agent.session() as session:

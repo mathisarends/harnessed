@@ -1,0 +1,77 @@
+from dataclasses import replace
+from typing import Annotated, override
+
+from pydantic import Field
+
+from harnessed.kernel import needs
+from harnessed.models import Model, ModelRequest
+from harnessed.sessions import HistoryEntry, HistoryStep
+from harnessed.sessions.history import match_history
+from harnessed.sessions.log import SessionLog
+
+from .config import BudgetedContext, ContextConfig
+
+
+class CurrentStateConfig(ContextConfig):
+    past_steps: Annotated[int, Field(ge=0)] = 0
+
+
+_DEFAULTS = CurrentStateConfig()
+
+
+class CurrentState(BudgetedContext[CurrentStateConfig]):
+    """Send the active turn's inputs and only this step's observations.
+
+    Include up to ``past_steps`` completed model steps from this turn, keeping
+    each assistant message with all its tool results. The session retains
+    the full history. A source must supply a self-contained snapshot each
+    step that needs it.
+    """
+
+    _log = needs(SessionLog)
+
+    def __init__(
+        self,
+        *,
+        past_steps: int = _DEFAULTS.past_steps,
+        max_tokens: int | None = _DEFAULTS.max_tokens,
+        max_tool_output_chars: int = _DEFAULTS.max_tool_output_chars,
+        reserve_tokens: int = _DEFAULTS.reserve_tokens,
+    ) -> None:
+        super().__init__(
+            config=CurrentStateConfig(
+                past_steps=past_steps,
+                max_tokens=max_tokens,
+                max_tool_output_chars=max_tool_output_chars,
+                reserve_tokens=reserve_tokens,
+            )
+        )
+
+    @property
+    def past_steps(self) -> int:
+        return self.config.past_steps
+
+    @override
+    async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
+        """Select history without undoing request hooks or changing the session."""
+        step = self._log.current_turn().steps[-1]
+        past = self._log.completed_steps[-self.past_steps :] if self.past_steps else ()
+        entries = self._log.history_entries()
+        messages = tuple(
+            message
+            for message, entry in match_history(request.messages, entries)
+            if entry is None or _visible(entry, past, turn=step.turn_id, step=step.number)
+        )
+        return replace(request, messages=messages)
+
+
+def _visible(entry: HistoryEntry, past: tuple[HistoryStep, ...], *, turn: str, step: int) -> bool:
+    if entry.message.id == "system":
+        return True
+    if entry.turn_id != turn:
+        return False
+    if entry.observation is not None:
+        return entry.observation.step == step
+    if entry.is_input:
+        return True
+    return any(batch.start <= entry.position < batch.boundary for batch in past)
