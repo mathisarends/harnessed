@@ -498,13 +498,21 @@ output_retries=..., error_formatter=...)` is keyword-only and immutable.
 
 ### Realtime loop
 
-`RealtimeLoop(model, *, settings=None)` from `harnessed.integrations.realtime`
+`RealtimeLoop(model, *, delegate_to=None, mode=None, settings=None)` from `harnessed.integrations.realtime`
 fills the loop slot. It accepts a `RealtimeModel` or a provider string and optional
 `StepSettings`. Install `harnessed[realtime]` for provider strings. Use
 `PydanticAIRealtime` from `harnessed.models.pydantic_ai` for a native model
 or provider settings. See [realtime agents](../guides/realtime.md).
 Pass it as `Agent(loop=RealtimeLoop(model), plugins=...)`. Each activation
 owns its connection. Use `session.plugin(RealtimeLoop)` for the live instance.
+
+Set `delegate_to` and `mode` together for [backend delegation](../guides/realtime.md#choose-when-to-delegate).
+The target accepts a model name, a `Model` or a `ChildSessionFactory` such as
+an `Agent`. Use `mode="always"` to send every request with the retained
+conversation to the backend and speak its reviewed answer. Use
+`mode="on_demand"` to let the realtime model call `ask_backend(task)`.
+`DelegationMode` in the same package exposes both values. Without these
+arguments the voice uses the outer agent's tools directly.
 
 | Member | Behavior |
 | --- | --- |
@@ -520,6 +528,8 @@ from `harnessed.models` to connect a transport. The loop gives the listener to
 input and `listener.speech_started()` to publish a transient `SpeechStartedEvent`.
 A withdrawal through `listener.cancelled(call_ids)` aborts the matching active
 turn and its outstanding batch. An interruption of speech alone leaves work running.
+When `listener.play_unsolicited_audio` is false, deliver microphone transcripts
+as usual and play only replies matched to a call to `respond(request)`.
 
 A connection returns a `ModelResponse` from `respond(request)` when it needs
 tool results or has a complete reply. The next request contains the reviewed

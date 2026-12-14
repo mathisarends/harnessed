@@ -36,11 +36,13 @@ class ChildSessionSupervisor:
         self._drivers: set[ChildExecution] = set()
         self._draining = False
 
-    async def delegate(self, agent: str, request: DelegationRequest) -> ToolResult:
+    async def delegate(
+        self, agent: str, request: DelegationRequest, *, include_metadata: bool = True
+    ) -> ToolResult:
         child = await self._start(agent, request, background=False)
         execution = self._executions.get(child.id)
         if child.status is not SubagentStatus.RUNNING or execution is None:
-            return _result(child)
+            return _result(child, include_metadata=include_metadata)
         try:
             receipt = await asyncio.shield(execution.completion)
         except asyncio.CancelledError:
@@ -48,7 +50,7 @@ class ChildSessionSupervisor:
             raise
         if isinstance(receipt, Exception):
             raise receipt
-        return _result(self._run(child.id, child.call_id))
+        return _result(self._run(child.id, child.call_id), include_metadata=include_metadata)
 
     async def spawn(self, agent: str, request: DelegationRequest) -> ToolResult:
         child = await self._start(agent, request, background=True)
@@ -128,7 +130,7 @@ class ChildSessionSupervisor:
             return existing
         if request.call_id in self.calls:
             raise ToolError("This delegation is already starting")
-        if len(self.calls) >= self.limits.max_calls:
+        if self.limits.max_calls is not None and len(self.calls) >= self.limits.max_calls:
             raise ToolError("Subagent call limit reached for this session")
         state = self._initial_state(started, previous)
         self.calls.add(request.call_id)
@@ -296,7 +298,7 @@ def _view(child: ChildRun, status: ToolStatus = ToolStatus.OK) -> ToolResult:
     )
 
 
-def _result(receipt: ChildRun) -> ToolResult:
+def _result(receipt: ChildRun, *, include_metadata: bool) -> ToolResult:
     match receipt.status:
         case SubagentStatus.COMPLETED:
             status = ToolStatus.OK
@@ -306,4 +308,6 @@ def _result(receipt: ChildRun) -> ToolResult:
             status = ToolStatus.CANCELLED
         case _:
             status = ToolStatus.ERROR
-    return _view(receipt, status)
+    if include_metadata:
+        return _view(receipt, status)
+    return ToolResult(receipt.text, status)

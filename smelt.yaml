@@ -98,8 +98,9 @@ architecture:
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
       third_party: {default: deny, allow: [pydantic, yaml, opentelemetry, genai_prices]}
     realtime_integration:
+      # Realtime delegation builds its backend with the public Agent, like an extension.
       modules: [harnessed.integrations.realtime]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters]
+      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters, sdk]
       third_party: {default: deny, allow: [pydantic, yaml, pydantic_ai]}
     stub_generation:
       modules: [harnessed.stubs]

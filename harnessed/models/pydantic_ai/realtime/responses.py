@@ -12,6 +12,7 @@ class Reply:
     def __init__(self, response_id: str) -> None:
         self.response_id = response_id
         self.turn: str | None = None
+        self.solicited = False
         self._text: dict[str, str] = {}
         self._usage: list[ModelUsage] = []
         self._calls: list[ToolCall] = []

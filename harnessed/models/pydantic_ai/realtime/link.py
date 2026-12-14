@@ -144,6 +144,7 @@ class RealtimeLink:
                 notify=self._notices.put_nowait,
                 inferred_boundary=self._native.profile.get("synthesizes_turn_boundary", False),
                 play=self._play,
+                play_unsolicited=self._listener.play_unsolicited_audio,
             )
             stack.push_async_callback(conversation.aclose)
             conversation.start(seed)

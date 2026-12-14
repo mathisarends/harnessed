@@ -34,6 +34,60 @@ asyncio.run(main())
 | GPT Realtime | `"openai:gpt-realtime-2.1"` | `OPENAI_API_KEY` | 24 / 24 kHz |
 | GPT Live | `"openai:gpt-live-1"` | `OPENAI_API_KEY` | 24 / 24 kHz |
 
+## Choose when to delegate
+
+With `RealtimeLoop(model)`, the realtime model answers directly and can call
+the outer agent's tools. To give work to a regular model, set both
+`delegate_to` and `mode`. The outer `Agent(model=...)` slot never enables
+delegation. The same choice works with each provider above.
+
+```python
+backend = Agent(
+    model="openai-responses:gpt-5.4",
+    instructions="Check the venue directory before giving a room number.",
+    plugins=[Venue()],
+)
+
+agent = Agent(
+    loop=RealtimeLoop("google:gemini-3.8-live", delegate_to=backend, mode="always"),
+)
+```
+
+- **`always`** routes each typed request or final microphone transcript to
+  the backend with the retained conversation. The backend decides which
+  tools to call. The speaker gets the reviewed answer and no tools.
+  Allow at least two parent steps for routing and speech. The local routing
+  step makes no provider request.
+- **`on_demand`** lets the voice answer directly, use the outer agent's
+  tools or call `ask_backend(task)`. Each backend call receives only the
+  task the voice composed. Include any relevant context in the task.
+  A direct answer incurs no SDK backend call.
+
+For a backend without application tools, pass a model name or a `Model`
+directly. The modes also accept `DelegationMode.ALWAYS` and
+`DelegationMode.ON_DEMAND` from `harnessed.integrations.realtime`.
+
+```python
+agent = Agent(
+    loop=RealtimeLoop(
+        "openai:gpt-realtime-2.1",
+        delegate_to="openai-responses:gpt-5.4",
+        mode="on_demand",
+    ),
+)
+```
+
+Put private tools, instructions, hooks and approvals on the backend agent.
+The outer agent can gate `RealtimeLoop.ask_backend` with its own approvals
+and review the result with `ReviewToolResult`. Each call runs in a supervised
+child session with up to eight steps and a 180-second timeout. Inspect
+`session.children` and `session.tree_usage` for runs and combined usage.
+
+Speech is generative and wording can vary. In `always` mode the adapter
+suppresses playback of spontaneous microphone replies. The provider still
+receives microphone audio and may bill for those replies. GPT Live's own
+Responses delegation remains active independently of `delegate_to`.
+
 ## Save a spoken answer
 
 The [WAV example](../../examples/applications/25_realtime.py) prints the final
@@ -44,6 +98,13 @@ with the corresponding provider key. Each command opens a billable session.
 uv run --extra realtime python -m examples.applications.25_realtime google:gemini-3.8-live gemini.wav
 uv run --extra realtime python -m examples.applications.25_realtime openai:gpt-realtime-2.1 realtime.wav
 uv run --extra realtime python -m examples.applications.25_realtime openai:gpt-live-1 live.wav --idle-audio
+```
+
+Add `--delegate-to` and `--mode` to give the room tool to a backend agent.
+For this example set both `GOOGLE_API_KEY` and `OPENAI_API_KEY`.
+
+```bash
+uv run --extra realtime python -m examples.applications.25_realtime google:gemini-3.8-live answer.wav --delegate-to openai-responses:gpt-5.4 --mode always
 ```
 
 GPT Live needs continuous audio input to speak, including when you type.

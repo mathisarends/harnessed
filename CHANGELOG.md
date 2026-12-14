@@ -14,6 +14,9 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   Playback can continue during tool execution and approval.
 - Connect [Gemini Live, GPT Live and GPT Realtime](docs/guides/realtime.md)
   with `harnessed[realtime]` and a provider string or `PydanticAIRealtime`.
+- [Delegate realtime requests](docs/guides/realtime.md#choose-when-to-delegate)
+  to a model or agent with `delegate_to=...` and an explicit choice of
+  `mode="always"` or `mode="on_demand"`.
 
 ### Removed
 

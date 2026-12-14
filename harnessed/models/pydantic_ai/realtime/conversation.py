@@ -80,6 +80,7 @@ class Conversation:
         signature: Signature,
         *,
         inferred_boundary: bool,
+        play_unsolicited: bool,
         notify: Callable[[Notice], None],
         play: Callable[[bytes], None],
     ) -> None:
@@ -88,6 +89,7 @@ class Conversation:
         self._notify = notify
         self._inferred_boundary = inferred_boundary
         self._play = play
+        self._play_unsolicited = play_unsolicited
         self._sending = asyncio.Lock()
         self._sent = 0
         self._synced: set[str] = set()
@@ -319,6 +321,8 @@ class Conversation:
         if event.answers:
             self._answer(frozenset(event.answers), response)
             return
+        if not self._play_unsolicited:
+            return
         if event.user_turn_id is None:
             # Gemini may start and even finish speaking before naming the input.
             self._unclaimed = response
@@ -348,6 +352,7 @@ class Conversation:
             logger.debug("Realtime response %s answers no step", response.response_id)
             return
         self._waits.remove(wait)
+        response.solicited = True
         if not wait.reply.done():
             wait.reply.set_result(response)
 
@@ -378,7 +383,9 @@ class Conversation:
                 wait.reply.set_result(ProviderError("The realtime provider will not answer"))
 
     def _audio(self, event: AudioDelta) -> None:
-        self._play(event.data)
+        response = self._response_of(event.response_id)
+        if self._play_unsolicited or (response is not None and response.solicited):
+            self._play(event.data)
 
     def _output_transcript(self, event: OutputTranscript) -> None:
         response = self._response_of(event.response_id)

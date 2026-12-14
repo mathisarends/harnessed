@@ -9,6 +9,11 @@ from .model import ModelInfo, ModelRequest, ModelResponse
 class RealtimeListener(Protocol):
     """Notifications from outside the turn driver, in arrival order."""
 
+    @property
+    def play_unsolicited_audio(self) -> bool:
+        """If false, play only replies to explicit requests, even during microphone input."""
+        ...
+
     async def heard(self, message: UserMessage) -> None:
         """Queue a final transcript once, retaining its identity for correlation."""
         ...

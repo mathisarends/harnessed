@@ -41,6 +41,7 @@ from harnessed.events import Turn
 from harnessed.integrations.realtime import RealtimeLoop, SpeechStartedEvent
 from harnessed.models import Message, Role
 from harnessed.models.pydantic_ai import PydanticAIRealtime
+from harnessed.testing import ScriptedModel
 
 WAIT_SECONDS = 5.0
 SPOKEN_AUDIO = b"\x01\x02"
@@ -389,3 +390,25 @@ async def test_gemini_late_transcript_claims_an_already_finished_answer():
         await ended
         assert transcript(session.messages) == [(Role.USER, "Hello"), (Role.ASSISTANT, "Hey.")]
     assert len(provider.connections[0].sent) == 1
+
+
+async def test_always_plays_only_the_solicited_answer_to_a_spoken_request():
+    provider = ScriptedRealtime([ScriptedReply("Premature"), ScriptedReply("Verified")])
+    backend = ScriptedModel(["Verified"])
+    loop = RealtimeLoop(PydanticAIRealtime(provider), delegate_to=backend, mode="always")
+    async with asyncio.timeout(WAIT_SECONDS), Agent(loop=loop).session() as session:
+        live = session.plugin(RealtimeLoop)
+        audio = live.audio()
+        await live.send_audio(bytes(960))
+        ended = asyncio.create_task(first(session, Turn.EndedEvent))
+        await asyncio.sleep(0)
+        provider.connections[0].speak("A question", turn="turn-1")
+        await ended
+        assert session.messages[-1].text == "Verified"
+    async with asyncio.timeout(WAIT_SECONDS):
+        played = [chunk async for chunk in audio]
+    assert played == [SPOKEN_AUDIO]
+    assert len(provider.connections) == 1
+    assert provider.connections[0].sent[1:] == ["Verified"]
+    assert not provider.seeds[0].parameters.function_tools
+    assert "A question" in [m.text for m in backend.requests[0].messages]

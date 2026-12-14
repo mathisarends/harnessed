@@ -3,9 +3,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, override
 
+from harnessed.children.contracts import DelegationRequest
+from harnessed.children.supervisor import ChildSessionSupervisor
 from harnessed.errors import ConfigError, ProviderError, SessionStateError
-from harnessed.events import TransientEvent
-from harnessed.kernel import PluginScope, PluginState, needs
+from harnessed.events import Message, StepOutcome, TransientEvent
+from harnessed.kernel import Inject, PluginScope, PluginState, needs
 from harnessed.models import (
     ModelRequest,
     ModelResponse,
@@ -13,14 +15,32 @@ from harnessed.models import (
     RealtimeModel,
     Role,
     SystemMessage,
+    ToolResult,
     UserMessage,
 )
 from harnessed.models.pydantic_ai import PydanticAIRealtime
 from harnessed.prompts import SystemPromptStore
+from harnessed.runtime.delegation import supervise_children
 from harnessed.runtime.loop import ActiveTurn, Loop
 from harnessed.runtime.options import StepSettings
 from harnessed.runtime.session import Turns
 from harnessed.sessions import SessionContext
+from harnessed.sessions.control import SessionControl
+from harnessed.tools import ToolContext, tool
+
+from .delegation import (
+    BACKEND,
+    BACKEND_LIMITS,
+    PLAYBACK,
+    ROUTER,
+    Delegation,
+    DelegationMode,
+    Mode,
+    Target,
+    pending_backend,
+    playback,
+    route,
+)
 
 
 class RealtimeEventKind(StrEnum):
@@ -39,6 +59,10 @@ class SpeechStartedEvent(TransientEvent):
 class RealtimeLoop(Loop):
     """Drive typed and spoken turns over one session-owned channel.
 
+    Set both ``delegate_to`` and ``mode`` to run a backend model or agent on
+    every request (``"always"``) or when the voice calls ``ask_backend``
+    (``"on_demand"``). Put backend tools and instructions on the delegated agent.
+
     Read the activated loop with ``session.plugin(RealtimeLoop)`` for microphone
     input and playback. The connection keeps listening during tool approvals.
     """
@@ -48,17 +72,40 @@ class RealtimeLoop(Loop):
     _prompt = needs(SystemPromptStore)
     _context = needs(SessionContext)
     _turns = needs(Turns)
+    _control = needs(SessionControl)
+    _backend = PluginState[ChildSessionSupervisor | None](lambda: None)
     _link = PluginState[RealtimeConnection | None](lambda: None)
     _active = PluginState[ActiveTurn | None](lambda: None)
     _pending = PluginState[set[str]](set)
+    _spoken = PluginState[set[str]](set)
 
-    def __init__(self, model: str | RealtimeModel, *, settings: StepSettings | None = None) -> None:
+    def __init__(
+        self,
+        model: str | RealtimeModel,
+        *,
+        delegate_to: Target | None = None,
+        mode: Mode | None = None,
+        settings: StepSettings | None = None,
+    ) -> None:
         super().__init__()
+        self.delegation = Delegation.configure(delegate_to, mode)
+        self._always = self.delegation is not None and self.delegation.mode is DelegationMode.ALWAYS
         self.model = PydanticAIRealtime(model) if isinstance(model, str) else model
         self._settings = settings if settings is not None else StepSettings()
 
     def __repr__(self) -> str:
-        return f"RealtimeLoop({self.model.info.name!r})"
+        name = self.model.info.name
+        if self.delegation is None:
+            return f"RealtimeLoop({name!r})"
+        return (
+            f"RealtimeLoop({name!r}, delegate_to={self.delegation.name!r}, "
+            f"mode='{self.delegation.mode}')"
+        )
+
+    @property
+    def play_unsolicited_audio(self) -> bool:
+        """Only a reply to reviewed backend text can speak in always mode."""
+        return not self._always
 
     @property
     @override
@@ -81,17 +128,38 @@ class RealtimeLoop(Loop):
 
     @override
     async def setup(self, scope: PluginScope) -> None:
+        if self.delegation is not None:
+            self._backend = supervise_children(
+                scope,
+                {"backend": self.delegation.target},
+                BACKEND_LIMITS,
+                session=self._context,
+                control=self._control,
+            )
         self._link = await scope.enter(self.model.connect(self))
+
+    @override
+    def instructions(self) -> str:
+        if self.delegation is not None and self.delegation.mode is DelegationMode.ON_DEMAND:
+            return (
+                "Handle simple conversation directly. Use ask_backend for tasks that need "
+                "reasoning or specialist tools. Include the relevant context in the task."
+            )
+        return ""
 
     @override
     async def run_turn(self, turn: ActiveTurn) -> None:
         start = await turn.start()
         if start.output_schema is not None:
             raise ConfigError("Realtime turns require speech output. Omit the output type.")
+        await self._resume(turn)
         self._active = turn
         try:
             while not turn.ended:
-                step = await turn.exchange(self.model.info, self._respond)
+                if not self._always or self._pending:
+                    step = await turn.exchange(self.model.info, self._respond)
+                else:
+                    step = await turn.exchange(ROUTER, self._route)
                 if step is None:
                     break
                 if not self._pending and await turn.may_stop():
@@ -106,14 +174,8 @@ class RealtimeLoop(Loop):
         """Feed mono PCM16 to the channel, opening it lazily for speech-first sessions."""
         link = self._channel()
         if not link.connected:
-            messages = self._context.messages
-            if messages and messages[0].role == Role.SYSTEM:
-                messages = messages[1:]
-            prompt = await self._prompt.render()
-            if prompt:
-                messages = (SystemMessage(prompt), *messages)
-            tools = tuple(self._context.tools.values())
-            await link.open(ModelRequest(messages, tools))
+            seed = await self._seed()
+            await link.open(seed)
         await link.send_audio(chunk)
 
     def audio(self) -> AsyncIterator[bytes]:
@@ -137,16 +199,70 @@ class RealtimeLoop(Loop):
         if active is not None and not self._pending.isdisjoint(call_ids):
             await active.cancel()
 
+    def _delegates(self) -> bool:
+        return self.delegation is not None
+
+    @tool(name=BACKEND, when=_delegates, timeout_seconds=3600.0)
+    async def ask_backend(self, task: str, *, context: Inject[ToolContext]) -> ToolResult:
+        """Ask the backend agent to handle a task and return its answer."""
+        if self._backend is None:
+            raise ConfigError("Realtime delegation has no backend")
+        request = DelegationRequest(
+            call_id=context.call.id,
+            task=task,
+            fork=self._always,
+            token_budget=None,
+        )
+        return await self._backend.delegate("backend", request, include_metadata=False)
+
+    async def _seed(self) -> ModelRequest:
+        if self._always:
+            return ModelRequest((PLAYBACK,))
+        messages = self._context.messages
+        if messages and messages[0].role == Role.SYSTEM:
+            messages = messages[1:]
+        prompt = await self._prompt.render()
+        if prompt:
+            messages = (SystemMessage(prompt), *messages)
+        tools = tuple(self._context.tools.values())
+        return ModelRequest(messages, tools)
+
     def _channel(self) -> RealtimeConnection:
         if self._link is None:
             raise SessionStateError("Use session.plugin(RealtimeLoop) on an open session")
         return self._link
 
+    async def _resume(self, turn: ActiveTurn) -> None:
+        steps = turn.steps
+        if not steps or turn.ended:
+            return
+        if self._always:
+            self._pending = pending_backend(steps)
+        # A pause can land between a committed answer and the turn's end record.
+        last = steps[-1]
+        answered = last.reason == StepOutcome.COMPLETED and any(
+            isinstance(event, Message.AssistantEvent) and not event.message.tool_calls
+            for event in last.events
+        )
+        if answered and await turn.may_stop():
+            await turn.end()
+
+    async def _route(self, request: ModelRequest) -> ModelResponse:
+        reply = route(request)
+        self._pending = {call.id for call in reply.message.tool_calls}
+        return reply
+
     async def _respond(self, request: ModelRequest) -> ModelResponse:
+        if self._always:
+            request = playback(request, self._pending, self._spoken)
         reply = await self._channel().respond(request)
         calls = reply.message.tool_calls
         visible = {tool.name for tool in request.tools}
         if any(call.name not in visible for call in calls):
             raise ProviderError("Realtime model requested a tool outside the admitted catalog")
+        if self._always:
+            self._spoken = {
+                message.id for message in request.messages if isinstance(message, UserMessage)
+            }
         self._pending = {call.id for call in calls}
         return reply

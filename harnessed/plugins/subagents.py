@@ -6,12 +6,10 @@ from typing import Annotated
 from pydantic import Field, PositiveInt
 
 from harnessed.children.contracts import ChildLimits, ChildSessionFactory, DelegationRequest
-from harnessed.children.execution import ChildParent
-from harnessed.children.supervisor import ChildSessionSupervisor
-from harnessed.hooks import SessionAborting, SessionClosing
 from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import ToolResult
 from harnessed.plugin import Plugin, PluginConfig
+from harnessed.runtime.delegation import supervise_children
 from harnessed.sessions import SessionContext
 from harnessed.sessions.control import SessionControl
 from harnessed.tools import ToolContext, tool
@@ -99,12 +97,9 @@ class Subagents(Plugin[SubagentsConfig]):
             self.config.max_steps,
             self.config.token_budget,
         )
-        self._supervisor = ChildSessionSupervisor(
-            ChildParent(self.session, self.control, scope), self.agents, limits
+        self._supervisor = supervise_children(
+            scope, self.agents, limits, session=self.session, control=self.control
         )
-        scope.effect(self._supervisor.aclose)
-        scope.on(SessionAborting, self._supervisor.aborting)
-        scope.on(SessionClosing, self._supervisor.closing)
 
     @tool(action=SubagentAction.DELEGATE, timeout_seconds=3600.0, parallel=True)
     async def delegate(
