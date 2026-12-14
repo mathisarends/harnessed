@@ -2,7 +2,7 @@ import asyncio
 import itertools
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import pytest
@@ -35,11 +35,12 @@ from pydantic_ai.realtime.lifecycle import (
     UserTurnStarted,
 )
 
-from harnessed import Agent, Plugin, Session, tool
-from harnessed.errors import ConfigError
-from harnessed.events import Turn
+from harnessed import Agent, Plugin, Session, hook, tool
+from harnessed.errors import ConfigError, ProviderError
+from harnessed.events import Turn, TurnOutcome
+from harnessed.hooks import PrepareRequest, PreStep, StepDecision
 from harnessed.integrations.realtime import RealtimeLoop, SpeechStartedEvent
-from harnessed.models import Message, Role
+from harnessed.models import Message, Role, ToolRequirement, UserMessage
 from harnessed.models.pydantic_ai import PydanticAIRealtime
 from harnessed.testing import ScriptedModel
 
@@ -412,3 +413,68 @@ async def test_always_plays_only_the_solicited_answer_to_a_spoken_request():
     assert provider.connections[0].sent[1:] == ["Verified"]
     assert not provider.seeds[0].parameters.function_tools
     assert "A question" in [m.text for m in backend.requests[0].messages]
+
+
+async def test_rejected_transcript_discards_early_audio_and_disconnects_its_history():
+    class Decline(Plugin):
+        @hook(PreStep)
+        def decline(self, _event, _next):
+            return StepDecision.reject()
+
+    provider = ScriptedRealtime([ScriptedReply("Premature")])
+    async with asyncio.timeout(WAIT_SECONDS):
+        async with realtime_agent(provider, Decline()).session() as session:
+            live = session.plugin(RealtimeLoop)
+            output = live.audio()
+            await live.send_audio(bytes(960))
+            ended = asyncio.create_task(first(session, Turn.EndedEvent))
+            await asyncio.sleep(0)
+            provider.connections[0].speak("A question", turn="denied")
+            event = await ended
+            assert event.reason == TurnOutcome.REJECTED
+            await session.wait_until_idle()
+            assert not live.connected
+        played = [chunk async for chunk in output]
+    assert played == []
+
+
+async def test_a_realtime_step_excludes_tools_when_the_hook_requests_no_tool():
+    class Disable(Plugin):
+        @hook(PrepareRequest)
+        async def disable(self, _event, next_):
+            request = await next_()
+            return replace(request, tool_requirement=ToolRequirement.no_tool())
+
+    provider = ScriptedRealtime([ScriptedReply(calls=("now",))])
+    async with (
+        asyncio.timeout(WAIT_SECONDS),
+        realtime_agent(provider, Clock(), Disable()).session() as session,
+    ):
+        with pytest.raises(ProviderError, match="admitted catalog"):
+            await session.run("No tools")
+    assert not provider.seeds[0].parameters.function_tools
+    assert provider.connections[0].sent == ["No tools"]
+
+
+async def test_always_uses_the_prepared_fork_and_records_only_one_voice_request():
+    class Sanitize(Plugin):
+        @hook(PrepareRequest)
+        async def sanitize(self, event, next_):
+            request = await next_()
+            if event.step == 1:
+                return replace(request, messages=(UserMessage("redacted"),))
+            return request
+
+    provider = ScriptedRealtime([ScriptedReply("verified")])
+    backend = ScriptedModel(["verified"])
+    loop = RealtimeLoop(PydanticAIRealtime(provider), delegate_to=backend, mode="always")
+    async with (
+        asyncio.timeout(WAIT_SECONDS),
+        Agent(loop=loop, plugins=[Sanitize()]).session() as session,
+    ):
+        result = await session.run("confidential")
+        assert session.model_request_count == 1
+        assert result.text == "verified"
+    assert backend.requests[0].messages[0].text == "redacted"
+    assert "confidential" not in repr(backend.requests)
+    assert provider.connections[0].sent == ["verified"]

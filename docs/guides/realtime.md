@@ -54,10 +54,11 @@ agent = Agent(
 ```
 
 - **`always`** routes each typed request or final microphone transcript to
-  the backend with the retained conversation. The backend decides which
+  the backend with the prepared conversation. The backend decides which
   tools to call. The speaker gets the reviewed answer and no tools.
   Allow at least two parent steps for routing and speech. The local routing
-  step makes no provider request.
+  step records a `Step.ActionEvent` and makes no provider request. The fork
+  uses the messages returned by `PrepareRequest` and `PrepareDelegation`.
 - **`on_demand`** lets the voice answer directly, use the outer agent's
   tools or call `ask_backend(task)`. Each backend call receives only the
   task the voice composed. Include any relevant context in the task.
@@ -176,14 +177,20 @@ and reports received after a tool batch, so use the provider's billing data
 for total cost.
 
 The loop calls [`ActiveTurn.exchange()`](plugins.md#write-your-own-loop) for
-each decision. Tool validation, approvals, hooks and step limits run through
-the shared runtime. Media flows independently while a tool runs. A provider
+voice replies and `ActiveTurn.delegate()` for local routing in `always` mode.
+Tool validation, approvals, hooks and step limits run through the shared
+runtime. Media flows independently while a tool runs. A provider
 can withdraw an outstanding tool batch. Cancelling a turn cannot undo a tool
 side effect that already happened.
 
 Microphone samples reach the provider before input hooks run. Apply any
-required audio filtering before `send_audio()`. Step hooks apply to the
-transcript and the admitted tool catalog. Model-stream hooks, structured
-output and automatic model-based compaction do not apply to realtime exchanges.
+required audio filtering before `send_audio()`. The PydanticAI adapter
+buffers early audio until the matching transcript is admitted. Rejected input
+discards the buffered reply and resets the channel. This can add latency
+while input transcription finishes. Step hooks apply to the transcript and
+the admitted tool catalog. `ToolRequirement.no_tool()` removes available
+tools for the response. A call outside the allowed set fails before execution.
+Model-stream hooks, structured output and automatic model-based compaction
+do not apply to realtime exchanges.
 A changed prompt, tool catalog or shortened history can require a new
 connection seeded with the conversation so far.

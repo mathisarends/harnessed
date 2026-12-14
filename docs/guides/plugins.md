@@ -186,6 +186,24 @@ context compaction apply only to `step()`. Each exchange records its own
 request and assistant message. Only include complete calls in that message.
 Use a fresh call ID for each action.
 
+### Try a loop outside the runtime
+
+The [workshop example](../../examples/applications/26_custom_loop.py) uses
+only public SDK imports and two offline models. Run both cases from the
+checkout without provider keys.
+
+```bash
+uv run python -m examples.applications.26_custom_loop
+uv run python -m examples.applications.26_custom_loop --deny
+```
+
+The example temporarily mounts a loop that calls the room tool, delegates
+directions to a guide and uses a normal model step to answer. Its
+`PrepareDelegation` hook shares only the room lookup and its reviewed result.
+The booking number stays with the parent. With `--deny` the approval policy
+prevents the guide from starting. Both runs return to the original loop
+when the mount closes.
+
 ### Call a tool from a loop
 
 Use `result = await turn.call_tool(ToolCall("lookup", {"key": "city"}))`

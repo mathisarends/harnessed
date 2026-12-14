@@ -11,7 +11,10 @@ class RealtimeListener(Protocol):
 
     @property
     def play_unsolicited_audio(self) -> bool:
-        """If false, play only replies to explicit requests, even during microphone input."""
+        """Allow a spontaneous reply once its transcript is admitted by respond().
+
+        When false, play only replies to explicit requests, even during microphone input.
+        """
         ...
 
     async def heard(self, message: UserMessage) -> None:

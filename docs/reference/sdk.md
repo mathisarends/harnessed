@@ -527,7 +527,7 @@ owns its connection. Use `session.plugin(RealtimeLoop)` for the live instance.
 
 Set `delegate_to` and `mode` together for [backend delegation](../guides/realtime.md#choose-when-to-delegate).
 The target accepts a model name, a `Model` or a `ChildSessionFactory` such as
-an `Agent`. Use `mode="always"` to send every request with the retained
+an `Agent`. Use `mode="always"` to send every request with the prepared
 conversation to the backend and speak its reviewed answer. Use
 `mode="on_demand"` to let the realtime model call `ask_backend(task)`.
 `DelegationMode` in the same package exposes both values. Without these
@@ -549,6 +549,8 @@ A withdrawal through `listener.cancelled(call_ids)` aborts the matching active
 turn and its outstanding batch. An interruption of speech alone leaves work running.
 When `listener.play_unsolicited_audio` is false, deliver microphone transcripts
 as usual and play only replies matched to a call to `respond(request)`.
+When true, hold an early spoken reply until the corresponding input appears
+in `respond(request)`. Discard pending audio on `reset()` or interruption.
 
 A connection returns a `ModelResponse` from `respond(request)` when it needs
 tool results or has a complete reply. The next request contains the reviewed

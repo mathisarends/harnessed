@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
@@ -90,6 +91,7 @@ class Conversation:
         self._inferred_boundary = inferred_boundary
         self._play = play
         self._play_unsolicited = play_unsolicited
+        self._early: deque[tuple[str, bytes]] = deque(maxlen=_EARLY_AUDIO_CHUNKS)
         self._sending = asyncio.Lock()
         self._sent = 0
         self._synced: set[str] = set()
@@ -147,6 +149,7 @@ class Conversation:
                 raise
         self._remember(messages)
         reply = await self._await(wait)
+        self._admit_audio(reply)
         result = await reply.result()
         for call in result.message.tool_calls:
             self._pending.pop(call.id, None)
@@ -162,6 +165,8 @@ class Conversation:
     async def interrupt(self, *, played_ms: int | None) -> None:
         """Cut the reply off where playback stopped, unless the provider already did."""
         from pydantic_ai.realtime.codec import CancelResponse, TruncateOutput
+
+        self._early.clear()
 
         async with self._sending:
             if played_ms is not None:
@@ -352,7 +357,7 @@ class Conversation:
             logger.debug("Realtime response %s answers no step", response.response_id)
             return
         self._waits.remove(wait)
-        response.solicited = True
+        self._admit_audio(response)
         if not wait.reply.done():
             wait.reply.set_result(response)
 
@@ -384,8 +389,24 @@ class Conversation:
 
     def _audio(self, event: AudioDelta) -> None:
         response = self._response_of(event.response_id)
-        if self._play_unsolicited or (response is not None and response.solicited):
+        if response is None:
+            return
+        if response.solicited:
             self._play(event.data)
+        elif self._play_unsolicited:
+            # Speech may arrive before admission of the corresponding transcript.
+            self._early.append((response.response_id, event.data))
+
+    def _admit_audio(self, reply: Reply) -> None:
+        if reply.solicited:
+            return
+        reply.solicited = True
+        for _ in range(len(self._early)):
+            response_id, data = self._early.popleft()
+            if response_id == reply.response_id:
+                self._play(data)
+            else:
+                self._early.append((response_id, data))
 
     def _output_transcript(self, event: OutputTranscript) -> None:
         response = self._response_of(event.response_id)
@@ -443,6 +464,7 @@ class Conversation:
             self._notify(message)
 
     def _speech_started(self, _event: object) -> None:
+        self._early.clear()
         self._speaking = True
         self._notify(SpeechStarted())
 
@@ -460,5 +482,6 @@ def _tool_name(tool: ToolDefinition) -> str:
     return tool.name
 
 
+_EARLY_AUDIO_CHUNKS = 128
 _RESPONSE_START_TIMEOUT_SECONDS = 30.0
 _FAILED = frozenset(("failed", "lost"))

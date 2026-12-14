@@ -412,3 +412,35 @@ async def test_kernel_registration_recipes_extend_lifetimes_without_agent_import
         await remove()
         await scope.settle()
         assert sink.callbacks == [] and handle.status == PluginStatus.WAITING
+
+
+def test_realtime_loop_uses_only_symbols_available_to_an_external_extension():
+    """Internal code imports owning layers. External authors must have the same objects."""
+    facades = (
+        "harnessed",
+        "harnessed.children",
+        "harnessed.errors",
+        "harnessed.events",
+        "harnessed.hooks",
+        "harnessed.models",
+        "harnessed.models.pydantic_ai",
+        "harnessed.prompts",
+        "harnessed.sessions",
+    )
+    public = set()
+    for path in facades:
+        module = importlib.import_module(path)
+        public.update(id(getattr(module, name)) for name in module.__all__)
+    violations = []
+    for path in (PACKAGE / "integrations" / "realtime").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                violations.extend(
+                    item.name for item in node.names if item.name.startswith("harnessed")
+                )
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("harnessed"):
+                owner = importlib.import_module(node.module)
+                for item in node.names:
+                    if id(getattr(owner, item.name)) not in public:
+                        violations.append(f"{node.module}.{item.name}")
+    assert violations == []
