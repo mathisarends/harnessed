@@ -4,7 +4,14 @@ from . import events
 from .agent import Agent
 from .approvals import Approvals
 from .auto_review import AutoReview
-from .context import Compaction, Context, ContextStrategy, ServerSideCompaction, TokenEstimates
+from .context import (
+    Compaction,
+    Context,
+    ContextStrategy,
+    CurrentState,
+    ServerSideCompaction,
+    TokenEstimates,
+)
 from .events import SessionStatus
 from .events.authoring import event
 from .events.turn import FinalStepPolicy
@@ -43,6 +50,7 @@ __all__ = [
     "Compaction",
     "Context",
     "ContextStrategy",
+    "CurrentState",
     "Decision",
     "File",
     "FinalStepPolicy",

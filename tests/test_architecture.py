@@ -263,6 +263,7 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "Compaction",
         "Context",
         "ContextStrategy",
+        "CurrentState",
         "Decision",
         "File",
         "FinalStepPolicy",

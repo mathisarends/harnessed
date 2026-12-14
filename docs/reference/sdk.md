@@ -335,7 +335,7 @@ context, system prompt, approvals, loop, skill tools, optional limits and the su
 | model | Harnessed Model or provider:model string; wrap native models with PydanticAIModel |
 | instructions | Application instructions as text or a SystemPrompt, followed by the selected plugins' instructions. |
 | approvals | Application approval rules, defaulting to allow |
-| context | A `ContextStrategy`; defaults to `Context()` with the context window, tool output character limit and optional history compaction. A summarization model name is resolved when the agent is built |
+| context | A `ContextStrategy`. The default `Context()` keeps conversation history with optional compaction. `CurrentState()` selects inputs and observations for the active step. A summarization model name is resolved when the agent is built |
 | limits | Optional [`Limits`](#turn-limits) policy for steps, shared tokens and elapsed time |
 | plugins | Iterable of Plugin instances and nested lists or tuples, flattened in order |
 | loop | A `Loop`; defaults to `ReActLoop()` with unbounded steps, tool execution and output retries |
@@ -468,7 +468,7 @@ an explicit plugin list. Nested lists and tuples are flattened. List a `Model`
 and a `SystemPrompt` directly as values shared by every session.
 `Harness` has the `plugins`, `prompt`, `describe()`, `session()`, `run()` and
 `child_session()` members listed for `Agent`. Import `Harness`, `SystemPrompt`,
-`ReActLoop`, `Approvals`, `Context`, `TokenEstimates`, `SkillTools` and `Service`
+`ReActLoop`, `Approvals`, `Context`, `CurrentState`, `TokenEstimates`, `SkillTools` and `Service`
 from `harnessed`.
 
 | Slot | Plugin | Without it |
@@ -484,7 +484,7 @@ A slot holds one plugin; a second raises `PluginConflict`. A harness resolves no
 model names: pass `Model` instances, including `Compaction(llm=model)`.
 
 `TokenEstimates()` provides the session's `TokenCounter`: local estimates that
-each reported input token count calibrates. It claims no slot. `Context`,
+each reported input token count calibrates. It claims no slot. `Context`, `CurrentState`,
 `ToolOutputPreview` and `Rules` need a token counter, so a session that lists one of them
 without a counter fails to open with `PluginDependencyError`.
 `Service(TokenCounter, value)` provides another counter and, listed after
@@ -526,6 +526,14 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 output_retries=..., error_formatter=...)` is keyword-only and immutable.
 
 ### Context strategy
+
+`CurrentState(*, past_steps=0, max_tokens=None, max_tool_output_chars=32_000,
+reserve_tokens=0)` selects the system prompt, the active turn's inputs and
+the current step's observations. A nonnegative integer `past_steps` includes
+up to that many completed model steps from the same turn, with all their
+tool results and without earlier observations. Selection preserves message
+order, request hooks' edits and the session history. This strategy performs
+no compaction. See [current state](../guides/context.md#show-only-the-current-state).
 
 A `ContextStrategy` is the plugin in the `context` slot. Import it from
 `harnessed`. The session asks the strategy in its scope at the three points
