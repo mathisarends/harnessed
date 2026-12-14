@@ -7,6 +7,80 @@ current configuration and complete rule contracts, see the [README](README.md),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-13
+
+Smelt now reads only YAML version 3 and full rule names. `smelt config migrate`
+converts the configuration. Follow the
+[upgrade steps](docs/upgrading.md#upgrade-to-yaml-version-3) in the same change
+that raises your hook and CI pins.
+
+- **Breaking**. [YAML version 3](docs/upgrading.md#upgrade-to-yaml-version-3)
+  moves package overrides to the top level and rule parameters to their
+  owning rule. Declared policies activate their checks in scope. Preview a
+  conversion with `smelt config migrate` before using `--write`.
+- **Breaking**. The [114 built-in rules](docs/rules/README.md) use full
+  names in configuration, commands, comments and reports. The
+  [catalog mapping](https://github.com/mathisarends/smelt/blob/main/docs/proposals/rule-catalog.md) explains the five merged
+  decisions. JSON findings use `rule` and catalog entries use `name`.
+  Report and debt formats now use version 3. Review prior debt separately.
+- **Breaking**. Inline exceptions require a single full rule name and a
+  nonempty reason. Invalid directives leave the original finding visible.
+  Move file exceptions to [scoped YAML entries](docs/adoption.md) and
+  remove the obsolete `suppressions.require_reason` setting.
+- **Breaking**. [Inline call argument review](docs/rules/complexity/inline-call-argument.md) now covers awaited results,
+  eager comprehensions and generator reductions together. Replace
+  `style.call_argument_kinds` with the [rule setting](docs/upgrading.md#inline-call-arguments)
+  in each affected scope. The review remains opt-in.
+- Run [`smelt config migrate --review-v3`](docs/configuration.md#reviewing-the-v3-rule-catalog)
+  to identify rule selections and exceptions that need a decision before
+  switching to the v3 catalog. This read-only review uses the existing v2 policy.
+  It accepts a shared installed policy before and after its own upgrade.
+- [`smelt config migrate`](docs/upgrading.md#upgrade-to-yaml-version-3) also
+  converts rule names retired before 0.24.0, rewrites empty debt files to
+  version 3 and updates the release in the editor schema URL.
+- `smelt check --fix` now applies safe fixes in test files. Run it with
+  `--select meta/unused-suppression` to rename former rule names and codes in
+  [inline exceptions](docs/upgrading.md#upgrade-to-yaml-version-3).
+- Set `rules: {tests/inline-cleanup: {repeated_cleanup: {}}}` for one [cleanup](docs/rules/tests/inline-cleanup.md)
+  hint per module with at least three matching cleanup frames. Plain
+  `tests/inline-cleanup` keeps its existing per-test behavior.
+- Inspect `coverage.allowance_usage` with `check --show-coverage --format json`.
+  [meta/unused-allowance](docs/rules/meta/unused-allowance.md) optionally flags unused cross-feature
+  allowances after a complete check.
+- Declare [optional imports](docs/rules/architecture/eager-optional-import.md) by extra and entry point
+  to detect eager SDK loads. The rule leaves lazy function bodies and guarded
+  fallbacks out of the startup graph.
+- Limit named imports from a package facade per consumer with
+  [api/forbidden-symbol-import](docs/rules/api/forbidden-symbol-import.md). Add `symbols` to an existing package API.
+- Restrict direct dependency access with [architecture/forbidden-importer](docs/rules/architecture/forbidden-importer.md).
+  Declaring `architecture.importers` activates the rule. Indirect consumers
+  can still call the adapter.
+- [Import boundaries](docs/architecture.md) now cover literal absolute calls to
+  `importlib.import_module` and `__import__`. Existing policies can report new
+  findings. Inspect unresolved calls with `check --show-coverage --format json`.
+- `smelt check` compiles `tests.mirror` once when package contracts set
+  [`test_access: mirrored`](docs/structure.md#suggestions-to-bundle-implementation-imports). In a
+  workspace with 223 modules, the full check dropped from 3.4 to 0.2 seconds.
+
+## [0.24.0] - 2026-12-12
+
+See [upgrading from 0.23.0](docs/upgrading.md#0230-to-0240) for updated pins
+and how to preview the four new opt-in rules. The default checks are unchanged.
+
+- [TYP011](docs/rules/typing/implicit-keyword-contract.md) flags `**kwargs` with no annotation or with
+  `Any` or `object` as the value type. Simple forwarding wrappers are exempt.
+- [IDM010](docs/rules/idioms/conditional-dict-unpacking.md) flags conditional unpacking such as
+  `{**(fields if enabled else {})}`. [IDM011](docs/rules/typing/implicit-keyword-contract.md) flags
+  a local dictionary used only to pass fixed keywords to the next call.
+- Enable [FWK006](docs/rules/frameworks/prefer-pydantic-model.md) in packages that validate inputs with
+  Pydantic to review `TypedDict` declarations.
+- [TYP009](docs/rules/modeling/anonymous-dict-return.md) now also checks fixed-field dictionaries
+  assigned to a local variable and returned in the same block. It skips
+  functions named `to_json`.
+- The [optional house policy](https://github.com/mathisarends/smelt/blob/main/policies/README.md) enables IDM010 as an error
+  and TYP011 and IDM011 as warnings. It also raises TYP009 from hint to
+  warning. **These changes can cause previously passing CI checks to fail.**
+
 ## [0.23.0] - 2026-12-09
 
 See [upgrading from 0.22.1](docs/upgrading.md#0221-to-0230) for the steps.
@@ -65,14 +139,14 @@ See [upgrading from 0.22.1](docs/upgrading.md#0221-to-0230) for the steps.
 See [upgrading from 0.21.0](docs/upgrading.md#0210-to-0220) for updated pins and
 how to opt into the new rules.
 
-- Enable [TST017](docs/rules/TST017.md) to review parametrized tests that check
+- Enable [TST017](docs/rules/tests/parameter-dependent-branch.md) to review parametrized tests that check
   an outcome only inside an `if` or `match` on their own parameters.
-- Enable [TST018](docs/rules/TST018.md) to review tests that run cleanup in the
+- Enable [TST018](docs/rules/tests/inline-cleanup.md) to review tests that run cleanup in the
   `finally` block of their own `try` statement instead of a fixture or context
   manager.
-- Enable [TYP010](docs/rules/TYP010.md) to review multi-value `Literal` types
+- Enable [TYP010](docs/rules/typing/literal-duplicates-enum.md) to review multi-value `Literal` types
   that repeat the member values of a `StrEnum` in the same root package.
-- Enable [FWK005](docs/rules/FWK005.md) to flag default values on fields of
+- Enable [FWK005](docs/rules/frameworks/forbidden-settings-default.md) to flag default values on fields of
   Pydantic `BaseSettings` classes, including subclasses of a project base class.
 
 ## [0.21.0] - 2026-11-28
@@ -80,29 +154,29 @@ how to opt into the new rules.
 See [upgrading from 0.20.0](docs/upgrading.md#0200-to-0210) for hook pins,
 the MOD002 rename and the expanded TST007 check.
 
-- Enable [FWK003](docs/rules/FWK003.md) and [FWK004](docs/rules/FWK004.md) to flag
+- Enable [FWK003](docs/rules/frameworks/fastapi-canon-contract-in-router.md) and [FWK004](docs/rules/frameworks/fastapi-canon-contract-in-router.md) to flag
   wire models and HTTP error values defined in FastAPI Canon router modules.
-- Enable [CPX010](docs/rules/CPX010.md) to review constructors with too many
+- Enable [CPX010](docs/rules/complexity/excess-constructor-parameters.md) to review constructors with too many
   named parameters, including keyword-only parameters. The default limit is eight.
-- Enable [TYP009](docs/rules/TYP009.md) to review dictionary returns that spell
+- Enable [TYP009](docs/rules/modeling/anonymous-dict-return.md) to review dictionary returns that spell
   out fixed string-key records. The default threshold is three distinct keys.
-- [TST007](docs/rules/TST007.md) now also reviews tests whose outcome evidence
+- [TST007](docs/rules/tests/vacuous-assertion.md) now also reviews tests whose outcome evidence
   only runs under a result-dependent `if` or `match`.
-- Enable [TST016](docs/rules/TST016.md) to review local fixtures that shadow a
+- Enable [TST016](docs/rules/tests/fixture-shadowing.md) to review local fixtures that shadow a
   fixture of the same registered name from an ancestor `conftest.py`.
 - Project rules can use `references.to(...)` for resolved value and attribute
   loads, and `.outside(...)` on either matcher to exclude named modules and
   their descendants. See [project rules](docs/project-rules.md).
-- [MOD002](docs/rules/MOD002.md) is now `modeling/forbidden-class-affix`. Use
+- [MOD002](docs/rules/modeling/forbidden-class-affix.md) is now `modeling/forbidden-class-affix`. Use
   `style.forbidden_class_affixes` to set prefixes and suffixes per package.
   The default still checks `Base`. Use `smelt config migrate --write` for YAML
   selectors and update inline suppressions that use the old name.
-- Enable [TST014](docs/rules/TST014.md) to review port doubles repeated across
+- Enable [TST014](docs/rules/tests/duplicate-test-double.md) to review port doubles repeated across
   test modules in one workspace member. `tests.duplicate_test_double_min_modules`
   sets the threshold, which defaults to three modules.
-- Enable [TST015](docs/rules/TST015.md) to review unspecced mocks when a test uses
+- Enable [TST015](docs/rules/tests/missing-mock-spec.md) to review unspecced mocks when a test uses
   collaborator attributes. Callback-only mocks and mock control attributes stay quiet.
-- Enable [`visibility/foreign-package-reexport` (VIS012)](docs/rules/VIS012.md)
+- Enable [`visibility/foreign-package-reexport` (VIS012)](docs/rules/api/foreign-reexport.md)
   to report package initializers that re-export names defined outside their
   package. Composition roots and declared wiring modules are skipped.
 
@@ -125,7 +199,7 @@ changes to the CLI and ordering rule.
 - `smelt explain` shows `Smell`, `No smell` and `Fix` for rules that define
   them and the command that lists the rule's findings. `--format json` adds
   `smell`, `no_smell` and `repair`.
-- [LAY004](docs/rules/LAY004.md) checks method order across methods decorated
+- [LAY004](docs/rules/layout/definition-order.md) checks method order across methods decorated
   with `abc.abstractmethod`, `functools.cached_property`, and `final` or
   `override` from `typing` or `typing_extensions`. For example, it can now
   report a private abstract method above a public method.
@@ -139,7 +213,7 @@ changes to the CLI and ordering rule.
 See [upgrading from 0.18.0](docs/upgrading.md#0180-to-0190) for hook pins and
 changes to existing rules.
 
-- Opt in to [`idioms/redundant-getattr` (IDM009)](docs/rules/IDM009.md) to
+- Opt in to [`idioms/redundant-getattr` (IDM009)](docs/rules/idioms/redundant-getattr.md) to
   report literal `getattr(obj, "name")`, `getattr(obj, "name", default)` and
   `hasattr(obj, "name")` calls in production code when every project class of
   the receiver's declared type declares the attribute. Receiver types come from
@@ -147,10 +221,10 @@ changes to existing rules.
   The hint skips `Any`, `object`, type parameters, outside classes, optional
   receivers and union members without the attribute. It also skips name-mangled
   private names and annotations in `__init__` that assign no value.
-- Enable [`modeling/prefer-error-name` (MOD013)](docs/rules/MOD013.md) to
+- Enable [`modeling/prefer-error-name` (MOD013)](docs/rules/modeling/prefer-error-name.md) to
   name exception classes with an Error suffix and their modules `errors` instead
   of `exceptions`.
-- Opt in to [`complexity/duplicate-parameter-group` (CPX009)](docs/rules/CPX009.md)
+- Opt in to [`complexity/duplicate-parameter-group` (CPX009)](docs/rules/complexity/duplicate-parameter-group.md)
   to report a group of at least 5 parameter names that at least 3 production
   functions from 2 or more override families share. Each group is reported
   once, with every location. Overrides, same-name methods, forwarding wrappers
@@ -160,16 +234,16 @@ changes to existing rules.
   load their module with `plugins`, and select them by name under `rules`.
   Smelt runs each listed module as Python, so helpers, loops and dataclasses
   with deferred annotations can build rules.
-- [`idioms/prefer-match-type-dispatch` (IDM002)](docs/rules/IDM002.md) also
+- [`idioms/prefer-match-type-dispatch` (IDM002)](docs/rules/idioms/prefer-match-type-dispatch.md) also
   reports a run of adjacent `if isinstance(...)` guards on one subject when each
   guard body ends in `return` or `raise`. A `return` or `raise` right after the
   run is reported as the `case _:` fallback. Guards that can fall through, are
   separated by other statements, test another subject, use `not` or exit with
   `continue`/`break` stay quiet. The finding's `expected.form` is `elif` or
   `guard`.
-- Enable [`visibility/deep-package-reexport` (VIS011)](docs/rules/VIS011.md) to
+- Enable [`visibility/deep-package-reexport` (VIS011)](docs/rules/api/deep-reexport.md) to
   report initializer re-exports that bypass the immediate subpackage's API.
-- Opt in to [LAY013](docs/rules/LAY013.md) to enforce one uv workspace package
+- Opt in to [LAY013](docs/rules/layout/workspace-layout-convention.md) to enforce one uv workspace package
   layout. Set `project.workspace_layout` to `flat` for `member/member` or `src`
   for `member/src/member`, and enable `layout/workspace-layout-convention`.
 
@@ -292,22 +366,22 @@ previewing the new fixes.
   existing guides remain as reference material behind the
   [documentation index](https://github.com/mathisarends/smelt/blob/main/docs/README.md).
 - More rules carry machine-readable fixes for `check --fix` and `check --diff`.
-  `--fix` applies the safe edits from [MET001](docs/rules/MET001.md) for unused
+  `--fix` applies the safe edits from [MET001](docs/rules/meta/unused-suppression.md) for unused
   suppressions or identifiers and retired rule names. It also applies safe edits
-  from [TYP004](docs/rules/TYP004.md), [IMP003](docs/rules/IMP003.md),
-  [LAY006](docs/rules/LAY006.md), [LAY011](docs/rules/LAY011.md),
-  [MOD004](docs/rules/MOD004.md) and the `as` alias of [VIS008](docs/rules/VIS008.md).
-  Add `--unsafe-fixes` to apply [TYP006](docs/rules/TYP006.md) when it has to add the future
-  import, [TYP008](docs/rules/TYP008.md), [IMP004](docs/rules/IMP004.md),
-  [MOD006](docs/rules/MOD006.md), [LAY008](docs/rules/LAY008.md),
-  [IDM001](docs/rules/IDM001.md) and VIS008 entries added to `__all__`.
+  from [TYP004](docs/rules/typing/deprecated-async-contextmanager-return.md), [IMP003](docs/rules/layout/import-style-convention.md),
+  [LAY006](docs/rules/layout/callee-before-caller.md), [LAY011](docs/rules/layout/misplaced-module-logger.md),
+  [MOD004](docs/rules/modeling/str-enum-value-convention.md) and the `as` alias of [VIS008](docs/rules/api/reexport-convention.md).
+  Add `--unsafe-fixes` to apply [TYP006](docs/rules/typing/prefer-unquoted-annotations.md) when it has to add the future
+  import, [TYP008](docs/rules/typing/prefer-inline-type-parameters.md), [IMP004](docs/rules/api/prefer-facade-import.md),
+  [MOD006](docs/rules/modeling/missing-dataclass-option.md), [LAY008](docs/rules/layout/misplaced-private-constant.md),
+  [IDM001](docs/rules/idioms/bundled-instance-assignment.md) and VIS008 entries added to `__all__`.
   IDM001 can change when values are evaluated and attributes are written.
   The JSON report's `fix.applicability` field identifies which edits require
   opt-in.
 - Fixes with the `display` applicability are suggestions: the concise and text
   formats mark them `[suggestion]` and count them in the summary, and
   `check --diff --suggestions` previews them; `--fix` never applies them.
-  [CPX003](docs/rules/CPX003.md) suggests the `*` that makes the excess
+  [CPX003](docs/rules/complexity/excess-positional-parameters.md) suggests the `*` that makes the excess
   parameters keyword-only, because every call site has to change too, and
   MET001 suggests removing unknown suppression identifiers.
 
@@ -331,21 +405,21 @@ the JSON fix report, third-party import suggestions and facade suppressions.
   findings with `[fix]` or `[unsafe fix]` and count them in the summary, and
   `smelt check --diff` previews the fixes as a unified diff without writing.
   `smelt rules --format json` and the rule pages state whether a rule's findings
-  carry a fix. [LAY004](docs/rules/LAY004.md) and [TYP003](docs/rules/TYP003.md)
+  carry a fix. [LAY004](docs/rules/layout/definition-order.md) and [TYP003](docs/rules/idioms/fallback-on-falsy-value.md)
   now use this model and one shared `--fix` engine.
   **Migration:** with `--fix`, JSON `fixes` now holds `applied`, `files` and
   `skipped` (each with `path`, `code`, `line` and `reason`) instead of
   `fixes.ordering` and `fixes.none_defaults`. A LAY004 finding whose section
   cannot be rewritten safely reports the reason in `fix_reason` and has no fix.
 
-- [IMP004](docs/rules/IMP004.md) can suggest the public package import of an
+- [IMP004](docs/rules/api/prefer-facade-import.md) can suggest the public package import of an
   installed dependency, such as `from fastapi import APIRouter` instead of
   `from fastapi.routing import APIRouter`. List the top-level import names in
   `style.third_party_reexports` (or a style override) and enable
   `imports/prefer-package-import`. Smelt reads the packages from its own
   interpreter without importing them; run it in the project environment.
 
-- [CPX008](docs/rules/CPX008.md) can flag a direct method call on an inline
+- [CPX008](docs/rules/complexity/inline-constructor-receiver.md) can flag a direct method call on an inline
   constructor, so the instance can be named first. Enable
   `complexity/inline-constructor-receiver` in `rules`. Imported class names are
   recognized by convention.
@@ -368,18 +442,18 @@ the JSON fix report, third-party import suggestions and facade suppressions.
 - Changed and staged checks refresh IMP004 findings and their historical
   comparison when a listed dependency changes in the Python environment.
 
-- [TST012](docs/rules/TST012.md) can report a source module with behaviour that
+- [TST012](docs/rules/tests/missing-mirror-test.md) can report a source module with behaviour that
   has no test at its mirrored path under `tests.layout: mirror`. Enable
   `tests/missing-mirror-test` in `rules`.
 
 - Package contracts accept `test_access: mirrored`. A test whose `tests.mirror`
   path mirrors a module inside the package counts as inside it for
-  [ARC007](docs/rules/ARC007.md) and [IMP001](docs/rules/IMP001.md), so unit
+  [ARC007](docs/rules/api/forbidden-module-import.md) and [IMP001](docs/rules/api/excess-package-import-paths.md), so unit
   tests may import the internals of the package they mirror without
   suppressions. The default `public` keeps tests outside callers.
 
 - `style.navigation` declares namespace evidence for
-  [CPX001](docs/rules/CPX001.md) about code Smelt cannot analyze:
+  [CPX001](docs/rules/complexity/excess-attribute-depth.md) about code Smelt cannot analyze:
   `namespace_types` for SDK clients whose attributes group domain APIs and
   `instance_factories` for typed descriptors or dependency markers such as
   `State(Counts)`. Package overrides can set or lift it.
@@ -408,7 +482,7 @@ the JSON fix report, third-party import suggestions and facade suppressions.
   architecture, `IMP` imports, `LAY` layout, `VIS` visibility, `MOD` modeling,
   `TYP` typing, `CPX` complexity, `IDM` idioms, `FWK` frameworks, `TST` tests
   and `MET` meta, numbered within the family (`SMT101` is now `ARC001`). Findings,
-  JSON, SARIF and rule pages (`docs/rules/ARC001.md`) use the new codes. Old
+  JSON, SARIF and rule pages (`docs/rules/architecture/forbidden-layer-dependency.md`) use the new codes. Old
   `SMTnnn` codes and prefixes are rejected in `rules`, `ignore`, `--select`,
   `--ignore` and `smelt explain`, and reported as unknown in inline
   suppressions; each error names the new code. `smelt config migrate` replaces
@@ -472,7 +546,7 @@ the JSON fix report, third-party import suggestions and facade suppressions.
 
 - `smelt context` reuses the persistent analysis cache populated by `smelt check`.
 
-- Enable [TYP008](docs/rules/TYP008.md) with `typing/prefer-inline-type-parameters: hint`
+- Enable [TYP008](docs/rules/typing/prefer-inline-type-parameters.md) with `typing/prefer-inline-type-parameters: hint`
   to review explicit `Generic[...]` bases for PEP 695 class syntax on Python 3.12+.
 - **Breaking:** `architecture.modules` was removed. `smelt config migrate`
   moves assignments to `architecture.layers.<layer>.modules` across the
@@ -488,7 +562,7 @@ the JSON fix report, third-party import suggestions and facade suppressions.
   alongside unrelated schema errors. Every unknown `ignore[].rule` is reported at once.
 - Inline suppressions accept rule names, such as
   `# smelt: ignore[architecture/layer-boundary] -- reason`, alongside rule codes
-  and prefixes. [MET001](docs/rules/MET001.md) reports unknown or unused
+  and prefixes. [MET001](docs/rules/meta/unused-suppression.md) reports unknown or unused
   identifiers as written and names the replacement for a retired or misspelled
   rule name.
 - Migration errors for retired keys and rules link the installed release's upgrade
@@ -504,22 +578,22 @@ the JSON fix report, third-party import suggestions and facade suppressions.
   assignments, and `smelt context` reports which assignment a planned module
   inherits. ARC011 respects explicit assignments when checking layout. See the
   [library layout guide](docs/architecture.md#libraries-and-mixed-package-layouts).
-- Enable [LAY011](docs/rules/LAY011.md) with `layout/misplaced-module-logger: warning`
+- Enable [LAY011](docs/rules/layout/misplaced-module-logger.md) with `layout/misplaced-module-logger: warning`
   to keep module loggers immediately after imports and before constants.
-- Set `style.reexports` to `all` or `alias` to have [VIS008](docs/rules/VIS008.md)
+- Set `style.reexports` to `all` or `alias` to have [VIS008](docs/rules/api/reexport-convention.md)
   check explicit re-export spelling in package initializers. Package overrides
   can select another spelling or allow an intentional runtime export list.
-- Enable [LAY010](docs/rules/LAY010.md) with `layout/reexport-only-module: hint`
+- Enable [LAY010](docs/rules/api/reexport-only-module.md) with `layout/reexport-only-module: hint`
   to review ordinary modules made entirely of explicit re-exports.
 - The `smelt.engine.workspace` import path was removed. Import `WorkspaceMember`,
   `import_root` and `workspace_members` from `smelt.analysis.workspace`.
-- Full checks warn with [MET004](docs/rules/MET004.md) when an explicit setting
+- Full checks warn with [MET004](docs/rules/meta/missing-rule-policy.md) when an explicit setting
   for ARC007, IMP001, ARC008 or IMP003 lacks its required policy in that scope
   but the policy exists elsewhere in the project. An enabled rule with no
   required policy anywhere is a configuration error.
-- Set `style.public_attribute_boundary: module` to let [VIS004](docs/rules/VIS004.md)
+- Set `style.public_attribute_boundary: module` to let [VIS004](docs/rules/visibility/prefer-private-symbol.md)
   suggest private names for fields used by same-module helpers and classes.
-  The default is `class`. [VIS010](docs/rules/VIS010.md) uses the same boundary
+  The default is `class`. [VIS010](docs/rules/visibility/prefer-private-symbol.md) uses the same boundary
   when enabled and continues to cover test-only reads.
 
 ## [0.13.0] - 2026-11-18
@@ -958,7 +1032,7 @@ required. See the [upgrade checklist](docs/upgrading.md#0111-to-0120).
   preserve callable lookup and argument evaluation order.
   Implements [#180](https://github.com/mathisarends/smelt/issues/180).
 
-- Opt-in hint [SMT367](docs/rules/VIS007.md) `excess-private-definitions`
+- Opt-in hint [SMT367](docs/rules/complexity/excess-private-definitions.md) `excess-private-definitions`
   reviews modules with more than twelve private classes, functions and PEP 695
   type aliases. Enable the rule explicitly; `structure.max_private_definitions`
   supports global and closest-package limits, including zero. Findings list
@@ -975,9 +1049,9 @@ together to `0.11.1` (`v0.11.1`) and refresh the bundled agent skill with
 package policies; see the [upgrade checklist](docs/upgrading.md#0110-to-0111).
 
 - Package API checks now include discovered tests and `conftest.py`, including
-  configured test roots inside a source package. [SMT107](docs/rules/ARC007.md)
-  enforces public entry points, [SMT108](docs/rules/IMP001.md) reviews configured
-  bundling thresholds, and opt-in [SMT319](docs/rules/IMP004.md) suggests existing
+  configured test roots inside a source package. [SMT107](docs/rules/api/forbidden-module-import.md)
+  enforces public entry points, [SMT108](docs/rules/api/excess-package-import-paths.md) reviews configured
+  bundling thresholds, and opt-in [SMT319](docs/rules/api/prefer-facade-import.md) suggests existing
   package re-exports. Existing policies can now report previously missed test
   imports; no new setting or automatic rewrite. SMT109's `count_tests` opt-in
   remains unchanged. Fixes [#177](https://github.com/mathisarends/smelt/issues/177).
@@ -991,7 +1065,7 @@ hook and CI pins together to `0.11.0` (`v0.11.0`), refresh the editor schema and
 reinstall the bundled agent skill with `smelt skill install --force`. No baseline
 rewrite is required. See the [upgrade checklist](docs/upgrading.md#0100-to-0110).
 
-- Optional [SMT110](docs/rules/IMP002.md) `module-import-fanout` counts distinct
+- Optional [SMT110](docs/rules/complexity/excess-module-imports.md) `module-import-fanout` counts distinct
   direct imports across all project packages. Configure `structure.max_module_imports`
   or a closest-package threshold to activate the hint. Initializers and declared
   composition roots are exempt by default; `module_import_exempt: []` includes them.
@@ -1007,14 +1081,14 @@ rewrite is required. See the [upgrade checklist](docs/upgrading.md#0100-to-0110)
   ambiguous inheritance are skipped; no automatic rewrite.
   Implements [#170](https://github.com/mathisarends/smelt/issues/170).
 
-- Opt-in review [SMT363](docs/rules/CPX006.md) `complex-comprehension`
+- Opt-in review [SMT363](docs/rules/complexity/excess-comprehension-steps.md) `complex-comprehension`
   reports excessive iteration clauses, nontrivial conditional elements and
   compound filters, once per outermost comprehension. Enable the rule explicitly;
   `structure.max_comprehension_loops` and package overrides allow deliberate
   flattening. No automatic rewrite; preserve generator laziness.
   Implements [#167](https://github.com/mathisarends/smelt/issues/167).
 
-- Opt-in review [SMT364](docs/rules/CPX007.md) `constructor-logic` reports
+- Opt-in review [SMT364](docs/rules/complexity/excess-constructor-decisions.md) `constructor-logic` reports
   `__init__`/`__post_init__` methods above a configurable decision limit, with the
   counted node locations. Enable the rule explicitly; the global
   `structure.max_constructor_decisions` defaults to 2 and supports closest-package
@@ -1030,14 +1104,14 @@ together to `0.10.0` (`v0.10.0`), refresh the editor schema and reinstall the
 bundled agent skill with `smelt skill install --force`. No baseline rewrite is
 required. See the [upgrade checklist](docs/upgrading.md#090-to-0100).
 
-- Optional design review [SMT361](docs/rules/MOD012.md) `parallel-record-fields`
+- Optional design review [SMT361](docs/rules/modeling/parallel-record-fields.md) `parallel-record-fields`
   reports declared sequence fields of the same instance paired with `zip`, once
   per class and field group, with declaration and use locations. It recognizes
   import aliases, simple field aliases and `strict=True`. Local sequences and
   different receivers remain valid; deliberate column storage can keep reasoned
   suppressions. Enable `rules: {parallel-record-fields: hint}`; no automatic rewrite.
   Implements [#155](https://github.com/mathisarends/smelt/issues/155).
-- Optional performance review [SMT362](docs/rules/IDM008.md)
+- Optional performance review [SMT362](docs/rules/idioms/loop-invariant-collection.md)
   `loop-invariant-collection` groups repeated membership-set comprehensions in
   passive `for` loops when tuple literals or explicit immutable tuple/frozen-record
   declarations establish stable inputs. Unknown calls, mutable inputs, properties
@@ -1057,20 +1131,20 @@ schema and reinstall the bundled agent skill with `smelt skill install --force`.
 No baseline rewrite is required. See the
 [upgrade checklist](docs/upgrading.md#080-to-090).
 
-- Optional ownership review [SMT360](docs/rules/MOD011.md)
+- Optional ownership review [SMT360](docs/rules/modeling/mutable-field-in-frozen-dataclass.md)
   `mutable-field-in-frozen-dataclass` reports directly annotated `dict`, `list`
   and `set` instance fields on explicitly frozen dataclasses, including import
   aliases. Review mutability and caller aliases; `Mapping` alone freezes nothing
   and a mapping proxy needs a defensive copy to isolate the caller's dictionary.
   Enable `rules: {mutable-field-in-frozen-dataclass: warning}`; no automatic rewrite.
   Implements [#153](https://github.com/mathisarends/smelt/issues/153).
-- Optional style review [SMT359](docs/rules/CPX005.md)
+- Optional style review [SMT359](docs/rules/complexity/forbidden-nested-conditional.md)
   `nested-conditional-expression` reports direct nesting in either result branch,
   once per outermost chain. Use explicit `if/elif` or `match` while preserving lazy
   evaluation. Simple fallbacks and independent conditionals remain valid. Enable
   `rules: {nested-conditional-expression: hint}`; no automatic rewrite. Implements
   [#152](https://github.com/mathisarends/smelt/issues/152).
-- Optional review [SMT348](docs/rules/IDM005.md) `missing-interface-docstring`
+- Optional review [SMT348](docs/rules/layout/missing-interface-docstring.md) `missing-interface-docstring`
   reports `@abstractmethod` and `typing.Protocol` methods whose body is only
   `...`, `pass` or `raise NotImplementedError` and which have no docstring, so
   ports state their contract where implementers read it. Default
@@ -1078,7 +1152,7 @@ No baseline rewrite is required. See the
   dunders other than `__call__` and tests are ignored. Enable it with
   `rules: {missing-interface-docstring: hint}`; no automatic rewrite.
   Implements [#127](https://github.com/mathisarends/smelt/issues/127).
-- Optional review [SMT349](docs/rules/MOD005.md) `stateful-dataclass` reports
+- Optional review [SMT349](docs/rules/modeling/dataclass-field-mutation.md) `stateful-dataclass` reports
   a `@dataclass` that is not `frozen=True` when a method other than
   `__post_init__` assigns, deletes or augments an attribute of `self`, writes
   an item of a field, calls a mutating container method on a field declared as
@@ -1087,7 +1161,7 @@ No baseline rewrite is required. See the
   with private attributes. Mutations through other objects and tests are
   ignored. Enable it with `rules: {stateful-dataclass: hint}`; no automatic
   rewrite. Implements [#133](https://github.com/mathisarends/smelt/issues/133).
-- Optional review [SMT350](docs/rules/IDM006.md) `missing-broad-except-reason`
+- Optional review [SMT350](docs/rules/idioms/missing-broad-except-reason.md) `missing-broad-except-reason`
   reports `except Exception`, `except BaseException`, tuples containing them
   and bare `except:` handlers without a comment explaining why they catch
   everything. Comments on the `except` line, directly above it or before or on
@@ -1097,7 +1171,7 @@ No baseline rewrite is required. See the
   automatic rewrite. Implements
   [#143](https://github.com/mathisarends/smelt/issues/143).
 - Package contracts accept `dataclass_options`, a list of `frozen`, `slots`
-  and `kw_only`. Policy rule [SMT351](docs/rules/MOD006.md)
+  and `kw_only`. Policy rule [SMT351](docs/rules/modeling/missing-dataclass-option.md)
   `missing-dataclass-option` then reports production `@dataclass` classes
   that do not set each listed option to `True`. Missing `slots` is not
   reported below bases from outside the project or for classes with a
@@ -1105,14 +1179,14 @@ No baseline rewrite is required. See the
   outer requirement and `smelt context` shows the policy. Tests are not
   checked; no automatic rewrite. Implements
   [#137](https://github.com/mathisarends/smelt/issues/137).
-- Optional review [SMT355](docs/rules/MOD009.md) `duplicate-class-name`
+- Optional review [SMT355](docs/rules/modeling/duplicate-class-name.md) `duplicate-class-name`
   reports public top-level classes whose name is also defined at the top level
   of another module in the same package, counting the package's `__init__.py`.
   Each definition gets a finding with the other locations. Re-exports, private
   and nested classes, separate packages and tests are not compared. Enable it
   with `rules: {duplicate-class-name: warning}`; no automatic rewrite.
   Implements [#138](https://github.com/mathisarends/smelt/issues/138).
-- Optional review [SMT356](docs/rules/IDM007.md) `duplicate-narrowing-assert`
+- Optional review [SMT356](docs/rules/idioms/duplicate-narrowing-assert.md) `duplicate-narrowing-assert`
   reports, once per class and expression, `assert self.<attribute> is not None`
   or `assert isinstance(self.<attribute>, ...)` repeated in at least two methods
   of the same class, including each operand of an `and`. Single local
@@ -1121,7 +1195,7 @@ No baseline rewrite is required. See the
   one property that raises a meaningful error. Enable it with
   `rules: {duplicate-narrowing-assert: warning}`; no automatic rewrite.
   Implements [#142](https://github.com/mathisarends/smelt/issues/142).
-- Optional review [SMT352](docs/rules/CPX004.md) `duplicate-function` reports
+- Optional review [SMT352](docs/rules/complexity/duplicate-function.md) `duplicate-function` reports
   module-level functions whose parameters, annotations, decorators and body
   match another function in the same root package, ignoring names,
   docstrings, comments and formatting. Every copy gets a finding listing the
@@ -1129,7 +1203,7 @@ No baseline rewrite is required. See the
   methods, nested functions and tests are ignored. Enable it with
   `rules: {duplicate-function: warning}`; no automatic rewrite. Implements
   [#140](https://github.com/mathisarends/smelt/issues/140).
-- Optional review [SMT357](docs/rules/MOD010.md) `missing-duration-unit`
+- Optional review [SMT357](docs/rules/modeling/implicit-duration-unit.md) `missing-duration-unit`
   reports module constants, class fields and parameters named `*timeout`,
   `*delay`, `*interval`, `*duration` or `*wait` that hold an `int` or `float`
   without a unit suffix, such as `_FRAME_TIMEOUT = 2.0`. Names ending in a
@@ -1147,7 +1221,7 @@ No baseline rewrite is required. See the
 - Package contracts accept `bases`, a mapping from an outside base class to
   the project base that replaces it, e.g.
   `{pydantic.BaseModel: app.core.Options}`. Policy rule
-  [SMT353](docs/rules/MOD007.md) `prefer-project-base-class` then reports
+  [SMT353](docs/rules/modeling/prefer-project-base-class.md) `prefer-project-base-class` then reports
   production classes that inherit the outside base directly, resolved through
   imports, aliases and module attributes. Only inheritance is judged:
   importing the outside base for annotations, `isinstance` or adapters stays
@@ -1156,7 +1230,7 @@ No baseline rewrite is required. See the
   policy. Tests are not checked; no automatic rewrite. Implements
   [#139](https://github.com/mathisarends/smelt/issues/139).
 - Package contracts accept `errors: {base: <qualified exception>, allow: [...]}`.
-  Policy rule [SMT354](docs/rules/MOD008.md) `prefer-domain-exception` then
+  Policy rule [SMT354](docs/rules/modeling/prefer-domain-exception.md) `prefer-domain-exception` then
   reports production code that raises a builtin exception class instead of
   the project hierarchy, including `raise ValueError(...) from error`.
   `NotImplementedError`, `StopIteration`, `StopAsyncIteration`,
@@ -1177,7 +1251,7 @@ manual repairs. Update installation, hook and CI pins together to `0.8.0`
 `smelt skill install --force`. No baseline rewrite is required. See the
 [upgrade checklist](docs/upgrading.md#070-to-080).
 
-- Optional style review [SMT346](docs/rules/TYP006.md)
+- Optional style review [SMT346](docs/rules/typing/prefer-unquoted-annotations.md)
   `prefer-deferred-annotations` reports modules that quote annotations such as
   `list["Tab"]`. With the annotations future import or a declared Python 3.14+
   minimum the quotes are redundant; otherwise the hint suggests adding
@@ -1187,7 +1261,7 @@ manual repairs. Update installation, hook and CI pins together to `0.8.0`
   with `rules: {prefer-deferred-annotations: hint}`; no automatic rewrite.
   Implements [#123](https://github.com/mathisarends/smelt/issues/123).
 
-- Optional review [SMT347](docs/rules/TYP007.md) `anonymous-tuple-type`
+- Optional review [SMT347](docs/rules/modeling/anonymous-tuple-record.md) `anonymous-tuple-type`
   reports fixed-length tuple types in annotations and type aliases with three
   or more elements or a repeated element type, such as
   `dict[UUID, tuple[UUID, UUID, Connection]]`, and suggests a `NamedTuple` or
@@ -1197,7 +1271,7 @@ manual repairs. Update installation, hook and CI pins together to `0.8.0`
   rewrite. Implements part of
   [#121](https://github.com/mathisarends/smelt/issues/121).
 
-- Optional review [SMT344](docs/rules/IDM004.md) `redundant-name-alias` reports
+- Optional review [SMT344](docs/rules/idioms/redundant-name-alias.md) `redundant-name-alias` reports
   a module-level name that only repeats another class or function name, such as
   `AutofillData = PasswordData`, including `TypeAlias` and `type` statements.
   Unions, subscripts, `Annotated`, constants, conditional fallbacks, typing
@@ -1207,14 +1281,14 @@ manual repairs. Update installation, hook and CI pins together to `0.8.0`
 
 - New package policy `max_positional_parameters` limits how many parameters a
   function or method may accept positionally; later parameters must be
-  keyword-only. [SMT345](docs/rules/CPX003.md) `excess-positional-parameters`
+  keyword-only. [SMT345](docs/rules/complexity/excess-positional-parameters.md) `excess-positional-parameters`
   reports violations (warning). `self`/`cls`, `*args`/`**kwargs`, dunder,
   `@overload` and `@override` definitions and tests are not counted. Enable it
   with `structure.contracts.<name>: {match: app, max_positional_parameters: 2}`;
   `smelt context` shows the limit. No automatic rewrite. Implements
   [#122](https://github.com/mathisarends/smelt/issues/122).
 
-- Optional review [SMT343](docs/rules/VIS006.md) `redundant-private-delegate`
+- Optional review [SMT343](docs/rules/visibility/redundant-private-delegate.md) `redundant-private-delegate`
   reports a method whose whole body returns a call to a private method of the
   same class that receives every parameter unchanged and is used nowhere else,
   such as `def events(...): return self._events(...)`. Validation before the
@@ -1235,7 +1309,7 @@ editor schema and the installed agent skill. No baseline rewrite is required.
 See the [upgrade checklist](docs/upgrading.md#060-to-070).
 
 - Optional style rules fix how `StrEnum` values are declared.
-  [SMT341](docs/rules/MOD004.md) `str-enum-auto-values` makes `auto()` the
+  [SMT341](docs/rules/modeling/str-enum-value-convention.md) `str-enum-auto-values` makes `auto()` the
   convention: it reports explicit strings equal to the lowercased member name,
   and `auto()` members in classes that need custom values such as
   `"mouseMoved"`. [SMT342](https://github.com/mathisarends/smelt/blob/v0.7.0/docs/rules/SMT342.md) `str-enum-explicit-values`
@@ -1259,7 +1333,7 @@ See the [upgrade checklist](docs/upgrading.md#060-to-070).
   of prefixing every detail with `Expected`, and omits the constant
   `automatic_rename` flag. JSON and SARIF are unchanged.
 
-- Optional [SMT340](docs/rules/CPX002.md) reports an awaited result passed
+- Optional [SMT340](docs/rules/complexity/inline-call-argument.md) reports an awaited result passed
   directly as a call argument, such as `Result(text=await client.read())`, and
   suggests naming it in a local variable first (the keyword for keyword
   arguments). Enable `rules: {await-in-call-argument: hint}`. Awaits in
@@ -1267,14 +1341,14 @@ See the [upgrade checklist](docs/upgrading.md#060-to-070).
   conditions are skipped; tests are not checked; no automatic rewrite. Implements
   [#112](https://github.com/mathisarends/smelt/issues/112).
 
-- Optional [SMT339](docs/rules/VIS005.md) reports production imports and
+- Optional [SMT339](docs/rules/visibility/foreign-private-access.md) reports production imports and
   module-qualified reads of private symbols defined in analyzed project modules.
   Enable `rules: {private-symbol-import: warning}`. Dunders, public aliases and
   initializer re-exports under public aliases stay valid; tests remain with
   SMT420. Respects the TYPE_CHECKING policy; renames stay manual. Implements
   [#105](https://github.com/mathisarends/smelt/issues/105).
 
-- Optional [SMT338](docs/rules/TYP005.md), enabled with
+- Optional [SMT338](docs/rules/typing/duplicate-literal-type.md), enabled with
   `rules: {duplicate-literal-type: hint}`, finds repeated multi-value `Literal`
   types within and across source files in the same root package. Findings group
   locations per file and value set, preserve `Annotated` metadata boundaries,
@@ -1282,7 +1356,7 @@ See the [upgrade checklist](docs/upgrading.md#060-to-070).
   changes to existing groups remain visible in changed checks and debt baselines.
   Same values may describe independent concepts; no automatic rewrite is made.
 
-- Optional [SMT337](docs/rules/TYP004.md) flags `AsyncIterator[T]` return
+- Optional [SMT337](docs/rules/typing/deprecated-async-contextmanager-return.md) flags `AsyncIterator[T]` return
   annotations on `@asynccontextmanager` functions and recommends
   `AsyncGenerator[T, None]`. Enable
   `rules: {deprecated-async-contextmanager-return: warning}`. The decorator stays
@@ -1300,7 +1374,7 @@ Update installation, hook and CI pins together to `0.6.0` (`v0.6.0`), refresh th
 editor schema and review findings before changing debt. No baseline rewrite is
 required for this upgrade. See the [upgrade checklist](docs/upgrading.md#050-to-060).
 
-- Optional [SMT336](docs/rules/LAY009.md) reviews module filenames that repeat an
+- Optional [SMT336](docs/rules/layout/redundant-module-name.md) reviews module filenames that repeat an
   ancestor package, such as `cars/application/car_exporter.py`. Enable
   `rules: {redundant-module-name: hint}`. Whole-name prefixes/suffixes and simple
   trailing-s plurals are recognized; occupied shorter names are not suggested.
@@ -1317,7 +1391,7 @@ required for this upgrade. See the [upgrade checklist](docs/upgrading.md#050-to-
   writes this group, adding the module-symbol and attribute reviews to its
   generated selection. See [scope and migration](docs/rule-selection.md#information-hiding).
 
-- Optional [SMT335](docs/rules/VIS004.md) reviews public instance and class data
+- Optional [SMT335](docs/rules/visibility/prefer-private-symbol.md) reviews public instance and class data
   attributes with no observed access outside their class. Enable
   `rules: {internal-public-attribute: warning}`. Test access preserves visibility
   without duplicating SMT430; exports and uncertain inheritance/framework
@@ -1333,13 +1407,13 @@ required for this upgrade. See the [upgrade checklist](docs/upgrading.md#050-to-
   `python scripts/generate.py --check`. The bundle contains consumer guides and
   rule pages; benchmark/evaluation data and maintainer documents stay in the repo.
 
-- Optional [SMT334](docs/rules/LAY008.md) reviews private literal constants such
+- Optional [SMT334](docs/rules/layout/misplaced-private-constant.md) reviews private literal constants such
   as `DownloadController._DOWNLOADABLE_EXTENSIONS` for placement at module scope.
   Enable `rules: {private-class-constant: error}` to block them. Inherited and
   decorated classes retain their attribute contracts; moves and reference updates
   remain manual. Implements [#82](https://github.com/mathisarends/smelt/issues/82).
 
-- Optional [SMT333](docs/rules/IDM003.md), enabled with
+- Optional [SMT333](docs/rules/idioms/prefer-callable-instance.md), enabled with
   `rules: {prefer-callable-instance: hint}`, reviews classes with one public
   instance method for `__call__` and an operation-based class name. Findings keep
   constructor and call-time signatures separate. Existing callable APIs,
@@ -1347,7 +1421,7 @@ required for this upgrade. See the [upgrade checklist](docs/upgrading.md#050-to-
 
 - Declare canonical YAML extensions and Compose basenames once with
   `structure.file_naming: {yaml_extension: yaml, compose_basename: compose}`.
-  [SMT331](docs/rules/LAY007.md) and [SMT332](https://github.com/mathisarends/smelt/blob/v0.6.0/docs/rules/SMT332.md) flag other
+  [SMT331](docs/rules/layout/file-name-convention.md) and [SMT332](https://github.com/mathisarends/smelt/blob/v0.6.0/docs/rules/SMT332.md) flag other
   spellings throughout the project, including hidden configuration directories
   and dotted Compose variants. Policies are optional, respect exclusions and
   support staged checks; renames and reference updates remain manual.
@@ -1407,7 +1481,7 @@ See the [upgrade checklist](docs/upgrading.md#040-to-050).
   remains available for matching. Version-1 files remain readable; `smelt debt
   --prune` upgrades assessed entries without accepting new debt. Use `smelt debt
   --show [PATHS]` for a compact, read-only baseline summary, or add `--format json`
-  for the grouped data. [SMT321](docs/rules/TYP003.md) now distinguishes enclosing
+  for the grouped data. [SMT321](docs/rules/idioms/fallback-on-falsy-value.md) now distinguishes enclosing
   functions in debt and changed checks, so fixing one function cannot silently
   accept an identical new violation in another. Old unscoped SMT321 debt requires
   review and explicit re-recording. See [adoption](docs/adoption.md).
@@ -1416,10 +1490,10 @@ See the [upgrade checklist](docs/upgrading.md#040-to-050).
   [SMT325](https://github.com/mathisarends/smelt/blob/v0.5.0/docs/rules/SMT325.md) `missing-module-docstring` for every analyzed
   production module, including empty package initializers. Empty/blank docstrings
   do not satisfy the requirement. Choose `forbid` for the existing
-  [SMT309](docs/rules/LAY002.md) convention; use a reasoned file suppression or an
+  [SMT309](docs/rules/layout/module-docstring-convention.md) convention; use a reasoned file suppression or an
   explicit nested `allow` policy for exceptions. Defaults remain unchanged.
 
-- Optional [SMT324](docs/rules/MOD003.md), enabled with
+- Optional [SMT324](docs/rules/modeling/prefer-str-enum-discriminator.md), enabled with
   `rules: {prefer-str-enum-discriminator: hint}`, reviews single-string `Literal`
   fields named `type`, `kind` or `tag` for shared `StrEnum` members. Keep narrow
   `Literal[EventType.MEMBER]` annotations and matching enum defaults. This syntax
@@ -1440,7 +1514,7 @@ together to `0.4.0` (`v0.4.0`) and refresh the editor schema. See the
   `.pre-commit-hooks.yaml` manifest retains its required filename. Integration
   instructions consistently use prek.
 
-- Optional [SMT323](docs/rules/MOD002.md), enabled with
+- Optional [SMT323](docs/rules/modeling/forbidden-class-affix.md), enabled with
   `rules: {no-base-class-prefix: error}`, rejects class definitions such as
   `BaseRepository` and `_BaseRepository` in favor of responsibility-based names.
   Imports, third-party inheritance, `Baseline` and `Base64` remain valid. Package
@@ -1466,34 +1540,34 @@ together to `0.4.0` (`v0.4.0`) and refresh the editor schema. See the
   include all bases. Both published hooks now run on every commit, including
   policy-only edits. See [shared configuration](docs/configuration.md#shared-local-policy).
 
-- New opt-in [SMT322](docs/rules/CPX001.md) `deep-object-navigation` reviews
+- New opt-in [SMT322](docs/rules/complexity/excess-attribute-depth.md) `deep-object-navigation` reviews
   method calls reached through multiple stored instance attributes, such as
   `self.browser.input.motor().aim()`. Enable with
   `rules: {deep-object-navigation: hint}` or `--select SMT322`; package rule
   overrides and inline suppressions preserve intentional navigation. Direct
   collaborator calls, pure data reads and direct-collaborator fluent chains
   remain quiet. This bounded syntax review has no automatic rewrite.
-- [SMT901](docs/rules/MET001.md) diagnoses unknown inline suppression identifiers,
+- [SMT901](docs/rules/meta/unused-suppression.md) diagnoses unknown inline suppression identifiers,
   including readable rule names where stable SMT codes are required. Known
   inactive rules retain their narrowed-check behavior.
-- [SMT426](docs/rules/TST008.md) groups shared-helper operations by one repair in
+- [SMT426](docs/rules/tests/unbounded-wait.md) groups shared-helper operations by one repair in
   text and adds deterministic `shared_helper` JSON groups. Individual findings,
-  identities, counts, suppressions and debt remain unchanged. [SMT424](docs/rules/TST006.md)
+  identities, counts, suppressions and debt remain unchanged. [SMT424](docs/rules/tests/missing-outcome-check.md)
   explains known helper inference limits at the affected call sites.
-- [SMT104](docs/rules/ARC004.md) adds the opt-in `cycles: [modules]` scope and
+- [SMT104](docs/rules/architecture/import-cycle.md) adds the opt-in `cycles: [modules]` scope and
   independent `type_checking_cycles: ignore`. Existing scopes are explicitly
   labeled as aggregated; witnesses include edge phases. Default scopes stay unchanged.
-- [SMT109](docs/rules/ARC008.md) accepts optional, statically verified
+- [SMT109](docs/rules/api/missing-facade-export.md) accepts optional, statically verified
   `structure.canonical_exports` ownership and distinguishes same-root/other-root
   importers. Existing exports inform the review; frequency alone never expands API.
 - Literal lazy-export tables with a matching guarded `import_module`/`getattr`
   forwarder now contribute export identity and visibility evidence. Unsupported
   dynamic handlers, escaped/mutated tables and type stubs alone remain unverified.
-- [SMT313](docs/rules/LAY004.md) permits bounded ordering fixes around unrelated
+- [SMT313](docs/rules/layout/definition-order.md) permits bounded ordering fixes around unrelated
   nested-function dictionaries and `nonlocal` closure writes. Reflection on
   unknown receivers or ordered namespaces retains its manual-review barrier.
 
-- New opt-in [SMT321](docs/rules/TYP003.md) `implicit-optional-default`
+- New opt-in [SMT321](docs/rules/idioms/fallback-on-falsy-value.md) `implicit-optional-default`
   reviews `parameter or fallback` for explicitly optional parameters with a
   `None` default. Enable with `rules: {implicit-optional-default: warning}` or
   `--select SMT321`. Use `--fix --unsafe-fixes` to replace it with an explicit
@@ -1519,8 +1593,8 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
 
 | Capability | Enable / use | Details |
 | --- | --- | --- |
-| Review widely imported names missing from a package facade | Set a contract's `export_at` threshold; opt-in, hint severity | [SMT109](docs/rules/ARC008.md) |
-| Review internal public constants and PEP 695 aliases | `rules: {internal-public-module-symbol: warning}`; opt-in | [SMT320](docs/rules/VIS002.md) |
+| Review widely imported names missing from a package facade | Set a contract's `export_at` threshold; opt-in, hint severity | [SMT109](docs/rules/api/missing-facade-export.md) |
+| Review internal public constants and PEP 695 aliases | `rules: {internal-public-module-symbol: warning}`; opt-in | [SMT320](docs/rules/visibility/prefer-private-symbol.md) |
 | Get one-line findings with repair advice | `smelt check --format concise` | [CLI and reports](docs/cli.md) |
 | Migrate existing installations and report consumers | Follow the release-specific checklist | [Upgrading](docs/upgrading.md) |
 
@@ -1531,7 +1605,7 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   `str | bytes` no longer silently blocks public-first ordering on Python 3.12/3.13.
   Imported/user-defined operands, shadowed names, explicit namespace mutations and unions in defaults remain
   execution barriers. Inspect barriers with `check --format json --show-coverage`.
-- New opt-in [SMT320](docs/rules/VIS002.md) `internal-public-module-symbol`
+- New opt-in [SMT320](docs/rules/visibility/prefer-private-symbol.md) `internal-public-module-symbol`
   reviews single, unconditional uppercase module assignments and PEP 695 type
   aliases with no observed external use or public-signature evidence. Enable it
   with `rules: {internal-public-module-symbol: warning}` or `--select SMT320`.
@@ -1624,7 +1698,7 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   multiline imports. A reasoned exception on that name now survives Ruff
   formatting and does not suppress neighboring import lines; put multiline
   import exceptions next to the affected name.
-- Optional [SMT319](docs/rules/IMP004.md), enabled with
+- Optional [SMT319](docs/rules/api/prefer-facade-import.md), enabled with
   `rules: {prefer-package-import: hint}` or `--select SMT319`, suggests existing
   package re-exports so callers can combine imports through a common `__init__.py`.
   All names must have direct, unconditional public re-exports in analyzed code;
@@ -1682,7 +1756,7 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   and unused facade exports, rather than just selected re-exports. External
   packages remain leaves and the default is still direct imports only. Smelt's
   own repository policy enables these checks. See
-  [SMT101](docs/rules/ARC001.md) and [SMT103](docs/rules/ARC003.md).
+  [SMT101](docs/rules/architecture/forbidden-layer-dependency.md) and [SMT103](docs/rules/architecture/forbidden-layer-dependency.md).
 - **Breaking configuration API:** fixed source/test checks are enabled directly by
   problem name in `rules`, with one value for activation and severity. Removed
   `review_*`, assertion/private-import boolean flags, binary helper conventions,
@@ -1699,7 +1773,7 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   examples come from the real catalog and work offline. Plain `init` keeps its
   conservative check selection. Existing configs can export `smelt config schema`
   and add the modeline; see [editor setup](docs/configuration.md#editor-completion-hover-and-validation).
-- Optional [SMT430](docs/rules/VIS010.md), enabled by
+- Optional [SMT430](docs/rules/visibility/prefer-private-symbol.md), enabled by
   `rules: {test-only-public-attribute: warning}` or `--select SMT430`,
   reviews public instance/class data attributes read only by tests outside their
   class. Findings include test locations and a collision-free private name.
@@ -1707,7 +1781,7 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   checks never rename code. Public-use rules now share the same member index,
   export/import evidence and private-name suggestions. The new rule is off by
   default and never renames code automatically.
-- Optional [SMT318](docs/rules/MOD001.md), enabled with `rules: {SMT318: hint}`
+- Optional [SMT318](docs/rules/modeling/redundant-str-enum-value.md), enabled with `rules: {SMT318: hint}`
   or `--select SMT318`, reviews direct `StrEnum.MEMBER.value` reads for using the
   string enum member directly. Known import aliases and analyzed re-exports are
   supported; ordinary enums, uncertain bindings and instance inference are
@@ -1729,20 +1803,20 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   `# smelt: ignore[SMT316] -- ...` comment on its definition. Existing suppression
   reason and unused-suppression checks continue to apply with caching.
 
-- Optional [SMT316](docs/rules/VIS001.md), enabled with
+- Optional [SMT316](docs/rules/visibility/prefer-private-symbol.md), enabled with
   `rules: {internal-public-member: warning}`, reviews public module functions and
   ordinary instance methods with no observed external use, including unused
   definitions. Findings suggest a private name and list internal uses/callbacks
   so agents can review renames. Existing private names are avoided. Explicit
   exports, decorators, inheritance and possible external method accesses preserve
   public APIs; test-only public module functions remain covered by SMT429.
-- Optional [SMT317](docs/rules/LAY005.md), enabled with
+- Optional [SMT317](docs/rules/layout/misplaced-static-helper.md), enabled with
   `rules: {internal-static-helper: hint}`, suggests extracting internal static helpers
   to private module functions. Class dependencies, inheritance, extra decorators
   and possible external callers preserve deliberate static APIs. Both new
   rules support closest package `off` overrides and appear in `smelt context`.
   Checks remain read-only and the default rule set is unchanged.
-- Optional [SMT429](docs/rules/VIS009.md), enabled by
+- Optional [SMT429](docs/rules/visibility/prefer-private-symbol.md), enabled by
   `rules: {test-only-public-function: warning}`, reviews public module functions
   accessed from tests but not from other analyzed production modules. Findings
   suggest a leading underscore and include test locations so agents can review
@@ -1804,17 +1878,17 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
   fixture receivers and awaited, bounded asyncio Event observations. Unused
   `pytest.raises`/`warns` context objects no longer count as checks. Unknown
   `assert_*` methods and fixture execution alone remain insufficient evidence.
-- [SMT420](docs/rules/TST002.md) tracks direct known production constructors and
+- [SMT420](docs/rules/tests/private-access.md) tracks direct known production constructors and
   explicitly typed instance reads, including analyzed facade re-exports and
   consistent known fixture return/yield tuple components. Unknown/conflicting
   outputs, private writes and local fakes are excluded; fixture inference has
   separate provenance and respects class/conftest scope. A private class import
   is not reported again for each public instance operation.
-  [SMT421–SMT423](docs/rules/TST004.md) now include MonkeyPatch attribute
+  [SMT421–SMT423](docs/rules/tests/string-patch-target.md) now include MonkeyPatch attribute
   replacement, aliases and context scopes, with operation/provenance metadata.
   MonkeyPatch environment/mapping setup is excluded from the mock count.
-- Optional [SMT425](docs/rules/TST007.md), [SMT426](docs/rules/TST008.md) and
-  [SMT427](docs/rules/TST009.md) review potentially vacuous outcomes, known waits
+- Optional [SMT425](docs/rules/tests/vacuous-assertion.md), [SMT426](docs/rules/tests/unbounded-wait.md) and
+  [SMT427](docs/rules/tests/independent-case-loop.md) review potentially vacuous outcomes, known waits
   without deadlines/scheduler-clock replacements, and small independent-case loop
   candidates. They remain advisory and require explicit test policies; no fixer,
   blanket mock/sleep ban or assertion quota is introduced.
@@ -1856,14 +1930,14 @@ then refresh `.smelt.schema.json`. Upgrading from 0.1.x also requires the
 
 | Capability | Rules / interface | What agents can now check |
 | --- | --- | --- |
-| Strict architecture coverage | [SMT306](docs/rules/ARC013.md), `project.coverage: strict`, `--strict-coverage` | Production files outside package selection, missing architecture roles and exclusions without reasons. These gaps cannot be hidden by changed/path filters, suppressions or debt. |
-| Package structure and public APIs | [SMT107](docs/rules/ARC007.md), [SMT307](docs/rules/ARC014.md) | Required modules and explicit public entry points through `structure.contracts`; outside callers cannot import private implementation modules. |
-| Import fanout | [SMT108](docs/rules/IMP001.md) | Optional hints when one outside caller imports too many distinct modules from the same contracted package. |
-| Source conventions | [SMT308](docs/rules/IMP003.md)–[SMT312](docs/rules/LAY003.md) | Scoped absolute/relative import styles, module-docstring policy, future-annotation policy and private module/package names. Python targets come from declared metadata or configuration. |
-| Definition order | [SMT313](docs/rules/LAY004.md) | Dependency-aware module/class ordering, including execution barriers and bounded, explicitly requested fixes. |
-| Instance field assignments | [SMT314](docs/rules/IDM001.md) | Bundled or chained writes to multiple direct instance attributes when `instance_assignments: separate` is declared. |
-| Type dispatch | [SMT315](docs/rules/IDM002.md) | Review hints for same-subject `isinstance`/`elif` chains under a declared `type_dispatch` policy. |
-| Test quality | [SMT420](docs/rules/TST002.md)–[SMT424](docs/rules/TST006.md) | Configured private production access, forbidden mocks, string patch targets, per-test patch limits and missing recognized outcome assertions. |
+| Strict architecture coverage | [SMT306](docs/rules/architecture/uncovered-source.md), `project.coverage: strict`, `--strict-coverage` | Production files outside package selection, missing architecture roles and exclusions without reasons. These gaps cannot be hidden by changed/path filters, suppressions or debt. |
+| Package structure and public APIs | [SMT107](docs/rules/api/forbidden-module-import.md), [SMT307](docs/rules/api/missing-required-module.md) | Required modules and explicit public entry points through `structure.contracts`; outside callers cannot import private implementation modules. |
+| Import fanout | [SMT108](docs/rules/api/excess-package-import-paths.md) | Optional hints when one outside caller imports too many distinct modules from the same contracted package. |
+| Source conventions | [SMT308](docs/rules/layout/import-style-convention.md)–[SMT312](docs/rules/layout/module-name-convention.md) | Scoped absolute/relative import styles, module-docstring policy, future-annotation policy and private module/package names. Python targets come from declared metadata or configuration. |
+| Definition order | [SMT313](docs/rules/layout/definition-order.md) | Dependency-aware module/class ordering, including execution barriers and bounded, explicitly requested fixes. |
+| Instance field assignments | [SMT314](docs/rules/idioms/bundled-instance-assignment.md) | Bundled or chained writes to multiple direct instance attributes when `instance_assignments: separate` is declared. |
+| Type dispatch | [SMT315](docs/rules/idioms/prefer-match-type-dispatch.md) | Review hints for same-subject `isinstance`/`elif` chains under a declared `type_dispatch` policy. |
+| Test quality | [SMT420](docs/rules/tests/private-access.md)–[SMT424](docs/rules/tests/missing-outcome-check.md) | Configured private production access, forbidden mocks, string patch targets, per-test patch limits and missing recognized outcome assertions. |
 
 - `smelt context <path> --format json` explains ownership, coverage status,
   applicable contracts, effective conventions and Python targets for existing or
@@ -1917,7 +1991,9 @@ smelt explain SMT313 --format json
 - Import fanout, match suggestions and missing-assertion checks are review aids;
   their default severities differ. Configure policy and severity deliberately.
 
-[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/mathisarends/smelt/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/mathisarends/smelt/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/mathisarends/smelt/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/mathisarends/smelt/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/mathisarends/smelt/compare/v0.21.0...v0.22.0

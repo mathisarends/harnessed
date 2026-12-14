@@ -195,13 +195,16 @@ workflows and bump the key when Python validation behavior changes.
 
 ## Architecture and convention checks
 
-`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.23.0.
+`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.25.0.
 Layer assignments live in `architecture.layers.<layer>.modules`, and package APIs
 live under `architecture.packages`. Declared policies activate their checks.
 Use `rules` for additional checks, severity changes and limits.
-Shared conventions live under `style` and package exceptions under `style.overrides`.
-Use canonical `family/finding` rule names in configuration. Inline suppressions
-accept those names or their family codes.
+Shared conventions live under `style` and package exceptions under `overrides`.
+Use full `family/finding` rule names in configuration, `--select` and inline
+suppressions. An inline suppression names one rule and needs a reason.
+Reserve a dependency for its owning module under `architecture.importers` and
+list entry points that must import without an extra under
+`architecture.optional_imports`.
 Before editing, run `uv run smelt context <module-or-path> --guide` to inspect its
 role and the active rules for writing it. Preview machine-readable repairs with
 `uv run smelt check --diff`; review `--unsafe-fixes` and `--suggestions` by hand.
@@ -242,7 +245,7 @@ validation and optional-import boundaries.
 Fix errors in code; do not introduce a debt baseline. Review warnings in context,
 especially public APIs that static usage analysis cannot see. Keep direct kernel
 dependencies within the standard library. A necessary exception must
-name its specific invariant beside the code (`# smelt: ignore[TST002] -- reason`)
+name its specific invariant beside the code (`# smelt: ignore[tests/private-access] -- reason`)
 or in a narrowly scoped, reasoned config entry. Do not expose helpers just to
 satisfy tests. Keep independent test oracles in test support, and use local
 deadlines for async coordination. `tests.layout: none` permits the existing topic

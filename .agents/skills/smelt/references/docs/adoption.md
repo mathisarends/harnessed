@@ -8,14 +8,14 @@ Settle each edge once: fix the code, or record an intended dependency as policy,
 JSON also lists `groups`, sorted by size: a `facade` group collects the indirect
 findings one module relays (its count is what narrowing that facade's exports would
 address), an `edge` group counts `direct` and `transitive` findings of one dependency, a
-`cycle` group carries the witness import path, and a `test_move` group the TST001 files
+`cycle` group carries the witness import path, and a `test_move` group the tests/misplaced-test files
 moving between the same directories. Groups cite findings by their `id`; every finding
 stays in `violations`, so a group is one decision, not one more defect.
 
 Accept what remains with a baseline:
 
 `smelt debt` records today's violations in `.smelt/debt.json` and sets `debt:` in
-`smelt.yml`. `smelt check` then fails only on new violations, and MET003 reports entries
+`smelt.yml`. `smelt check` then fails only on new violations, and meta/resolved-debt reports entries
 that were fixed and can leave the file (`smelt debt --prune`).
 Existing debt files remain readable. Run `smelt debt --prune` once before editing imports
 covered by an older baseline to upgrade their fingerprints; pruning accepts no new debt.
@@ -45,20 +45,20 @@ documents under `files`, keyed by workspace-relative baseline filename.
 
 ### Grouped baselines and inspection
 
-New writes use debt JSON version 2. Rule, path, message and an optional definition
+New writes use debt JSON version 3. Rule, path, message and an optional definition
 scope appear once per group; `fingerprints` contains every accepted matching token.
-One aggregate finding can have several tokens: ARC008 tracks individual importers,
-LAY004 individual ordering inversions, and ARC004 individual cyclic edges. Repeated
+One aggregate finding can have several tokens: api/missing-facade-export tracks individual importers,
+layout/definition-order individual ordering inversions, and architecture/import-cycle individual cyclic edges. Repeated
 fingerprints retain their multiplicity. A group is not a blanket allowance for
 future imports or inversions, and replacing an accepted edge with a new one still
-reports the new edge. Report JSON remains schema 2; configuration remains version 1.
+reports the new edge. Use version 3 for reports, configuration and debt.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "violations": [
     {
-      "code": "ARC008",
+      "rule": "api/missing-facade-export",
       "path": "app/browser/base.py",
       "message": "BrowserEvents is missing from the package API",
       "scope": "app.browser.base.BrowserEvents",
@@ -69,10 +69,9 @@ reports the new edge. Report JSON remains schema 2; configuration remains versio
 ```
 
 The identifiers above are illustrative; Smelt writes stable hashed fingerprints.
-Version-1 files load with their original counts. `smelt debt --prune` writes the
-grouped format while preserving unassessed entries for inactive or hint-only rules.
-Older Smelt versions cannot read version 2; update local, hook and CI installations
-together before committing an upgraded baseline.
+Review any previous baseline against the new findings before accepting debt
+with the new identifiers. Smelt rejects version 1 and 2 files so a merged
+rule cannot silently inherit an exception for a different finding.
 
 Inspect stored debt without analyzing source or changing the baseline/configuration:
 
@@ -89,10 +88,10 @@ messages and unassessed rules; use `smelt check app/browser --format concise` fo
 current findings. `--show` and `--prune` are mutually exclusive. Paths and `--format`
 are inspection options only, so recording/pruning always assesses the full project.
 
-TYP003 now includes the enclosing function's qualified name in its identity,
+idioms/fallback-on-falsy-value now includes the enclosing function's qualified name in its identity,
 distinguishing methods in different classes and nested functions while surviving
 line shifts. A fixed occurrence cannot pay for an identical new occurrence in
-another function. Old unscoped TYP003 fingerprints cannot establish which function
+another function. Old unscoped idioms/fallback-on-falsy-value fingerprints cannot establish which function
 was accepted, so those findings require review and explicit re-recording with
 `smelt debt`. `--prune` removes the old tokens without accepting the current findings.
 
@@ -105,16 +104,17 @@ may therefore reappear for review: the old fingerprints cannot establish the ful
 dependency they accepted. `smelt debt --prune` removes stale entries without accepting
 these findings; review them before explicitly recording new debt.
 
-Override severities by rule name or code, e.g. `rules: {architecture/unclassified-module: off}`.
+Override severities by full rule name, e.g. `rules: {architecture/unclassified-module: off}`.
 
 Silence a single finding inline, always with a reason:
 
 ```python
-from gateway.infra.sql import Repo  # smelt: ignore[architecture/layer-boundary] -- migration tracked in #123
+from gateway.infra.sql import Repo  # smelt: ignore[architecture/forbidden-layer-dependency] -- migration tracked in #123
 ```
 
-Rule names keep the exception readable in review; stable codes such as `ARC001`
-and code prefixes work too.
+Use one full rule name and a nonempty reason. Codes, families, lists,
+`ignore-file` and blanket directives leave the finding visible. For a file
+exception use a reasoned `ignore` entry with `paths` in the YAML policy.
 
 Comments within a logical statement cover that statement,
 including its continuation lines, so formatting a long call or signature does

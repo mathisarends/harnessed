@@ -9,7 +9,9 @@ if TYPE_CHECKING:
     from harnessed.output.result import RunResult
 
 
-def assert_tool_called(result: RunResult, name: str, /, **arguments) -> tuple[ToolCall, ToolResult]:
+def assert_tool_called(  # smelt: ignore[typing/implicit-keyword-contract] -- Tools name them.
+    result: RunResult, name: str, /, **arguments
+) -> tuple[ToolCall, ToolResult]:
     """Return a matching call/result pair or report the observed calls."""
     arguments = freeze(arguments)
     for tool_call, tool_result in result.tool_calls:

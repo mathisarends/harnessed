@@ -16,7 +16,7 @@ from .state import PluginState
 if TYPE_CHECKING:
     from .scope import PluginScope, Scope
 
-type HookEntry = (  # smelt: ignore[TYP007] -- Callers pass plain hook tuples.
+type HookEntry = (  # smelt: ignore[modeling/anonymous-tuple-record] -- Callers pass plain tuples.
     tuple[type[Event], Callable] | tuple[type[Event], Callable, int]
 )
 
@@ -107,7 +107,7 @@ class Bundle:
         )
 
 
-class PluginBase:  # smelt: ignore[MOD002] -- Stable kernel facade name; the SDK Plugin extends it.
+class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable kernel facade name.
     """Reusable recipe reconstructed from explicit constructor inputs per activation.
 
     Constructors must only describe configuration and capabilities. Inputs retain

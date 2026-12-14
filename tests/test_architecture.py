@@ -105,67 +105,28 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
     }
 
 
-def test_runtime_components_and_hooks_do_not_reference_the_application_session():
-    # Composition boundaries may name the application session.
-    owners = {"runtime/session.py", "runtime/opener.py", "runtime/harness.py"}
-    parts = ("runtime", "children", "approvals", "context", "output")
-    hooks = ("hooks.py", "sessions/hooks.py", "tools/hooks.py", "models/hooks.py")
-    paths = (
-        *(path for part in parts for path in (PACKAGE / part).glob("*.py")),
-        *(PACKAGE / hook for hook in hooks),
-    )
-    violations = [
-        path.relative_to(PACKAGE).as_posix()
-        for path in paths
-        if path.relative_to(PACKAGE).as_posix() not in owners
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.ImportFrom)
-        and (
-            node.module == "harnessed.runtime.session"
-            or (path.parent.name == "runtime" and node.level == 1 and node.module == "session")
-        )
-    ]
-    assert violations == []
-
-
-def test_optional_integrations_and_features_are_isolated():
-    paths = tuple(PACKAGE.rglob("*.py"))
+def test_plugins_do_not_import_each_other():
+    # Smelt rejects a features root that overlaps the explicit layer modules in smelt.yaml.
+    paths = tuple((PACKAGE / "plugins").rglob("*.py"))
     assert paths
     for path in paths:
-        relative = path.relative_to(PACKAGE).as_posix()
+        relative = path.relative_to(PACKAGE / "plugins").as_posix()
+        if relative == "__init__.py":
+            continue
+        feature = relative.split("/")[0].removesuffix(".py")
+        package = ".".join(("harnessed", *path.relative_to(PACKAGE).parts[:-1]))
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            imported = []
             if isinstance(node, ast.Import):
-                imported = [alias.name for alias in node.names]
+                modules = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
-                package = ".".join(("harnessed", *path.relative_to(PACKAGE).parts[:-1]))
-                imported = [
-                    importlib.util.resolve_name("." * node.level + (node.module or ""), package)
-                    if node.level
-                    else node.module or ""
-                ]
-            for module in imported:
-                if module == "harnessed.testing" or module.startswith("harnessed.testing."):
-                    assert relative.startswith("testing/"), relative
-                if module == "pydantic_ai" or module.startswith("pydantic_ai."):
-                    assert relative.startswith("models/pydantic_ai/"), relative
-                if module == "yaml":
-                    assert relative == "skills/files.py", relative
-                if module.split(".")[0] in {
-                    "fastmcp",
-                    "mcp",
-                    "jsonschema",
-                    "referencing",
-                    "httpx",
-                    "httpx2",
-                    "anyio",
-                }:
-                    assert relative.startswith("plugins/mcp/"), relative
-                if relative.startswith("plugins/") and relative != "plugins/__init__.py":
-                    assert module != "harnessed.plugins", relative
-                    if module.startswith("harnessed.plugins."):
-                        feature = relative.split("/")[1].split(".")[0]
-                        assert module.split(".")[2] == feature, relative
+                target = "." * node.level + (node.module or "")
+                modules = [importlib.util.resolve_name(target, package)]
+            else:
+                continue
+            for module in modules:
+                assert module != "harnessed.plugins", relative
+                if module.startswith("harnessed.plugins."):
+                    assert module.split(".")[2] == feature, relative
 
 
 def test_sdk_import_keeps_optional_dependencies_unloaded():
@@ -183,20 +144,10 @@ for package in ('httpx', 'httpx2', 'opentelemetry', 'pydantic_ai', 'mcp', 'fastm
     assert result.returncode == 0, result.stderr
 
 
-def test_validation_is_explicit_and_otel_is_optional_and_isolated():
+def test_pydantic_is_the_only_required_dependency():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["dependencies"] == ["pydantic>=2.12,<3"]
     assert "otel" in project["optional-dependencies"]
-    for path in PACKAGE.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                modules = [node.module or ""]
-            else:
-                continue
-            if any(module.startswith("opentelemetry") for module in modules):
-                assert path.relative_to(PACKAGE).as_posix() == "integrations/opentelemetry.py"
 
 
 @pytest.mark.parametrize(

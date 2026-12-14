@@ -1,120 +1,120 @@
 # Rules
 
-| Code | Name | Category | Activation | Severity |
-| --- | --- | --- | --- | --- |
-| [ARC001](ARC001.md) | architecture/layer-boundary | architecture | policy | error |
-| [ARC002](ARC002.md) | architecture/cross-feature-import | architecture | policy | error |
-| [ARC003](ARC003.md) | architecture/forbidden-third-party-import | architecture | policy | error |
-| [ARC004](ARC004.md) | architecture/import-cycle | architecture | explicit | error |
-| [ARC005](ARC005.md) | architecture/shared-imports-feature | architecture | policy | error |
-| [ARC006](ARC006.md) | architecture/composition-root-leak | architecture | policy | error |
-| [ARC007](ARC007.md) | architecture/non-public-module-import | architecture | policy | error |
-| [ARC008](ARC008.md) | architecture/missing-facade-export | architecture | policy | hint |
-| [ARC009](ARC009.md) | architecture/member-boundary | architecture | policy | error |
-| [ARC010](ARC010.md) | architecture/undeclared-member-dependency | architecture | policy | error |
-| [ARC011](ARC011.md) | architecture/unknown-layer | architecture | default | error |
-| [ARC012](ARC012.md) | architecture/unclassified-module | architecture | explicit | warning |
-| [ARC013](ARC013.md) | architecture/uncovered-source | architecture | explicit | error |
-| [ARC014](ARC014.md) | architecture/missing-required-module | architecture | policy | error |
-| [CPX001](CPX001.md) | complexity/excess-attribute-depth | complexity | policy | hint |
-| [CPX002](CPX002.md) | complexity/inline-call-argument | complexity | policy | hint |
-| [CPX003](CPX003.md) | complexity/excess-positional-parameters | complexity | explicit | warning |
-| [CPX004](CPX004.md) | complexity/duplicate-function | complexity | explicit | warning |
-| [CPX005](CPX005.md) | complexity/forbidden-nested-conditional | complexity | explicit | hint |
-| [CPX006](CPX006.md) | complexity/excess-comprehension-loops | complexity | explicit | hint |
-| [CPX007](CPX007.md) | complexity/excess-constructor-decisions | complexity | explicit | hint |
-| [CPX008](CPX008.md) | complexity/inline-constructor-receiver | complexity | explicit | hint |
-| [CPX009](CPX009.md) | complexity/duplicate-parameter-group | complexity | explicit | hint |
-| [CPX010](CPX010.md) | complexity/excess-constructor-parameters | complexity | explicit | hint |
-| [FWK001](FWK001.md) | frameworks/prefer-secret-type | frameworks | explicit | warning |
-| [FWK002](FWK002.md) | frameworks/redundant-dishka-provider | frameworks | explicit | hint |
-| [FWK003](FWK003.md) | frameworks/fastapi-canon-wire-model-in-router | frameworks | explicit | warning |
-| [FWK004](FWK004.md) | frameworks/fastapi-canon-error-in-router | frameworks | explicit | warning |
-| [FWK005](FWK005.md) | frameworks/forbidden-settings-default | frameworks | explicit | warning |
-| [IDM001](IDM001.md) | idioms/bundled-instance-assignment | idioms | explicit | error |
-| [IDM002](IDM002.md) | idioms/prefer-match-type-dispatch | idioms | policy | hint |
-| [IDM003](IDM003.md) | idioms/prefer-callable-instance | idioms | explicit | hint |
-| [IDM004](IDM004.md) | idioms/redundant-name-alias | idioms | explicit | hint |
-| [IDM005](IDM005.md) | idioms/missing-interface-docstring | idioms | explicit | hint |
-| [IDM006](IDM006.md) | idioms/missing-broad-except-reason | idioms | explicit | hint |
-| [IDM007](IDM007.md) | idioms/duplicate-narrowing-assert | idioms | explicit | warning |
-| [IDM008](IDM008.md) | idioms/loop-invariant-collection | idioms | explicit | hint |
-| [IDM009](IDM009.md) | idioms/redundant-getattr | idioms | explicit | hint |
-| [IMP001](IMP001.md) | imports/excess-package-imports | imports | policy | hint |
-| [IMP002](IMP002.md) | imports/excess-module-imports | imports | policy | hint |
-| [IMP003](IMP003.md) | imports/forbidden-import-style | imports | policy | error |
-| [IMP004](IMP004.md) | imports/prefer-package-import | imports | policy | hint |
-| [LAY001](LAY001.md) | layout/forbidden-module-name | layout | policy | error |
-| [LAY002](LAY002.md) | layout/module-docstring-convention | layout | policy | error |
-| [LAY003](LAY003.md) | layout/forbidden-private-module | layout | policy | error |
-| [LAY004](LAY004.md) | layout/definition-order | layout | explicit | error |
-| [LAY005](LAY005.md) | layout/misplaced-static-helper | layout | explicit | hint |
-| [LAY006](LAY006.md) | layout/callee-before-caller | layout | explicit | hint |
-| [LAY007](LAY007.md) | layout/file-name-convention | layout | policy | error |
-| [LAY008](LAY008.md) | layout/misplaced-private-constant | layout | explicit | warning |
-| [LAY009](LAY009.md) | layout/redundant-module-name | layout | explicit | hint |
-| [LAY010](LAY010.md) | layout/reexport-only-module | layout | explicit | hint |
-| [LAY011](LAY011.md) | layout/misplaced-module-logger | layout | explicit | warning |
-| [LAY012](LAY012.md) | layout/redundant-comment | layout | explicit | hint |
-| [LAY013](LAY013.md) | layout/workspace-layout-convention | layout | policy | error |
-| [MET001](MET001.md) | meta/unused-suppression | meta | default | warning |
-| [MET002](MET002.md) | meta/missing-suppression-reason | meta | default | error |
-| [MET003](MET003.md) | meta/resolved-debt | meta | default | warning |
-| [MET004](MET004.md) | meta/missing-rule-policy | meta | default | warning |
-| [MET005](MET005.md) | meta/uncovered-package-facade | meta | default | hint |
-| [MET006](MET006.md) | meta/missing-tool-suppression-reason | meta | explicit | warning |
-| [MOD001](MOD001.md) | modeling/redundant-str-enum-value | modeling | explicit | hint |
-| [MOD002](MOD002.md) | modeling/forbidden-class-affix | modeling | policy | error |
-| [MOD003](MOD003.md) | modeling/prefer-str-enum-discriminator | modeling | explicit | hint |
-| [MOD004](MOD004.md) | modeling/str-enum-value-convention | modeling | policy | hint |
-| [MOD005](MOD005.md) | modeling/dataclass-field-mutation | modeling | explicit | hint |
-| [MOD006](MOD006.md) | modeling/missing-dataclass-option | modeling | policy | warning |
-| [MOD007](MOD007.md) | modeling/prefer-project-base-class | modeling | policy | warning |
-| [MOD008](MOD008.md) | modeling/prefer-domain-exception | modeling | policy | warning |
-| [MOD009](MOD009.md) | modeling/duplicate-class-name | modeling | explicit | warning |
-| [MOD010](MOD010.md) | modeling/implicit-duration-unit | modeling | explicit | warning |
-| [MOD011](MOD011.md) | modeling/mutable-field-in-frozen-dataclass | modeling | explicit | warning |
-| [MOD012](MOD012.md) | modeling/parallel-record-fields | modeling | explicit | hint |
-| [MOD013](MOD013.md) | modeling/prefer-error-name | modeling | explicit | error |
-| [TST001](TST001.md) | tests/misplaced-test | tests | policy | error |
-| [TST002](TST002.md) | tests/private-access | tests | explicit | error |
-| [TST003](TST003.md) | tests/forbidden-mock | tests | policy | error |
-| [TST004](TST004.md) | tests/string-patch-target | tests | explicit | error |
-| [TST005](TST005.md) | tests/excess-patches | tests | policy | error |
-| [TST006](TST006.md) | tests/missing-outcome-check | tests | explicit | warning |
-| [TST007](TST007.md) | tests/vacuous-assertion | tests | explicit | warning |
-| [TST008](TST008.md) | tests/unbounded-wait | tests | explicit | warning |
-| [TST009](TST009.md) | tests/independent-case-loop | tests | explicit | hint |
-| [TST010](TST010.md) | tests/missing-await-assertion | tests | explicit | warning |
-| [TST011](TST011.md) | tests/nondeterministic-data | tests | explicit | warning |
-| [TST012](TST012.md) | tests/missing-mirror-test | tests | explicit | warning |
-| [TST013](TST013.md) | tests/missing-skip-reason | tests | explicit | warning |
-| [TST014](TST014.md) | tests/duplicate-test-double | tests | explicit | hint |
-| [TST015](TST015.md) | tests/missing-mock-spec | tests | explicit | hint |
-| [TST016](TST016.md) | tests/duplicate-fixture-name | tests | explicit | hint |
-| [TST017](TST017.md) | tests/parameter-dependent-branch | tests | explicit | hint |
-| [TST018](TST018.md) | tests/inline-cleanup | tests | explicit | hint |
-| [TYP001](TYP001.md) | typing/forbidden-future-annotations | typing | policy | error |
-| [TYP002](TYP002.md) | typing/redundant-future-annotations | typing | policy | hint |
-| [TYP003](TYP003.md) | typing/implicit-optional-default | typing | explicit | warning |
-| [TYP004](TYP004.md) | typing/deprecated-async-contextmanager-return | typing | explicit | warning |
-| [TYP005](TYP005.md) | typing/duplicate-literal-type | typing | explicit | hint |
-| [TYP006](TYP006.md) | typing/prefer-deferred-annotations | typing | explicit | hint |
-| [TYP007](TYP007.md) | typing/anonymous-tuple-type | typing | explicit | hint |
-| [TYP008](TYP008.md) | typing/prefer-inline-type-parameters | typing | explicit | hint |
-| [TYP009](TYP009.md) | typing/anonymous-dict-type | typing | policy | hint |
-| [TYP010](TYP010.md) | typing/duplicate-enum-literal | typing | explicit | hint |
-| [VIS001](VIS001.md) | visibility/internal-public-member | visibility | explicit | warning |
-| [VIS002](VIS002.md) | visibility/internal-public-module-symbol | visibility | explicit | warning |
-| [VIS003](VIS003.md) | visibility/misplaced-dunder-all | visibility | explicit | error |
-| [VIS004](VIS004.md) | visibility/internal-public-attribute | visibility | policy | warning |
-| [VIS005](VIS005.md) | visibility/foreign-private-access | visibility | policy | warning |
-| [VIS006](VIS006.md) | visibility/redundant-private-delegate | visibility | explicit | hint |
-| [VIS007](VIS007.md) | visibility/excess-private-definitions | visibility | explicit | hint |
-| [VIS008](VIS008.md) | visibility/reexport-convention | visibility | policy | warning |
-| [VIS009](VIS009.md) | visibility/test-only-public-function | visibility | explicit | warning |
-| [VIS010](VIS010.md) | visibility/test-only-public-attribute | visibility | explicit | warning |
-| [VIS011](VIS011.md) | visibility/deep-package-reexport | visibility | explicit | warning |
-| [VIS012](VIS012.md) | visibility/foreign-package-reexport | visibility | explicit | warning |
+| Rule | Category | Activation | Severity |
+| --- | --- | --- | --- |
+| [api/deep-reexport](api/deep-reexport.md) | api | explicit | warning |
+| [api/excess-package-import-paths](api/excess-package-import-paths.md) | api | policy | hint |
+| [api/forbidden-module-import](api/forbidden-module-import.md) | api | policy | error |
+| [api/forbidden-symbol-import](api/forbidden-symbol-import.md) | api | policy | error |
+| [api/foreign-reexport](api/foreign-reexport.md) | api | explicit | warning |
+| [api/misplaced-dunder-all](api/misplaced-dunder-all.md) | api | explicit | error |
+| [api/missing-facade-export](api/missing-facade-export.md) | api | policy | hint |
+| [api/missing-required-module](api/missing-required-module.md) | api | policy | error |
+| [api/prefer-facade-import](api/prefer-facade-import.md) | api | policy | hint |
+| [api/reexport-convention](api/reexport-convention.md) | api | policy | warning |
+| [api/reexport-only-module](api/reexport-only-module.md) | api | explicit | hint |
+| [architecture/composition-root-leak](architecture/composition-root-leak.md) | architecture | policy | error |
+| [architecture/cross-feature-import](architecture/cross-feature-import.md) | architecture | policy | error |
+| [architecture/eager-optional-import](architecture/eager-optional-import.md) | architecture | policy | error |
+| [architecture/forbidden-importer](architecture/forbidden-importer.md) | architecture | policy | error |
+| [architecture/forbidden-layer-dependency](architecture/forbidden-layer-dependency.md) | architecture | policy | error |
+| [architecture/import-cycle](architecture/import-cycle.md) | architecture | explicit | error |
+| [architecture/member-boundary](architecture/member-boundary.md) | architecture | policy | error |
+| [architecture/shared-imports-feature](architecture/shared-imports-feature.md) | architecture | policy | error |
+| [architecture/unclassified-module](architecture/unclassified-module.md) | architecture | explicit | warning |
+| [architecture/uncovered-source](architecture/uncovered-source.md) | architecture | explicit | error |
+| [architecture/undeclared-member-dependency](architecture/undeclared-member-dependency.md) | architecture | policy | error |
+| [architecture/unknown-layer](architecture/unknown-layer.md) | architecture | default | error |
+| [complexity/duplicate-function](complexity/duplicate-function.md) | complexity | explicit | warning |
+| [complexity/duplicate-parameter-group](complexity/duplicate-parameter-group.md) | complexity | explicit | hint |
+| [complexity/excess-attribute-depth](complexity/excess-attribute-depth.md) | complexity | policy | hint |
+| [complexity/excess-comprehension-steps](complexity/excess-comprehension-steps.md) | complexity | explicit | hint |
+| [complexity/excess-constructor-decisions](complexity/excess-constructor-decisions.md) | complexity | explicit | hint |
+| [complexity/excess-constructor-parameters](complexity/excess-constructor-parameters.md) | complexity | explicit | hint |
+| [complexity/excess-module-imports](complexity/excess-module-imports.md) | complexity | policy | hint |
+| [complexity/excess-positional-parameters](complexity/excess-positional-parameters.md) | complexity | explicit | warning |
+| [complexity/excess-private-definitions](complexity/excess-private-definitions.md) | complexity | explicit | hint |
+| [complexity/forbidden-nested-conditional](complexity/forbidden-nested-conditional.md) | complexity | explicit | hint |
+| [complexity/inline-call-argument](complexity/inline-call-argument.md) | complexity | explicit | hint |
+| [complexity/inline-constructor-receiver](complexity/inline-constructor-receiver.md) | complexity | explicit | hint |
+| [frameworks/fastapi-canon-contract-in-router](frameworks/fastapi-canon-contract-in-router.md) | frameworks | explicit | warning |
+| [frameworks/forbidden-settings-default](frameworks/forbidden-settings-default.md) | frameworks | explicit | warning |
+| [frameworks/prefer-pydantic-model](frameworks/prefer-pydantic-model.md) | frameworks | explicit | hint |
+| [frameworks/prefer-secret-type](frameworks/prefer-secret-type.md) | frameworks | explicit | warning |
+| [frameworks/redundant-dishka-provider](frameworks/redundant-dishka-provider.md) | frameworks | explicit | hint |
+| [idioms/bundled-instance-assignment](idioms/bundled-instance-assignment.md) | idioms | explicit | error |
+| [idioms/conditional-dict-unpacking](idioms/conditional-dict-unpacking.md) | idioms | explicit | warning |
+| [idioms/duplicate-narrowing-assert](idioms/duplicate-narrowing-assert.md) | idioms | explicit | warning |
+| [idioms/fallback-on-falsy-value](idioms/fallback-on-falsy-value.md) | idioms | explicit | warning |
+| [idioms/loop-invariant-collection](idioms/loop-invariant-collection.md) | idioms | explicit | hint |
+| [idioms/missing-broad-except-reason](idioms/missing-broad-except-reason.md) | idioms | explicit | hint |
+| [idioms/prefer-callable-instance](idioms/prefer-callable-instance.md) | idioms | explicit | hint |
+| [idioms/prefer-match-type-dispatch](idioms/prefer-match-type-dispatch.md) | idioms | policy | hint |
+| [idioms/redundant-getattr](idioms/redundant-getattr.md) | idioms | explicit | hint |
+| [idioms/redundant-name-alias](idioms/redundant-name-alias.md) | idioms | explicit | hint |
+| [layout/callee-before-caller](layout/callee-before-caller.md) | layout | explicit | hint |
+| [layout/definition-order](layout/definition-order.md) | layout | explicit | error |
+| [layout/file-name-convention](layout/file-name-convention.md) | layout | policy | error |
+| [layout/import-style-convention](layout/import-style-convention.md) | layout | policy | error |
+| [layout/misplaced-module-logger](layout/misplaced-module-logger.md) | layout | explicit | warning |
+| [layout/misplaced-private-constant](layout/misplaced-private-constant.md) | layout | explicit | warning |
+| [layout/misplaced-static-helper](layout/misplaced-static-helper.md) | layout | explicit | hint |
+| [layout/missing-interface-docstring](layout/missing-interface-docstring.md) | layout | explicit | hint |
+| [layout/module-docstring-convention](layout/module-docstring-convention.md) | layout | policy | error |
+| [layout/module-name-convention](layout/module-name-convention.md) | layout | policy | error |
+| [layout/redundant-comment](layout/redundant-comment.md) | layout | explicit | hint |
+| [layout/redundant-module-name](layout/redundant-module-name.md) | layout | explicit | hint |
+| [layout/workspace-layout-convention](layout/workspace-layout-convention.md) | layout | policy | error |
+| [meta/missing-rule-policy](meta/missing-rule-policy.md) | meta | default | warning |
+| [meta/missing-suppression-reason](meta/missing-suppression-reason.md) | meta | default | error |
+| [meta/missing-tool-suppression-reason](meta/missing-tool-suppression-reason.md) | meta | explicit | warning |
+| [meta/resolved-debt](meta/resolved-debt.md) | meta | default | warning |
+| [meta/uncovered-package-facade](meta/uncovered-package-facade.md) | meta | default | hint |
+| [meta/unused-allowance](meta/unused-allowance.md) | meta | explicit | hint |
+| [meta/unused-suppression](meta/unused-suppression.md) | meta | default | warning |
+| [modeling/anonymous-dict-return](modeling/anonymous-dict-return.md) | modeling | policy | hint |
+| [modeling/anonymous-tuple-record](modeling/anonymous-tuple-record.md) | modeling | explicit | hint |
+| [modeling/dataclass-field-mutation](modeling/dataclass-field-mutation.md) | modeling | explicit | hint |
+| [modeling/duplicate-class-name](modeling/duplicate-class-name.md) | modeling | explicit | warning |
+| [modeling/forbidden-class-affix](modeling/forbidden-class-affix.md) | modeling | policy | error |
+| [modeling/implicit-duration-unit](modeling/implicit-duration-unit.md) | modeling | explicit | warning |
+| [modeling/missing-dataclass-option](modeling/missing-dataclass-option.md) | modeling | policy | warning |
+| [modeling/mutable-field-in-frozen-dataclass](modeling/mutable-field-in-frozen-dataclass.md) | modeling | explicit | warning |
+| [modeling/parallel-record-fields](modeling/parallel-record-fields.md) | modeling | explicit | hint |
+| [modeling/prefer-domain-exception](modeling/prefer-domain-exception.md) | modeling | policy | warning |
+| [modeling/prefer-error-name](modeling/prefer-error-name.md) | modeling | explicit | error |
+| [modeling/prefer-project-base-class](modeling/prefer-project-base-class.md) | modeling | policy | warning |
+| [modeling/prefer-str-enum-discriminator](modeling/prefer-str-enum-discriminator.md) | modeling | explicit | hint |
+| [modeling/redundant-str-enum-value](modeling/redundant-str-enum-value.md) | modeling | explicit | hint |
+| [modeling/str-enum-value-convention](modeling/str-enum-value-convention.md) | modeling | policy | hint |
+| [tests/duplicate-test-double](tests/duplicate-test-double.md) | tests | explicit | hint |
+| [tests/excess-patches](tests/excess-patches.md) | tests | policy | error |
+| [tests/fixture-shadowing](tests/fixture-shadowing.md) | tests | explicit | hint |
+| [tests/forbidden-mock](tests/forbidden-mock.md) | tests | policy | error |
+| [tests/independent-case-loop](tests/independent-case-loop.md) | tests | explicit | hint |
+| [tests/inline-cleanup](tests/inline-cleanup.md) | tests | policy | hint |
+| [tests/misplaced-test](tests/misplaced-test.md) | tests | policy | error |
+| [tests/missing-await-assertion](tests/missing-await-assertion.md) | tests | explicit | warning |
+| [tests/missing-mirror-test](tests/missing-mirror-test.md) | tests | explicit | warning |
+| [tests/missing-mock-spec](tests/missing-mock-spec.md) | tests | explicit | hint |
+| [tests/missing-outcome-check](tests/missing-outcome-check.md) | tests | explicit | warning |
+| [tests/missing-skip-reason](tests/missing-skip-reason.md) | tests | explicit | warning |
+| [tests/nondeterministic-data](tests/nondeterministic-data.md) | tests | explicit | warning |
+| [tests/parameter-dependent-branch](tests/parameter-dependent-branch.md) | tests | explicit | hint |
+| [tests/private-access](tests/private-access.md) | tests | explicit | error |
+| [tests/string-patch-target](tests/string-patch-target.md) | tests | explicit | error |
+| [tests/unbounded-wait](tests/unbounded-wait.md) | tests | explicit | warning |
+| [tests/vacuous-assertion](tests/vacuous-assertion.md) | tests | explicit | warning |
+| [typing/deprecated-async-contextmanager-return](typing/deprecated-async-contextmanager-return.md) | typing | explicit | warning |
+| [typing/duplicate-literal-type](typing/duplicate-literal-type.md) | typing | explicit | hint |
+| [typing/forbidden-future-annotations](typing/forbidden-future-annotations.md) | typing | policy | error |
+| [typing/implicit-keyword-contract](typing/implicit-keyword-contract.md) | typing | explicit | warning |
+| [typing/literal-duplicates-enum](typing/literal-duplicates-enum.md) | typing | explicit | hint |
+| [typing/prefer-inline-type-parameters](typing/prefer-inline-type-parameters.md) | typing | explicit | hint |
+| [typing/prefer-unquoted-annotations](typing/prefer-unquoted-annotations.md) | typing | explicit | hint |
+| [typing/redundant-future-annotations](typing/redundant-future-annotations.md) | typing | policy | hint |
+| [visibility/foreign-private-access](visibility/foreign-private-access.md) | visibility | policy | warning |
+| [visibility/prefer-private-symbol](visibility/prefer-private-symbol.md) | visibility | policy | warning |
+| [visibility/redundant-private-delegate](visibility/redundant-private-delegate.md) | visibility | explicit | hint |
 
 `smelt rules` prints the same catalog in the terminal.
