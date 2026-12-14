@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from harnessed.events import DurableEvent, Tool, TransientEvent
-from harnessed.models import Decision, ExecutionContext, ToolCall
+from harnessed.models import Decision, ExecutionContext, Message, ToolCall
 
 if TYPE_CHECKING:
     from harnessed.sessions import ApprovalRequests
@@ -25,6 +25,8 @@ class ToolContext:
 
     approval_identity: str | None = None
     execution: ExecutionContext | None = None
+    # The step's admitted messages, including request-hook transformations.
+    messages: tuple[Message, ...] = field(default=(), kw_only=True)
 
     @property
     def cancelled(self) -> bool:

@@ -5,7 +5,13 @@ from typing import Literal, TypeAlias
 from pydantic import NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import GenerationSettings, ModelUsage, OutputSchema
+from harnessed.models import (
+    AssistantMessage,
+    GenerationSettings,
+    ModelUsage,
+    OutputSchema,
+    ToolCall,
+)
 from harnessed.models.values import VALUE_CONFIG
 
 from .base import DurableEvent, Identifier, StepNumber
@@ -80,6 +86,20 @@ class StepStartedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
+class StepActionEvent(DurableEvent):
+    """A local loop decision. Its call and result form a pair in model history."""
+
+    __hash__ = None
+
+    type: Literal[EventKind.STEP_ACTION] = field(default=EventKind.STEP_ACTION, kw_only=True)
+    call: ToolCall
+
+    @property
+    def message(self) -> AssistantMessage:
+        return AssistantMessage(tool_calls=(self.call,), id=f"action:{self.call.id}")
+
+
+@dataclass(frozen=True, config=VALUE_CONFIG)
 class StepEndedEvent(DurableEvent):
     __hash__ = None
 
@@ -96,4 +116,5 @@ class Turn:
 
 class Step:
     StartedEvent: TypeAlias = StepStartedEvent
+    ActionEvent: TypeAlias = StepActionEvent
     EndedEvent: TypeAlias = StepEndedEvent

@@ -186,6 +186,21 @@ context compaction apply only to `step()`. Each exchange records its own
 request and assistant message. Only include complete calls in that message.
 Use a fresh call ID for each action.
 
+### Call a tool from a loop
+
+Use `result = await turn.call_tool(ToolCall("lookup", {"key": "city"}))`
+with `ToolCall` from `harnessed.models`. Each call consumes one step.
+`PreStep` and `PrepareRequest` run before the loop's choice is checked against
+the admitted catalog and tool requirement. The tool runs with the usual
+policies, approvals, timeout and review. Tools can read the prepared
+conversation from `ToolContext.messages`.
+
+A local step records `Step.ActionEvent` and the normal tool events. It adds
+a call and its reviewed result to conversation history without charging a
+model request. A denied tool returns a result with its status. A turn that
+stops before the action returns `None`. Check `turn.steps` for a recorded
+`action` and `action_result` before repeating any work after a pause.
+
 ## Per-mount state and cleanup
 
 The configuration object is a reusable recipe. Declare mutable runtime state with

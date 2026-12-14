@@ -2,10 +2,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import DurableEvent, Message, Model, Output, StepOutcome, TurnOutcome
+from harnessed.events import DurableEvent, Message, Model, Output, StepOutcome, Tool, TurnOutcome
 from harnessed.events import Step as StepEvents
 from harnessed.events import Turn as TurnEvents
-from harnessed.models import ModelRequest, ModelUsage
+from harnessed.models import ModelRequest, ModelUsage, ToolCall, ToolResult
 from harnessed.models.model import sum_usage
 
 
@@ -24,11 +24,36 @@ class Step:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
-        count = sum(isinstance(event, Model.RequestedEvent) for event in self.events)
+        count = sum(
+            isinstance(event, Model.RequestedEvent | StepEvents.ActionEvent)
+            for event in self.events
+        )
         if count > 1 or (
             self.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT) and count != 1
         ):
-            raise ValueError("A completed step must contain exactly one model request")
+            raise ValueError(
+                "A completed step must contain exactly one model request or local action"
+            )
+
+    @property
+    def action(self) -> ToolCall | None:
+        """The explicit call selected by the loop for a local step."""
+        return next((e.call for e in self.events if isinstance(e, StepEvents.ActionEvent)), None)
+
+    @property
+    def action_result(self) -> ToolResult | None:
+        """The reviewed result of this local action, once committed."""
+        action = self.action
+        if action is None:
+            return None
+        return next(
+            (
+                event.result
+                for event in self.events
+                if isinstance(event, Tool.CallFinishedEvent) and event.call_id == action.id
+            ),
+            None,
+        )
 
     @property
     def request(self) -> ModelRequest | None:
@@ -76,7 +101,7 @@ class TurnProjection:
         self._events: list[DurableEvent] = []
         self._steps: list[Step] = []
         self._step: list[DurableEvent] | None = None
-        self._requests = 0
+        self._decisions = 0
         self._open_snapshot: Turn | None = None
         self._snapshot: tuple[Turn, ...] | None = None
         for event in events:
@@ -105,8 +130,14 @@ class TurnProjection:
                     raise ValueError(
                         "Turn.EndedEvent must close the current turn after its last step"
                     )
-            case Model.RequestedEvent() if self._step is not None and self._requests:
-                raise ValueError("A completed step must contain exactly one model request")
+            case StepEvents.ActionEvent() if self._step is None:
+                raise ValueError("A local action must belong to a step")
+            case Model.RequestedEvent() | StepEvents.ActionEvent() if (
+                self._step is not None and self._decisions
+            ):
+                raise ValueError(
+                    "A completed step must contain exactly one model request or local action"
+                )
 
     def _validate_step(self, event: StepEvents.StartedEvent | StepEvents.EndedEvent) -> None:
         if isinstance(event, StepEvents.StartedEvent):
@@ -122,9 +153,11 @@ class TurnProjection:
                 raise ValueError("Step.EndedEvent must close the current step")
             if (
                 event.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT)
-                and self._requests != 1
+                and self._decisions != 1
             ):
-                raise ValueError("A completed step must contain exactly one model request")
+                raise ValueError(
+                    "A completed step must contain exactly one model request or local action"
+                )
 
     def _validate_output_verdict(
         self, event: Output.ValidatedEvent | Output.ValidationFailedEvent
@@ -160,11 +193,11 @@ class TurnProjection:
         self._events.append(event)
         if isinstance(event, StepEvents.StartedEvent):
             self._step = []
-            self._requests = 0
+            self._decisions = 0
         if self._step is not None:
             self._step.append(event)
-            if isinstance(event, Model.RequestedEvent):
-                self._requests += 1
+            if isinstance(event, Model.RequestedEvent | StepEvents.ActionEvent):
+                self._decisions += 1
         if isinstance(event, StepEvents.EndedEvent):
             assert self._step is not None
             self._steps.append(Step(self._turn, event.step, tuple(self._step), event.reason))

@@ -486,6 +486,7 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `await turn.start()` | Record and return the `Turn.StartedEvent` with resolved limits. A continued turn keeps its recorded start |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
 | `await turn.exchange(info, respond)` | Run one step with a loop-supplied async `respond(ModelRequest) -> ModelResponse` and its `ModelInfo`. Returns a recorded step or `None` under the same conditions as `step()` |
+| `await turn.call_tool(call)` | Run one local step for a `ToolCall` with a fresh ID. Returns the reviewed `ToolResult` or `None` when the turn ends before the action. Inspect `step.action` and `step.action_result` on recovery. |
 | `turn.steps` | The steps recorded so far, including those from before an interruption |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
 | `await turn.may_stop()` | `False` while steered input waits or a `TurnStopping` hook continues the turn |

@@ -8,6 +8,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 - [`Agent`](docs/reference/sdk.md#agent) is the only entry point. It opens every
   session, and the application owns the resources its sessions share.
+- Custom loops can run a registered tool with `await turn.call_tool(call)`.
+  Local decisions are recorded as `Step.ActionEvent` and use the normal tool pipeline.
 - A loop can supply a step's response with `ActiveTurn.exchange()` and use the
   session's tool execution, approvals, hooks and history without a model service.
 - `RealtimeLoop` runs typed and spoken turns over a session-owned connection.

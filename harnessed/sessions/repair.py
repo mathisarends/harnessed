@@ -69,7 +69,7 @@ class InterruptedActivity:
                 self.turn = turn_id
             case Step.StartedEvent(step=index):
                 self.step = index
-            case Message.AssistantEvent(message=message):
+            case Message.AssistantEvent(message=message) | Step.ActionEvent(message=message):
                 for call in message.tool_calls:
                     self.batches[call.id] = message.id
                     self.unanswered[call.id] = call

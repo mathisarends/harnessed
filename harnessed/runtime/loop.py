@@ -10,7 +10,14 @@ from harnessed.events import Turn, TurnOutcome
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
-from harnessed.models import GenerationSettings, ModelInfo, ModelRequest, ModelResponse
+from harnessed.models import (
+    GenerationSettings,
+    ModelInfo,
+    ModelRequest,
+    ModelResponse,
+    ToolCall,
+    ToolResult,
+)
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext
 from harnessed.sessions.budgets import BudgetThresholds, TokenLedger
@@ -103,6 +110,15 @@ class ActiveTurn:
         """Run one model step with its tools, or return None when the turn ends."""
         return await self._advance(None)
 
+    async def call_tool(self, call: ToolCall) -> ToolResult | None:
+        """Run one local step through admission, approvals, execution and review.
+
+        Supply a fresh call ID. The step consumes a step allowance without a
+        model request. Return the committed result, or None if the turn ended.
+        """
+        step = await self._advance(call)
+        return step.action_result if step is not None else None
+
     async def exchange(
         self, info: ModelInfo, respond: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> Step | None:
@@ -114,7 +130,7 @@ class ActiveTurn:
         """
         return await self._advance(Exchange(info, respond))
 
-    async def _advance(self, exchange: Exchange | None) -> Step | None:
+    async def _advance(self, exchange: Exchange | ToolCall | None) -> Step | None:
         if self._running:
             raise RuntimeError("A turn can run only one step at a time")
         self._running = True
@@ -123,7 +139,7 @@ class ActiveTurn:
         finally:
             self._running = False
 
-    async def _run_step(self, exchange: Exchange | None) -> Step | None:
+    async def _run_step(self, exchange: Exchange | ToolCall | None) -> Step | None:
         start = self._start
         if start is None:
             raise RuntimeError("Start the turn before running a step")

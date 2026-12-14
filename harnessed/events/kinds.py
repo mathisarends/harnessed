@@ -15,6 +15,7 @@ class EventKind(StrEnum):
     INBOX_REMOVED = "inbox.removed"
     TURN_STARTED = "turn.started"
     STEP_STARTED = "step.started"
+    STEP_ACTION = "step.action"
     SYSTEM_MESSAGE = "system.message"
     USER_MESSAGE = "user.message"
     MESSAGE_APPENDED = "message.appended"

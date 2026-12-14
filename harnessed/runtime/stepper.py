@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from harnessed.context import ContextStrategy, TokenCounter
 from harnessed.context.budget import ContextBudget
-from harnessed.errors import ContextLengthExceeded, OutputValidationError
+from harnessed.errors import ConfigError, ContextLengthExceeded, OutputValidationError
 from harnessed.events import (
     Inbox,
     InboxRemovalReason,
@@ -36,6 +36,8 @@ from harnessed.models import (
     ModelRequest,
     RetryKind,
     Role,
+    ToolCall,
+    ToolRequirementMode,
     UserMessage,
 )
 from harnessed.models.model import resolve_request_settings
@@ -81,13 +83,29 @@ class StepRunner:
         step: int,
         *,
         budget: StepBudget | None,
-        exchange: Exchange | None,
+        exchange: Exchange | ToolCall | None,
     ) -> bool:
         if not await self._start_step(start.turn_id, step, budget=budget):
             return False
-        turn = start.turn_id
-        model = self.scope[Model] if exchange is None else exchange
         final_step = budget is not None and budget.is_final_step
+        if isinstance(exchange, ToolCall):
+            return await self._action(start, step, exchange, budget=budget, final=final_step)
+        model = self.scope[Model] if exchange is None else exchange
+        return await self._model_step(
+            start, step, model=model, budget=budget, final_step=final_step
+        )
+
+    async def _model_step(
+        self,
+        start: Turn.StartedEvent,
+        step: int,
+        *,
+        model: Model | Exchange,
+        budget: StepBudget | None,
+        final_step: bool,
+    ) -> bool:
+        """Request one response and run its tools. Return False when the step ends the turn."""
+        turn = start.turn_id
         token_summary = not final_step and self.log.budget.summary_due
         prepared = await self._prepare_request(
             start.settings, model=model, step=step, budget=budget, final=final_step or token_summary
@@ -101,8 +119,7 @@ class StepRunner:
             token_summary=token_summary,
         )
         if admitted is None:
-            await self.log.append(Step.EndedEvent(turn, step, StepOutcome.ABORTED))
-            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            await self._end_before_request(turn, step, TurnOutcome.TOKEN_BUDGET)
             return False
         request = admitted.request
         record = self._retries.request(request, uuid4().hex, model.info)
@@ -139,6 +156,11 @@ class StepRunner:
             await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         return True
+
+    async def _end_before_request(self, turn: str, step: int, outcome: TurnOutcome) -> None:
+        """End a started step and its turn when a limit leaves no request to send."""
+        await self.log.append(Step.EndedEvent(turn, step, StepOutcome.ABORTED))
+        await self.log.append(Turn.EndedEvent(turn, outcome))
 
     async def _start_step(self, turn: str, step: int, *, budget: StepBudget | None) -> bool:
         """Apply PreStep to pending input and record the accepted step input."""
@@ -186,6 +208,59 @@ class StepRunner:
             )
             await self.log.append(event)
 
+    async def _assemble(
+        self, settings: GenerationSettings, step: int, budget: StepBudget | None
+    ) -> ModelRequest:
+        request = ModelRequest(
+            self.log.messages,
+            self.scope[ToolRegistry].visible_definitions(self.scope),
+            settings=settings,
+        )
+        return await self.scope.dispatch(
+            PrepareRequest(self.context, request, step, budget=budget),
+            default=lambda: request,
+        )
+
+    async def _action(
+        self,
+        start: Turn.StartedEvent,
+        step: int,
+        call: ToolCall,
+        *,
+        budget: StepBudget | None,
+        final: bool,
+    ) -> bool:
+        """A loop's own decision shares the tool pipeline without reserving model tokens."""
+        turn = start.turn_id
+        tokens = self.context.token_budget
+        if (
+            final
+            or self.log.budget.summary_due
+            or (tokens is not None and tokens.spent >= tokens.limit)
+        ):
+            reason = TurnOutcome.MAX_STEPS if final else TurnOutcome.TOKEN_BUDGET
+            await self._end_before_request(turn, step, reason)
+            return False
+        request = await self._assemble(start.settings, step, budget)
+        requirement = request.tool_requirement
+        if requirement.mode is ToolRequirementMode.NONE or requirement.name not in (
+            None,
+            call.name,
+        ):
+            raise ConfigError(f"The step's tool requirement excludes {call.name!r}")
+        if not any(tool.name == call.name for tool in request.tools):
+            raise ConfigError(f"Local tool {call.name!r} is outside the admitted catalog")
+        if any(
+            previous.id == call.id
+            for message in self.log.messages
+            for previous in message.tool_calls
+        ):
+            raise ConfigError("Local actions require a fresh tool call ID")
+        await self.log.append(Step.ActionEvent(call))
+        await self.tools.run((call,), messages=request.messages)
+        await self.log.append(Step.EndedEvent(turn, step))
+        return True
+
     async def _prepare_request(
         self,
         settings: GenerationSettings,
@@ -196,15 +271,7 @@ class StepRunner:
         final: bool,
     ) -> ModelRequest:
         """Build the step's model request through hooks, output policy and compaction."""
-        request = ModelRequest(
-            self.log.messages,
-            self.scope[ToolRegistry].visible_definitions(self.scope),
-            settings=settings,
-        )
-        request = await self.scope.dispatch(
-            PrepareRequest(self.context, request, step, budget=budget),
-            default=lambda request=request: request,
-        )
+        request = await self._assemble(settings, step, budget)
         if final:
             request = summary_request(request, token_summary=self.log.budget.summary_due)
         else:
@@ -293,7 +360,12 @@ class StepRunner:
         """Validate output, run tools, close the step and settle output corrections."""
         try:
             results, failure = await self.outputs.validate(response, request.output_schema)
-            await self.tools.run(response.tool_calls, results=results, allow_execution=not final)
+            await self.tools.run(
+                response.tool_calls,
+                messages=request.messages,
+                results=results,
+                allow_execution=not final,
+            )
         except BaseException as error:
             await self._retries.finished(record, _failure_outcome(error))
             raise

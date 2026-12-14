@@ -11,7 +11,7 @@ from harnessed.errors import ApprovalUnavailable
 from harnessed.events import PolicySource, Tool
 from harnessed.hooks import Denial, ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.kernel import Scope
-from harnessed.models import ApprovalSource, Decision, ToolCall, ToolResult, ToolStatus
+from harnessed.models import ApprovalSource, Decision, Message, ToolCall, ToolResult, ToolStatus
 from harnessed.models.messages import DenialSource
 from harnessed.sessions import SessionContext
 from harnessed.sessions.log import SessionLog
@@ -35,6 +35,7 @@ from .options import StepSettings
 class ToolBatch:
     """A monotonic boundary shared by workers of one assistant response."""
 
+    messages: tuple[Message, ...] = ()
     broken: bool = False
 
 
@@ -57,6 +58,7 @@ class ToolExecutor:
         self,
         calls: tuple[ToolCall, ...],
         *,
+        messages: tuple[Message, ...],
         results: Mapping[str, ToolResult] | None = None,
         allow_execution: bool = True,
     ) -> None:
@@ -86,7 +88,7 @@ class ToolExecutor:
                     )
                 )
         scheduler = ToolScheduler(self.options.max_parallel_tools)
-        batch = ToolBatch()
+        batch = ToolBatch(messages)
         for group in scheduler.groups(plans):
             await self._run_group(group, scheduler, batch)
 
@@ -109,6 +111,7 @@ class ToolExecutor:
     async def execute(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
         call = plan.call
         execution = self.scope[ToolContexts].create(call)
+        execution.messages = batch.messages
         execution.approval_identity = plan.grant_key
         execution.execution = plan.execution
         result: ToolResult | None = None

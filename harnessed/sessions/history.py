@@ -174,7 +174,7 @@ class WorkingHistory:
                 }
                 if event.content:
                     self._put(seq, SystemMessage(event.content, id="system"))
-            case MessageEvents.UserEvent() | MessageEvents.AssistantEvent():
+            case MessageEvents.UserEvent() | MessageEvents.AssistantEvent() | Step.ActionEvent():
                 self._put(seq, event.message, is_input=isinstance(event, MessageEvents.UserEvent))
             case Tool.CallFinishedEvent():
                 self._put(
@@ -279,6 +279,7 @@ _MESSAGE_EVENTS = (
     MessageEvents.SystemEvent,
     MessageEvents.UserEvent,
     MessageEvents.AssistantEvent,
+    Step.ActionEvent,
     Tool.CallFinishedEvent,
     MessageEvents.AppendedEvent,
 )
@@ -431,6 +432,7 @@ def _derive_message_entries(events: Iterable[DurableEvent]) -> tuple[tuple[int, 
             case (
                 MessageEvents.UserEvent(message=message)
                 | MessageEvents.AssistantEvent(message=message)
+                | Step.ActionEvent(message=message)
             ):
                 add(seq, message)
             case MessageEvents.AppendedEvent(message=message, lifetime=lifetime, turn_id=turn_id):

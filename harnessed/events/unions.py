@@ -28,6 +28,7 @@ type LogEvent = Annotated[
         | Inbox.RemovedEvent
         | Turn.StartedEvent
         | Step.StartedEvent
+        | Step.ActionEvent
         | Message.SystemEvent
         | Message.UserEvent
         | Message.AppendedEvent
