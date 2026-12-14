@@ -54,17 +54,35 @@ prompt until it is removed. Unknown names and empty
 tasks return tool errors without opening children. Python tools keep their normal
 names, so this plugin reserves all seven names in the parent's tool registry.
 
+## Delegate from a loop
+
+An application can register `Subagents({"review": reviewer})` and use
+`await turn.delegate("review", "Check the plan", fork=True)` in a custom
+loop. It runs one local tool step. The result has the same reviewed JSON
+receipt as a model call to `delegate`. Omitting `fork` sends only the task.
+
+An extension can supply a different tool by handling `ResolveDelegation`
+from `harnessed.hooks`. Return a fresh `ToolCall` for a supported target
+and `None` for other names. Keep the handler free of side effects.
+The runtime checks the tool choice, runs policies and requests approvals
+before executing the tool. A tool can use the public
+[Delegation binding](../reference/sdk.md#delegation-from-a-plugin) to run
+the child and return its answer.
+
 ## Forks and follow-up runs
 
 If the parent has already discussed the trade-offs of approach B, its model
 can call `spawn("review", "Check approach B", fork=True)`. The supervisor
-captures the retained conversation before the tool batch containing the call,
+captures the prepared conversation before the tool batch containing the call,
 even if the child has to wait for a slot. The child sees the current user
 request, previous completed tool batches, retained summaries and their
 referenced resources. The fork uses provider-neutral assistant messages and leaves
 model-private reasoning and signed provider responses with the parent. The
 child uses its configured system prompt, tools and approvals.
-Later parent messages reach it only when the parent explicitly sends them.
+The fork follows `PrepareRequest` transformations. For a further filter,
+implement `@hook(PrepareDelegation)` and return a message tuple based on
+`await next_()`. The explicit task is independent of this history filter.
+Later parent messages reach the child only when the parent explicitly sends them.
 
 `spawn`, `delegate`, `followup` and `wait` return a snapshot with `child_id`
 for the conversation and `run_id` for the task. Audit events identify the

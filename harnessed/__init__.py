@@ -22,6 +22,7 @@ from .output.result import RunResult
 from .plugin import Plugin, PluginConfig, Service
 from .prompts import Instructions, SystemPrompt
 from .runtime.composition import PluginValidation
+from .runtime.delegation import Delegation
 from .runtime.limits import Limits
 from .runtime.loop import ActiveTurn, Loop
 from .runtime.options import StepSettings
@@ -49,6 +50,7 @@ __all__ = [
     "ContextStrategy",
     "CurrentState",
     "Decision",
+    "Delegation",
     "File",
     "FinalStepPolicy",
     "Image",

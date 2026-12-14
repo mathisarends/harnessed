@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Self
 
 from harnessed.approvals.hooks import RequestApproval
+from harnessed.children.hooks import PrepareDelegation, ResolveDelegation
 from harnessed.context.compaction import DeferCompaction
 from harnessed.context.compaction_notes import PrepareCompaction
 from harnessed.events import Message as MessageEvents
@@ -171,11 +172,13 @@ __all__ = [
     "OutputDecision",
     "PreStep",
     "PrepareCompaction",
+    "PrepareDelegation",
     "PrepareOutput",
     "PrepareRequest",
     "PriceUsage",
     "Priority",
     "RequestApproval",
+    "ResolveDelegation",
     "ReviewToolResult",
     "SessionAborting",
     "SessionClosing",

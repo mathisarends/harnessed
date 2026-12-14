@@ -211,6 +211,7 @@ class RealtimeLoop(Loop):
             call_id=context.call.id,
             task=task,
             fork=self._always,
+            messages=context.messages,
             token_budget=None,
         )
         return await self._backend.delegate("backend", request, include_metadata=False)

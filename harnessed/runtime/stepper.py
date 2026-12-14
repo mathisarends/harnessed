@@ -22,6 +22,7 @@ from harnessed.hooks import (
     PrepareOutput,
     PrepareRequest,
     PreStep,
+    ResolveDelegation,
     StepBudget,
     StepDecision,
 )
@@ -83,12 +84,12 @@ class StepRunner:
         step: int,
         *,
         budget: StepBudget | None,
-        exchange: Exchange | ToolCall | None,
+        exchange: Exchange | ToolCall | ResolveDelegation | None,
     ) -> bool:
         if not await self._start_step(start.turn_id, step, budget=budget):
             return False
         final_step = budget is not None and budget.is_final_step
-        if isinstance(exchange, ToolCall):
+        if isinstance(exchange, ToolCall | ResolveDelegation):
             return await self._action(start, step, exchange, budget=budget, final=final_step)
         model = self.scope[Model] if exchange is None else exchange
         return await self._model_step(
@@ -221,11 +222,19 @@ class StepRunner:
             default=lambda: request,
         )
 
+    async def _resolve_action(self, action: ToolCall | ResolveDelegation) -> ToolCall:
+        if isinstance(action, ToolCall):
+            return action
+        call = await self.scope.dispatch(action)
+        if call is None:
+            raise ConfigError(f"No plugin handles delegation to {action.target!r}")
+        return call
+
     async def _action(
         self,
         start: Turn.StartedEvent,
         step: int,
-        call: ToolCall,
+        action: ToolCall | ResolveDelegation,
         *,
         budget: StepBudget | None,
         final: bool,
@@ -242,6 +251,7 @@ class StepRunner:
             await self._end_before_request(turn, step, reason)
             return False
         request = await self._assemble(start.settings, step, budget)
+        call = await self._resolve_action(action)
         requirement = request.tool_requirement
         if requirement.mode is ToolRequirementMode.NONE or requirement.name not in (
             None,

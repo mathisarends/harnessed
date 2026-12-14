@@ -396,9 +396,9 @@ class SessionLog:
             dict.fromkeys(ref for entry in self._history.items() for ref in entry.resources)
         )
 
-    def fork_conversation(self, call_id: str) -> SessionState:
-        """Capture the retained conversation before the batch containing this delegation."""
-        history = self._history.fork_entries(call_id)
+    def fork_conversation(self, messages: tuple[Message, ...]) -> SessionState:
+        """Copy the admitted conversation, retaining only referenced resources."""
+        history = self._history.fork_entries(messages)
         keys = {ref.path for entry in history for ref in entry.resources}
         return SessionState(
             history=history,

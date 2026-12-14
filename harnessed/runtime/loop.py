@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from harnessed.children import ChildSessionRequest
 from harnessed.events import Turn, TurnOutcome
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
-from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
+from harnessed.hooks import BeforeNextStep, ResolveDelegation, StepBudget, TurnStopping
 from harnessed.kernel import Scope
 from harnessed.models import (
     GenerationSettings,
@@ -119,6 +119,17 @@ class ActiveTurn:
         step = await self._advance(call)
         return step.action_result if step is not None else None
 
+    async def delegate(self, target: str, task: str, *, fork: bool = False) -> ToolResult | None:
+        """Resolve a named task through plugins and run its approved tool as one step.
+
+        The selected tool owns its result format. A fork shares the step's
+        prepared conversation. The default shares only the task.
+        """
+        if not target.strip() or not task.strip():
+            raise ValueError("Delegation requires a nonempty target and task")
+        step = await self._advance(ResolveDelegation(target, task, fork=fork))
+        return step.action_result if step is not None else None
+
     async def exchange(
         self, info: ModelInfo, respond: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> Step | None:
@@ -130,7 +141,9 @@ class ActiveTurn:
         """
         return await self._advance(Exchange(info, respond))
 
-    async def _advance(self, exchange: Exchange | ToolCall | None) -> Step | None:
+    async def _advance(
+        self, exchange: Exchange | ToolCall | ResolveDelegation | None
+    ) -> Step | None:
         if self._running:
             raise RuntimeError("A turn can run only one step at a time")
         self._running = True
@@ -139,7 +152,9 @@ class ActiveTurn:
         finally:
             self._running = False
 
-    async def _run_step(self, exchange: Exchange | ToolCall | None) -> Step | None:
+    async def _run_step(
+        self, exchange: Exchange | ToolCall | ResolveDelegation | None
+    ) -> Step | None:
         start = self._start
         if start is None:
             raise RuntimeError("Start the turn before running a step")

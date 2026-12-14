@@ -6,13 +6,14 @@ from typing import Annotated
 from pydantic import Field, PositiveInt
 
 from harnessed.children.contracts import ChildLimits, ChildSessionFactory, DelegationRequest
-from harnessed.kernel import Inject, PluginScope, needs
-from harnessed.models import ToolResult
+from harnessed.hooks import ResolveDelegation
+from harnessed.kernel import Inject, PluginScope, hook, needs
+from harnessed.models import ToolCall, ToolResult
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.runtime.delegation import supervise_children
 from harnessed.sessions import SessionContext
 from harnessed.sessions.control import SessionControl
-from harnessed.tools import ToolContext, tool
+from harnessed.tools import ToolContext, tool, tool_name
 
 
 class SubagentAction(StrEnum):
@@ -101,6 +102,15 @@ class Subagents(Plugin[SubagentsConfig]):
             scope, self.agents, limits, session=self.session, control=self.control
         )
 
+    @hook(ResolveDelegation)
+    def resolve(self, event: ResolveDelegation) -> ToolCall | None:
+        if event.target not in self.agents:
+            return None
+        return ToolCall(
+            tool_name(self.delegate),
+            {"agent": event.target, "task": event.task, "fork": event.fork},
+        )
+
     @tool(action=SubagentAction.DELEGATE, timeout_seconds=3600.0, parallel=True)
     async def delegate(
         self,
@@ -113,7 +123,11 @@ class Subagents(Plugin[SubagentsConfig]):
     ) -> ToolResult:
         """Wait for the result. Set fork to include the parent conversation at this call."""
         request = DelegationRequest(
-            call_id=context.call.id, task=task, fork=fork, token_budget=token_budget
+            call_id=context.call.id,
+            task=task,
+            fork=fork,
+            token_budget=token_budget,
+            messages=context.messages,
         )
         return await self._supervisor.delegate(agent, request)
 
@@ -129,7 +143,11 @@ class Subagents(Plugin[SubagentsConfig]):
     ) -> ToolResult:
         """Return child_id and run_id. Set fork to include the parent conversation at this call."""
         request = DelegationRequest(
-            call_id=context.call.id, task=task, fork=fork, token_budget=token_budget
+            call_id=context.call.id,
+            task=task,
+            fork=fork,
+            token_budget=token_budget,
+            messages=context.messages,
         )
         return await self._supervisor.spawn(agent, request)
 

@@ -39,7 +39,14 @@ from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.tools import ToolError
 
-from .contracts import ChildLimits, ChildRuntime, ChildSessionFactory, ChildSessionRequest
+from .contracts import (
+    ChildLimits,
+    ChildRuntime,
+    ChildSessionFactory,
+    ChildSessionRequest,
+    DelegationRequest,
+)
+from .hooks import PrepareDelegation
 
 if TYPE_CHECKING:
     from harnessed.kernel import PluginScope, Scope
@@ -79,6 +86,11 @@ class ChildParent:
     def link(self) -> Subagent.LinkedEvent | None:
         """The parent's own delegation link when it is itself a child session."""
         return self.log.parent
+
+    async def fork(self, agent: str, request: DelegationRequest) -> SessionState:
+        event = PrepareDelegation(agent, request.task, request.messages)
+        messages = await self._scope.dispatch(event, default=lambda: request.messages)
+        return self.log.fork_conversation(messages)
 
     @property
     def preview_limit(self) -> int:

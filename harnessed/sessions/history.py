@@ -4,7 +4,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import TypedDict, Unpack
 
-from harnessed.errors import SessionStateError
 from harnessed.events import (
     Compaction,
     DurableEvent,
@@ -62,35 +61,23 @@ class WorkingHistory:
 
         return tuple(sorted(self._items.values(), key=position))
 
-    def fork_entries(self, call_id: str) -> tuple[HistoryEntry, ...]:
-        """Import only complete conversation batches into the child's fresh history."""
-        items = self.items()
-        batch = next(
-            (
-                entry.position
-                for entry in reversed(items)
-                if isinstance(entry.message, AssistantMessage)
-                and any(call.id == call_id for call in entry.message.tool_calls)
-            ),
-            None,
-        )
-        if batch is None:
-            raise SessionStateError("A conversation fork requires a recorded tool batch")
+    def fork_entries(self, messages: tuple[Message, ...]) -> tuple[HistoryEntry, ...]:
+        """Only unchanged messages retain access to their original spill files."""
+        originals = {item.message.id: item for item in self.items() if item.resources}
         retained: list[HistoryEntry] = []
-        for entry in items:
-            message = entry.message
+        for message in messages:
             if (
-                entry.position >= batch
-                or (isinstance(message, SystemMessage) and not message.id.startswith("compaction:"))
-                or message.id.startswith("mount-context:")
-            ):
+                isinstance(message, SystemMessage) and not message.id.startswith("compaction:")
+            ) or message.id.startswith("mount-context:"):
                 continue
+            entry = originals.get(message.id)
+            resources = entry.resources if entry is not None and entry.message == message else ()
             if isinstance(message, AssistantMessage):
                 # Signed replay data and reasoning belong to the originating model.
                 message = replace(message, provider_state=None, reasoning="")
             elif isinstance(message, ToolMessage):
                 message = replace(message, revealed_tools=())
-            retained.append(HistoryEntry(len(retained), message, resources=entry.resources))
+            retained.append(HistoryEntry(len(retained), message, resources=resources))
         return tuple(retained)
 
     def snapshot(self) -> tuple[Message, ...]:

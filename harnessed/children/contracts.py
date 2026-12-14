@@ -11,7 +11,7 @@ from harnessed.sessions.budgets import TokenLedger
 
 if TYPE_CHECKING:
     from harnessed.kernel import Scope
-    from harnessed.models import ModelUsage, UserMessage
+    from harnessed.models import Message, ModelUsage, UserMessage
     from harnessed.output.result import RunResult
     from harnessed.sessions import ChildSession
     from harnessed.sessions.inbox import SessionInbox
@@ -50,6 +50,10 @@ class DelegationRequest:
     task: str
     token_budget: int | None
     fork: bool = False
+    messages: tuple[Message, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "messages", tuple(self.messages))
 
 
 @dataclass(frozen=True)

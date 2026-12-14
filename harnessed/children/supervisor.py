@@ -132,8 +132,17 @@ class ChildSessionSupervisor:
             raise ToolError("This delegation is already starting")
         if self.limits.max_calls is not None and len(self.calls) >= self.limits.max_calls:
             raise ToolError("Subagent call limit reached for this session")
-        state = self._initial_state(started, previous)
+        state = self._initial_state(previous)
         self.calls.add(request.call_id)
+        if started.fork:
+            try:
+                state = await self.parent.fork(agent, request)
+            except BaseException:
+                # A failing hook must release its reserved call slot before propagation.
+                self.calls.discard(request.call_id)
+                raise
+            if self.closed or self._draining:
+                raise ToolError("Subagents is closed or aborting")
         execution = ChildExecution(
             self.parent,
             self.agents[agent],
@@ -202,11 +211,9 @@ class ChildSessionSupervisor:
         )
         return started, origin
 
-    def _initial_state(
-        self, started: Subagent.StartedEvent, previous: ChildSession | None
-    ) -> SessionState | None:
+    def _initial_state(self, previous: ChildSession | None) -> SessionState | None:
         if previous is None:
-            return self.parent.log.fork_conversation(started.call_id) if started.fork else None
+            return None
         execution = self._executions.get(previous.id)
         if previous.latest.status is SubagentStatus.RUNNING or (
             execution is not None and not execution.completion.done()

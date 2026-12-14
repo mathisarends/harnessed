@@ -487,6 +487,7 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
 | `await turn.exchange(info, respond)` | Run one step with a loop-supplied async `respond(ModelRequest) -> ModelResponse` and its `ModelInfo`. Returns a recorded step or `None` under the same conditions as `step()` |
 | `await turn.call_tool(call)` | Run one local step for a `ToolCall` with a fresh ID. Returns the reviewed `ToolResult` or `None` when the turn ends before the action. Inspect `step.action` and `step.action_result` on recovery. |
+| `await turn.delegate(target, task, *, fork=False)` | Resolve a named target through `ResolveDelegation` and return its tool's reviewed result. The `Subagents` plugin resolves its configured names. `None` means the turn ended before the call. |
 | `turn.steps` | The steps recorded so far, including those from before an interruption |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
 | `await turn.may_stop()` | `False` while steered input waits or a `TurnStopping` hook continues the turn |
@@ -496,6 +497,23 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 
 `StepSettings(tool_timeout_seconds=..., max_parallel_tools=..., on_max_tokens=...,
 output_retries=..., error_formatter=...)` is keyword-only and immutable.
+
+### Delegation from a plugin
+
+Import `Delegation` from `harnessed` and `SessionContext` from
+`harnessed.sessions`. Declare `needs=(SessionContext,)` on the plugin.
+In `setup`, bind `Delegation(scope, target, name=..., max_steps=8, timeout_seconds=180.0)`
+to a child session factory such as an agent. The binding owns one child at
+a time and allows one level of delegation. In an approved tool,
+`await binding.run(task, context=context, fork=False)` takes the injected
+`ToolContext` and returns a `ToolResult` with the child's text and status.
+The calling tool's result review and limits still apply.
+
+`ResolveDelegation` and `PrepareDelegation` are available from `harnessed.hooks`.
+The first handler returning a `ToolCall` selects the local action for a
+loop's target, task and fork choice. An unresolved target raises `ConfigError`.
+The second hook filters the prepared message tuple before a fork.
+See [delegation from a loop](../guides/subagents.md#delegate-from-a-loop).
 
 ### Realtime loop
 
