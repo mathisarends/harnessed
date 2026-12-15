@@ -534,12 +534,6 @@ or adapter options; wrap a native
 PydanticAI model when configuring its provider or client. See
 [model configuration](../guides/models.md#choose-a-model).
 
-A [decision model](../guides/models.md#decision-models), such as
-`"typesafe:jev-latest"`, fills the same slot. It picks a tool with closed
-arguments or the turn's output type instead of writing text, so each of its
-turns needs `output=`. A step it leaves to another model raises `HandOffError`
-from `harnessed.errors`.
-
 Model generation defaults live on `model.settings: GenerationSettings`, exported
 from `harnessed.models`. Configure `PydanticAIModel(..., settings=GenerationSettings(...))`
 and optionally override concrete values with `session.run(..., settings=...)`.
@@ -797,7 +791,6 @@ Each name has one import home:
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |
 | Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
-| Annotated[str, ToolParameter(choices=values \| method)] | Closes a string parameter to a set of values, optionally described; a method is read for every request and again before a call runs. See [parameter choices](../guides/tools.md#parameter-choices) |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |
 | ToolResult(..., break_chain=True) | Request the same boundary dynamically; already-started parallel calls finish |
@@ -847,8 +840,8 @@ Higher-level `Plugin.setup()` and `teardown()` require service fields instead of
 `session.tools.explain(...)` accepts a wire name or decorated tool method and returns a frozen `ToolExplanation` distinguishing
 available, missing-service, disabled and not-registered states through
 `ToolAvailability`. The explanation includes the current `mount_id` where known.
-`disabled_reason` distinguishes a false activation condition, an unreachable
-source and an empty set of required choices. Import `ToolDisabledReason`,
+`disabled_reason` distinguishes a false activation condition and an unreachable
+source. Import `ToolDisabledReason`,
 `ToolExplanation`, `ToolOwnership` and `ToolAvailability` from `harnessed.tools`.
 Model-filled parameters become a strict Pydantic form; unknown fields and invalid
 values fail before invocation. `@tool(params=MyParams)` uses a Pydantic `BaseModel`

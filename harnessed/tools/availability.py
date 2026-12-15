@@ -18,7 +18,6 @@ class ToolAvailability(StrEnum):
 class ToolDisabledReason(StrEnum):
     CONDITION = "condition"
     UNREACHABLE = "unreachable"
-    NO_CHOICES = "no_choices"
 
 
 @dataclass(frozen=True, slots=True)

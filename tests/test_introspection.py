@@ -1,12 +1,12 @@
 import json
-from typing import Annotated
+from collections.abc import Mapping
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from harnessed import Agent, Approvals, Inject, Plugin, PluginScope, Service, hook, observes, tool
 from harnessed.hooks import SessionClosing
-from harnessed.models import ToolStatus
+from harnessed.models import ToolDefinition, ToolResult, ToolStatus
 from harnessed.plugins import Introspection, Shell
 from harnessed.plugins.introspection import (
     AvailableTool,
@@ -24,7 +24,7 @@ from harnessed.plugins.introspection import (
 )
 from harnessed.shell import ShellBackend
 from harnessed.testing import ScriptedModel, call
-from harnessed.tools import ToolParameter, ToolRegistry
+from harnessed.tools import ToolContext, ToolRegistry
 
 _TOOLS = {"list_plugins", "inspect_plugin", "list_services", "explain_tool"}
 
@@ -192,21 +192,24 @@ async def test_inspection_bounds_metadata_and_omits_configuration_and_service_va
 async def test_call_dependencies_and_availability_reader_failures_are_distinct():
     reads = []
 
-    def choices() -> list[str]:
-        reads.append("choices")
+    def reachable() -> bool:
+        reads.append("reachable")
         raise RuntimeError("sentinel secret")
+
+    async def choose(arguments: Mapping[str, object], context: ToolContext) -> ToolResult:
+        pytest.fail("inspection invoked choose")
 
     class Lookup(Plugin):
         @tool
         def lookup(self, service: Inject[float]) -> None:
             pytest.fail("inspection invoked lookup")
 
-        @tool
-        def choose(self, value: Annotated[str, ToolParameter(choices=choices)]) -> None:
-            pytest.fail("inspection invoked choose")
-
     agent = Agent(model=ScriptedModel([]), plugins=[Introspection(), Lookup()])
     async with agent.session() as session:
+        definition = ToolDefinition("choose", "", {"type": "object"})
+        session.scope[ToolRegistry].register_external(
+            definition, choose, owner=session.scope, reachable=reachable
+        )
         inspector = session.plugin(Introspection)
         details = await inspector.list_plugins()
         assert isinstance(details, PluginList) and details.plugins
@@ -218,7 +221,7 @@ async def test_call_dependencies_and_availability_reader_failures_are_distinct()
         unknown = await inspector.explain_tool("choose")
         assert isinstance(unknown, UnknownAvailability)
         assert unknown.model_dump(mode="json") == {"availability": "unknown", "cause": "unknown"}
-        assert reads == ["choices"]
+        assert reads == ["reachable"]
 
 
 async def test_typed_details_separate_unbound_services_and_reject_unexpected_fields():

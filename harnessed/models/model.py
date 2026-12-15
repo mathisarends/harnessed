@@ -330,20 +330,12 @@ class ModelChunk:
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ModelInfo:
-    """The identity and capabilities of a configured model.
-
-    ``supports_text_output`` is false for a model that only answers typed
-    questions. The runtime then ends a turn at a reserved summary instead of
-    asking for text.
-    """
-
     name: NonEmptyText
     provider: NonEmptyText | None = field(default=None, kw_only=True)
     context_window: Annotated[int, Field(ge=1)] | None = None
     max_output: Annotated[int, Field(ge=1)] | None = None
     supports_images: bool = False
     supports_structured_output: bool = False
-    supports_text_output: bool = field(default=True, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)

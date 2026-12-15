@@ -152,7 +152,7 @@ async def test_sessions_restart_disposal_and_prepared_calls_keep_activation_owne
         await first.scope.settle()
         assert "new_tab" in first.tools["navigate"].parameters["properties"]
         assert "new_tab" not in original_schema["properties"]
-        rejected = registry.check_enabled(planned, scope=first.scope)
+        rejected = registry.check_enabled(planned)
         assert rejected is not None and "registration changed" in rejected.text
         await override()
         await first.scope.settle()

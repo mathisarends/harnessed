@@ -68,7 +68,6 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 22 | [Reviewing approvals](#reviewing-approvals) | Review shell calls with a separate model and pass uncertain decisions to a UI responder |
 | 23 | [Journal commits](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_journal_commits.py) | Append journal entries per commit and replace the snapshot once per turn |
 | 24 | [Extensions](https://github.com/mathisarends/harnessed/blob/main/examples/applications/24_extensions.py) | An agent that writes, loads, replaces and unloads its own plugin |
-| 25 | [Decision model](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_decision_model.py) | A model that answers typed questions picks closed tool calls and a typed result |
 
 ### UI streaming
 
@@ -147,7 +146,6 @@ The proposed calls and command execution remain simulated in both modes.
 | 16 | [Temporal needs](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/16_temporal_needs.py) | A dependency arriving and being replaced after a plugin starts |
 | 17 | [Layered SDK](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/17_layered_sdk.py) | Plugin status following a service in a standalone `Scope` |
 | 18 | [Models](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py) | Implementing the structural `Model` contract |
-| 19 | [Parameter choices](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/19_parameter_choices.py) | A tool argument closed to the values the plugin's state offers at each step |
 
 Examples 01 to 15 extend an `Agent`. Examples 16 and 17 use a standalone `Scope`
 to show service lifetimes and temporal composition; example 18 implements a model

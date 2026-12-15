@@ -114,11 +114,11 @@ async def test_prepared_call_keeps_original_activation_after_dependency_replacem
         handle = await scope.plugin(Reader())
         original = handle.instance
         plan = registry.plan(ToolCall("read"))
-        assert registry.check_enabled(plan, scope=scope) is None
+        assert registry.check_enabled(plan) is None
         scope.provide(str, "replacement")
         await scope.settle()
         assert handle.instance is not original
-        rejected = registry.check_enabled(plan, scope=scope)
+        rejected = registry.check_enabled(plan)
         assert rejected is not None and rejected.is_error
         assert "registration changed" in rejected.text
         assert executed == []

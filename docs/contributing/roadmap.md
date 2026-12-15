@@ -96,19 +96,6 @@ of one plugin share its event types. A future stream view could capture the
 emitting activation at publication time for applications that need to tell
 these producers apart. The event registry alone cannot identify the sender.
 
-## Decision model follow-ups
-
-A decision model fills the model slot and answers a step by picking a tool or
-the output type. Candidates:
-
-- A model behind a decision model. A step that raises `HandOffError` ends the
-  turn today. A model slot that lists several models could give the step to the
-  next one and record which model answered and why the first one left it.
-- A choice that stands for a value other than its string, so a tool receives
-  the object a plugin offered instead of looking it up.
-- A turn without an output type. The model would need a way to end the turn
-  without text, such as an option that declines every tool.
-
 ## Application-level scope
 
 Use concrete requirements from UI, retrieval and evaluation applications

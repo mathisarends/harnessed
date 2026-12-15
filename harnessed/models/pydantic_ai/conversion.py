@@ -19,6 +19,7 @@ from harnessed.models.messages import (
     ContentPart,
     ImageReference,
     MalformedArguments,
+    Message,
     ProviderState,
     Role,
     TextPart,
@@ -40,11 +41,8 @@ from harnessed.models.model import (
 )
 from harnessed.models.values import to_dict
 
-from .decisions import ask_without_text, hand_off, opening_instructions, output_purpose
-
 if TYPE_CHECKING:
     from pydantic_ai import ImageUrl as NativeImageUrl
-    from pydantic_ai import ModelAPIError
     from pydantic_ai import ModelMessage as NativeMessage
     from pydantic_ai import ModelRequest as NativeRequest
     from pydantic_ai import ModelResponse as NativeResponse
@@ -57,26 +55,26 @@ if TYPE_CHECKING:
     from pydantic_ai.native_tools import AbstractNativeTool
 
 
-def history(
-    request: ModelRequest,
-    info: ModelInfo,
-    *,
-    responses_api: bool,
-    instructions_apart: bool = False,
-) -> list[NativeMessage]:
-    """Translate the request's messages into PydanticAI's history.
+def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
+    """The system messages that open a request, which hold the session's system prompt."""
+    opening: list[Message] = []
+    for message in request.messages:
+        if message.role != Role.SYSTEM:
+            break
+        opening.append(message)
+    return tuple(opening)
 
-    ``instructions_apart`` leaves out the system messages that open the request,
-    for a model that receives them as instructions through ``request_parameters``.
-    """
+
+def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> list[NativeMessage]:
+    """Translate the request's messages into PydanticAI's history."""
     from pydantic_ai import messages as native
 
     history: list[NativeMessage] = []
     messages = request.messages
-    if instructions_apart or responses_api:
+    if responses_api:
         opening = opening_instructions(request)
         messages = messages[len(opening) :]
-        if opening and not instructions_apart:
+        if opening:
             # Responses keeps only the first native request's system parts across compaction.
             parts = [native.SystemPromptPart(message.text) for message in opening]
             history.append(native.ModelRequest(parts))
@@ -143,14 +141,8 @@ def request_parameters(
     *,
     native_output: bool = False,
     native_tools: Sequence[AbstractNativeTool] = (),
-    text_output: bool = True,
 ) -> ModelRequestParameters:
-    """Translate tools and the output contract into PydanticAI's request parameters.
-
-    ``text_output=False`` is for a model that answers typed questions and writes
-    no text, such as a decision model. Its output type is the only way to end a
-    turn, and it reads the request's opening system messages as instructions.
-    """
+    """Translate tools and the output contract into PydanticAI's request parameters."""
     from pydantic_ai import ToolDefinition as NativeToolDefinition
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.output import OutputObjectDefinition
@@ -187,14 +179,11 @@ def request_parameters(
             parameters.output_tools = [
                 NativeToolDefinition(
                     name="final_answer",
-                    description=None if text_output else output_purpose(schema),
                     parameters_json_schema=to_dict(schema.json_schema),
                     kind="output",
                 )
             ]
             parameters.allow_text_output = False
-    if not text_output:
-        ask_without_text(parameters, request)
     return parameters
 
 
@@ -279,20 +268,11 @@ def model_usage(usage: NativeUsage) -> ModelUsage:
 
 
 def provider_error(error: Exception) -> ProviderError | None:
+    """Classify a failed provider request by its native type or HTTP status."""
     from pydantic_ai import exceptions as native
 
     if not isinstance(error, native.ModelAPIError):
         return None
-    handed_off = hand_off(error)
-    if handed_off is not None:
-        return handed_off
-    return _provider_failure(error)
-
-
-def _provider_failure(error: ModelAPIError) -> ProviderError:
-    """Classify a failed provider request by its native type or HTTP status."""
-    from pydantic_ai import exceptions as native
-
     kind = ProviderError
     match error:
         case native.ModelContextWindowExceededError():

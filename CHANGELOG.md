@@ -9,6 +9,15 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - [`Agent`](docs/reference/sdk.md#agent) is the only entry point. It opens every
   session, and the application owns the resources its sessions share.
 
+### Removed
+
+- Decision models no longer fill the model slot. `HandOffError`, the
+  `harnessed[typesafe]` extra and the adapter path for models that write no
+  text are gone. The model slot expects a language model.
+- `ToolParameter(choices=...)` and `ToolDisabledReason.NO_CHOICES` are removed.
+  Tool definitions stay fixed for each activation, so a request no longer reads
+  plugin state to narrow a parameter or hide a tool.
+
 ### Upgrade from 0.37.0
 
 Stored session formats are unchanged.
@@ -19,6 +28,8 @@ Stored session formats are unchanged.
 | [Shared services](docs/reference/sdk.md#share-services-between-sessions) | Replace `Host(Service(Key, value))` and `host.bind(agent)` with `Service(Key, value)` in each agent's `plugins`. Enter resources in the application and close them after their sessions. `SessionRunner`, `AgentBinder` and `HostClosed` are removed, as is `describe().host`. |
 | [Host plugins](docs/guides/plugins.md) | List a plugin that observes sessions in each agent. Pass an `Agent` to code that starts work instead of declaring `needs(AgentBinder)`. |
 | [Specialists](docs/guides/subagents.md) | List the services a specialist needs in its own agent. It no longer inherits them from the coordinator's host. |
+| [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
+| [Tool parameters](docs/guides/tools.md) | Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set that follows plugin state, check the value in the tool and raise `ToolError` with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`. |
 
 ## 0.37.0 (2026-12-12)
 
