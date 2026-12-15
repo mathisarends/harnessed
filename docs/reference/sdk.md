@@ -531,7 +531,8 @@ output_retries=..., error_formatter=...)` is keyword-only and immutable.
 reserve_tokens=0)` selects the system prompt, the active turn's inputs and
 the current step's observations. A nonnegative integer `past_steps` includes
 up to that many completed model steps from the same turn, with all their
-tool results and without earlier observations. Selection preserves message
+tool results and without earlier observations. An output correction also
+includes the rejected answer with its tool results. Selection preserves message
 order, request hooks' edits and the session history. This strategy performs
 no compaction. See [current state](../guides/context.md#show-only-the-current-state).
 

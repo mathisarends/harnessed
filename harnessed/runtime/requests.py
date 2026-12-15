@@ -37,7 +37,7 @@ async def admit_request(
         input_tokens = await count_request(counter, request)
         ceiling = _generation_limit(scope, model, input_tokens)
     reservation = await ledger.reserve(input_tokens, output, final=final, ceiling=ceiling)
-    if reservation is None and not final and ledger.may_summarize:
+    if reservation is None and not final and ledger.may_summarize and model.supports_text_output:
         # A long context can reach the reserve before the nominal threshold.
         request = summary_request(request, token_summary=True)
         input_tokens = await count_request(counter, request)

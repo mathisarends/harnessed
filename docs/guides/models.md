@@ -280,8 +280,11 @@ calls for. The fields of the picked route are asked beside it.
 
 A turn needs an output type, because the model cannot end it with text. A
 request without one raises `ConfigError` before anything is sent. This also
-applies to a reserved summary step and to compaction summaries, so leave those
-to a text model, for example with `Compaction(llm=...)`.
+applies to compaction summaries, so leave those to a text model, for example
+with `Compaction(llm=...)`. Where a text model would write a reserved summary,
+the turn ends without another request: at the token reserve with
+`StopReason.TOKEN_BUDGET` and at a reserved final step with
+`StopReason.MAX_STEPS`. The result is not `completed` and has no output.
 
 The model can only fill closed arguments. When it picks a tool with a free-form
 argument such as `str`, the step raises `HandOffError` with the picked `route`
@@ -389,7 +392,10 @@ Anthropic bills cache writes with a one-hour lifetime at a higher rate.
 
 Custom `Model` implementations expose `info: ModelInfo`, immutable
 `settings: GenerationSettings`, `request(ModelRequest) -> ModelResponse`, and
-`stream(ModelRequest)` as an asynchronous context manager. The configured object
+`stream(ModelRequest)` as an asynchronous context manager. Set
+`ModelInfo(..., supports_text_output=False)` for a model that only answers
+typed questions, so the runtime ends a turn at a reserved summary instead of
+asking it for text. The configured object
 selects the model; the request carries messages, tools, resolved settings, an
 optional output schema and a `tool_requirement`. Map the requirement to the
 provider's tool choice and send `tools` unchanged so the cached prefix survives.

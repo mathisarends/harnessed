@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Literal
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 pytest.importorskip("pydantic_ai")
 
@@ -18,24 +18,43 @@ from pydantic_ai.models.decision import (
     NoulAnswer,
 )
 
-from harnessed import Agent, CurrentState, Plugin, RunResult, hook, tool
-from harnessed.errors import ConfigError, HandOffError
+from harnessed import (
+    Agent,
+    CurrentState,
+    FinalStepPolicy,
+    Limits,
+    Plugin,
+    RunResult,
+    hook,
+    tool,
+)
+from harnessed.errors import ConfigError, HandOffError, OutputUnavailable, OutputValidationError
 from harnessed.events import Message, Model
 from harnessed.hooks import Next, PreStep, StepDecision
-from harnessed.models import GenerationSettings, ToolCall, UserMessage
+from harnessed.models import GenerationSettings, StopReason, ToolCall, UserMessage
 from harnessed.models.pydantic_ai import PydanticAIModel
+from harnessed.plugins import BudgetHints
+from harnessed.sessions import TokenBudget
 from harnessed.tools import ToolParameter
 from tests._skills import SKILL_TOOLS
 
 INSTRUCTIONS = "Bring the page to the state the user describes, one move at a time."
+FEEDBACK = "Invalid structured answer. Correct these fields: answer: value_error"
 
 
 class ScriptedDecisions(DecisionModel):
     """A decision backend that picks the first wanted option each question offers."""
 
-    def __init__(self, wanted: Callable[[], Sequence[str]], *, confidence: float = 0.9) -> None:
+    def __init__(
+        self,
+        wanted: Callable[[], Sequence[str]],
+        *,
+        confidence: float = 0.9,
+        input_tokens: int = 11,
+    ) -> None:
         self._wanted = wanted
         self._confidence = confidence
+        self._input_tokens = input_tokens
         self.requests: list[DecisionRequest] = []
         super().__init__()
 
@@ -62,9 +81,8 @@ class ScriptedDecisions(DecisionModel):
                 answers[name] = self._choose(question)
             else:
                 answers[name] = NoulAnswer(noul=0.1)
-        return DecisionResponse(
-            answers=answers, model_name=self.model_name, usage=RequestUsage(input_tokens=11)
-        )
+        usage = RequestUsage(input_tokens=self._input_tokens)
+        return DecisionResponse(answers=answers, model_name=self.model_name, usage=usage)
 
     def _choose(self, question: ChoiceQuestion) -> ChoiceAnswer:
         options = list(question.criteria)
@@ -91,6 +109,19 @@ class Arrival(BaseModel):
 
 class Undescribed(BaseModel):
     reason: Literal["reached", "stuck"]
+
+
+class Verdict(BaseModel):
+    """Whether the page shows the goal."""
+
+    answer: Literal["invalid", "valid"] = Field(description="Does the page show the goal?")
+
+    @field_validator("answer")
+    @classmethod
+    def reject_invalid(cls, value: str) -> str:
+        if value == "invalid":
+            raise ValueError("The application rejects this verdict")
+        return value
 
 
 class Page(Plugin):
@@ -181,6 +212,12 @@ def _toward_last_page(pages: dict[str, int]) -> Callable[[], Sequence[str]]:
         return ("final_answer", "reached")
 
     return wanted
+
+
+def _until_corrected(requests: list[DecisionRequest]) -> Sequence[str]:
+    """Answer invalid until the latest request shows the validation feedback."""
+    corrected = FEEDBACK in str(requests[-1].state)
+    return ("final_answer", "valid" if corrected else "invalid")
 
 
 def _calls(result: RunResult[Arrival]) -> list[ToolCall]:
@@ -367,6 +404,103 @@ async def test_current_state_keeps_the_goal_beside_each_new_page() -> None:
         {"history": [{"user": "Reach the last page"}], "text": f"Page {number} of 3 is shown."}
         for number in (1, 2, 3)
     ]
+
+
+@pytest.mark.parametrize(
+    ("summarize_at", "spent"),
+    [(0.95, 95_000), (0.5, 49_990)],
+    ids=["threshold", "next-request-reaches-reserve"],
+)
+async def test_token_reserve_ends_the_turn_of_a_model_that_writes_no_text(
+    summarize_at: float, spent: int
+) -> None:
+    pages = {"current": 1}
+    backend = ScriptedDecisions(_toward_last_page(pages), input_tokens=spent)
+    model = PydanticAIModel(backend)
+    agent = Agent(
+        model=model,
+        limits=Limits(token_budget=100_000),
+        plugins=[Pager(pages, shown=False), BudgetHints(warn_at=0.4, summarize_at=summarize_at)],
+    )
+
+    async with agent.session() as session:
+        result = await session.run("Page 3 is shown", output=Arrival)
+        assert session.token_budget == TokenBudget(100_000, spent, 0)
+
+    assert not model.info.supports_text_output
+    assert (result.stop_reason, result.completed) == (StopReason.TOKEN_BUDGET, False)
+    assert len(backend.requests) == 1
+    assert [call.name for call in _calls(result)] == ["click"]
+    assert pages == {"current": 2}
+    with pytest.raises(OutputUnavailable):
+        result.require_output()
+
+
+async def test_reserved_final_step_ends_the_turn_of_a_model_that_writes_no_text() -> None:
+    pages = {"current": 1}
+    backend = ScriptedDecisions(_toward_last_page(pages))
+    limits = Limits(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE)
+    agent = Agent(
+        model=PydanticAIModel(backend), limits=limits, plugins=[Pager(pages, shown=False)]
+    )
+
+    result = await agent.run("Page 3 is shown", output=Arrival)
+
+    assert (result.stop_reason, result.completed) == (StopReason.MAX_STEPS, False)
+    assert len(backend.requests) == 1
+    assert [call.name for call in _calls(result)] == ["click"]
+    with pytest.raises(OutputUnavailable):
+        result.require_output()
+
+
+async def test_current_state_shows_the_rejected_answer_to_its_correction() -> None:
+    pages = {"current": 1}
+    backend = ScriptedDecisions(lambda: _until_corrected(backend.requests))
+    agent = Agent(
+        model=PydanticAIModel(backend),
+        context=CurrentState(),
+        plugins=[Pager(pages, shown=True)],
+    )
+
+    async with agent.session() as session:
+        first = await session.run("Show the goal", output=Verdict)
+        pages["current"] = 2
+        second = await session.run("Show it again", output=Verdict)
+
+    assert first.output == second.output == Verdict(answer="valid")
+    attempts = [
+        event.attempt
+        for event in (*first.events, *second.events)
+        if isinstance(event, Model.RequestedEvent)
+    ]
+    assert attempts == [1, 2, 1, 2]
+    rejected = [
+        {"tool_call": {"name": "final_answer", "args": {"answer": "invalid"}}},
+        {"tool_return": {"name": "final_answer", "content": f'{{"error":"{FEEDBACK}"}}'}},
+    ]
+    assert [request.state for request in backend.requests] == [
+        {"history": [{"user": "Show the goal"}], "text": "Page 1 of 3 is shown."},
+        {"history": [{"user": "Show the goal"}, *rejected], "text": "Page 1 of 3 is shown."},
+        {"history": [{"user": "Show it again"}], "text": "Page 2 of 3 is shown."},
+        {"history": [{"user": "Show it again"}, *rejected], "text": "Page 2 of 3 is shown."},
+    ]
+
+
+@pytest.mark.parametrize("past_steps", [0, 1])
+async def test_each_correction_shows_only_the_latest_rejected_answer(past_steps: int) -> None:
+    backend = ScriptedDecisions(lambda: ("final_answer", "invalid"))
+    agent = Agent(
+        model=PydanticAIModel(backend),
+        context=CurrentState(past_steps=past_steps),
+        plugins=[Pager({"current": 1}, shown=True)],
+    )
+
+    with pytest.raises(OutputValidationError, match="retry limit"):
+        await agent.run("Show the goal", output=Verdict)
+
+    states = [str(request.state) for request in backend.requests]
+    assert [state.count(FEEDBACK) for state in states] == [0, 1, 1]
+    assert all(state.count("Page 1 of 3 is shown.") == 1 for state in states)
 
 
 async def test_confidence_stays_with_the_recorded_assistant_message() -> None:
