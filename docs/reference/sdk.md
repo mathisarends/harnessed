@@ -326,9 +326,10 @@ exported from `harnessed.shell`; the tool results `CommandInfo` and
 ## Agent
 
 `Agent(*, model=None, instructions=None, approvals=None, context=None, limits=None, plugins=(), loop=None,
-plugin_validation=PluginValidation.ERROR)` resolves reusable configuration. It is a
-[`Harness`](#harness) that lists the model when supplied, then token estimates,
-context, system prompt, approvals, loop, skill tools, optional limits and the supplied `plugins`.
+plugin_validation=PluginValidation.ERROR)` is the reusable definition that opens
+every session. It lists the model when supplied, then token estimates, context,
+system prompt, approvals, loop, skill tools, optional limits and the supplied `plugins`.
+See [slots and defaults](#slots-and-defaults).
 
 | Member | Behavior |
 | --- | --- |
@@ -402,18 +403,15 @@ tuple contains immutable `PluginDependencyIssue` snapshots with `.plugin`
 and permits later activation. Setup failures still propagate in either mode.
 See [startup validation](../guides/plugins.md#session-startup-validation).
 
-## Host
+### Share services between sessions
 
-Use a `Host` when several sessions share a resource such as a connection pool.
-`host.bind(definition)` accepts an `Agent` or a low-level `Harness` and returns a
-`SessionRunner` with the usual `run()`, `session()` and `child_session()` methods.
-Binding is synchronous and side-effect free. The same definition can run standalone
-or against other hosts at the same time.
+The application owns what several sessions share, such as a connection pool. Open
+it, then list it as a `Service` in each agent that needs it:
 
 ```python
 from dataclasses import dataclass
 
-from harnessed import Agent, Host, Plugin, Service, needs, tool
+from harnessed import Agent, Plugin, Service, needs, tool
 
 
 @dataclass(frozen=True)
@@ -430,75 +428,45 @@ class Catalog(Plugin):
         return list(self.products.names)
 
 
-catalog = Agent(model="openai:gpt-5", plugins=[Catalog()])
 products = Products(("tea", "coffee"))
-async with Host(Service(Products, products)) as host:
-    shop = host.bind(catalog)
-    answer = await shop.run("Which products do you carry?")
-    async with shop.session() as conversation:
-        await conversation.run("Tell me about tea.")
+shop = Agent(model="openai:gpt-5", plugins=[Service(Products, products), Catalog()])
+answer = await shop.run("Which products do you carry?")
+async with shop.session() as conversation:
+    await conversation.run("Tell me about tea.")
 ```
 
-A host takes plugins and nested plugin lists or tuples. Entering it mounts and
-validates them once. Host plugins publish services with `scope.provide()`, own
-resources with `scope.enter()` or `scope.effect()`, and can observe session hooks.
-A session resolves local services first, then host services. Sibling sessions
-have separate tools, plugin activations, event listeners, diagnostics and histories.
-A host hook receives events from every session. Use the event's session identity
-when keeping per-conversation state.
+Sessions receive the same instance. Each one has its own tools, plugin
+activations, event listeners, diagnostics and history. `Service` publishes the
+value and does not close it. Keep the resource open until its sessions have
+closed, for example by entering it in an outer `async with`. A
+[specialist](../guides/subagents.md) uses the services its own agent lists.
 
-Host plugins that start work can declare `binder = needs(AgentBinder)`, call
-`self.binder.bind(worker)` during setup and use the runner once host startup has
-finished. The built-in `Subagents` plugin binds its configured agent definitions
-to the parent's host. Explicit runners and custom child factories keep their
-own session-opening behavior.
+### Slots and defaults
 
-`host[Key]` and `host.get(Key)` expose live services to application code.
-Opening a session or looking up a service outside a running host raises
-`harnessed.errors.HostClosed`. At exit the host stops accepting sessions,
-cancels unfinished session startup, closes live sessions (interrupting active turns),
-then releases its plugins. Normal session exit releases resources immediately.
-`host.describe()` and `runner.describe().host` expose static plugin declarations
-before opening resources. Services provided dynamically in setup resolve at runtime.
+Each argument of `Agent` places one plugin. A slot holds one plugin, so a second
+one in `plugins` raises `PluginConflict`.
 
-## Harness
-
-`Harness(*plugins, plugin_validation=PluginValidation.ERROR)` opens sessions from
-an explicit plugin list. Nested lists and tuples are flattened. List a `Model`
-and a `SystemPrompt` directly as values shared by every session.
-`Harness` has the `plugins`, `prompt`, `describe()`, `session()`, `run()` and
-`child_session()` members listed for `Agent`. Import `Harness`, `SystemPrompt`,
-`ReActLoop`, `Approvals`, `Context`, `CurrentState`, `TokenEstimates`, `SkillTools` and `Service`
-from `harnessed`.
-
-| Slot | Plugin | Without it |
+| Slot | Argument | Default |
 | --- | --- | --- |
-| model | A `Model`, or `Service(Model, model)` | The session does not open |
-| loop | A `Loop`, such as `ReActLoop(...)` | `ConfigError` when the harness is built |
-| prompt | A `SystemPrompt`; the prompt renderer mounts at its position | The renderer mounts first and renders the plugins' instructions and skills alone |
-| approvals | `Approvals(...)` | Every tool runs |
-| context | A `ContextStrategy`, such as `Context(...)` | No input budget; nothing is compacted and `session.compact()` returns `None`; tool output is limited to 32,000 characters |
-| skill_tools | `SkillTools()` | If discovery finds skills, opening the session or mounting the contributing plugin raises `ConfigError` |
-
-A slot holds one plugin; a second raises `PluginConflict`. A harness resolves no
-model names: pass `Model` instances, including `Compaction(llm=model)`.
+| model | `model`, or a `Service(Model, model)` in `plugins` | None; a session needs a model to open |
+| prompt | `instructions` | Renders the plugins' instructions and skills alone |
+| approvals | `approvals` | `Approvals()` allows every tool |
+| context | `context` | `Context()` budgets the input; pass `compaction` to summarize automatically |
+| loop | `loop` | `ReActLoop()` |
+| limits | `limits`, or a `StepLimit` in `plugins` | Unbounded |
+| skill_tools | None; always `SkillTools()` | Loads the skills plugins bring |
 
 `TokenEstimates()` provides the session's `TokenCounter`: local estimates that
-each reported input token count calibrates. It claims no slot. `Context`, `CurrentState`,
-`ToolOutputPreview` and `Rules` need a token counter, so a session that lists one of them
-without a counter fails to open with `PluginDependencyError`.
-`Service(TokenCounter, value)` provides another counter and, listed after
-`TokenEstimates()`, replaces it. `ContextMeter` measures with the same counter
-and raises `MissingService` from `measure()` without one; a plugin that
-measures in every composition also declares `needs(TokenCounter)`.
+each reported input token count calibrates. It claims no slot.
+`Service(TokenCounter, value)` in `plugins` replaces it. Declare
+`needs(TokenCounter)` on a plugin that counts tokens.
 
-`Agent` lists `TokenEstimates()` before the context policy and `SkillTools()`
-after the loop. The session log, tool registry and system prompt store are not
-plugins in the list. They are the vocabulary plugins build on, and
-`describe().fixed` names the services mounted before the list.
+`Agent` resolves model names in `model` and in the summarization model of
+`context`. A `Context` mounted on an open session needs a `Model` instance.
 
-`Agent` imports public names only, so an application can write its own shorthand
-over `Harness`.
+The session log, tool registry and system prompt store are not plugins in the
+list. They are the vocabulary plugins build on, and `describe().fixed` names the
+services mounted before the list.
 
 ### Loop
 
@@ -694,7 +662,7 @@ See [session boundaries and restart behavior](../guides/sessions.md).
 
 Import `Limits` and `FinalStepPolicy` from `harnessed`. Pass
 `Limits(*, max_steps=None, token_budget=None, timeout_seconds=None, final_step=FinalStepPolicy.NONE)`
-to `Agent(limits=...)` or list it directly in `Harness`. Each new turn resolves
+to `Agent(limits=...)` or list it in `plugins`. Each new turn resolves
 the smaller of the configured and requested step and token limits independently.
 The time limit bounds each live turn. The token budget covers the whole
 delegation tree. All numeric limits must be positive.

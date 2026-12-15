@@ -9,7 +9,7 @@ from harnessed.tools import ToolRegistry
 class RuntimeServices(Plugin):
     """Provide the tool registry and the system prompt store every plugin builds on.
 
-    A harness mounts this before its listed plugins and describes it as fixed.
+    A session mounts this before the agent's plugins; ``describe()`` lists it as fixed.
     """
 
     async def setup(self, scope: PluginScope) -> None:

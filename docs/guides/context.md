@@ -86,8 +86,7 @@ once when constructing the agent; sessions reuse that content.
 
 Use the options the plugin author provides to select its instruction content.
 In the `Observe` example, `screenshots=False` omits the screenshot guidance.
-Supply application-wide instructions with `Agent(instructions=...)` or list a
-`SystemPrompt` in a `Harness`.
+Supply application-wide instructions with `Agent(instructions=...)`.
 
 ```python
 agent = Agent(

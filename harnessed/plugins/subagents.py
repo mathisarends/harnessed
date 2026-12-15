@@ -12,8 +12,6 @@ from harnessed.hooks import SessionAborting, SessionClosing
 from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import ToolResult
 from harnessed.plugin import Plugin, PluginConfig
-from harnessed.runtime.harness import Harness
-from harnessed.runtime.host import AgentBinder
 from harnessed.sessions import SessionContext
 from harnessed.sessions.control import SessionControl
 from harnessed.tools import ToolContext, tool
@@ -101,17 +99,8 @@ class Subagents(Plugin[SubagentsConfig]):
             self.config.max_steps,
             self.config.token_budget,
         )
-        binder = scope.get(AgentBinder)
-        agents = dict(self.agents)
-        if binder is not None:
-            for name, agent in self.agents.items():
-                if (
-                    isinstance(agent, Harness)
-                    and type(agent).child_session is Harness.child_session
-                ):
-                    agents[name] = binder.bind(agent)
         self._supervisor = ChildSessionSupervisor(
-            ChildParent(self.session, self.control, scope), agents, limits
+            ChildParent(self.session, self.control, scope), self.agents, limits
         )
         scope.effect(self._supervisor.aclose)
         scope.on(SessionAborting, self._supervisor.aborting)

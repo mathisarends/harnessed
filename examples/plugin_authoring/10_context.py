@@ -88,7 +88,7 @@ async def main():
                 "A new task retains the earlier user input as conversation history.",
             ]
         )
-        harness = Agent(
+        agent = Agent(
             model=model,
             plugins=[
                 MemoryBackend(),
@@ -100,8 +100,8 @@ async def main():
                 Instructions.from_file(path=root / "AGENTS.md"),
             ),
         )
-        async with harness.session() as agent:
-            result = await agent.run(
+        async with agent.session() as session:
+            result = await session.run(
                 "Review this PR.\n\nTicket: Fix the authentication regression.",
                 attachments=[File(root / "PR.diff"), Image(root / "screenshot.png")],
             )
@@ -111,14 +111,14 @@ async def main():
             attached = next(m for m in model.requests[0].messages if "File: PR.diff" in m.text)
             print("Image part:", type(attached.content[-1]).__name__)
 
-            await agent.run("Now discuss a different task.")
+            await session.run("Now discuss a different task.")
             print(
                 "Ticket input in next turn:",
                 any("Ticket:" in m.text for m in model.requests[-1].messages),
             )
             print(
                 "Request-only memory in retained messages:",
-                any("Python 3.12" in m.text for m in agent.messages),
+                any("Python 3.12" in m.text for m in session.messages),
             )
 
 

@@ -4,17 +4,12 @@ from itertools import chain
 from typing import Protocol
 from xml.sax.saxutils import escape, quoteattr
 
-from harnessed.errors import ConfigError
-from harnessed.kernel import Key, PluginScope, RegistrationState, Scope
+from harnessed.kernel import PluginScope, RegistrationState, Scope
 from harnessed.prompts import Instructions, SystemPrompt, SystemPromptStore
 from harnessed.prompts.values import PromptComposition, PromptContribution
 
 from .contribution import SkillContribution, check_unique
 from .values import SkillEntry
-
-# The plugin in the ``skill_tools`` slot publishes itself here, so the registry can
-# tell whether the model is able to load the skills a later mount advertises.
-SKILL_TOOLS = Key[object]("SkillTools")
 
 
 class SkillCatalog(Protocol):
@@ -84,17 +79,10 @@ class SkillRegistry:
         """Publish a catalog discovered during activation as an owned prompt section."""
         if not entries:
             return
-        if SKILL_TOOLS not in owner:
-            _require_skill_tools(entries)
         await self._read_configured()
         owner.register(self._installation(_RecipeSkills(owner, entries)))
         text = await _section(entries, owner)
         owner[SystemPromptStore].section(text, owner=owner)
-
-    async def validate_without_tools(self) -> None:
-        """Require an empty catalog when opening a session without skill tools."""
-        configured = await self._read_configured()
-        _require_skill_tools(chain.from_iterable(item.entries for item in configured))
 
     async def render_configured(self) -> str:
         """Render the catalog of the configured plugins for the fixed system prompt."""
@@ -136,16 +124,6 @@ def skill_prompt(configured: Iterable[SkillContribution]) -> PromptContribution:
         description=f"Skills: {'; '.join(sources)}; read at session startup",
     )
     return PromptContribution("skills", lambda: section)
-
-
-def _require_skill_tools(entries: Iterable[SkillEntry]) -> None:
-    plugins = dict.fromkeys(entry.plugin for entry in entries)
-    if plugins:
-        names = ", ".join(plugins)
-        raise ConfigError(
-            f"Skills from {names} require SkillTools(). List it in the harness or mount it "
-            "before adding plugins with skills."
-        )
 
 
 async def _render_configured(scope: PluginScope) -> str:

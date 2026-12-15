@@ -76,7 +76,7 @@ architecture:
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features]
       third_party: {default: deny, allow: [pydantic, yaml]}
     runtime:
-      # SkillTools hooks request preparation and is mounted by the harness.
+      # SkillTools hooks request preparation and is mounted by the agent.
       modules: [harnessed.runtime, harnessed.skills.tools]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks]
       third_party: {default: deny, allow: [pydantic, yaml]}
@@ -142,7 +142,7 @@ architecture:
       only: [harnessed.integrations.pricing]
       reason: Prices reach the SDK through the PriceUsage hook.
     harnessed.runtime.session:
-      only: [harnessed, harnessed.runtime.harness, harnessed.runtime.opener, harnessed.integrations.**]
+      only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
       reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
 
   # Entry points that import without the extra. Runtime smoke tests cover parent packages and calls.

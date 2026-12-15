@@ -12,10 +12,8 @@ import pytest
 from harnessed import (
     Agent,
     Approvals,
-    Harness,
     Plugin,
     PluginConfig,
-    ReActLoop,
     Skill,
     SkillTools,
     SystemPrompt,
@@ -133,32 +131,14 @@ async def test_a_listed_plugin_brings_its_skills_without_further_configuration()
     assert "Hue: hue-scenes; hue-pairing" in str(agent.prompt)
 
 
-async def test_a_harness_lists_the_skill_tools_next_to_the_plugins_that_bring_skills():
-    model = ScriptedModel([call("load_skill", name="hue-scenes"), "done"])
-    harness = Harness(model, ReActLoop(), SkillTools(), Hue())
-    assert harness.describe().plugins[-2].slot == "skill_tools"
-    async with harness.session() as session:
-        assert tool_names(session) == {"set_light", "load_skill", "read_skill_file"}
-        result = await session.run("Movie night")
-    assert json.loads(result.tool_calls[0][1].text)["instructions"] == "Dim before color."
-
-
-async def test_a_harness_reports_only_plugins_with_skills_when_the_tools_are_missing(tmp_path):
-    harness = Harness(ScriptedModel([]), ReActLoop(), Hue(), Skills(tmp_path))
-    with pytest.raises(ConfigError, match=r"Skills from Hue require SkillTools\(\)"):
-        async with harness.session():
-            pass
-
-
 @pytest.mark.parametrize("use_folder", [False, True], ids=["no-sources", "empty-folder"])
-async def test_empty_skills_need_no_skill_tools_at_startup_or_on_mount(use_folder, tmp_path):
+async def test_empty_skills_add_no_catalog_at_startup_or_on_mount(use_folder, tmp_path):
     plugin = Skills(tmp_path) if use_folder else Skills()
-    harness = Harness(ScriptedModel([]), ReActLoop(), plugin)
-    async with harness.session() as session:
-        assert names(session) == [] and tool_names(session) == set()
+    async with Agent(model=ScriptedModel([]), plugins=[plugin]).session() as session:
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
         assert await session.prompt.render() == ""
-    async with Harness(ScriptedModel([]), ReActLoop()).session() as session, session.mount(plugin):
-        assert names(session) == [] and tool_names(session) == set()
+    async with Agent(model=ScriptedModel([])).session() as session, session.mount(plugin):
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
         assert await session.prompt.render() == ""
 
 
@@ -167,17 +147,13 @@ def test_agent_rejects_an_explicit_second_skill_tools_plugin():
         Agent(plugins=[SkillTools()])
 
 
-async def test_a_runtime_mount_with_skills_needs_the_skill_tools():
-    async with Harness(ScriptedModel([]), ReActLoop()).session() as session:
+async def test_a_runtime_mount_advertises_its_skills_until_it_is_removed():
+    async with Agent(model=ScriptedModel([])).session() as session:
         before = await session.prompt.render()
-        with pytest.raises(ConfigError, match=r"Skills from Hue require SkillTools\(\)"):
-            await session.mount(Hue())
-        assert names(session) == [] and tool_names(session) == set()
-        assert await session.prompt.render() == before
-        async with session.mount(SkillTools()), session.mount(Hue()):
+        async with session.mount(Hue()):
             assert (await load(session, "hue-scenes")).status is ToolStatus.OK
-        with pytest.raises(ConfigError, match=r"Skills from Hue require SkillTools\(\)"):
-            await session.mount(Hue())
+        assert names(session) == [] and tool_names(session) == SKILL_TOOLS
+        assert await session.prompt.render() == before
 
 
 async def test_skills_of_several_plugins_share_one_catalog_naming_their_plugin():
@@ -209,9 +185,9 @@ async def test_the_same_plugin_declarations_apply_at_startup_and_on_mount(runtim
 
     plugin = ConfiguredHue(config=LightConfig(pairing=False, guidance="Use exact scene names."))
     listed = [] if runtime else [plugin]
-    harness = Harness(ScriptedModel([]), ReActLoop(), SkillTools(), listed)
+    agent = Agent(model=ScriptedModel([]), plugins=listed)
     async with (
-        harness.session() as session,
+        agent.session() as session,
         session.mount(plugin) if runtime else nullcontext(),
     ):
         assert names(session) == ["hue-scenes"]

@@ -1,5 +1,5 @@
 import warnings
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -40,7 +40,6 @@ class CompositionDescription:
     loop: str | None
     plugins: tuple[PluginDescription, ...]
     fixed: tuple[PluginDescription, ...] = ()
-    host: tuple[PluginDescription, ...] = ()
 
     def __str__(self) -> str:
         lines = [
@@ -48,16 +47,11 @@ class CompositionDescription:
             f"Loop: {self.loop}",
             f"Composition ({len(self.plugins)} plugins)",
         ]
-        from_host = _provided(self.host) - _provided((*self.fixed, *self.plugins))
         for plugin in self.plugins:
-            lines.extend(_described(plugin, from_host))
+            lines.extend(_described(plugin))
         if self.fixed:
             lines.append("Fixed")
             for plugin in self.fixed:
-                lines.extend(_described(plugin))
-        if self.host:
-            lines.append("Host")
-            for plugin in self.host:
                 lines.extend(_described(plugin))
         return "\n".join(lines)
 
@@ -98,14 +92,7 @@ def _description(plugin: Plugin) -> PluginDescription:
     return PluginDescription(spec.name, spec.slot, spec.needs, spec.provides, spec.observes)
 
 
-def _provided(plugins: Iterable[PluginDescription]) -> set[ServiceKey[Any]]:
-    keys: set[ServiceKey[Any]] = set()
-    for plugin in plugins:
-        keys.update(plugin.provides)
-    return keys
-
-
-def _described(plugin: PluginDescription, from_host: Collection[ServiceKey[Any]] = ()) -> list[str]:
+def _described(plugin: PluginDescription) -> list[str]:
     lines = [f"  {plugin.name}"]
     if plugin.slot is not None:
         lines.append(f"    slot: {plugin.slot}")
@@ -115,13 +102,8 @@ def _described(plugin: PluginDescription, from_host: Collection[ServiceKey[Any]]
         ("provides", plugin.provides),
     ):
         if keys:
-            names = []
-            for key in keys:
-                name = key.__name__
-                if key in from_host:
-                    name += " (host)"
-                names.append(name)
-            lines.append(f"    {label}: {', '.join(names)}")
+            names = ", ".join(key.__name__ for key in keys)
+            lines.append(f"    {label}: {names}")
     return lines
 
 

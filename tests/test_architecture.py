@@ -207,7 +207,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
     assert set(harnessed.__all__) == {
         "ActiveTurn",
         "Agent",
-        "AgentBinder",
         "ReActLoop",
         "Approvals",
         "AutoReview",
@@ -218,8 +217,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "Decision",
         "File",
         "FinalStepPolicy",
-        "Harness",
-        "Host",
         "Inject",
         "Instructions",
         "Image",
@@ -234,7 +231,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "ServerSideCompaction",
         "Service",
         "Session",
-        "SessionRunner",
         "Skill",
         "SkillSource",
         "SkillTools",
@@ -254,26 +250,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "SessionStatus",
         "PluginValidation",
     }
-
-
-def test_agent_is_built_from_public_names_only():
-    """Agent adds no capability to a Harness, so an application can write its own."""
-    facades = (
-        "harnessed",
-        "harnessed.errors",
-        "harnessed.models",
-        "harnessed.models.pydantic_ai",
-    )
-    public = {name for facade in facades for name in importlib.import_module(facade).__all__}
-    tree = ast.parse((PACKAGE / "agent.py").read_text(encoding="utf-8"))
-    imported = {
-        alias.name
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("harnessed")
-        for alias in node.names
-    }
-    assert imported
-    assert imported - public == set()
 
 
 def test_the_built_in_loop_drives_turns_through_the_loop_contract_only():

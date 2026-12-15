@@ -81,7 +81,7 @@ class Trace(Plugin):
 
 async def main():
     notes = NotesTools(NotesConfig())
-    harness = Agent(
+    agent = Agent(
         model=ScriptedModel(
             [
                 [ModelChunk(tool_call=ToolCall("save_note", {"text": "Try Harnessed"}))],
@@ -92,9 +92,9 @@ async def main():
         plugins=[notes, NotesBackend(), Trace()],
     )
 
-    async with harness.session() as agent:
-        print((await agent.run("Save a note.")).text)
-        print(agent.scope[Notes].entries)
+    async with agent.session() as session:
+        print((await session.run("Save a note.")).text)
+        print(session.scope[Notes].entries)
 
 
 if __name__ == "__main__":
