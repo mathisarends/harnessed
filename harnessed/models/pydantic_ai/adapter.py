@@ -33,7 +33,6 @@ from .conversion import (
     server_window,
     text_part_ref,
 )
-from .decisions import writes_text
 from .tool_choice import tool_choice, without_requirement
 
 if TYPE_CHECKING:
@@ -60,10 +59,6 @@ class PydanticAIModel:
     ``WebSearchTool`` or ``CodeExecutionTool``, with every request. The provider
     runs them inside one response; their calls and results stay in the provider
     state for replay and never become harnessed tool calls.
-
-    A model whose profile reports no text output, such as a decision model,
-    answers every step with a tool call or the turn's output type. It receives
-    the system prompt as instructions and needs an output type to end a turn.
 
     A request's ``tool_requirement`` becomes PydanticAI's ``tool_choice`` with
     the tool list unchanged. When PydanticAI or the provider rejects a request
@@ -187,7 +182,6 @@ class PydanticAIModel:
             request,
             self.info,
             responses_api=self._responses_model is not None,
-            instructions_apart=not self.info.supports_text_output,
         )
 
     def _parameters(self, request: ModelRequest) -> ModelRequestParameters:
@@ -195,7 +189,6 @@ class PydanticAIModel:
             request,
             native_output=self.info.supports_structured_output,
             native_tools=self.native_tools,
-            text_output=self.info.supports_text_output,
         )
 
     @asynccontextmanager
@@ -305,7 +298,6 @@ def _model_info(model: NativeModel, *, context_window: int | None) -> ModelInfo:
         ),
         supports_images=bool(profile.get("supports_image_input")),
         supports_structured_output=bool(profile.get("supports_json_schema_output")),
-        supports_text_output=writes_text(model),
     )
 
 

@@ -2,6 +2,26 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+### Removed
+
+- Decision models no longer fill the model slot. `HandOffError`, the
+  `harnessed[typesafe]` extra and the adapter path for models that write no
+  text are gone. The model slot expects a language model.
+- `ToolParameter(choices=...)` and `ToolDisabledReason.NO_CHOICES` are removed.
+  Tool definitions stay fixed for each activation, so a request no longer reads
+  plugin state to narrow a parameter or hide a tool.
+
+### Upgrade from 0.37.0
+
+1. Configure a language model in place of a `typesafe:` model or a PydanticAI
+   `DecisionModel`, drop the `typesafe` extra and remove `HandOffError`
+   handlers.
+2. Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set
+   that follows plugin state, check the value in the tool and raise `ToolError`
+   with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`.
+
 ## 0.37.0 (2026-12-12)
 
 ### Highlights

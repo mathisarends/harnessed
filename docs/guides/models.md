@@ -57,9 +57,8 @@ asyncio.run(main())
 ```
 
 Install `harnessed[openai]` and set `OPENAI_API_KEY` for this example. Other
-provider extras are `harnessed[anthropic]`, `harnessed[google]` and
-`harnessed[typesafe]` for [decision models](#decision-models). DeepSeek uses
-the OpenAI-compatible integration and the `openai` extra.
+provider extras are `harnessed[anthropic]` and `harnessed[google]`. DeepSeek
+uses the OpenAI-compatible integration and the `openai` extra.
 
 Choose the configuration form that fits your application:
 
@@ -222,94 +221,6 @@ model = PydanticAIModel(
 [Server-side compaction](compaction.md#server-side-compaction-with-openai-responses)
 is configured independently through `Context`.
 
-## Decision models
-
-A decision model answers typed questions about the text in front of it, each
-with a probability, and writes no text. PydanticAI maps a step onto those
-questions, so a decision model fills the model slot like a language model. The
-loop, tools, approvals and session records stay the same.
-
-```python
-from typing import Literal
-
-from pydantic import BaseModel, Field
-
-from harnessed import Agent, Plugin, tool
-
-
-class Handling(BaseModel):
-    """Decide how the request was handled."""
-
-    done: bool = Field(description="Was the request carried out?")
-
-
-class Lamp(Plugin):
-    @tool
-    def dim(self, direction: Literal["up", "down"]) -> str:
-        """Change the brightness of the lamp by one level."""
-        return f"dimmed {direction}"
-
-
-agent = Agent(
-    model="typesafe:jev-latest",
-    instructions="Bring the lamp to the state the user describes.",
-    plugins=[Lamp()],
-)
-
-# Inside an async function:
-# result = await agent.run("Make the lamp brighter", output=Handling)
-# print(result.output.done)
-```
-
-Install `harnessed[typesafe]` and set the provider's credentials for this
-example. Any PydanticAI `DecisionModel` works through `PydanticAIModel(native)`.
-The [offline example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_decision_model.py)
-runs the same flow against a rule-based backend.
-
-Each step asks one pick-one question: which tool, or the output type, the text
-calls for. The fields of the picked route are asked beside it.
-
-| Part of the agent | What the decision model receives |
-| --- | --- |
-| Output type passed as `output=` | One question per field: a `bool` is a yes/no, a `Literal` or `Enum` of strings a pick-one. The field description is the question. |
-| Output type docstring | What picking the output means. Without one, the instructions say it. |
-| Tool | One option of the pick, described by its description. Its arguments are filled like output fields. |
-| Tool argument with [`ToolParameter(choices=...)`](tools.md#parameter-choices) | A pick-one among the values the plugin offers at this step, each with its description. |
-| System prompt | Instructions that frame every question. It is not part of the judged text. |
-| Latest user message | The text to judge. Earlier messages and the calls made since go along beside it. |
-
-A turn needs an output type, because the model cannot end it with text. A
-request without one raises `ConfigError` before anything is sent. This also
-applies to compaction summaries, so leave those to a text model, for example
-with `Compaction(llm=...)`. Where a text model would write a reserved summary,
-the turn ends without another request: at the token reserve with
-`StopReason.TOKEN_BUDGET` and at a reserved final step with
-`StopReason.MAX_STEPS`. The result is not `completed` and has no output.
-
-The model can only fill closed arguments. When it picks a tool with a free-form
-argument such as `str`, the step raises `HandOffError` with the picked `route`
-and its `probability`. To let the model fill a string that is known only while
-the turn runs, such as the ID of a record, close the argument with
-[`ToolParameter(choices=...)`](tools.md#parameter-choices). A set with more
-values than the model accepts in one question cannot be filled either, so keep
-a large set short in the method that returns it. Set
-`GenerationSettings(provider_options={"decision_route_threshold": 0.8})` to
-raise the same error for a pick below that probability. The error ends the turn
-like other [provider failures](#provider-failures-and-retries).
-
-A tool that has returned is not offered again until the next user message. A
-decision model judges the text and does not know it already made a call, so it
-would pick the same tool again. To use a tool repeatedly, show the changed
-state as a user message before each step. The offline example calls
-`event.session.observe()` in `PreStep` and sets
-[`context=CurrentState(past_steps=1)`](context.md#show-only-the-current-state)
-to send the goal, the previous action and its result, and the new lamp reading.
-This follows PydanticAI's mapping and can change with it.
-
-The probabilities of each pick are stored with the assistant message, under
-`provider_state.data["provider_details"]`. To test an agent offline, script
-its replies with `ScriptedModel`, which works for either kind of model.
-
 ## Usage and costs
 
 Every result reports the tokens and cost of its turn. `cost` is in US dollars,
@@ -392,10 +303,7 @@ Anthropic bills cache writes with a one-hour lifetime at a higher rate.
 
 Custom `Model` implementations expose `info: ModelInfo`, immutable
 `settings: GenerationSettings`, `request(ModelRequest) -> ModelResponse`, and
-`stream(ModelRequest)` as an asynchronous context manager. Set
-`ModelInfo(..., supports_text_output=False)` for a model that only answers
-typed questions, so the runtime ends a turn at a reserved summary instead of
-asking it for text. The configured object
+`stream(ModelRequest)` as an asynchronous context manager. The configured object
 selects the model; the request carries messages, tools, resolved settings, an
 optional output schema and a `tool_requirement`. Map the requirement to the
 provider's tool choice and send `tools` unchanged so the cached prefix survives.
@@ -510,9 +418,7 @@ channel or a final-answer tool according to the model profile.
 See [multimodal tool results](tools.md#multimodal-results) for text/image policies.
 
 Authentication, rate limiting, context overflow, invalid requests and provider
-unavailability map to provider-independent errors in `harnessed.errors`. A step
-that a [decision model](#decision-models) leaves to another model maps to
-`HandOffError`.
+unavailability map to provider-independent errors in `harnessed.errors`.
 Mock-HTTP DeepSeek and Anthropic round trips cover this boundary without
 credentials or live remote calls.
 
