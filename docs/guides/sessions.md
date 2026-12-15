@@ -60,6 +60,7 @@ async with agent.session(id="voyager", store=sessions) as session:
 
 # A later request or process continues the same conversation.
 async with agent.session(id="voyager", store=sessions) as session:
+    await session.resume()  # Finishes a turn that a crash interrupted, if any.
     await session.run("Explain their different trajectories.")
 ```
 
@@ -310,10 +311,39 @@ it paused until `resume()`; committed tools are not replayed. Live result handle
 Python stacks, plugin counters, processes and connections do not survive closure.
 Closing an unpaused session still aborts and cleans up its unfinished work.
 
-After an unexpected interruption, reopening repairs incomplete model calls and
-tool batches before starting work. An active interrupted turn is ended as aborted.
-An interrupted tool's external outcome may be unknown; it is not automatically
-executed again. Pending approval waiters are interrupted rather than resurrected.
+## Resume after a crash
+
+A crash is a pause nobody asked for. A session whose process died mid-turn, or
+with input still queued, reopens as paused. Opening it calls no model and runs
+no tool:
+
+```python
+async with agent.session(id="investigation", store=sessions) as session:
+    await session.resume()  # Does nothing when no work was interrupted.
+    await session.run("What did you find?")
+```
+
+`resume()` continues the turn where the last commit left it. To drop the
+interrupted turn instead, call `abort()`.
+
+| Interrupted work | On `resume()` |
+| --- | --- |
+| Model call | Repeated. It does not use up another step of `max_steps`. |
+| Tool call with a recorded result | Reused. A result that was not reviewed yet passes through `ReviewToolResult`. |
+| Tool call that never started | Runs now. |
+| Tool call waiting for approval | Asks again. |
+| Started tool call, `@tool(readonly=True)` | Runs again. |
+| Started tool call, any other tool | Does not run again. The model receives a tool result saying that the outcome is unknown. |
+| Running subagent | Marked `interrupted`. The model can start a follow-up run. |
+
+Harnessed cannot know whether an action took effect when the process died before
+its result was stored. For actions that must not happen twice, let the external
+system detect duplicates, for example through an idempotency key derived from
+the tool's arguments.
+
+`run()` raises `SessionStateError` on a paused session, because its result could
+not arrive before `resume()`. `submit()` still queues input there.
+
 Register the same custom event classes and explicitly supply validators for
 pending structured work with
 `agent.session(id=..., store=..., restore_outputs=[YourOutputTypeOrContract])`.

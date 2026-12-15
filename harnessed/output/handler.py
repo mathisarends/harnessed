@@ -136,4 +136,31 @@ class OutputHandler:
             # Persistence acknowledges before listener delivery, even if the caller is cancelled.
             if self.log.last(Output.ValidatedEvent) is proof:
                 self.values.put(proof.id, schema.id, value)
-        return {call.id: ToolResult("Structured answer accepted.") for call in outputs}, None
+        return {call.id: ToolResult(_ACCEPTED) for call in outputs}, None
+
+    def recorded(
+        self, response: AssistantMessage
+    ) -> tuple[dict[str, ToolResult], str | None] | None:
+        """Return the verdict committed before the session closed, so it counts only once."""
+        verdicts = [
+            event
+            for event in self.log.current_turn().steps[-1].events
+            if isinstance(event, Output.ValidatedEvent | Output.ValidationFailedEvent)
+            and event.message_id == response.id
+        ]
+        if not verdicts:
+            return None
+        results: dict[str, ToolResult] = {}
+        failure = None
+        for verdict in verdicts:
+            result = ToolResult(_ACCEPTED)
+            if isinstance(verdict, Output.ValidationFailedEvent):
+                result = ToolResult.error(verdict.message)
+                if verdict.attempt > self.output_retries:
+                    failure = verdict.message
+            if verdict.call_id is not None:
+                results[verdict.call_id] = result
+        return results, failure
+
+
+_ACCEPTED = "Structured answer accepted."

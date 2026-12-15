@@ -401,11 +401,9 @@ The bridge supports text, thinking, function calls, and user/tool-result image U
 Native assistant response state is preserved in the log, including reasoning
 signatures needed on later tool rounds and replay. `Assistant.provider_state` is
 `ProviderState | None`, with `format`, `version`, `provider`, `model` and frozen
-`data`. The adapter writes format `pydantic-ai.response`, version 1. An incompatible
-format, version, provider or configured model is rejected before sending. To
-discard that state deliberately, use `replace(message, provider_state=None)`;
-unsigned reasoning is not replayed. This is a model-switch decision, not automatic
-conversion of signed history.
+`data`. Only the model that wrote this state replays it. After a model switch, the
+new model receives the message's text and tool calls without the original
+reasoning, so a saved session continues with a different model or provider.
 
 Editing an assistant's content, reasoning or tool calls while retaining its original
 `provider_state` raises `InvalidRequest` before sending. Clear `provider_state` when

@@ -785,6 +785,29 @@ class SessionLog:
                 children=children, discard_inbox=discard_inbox, outcome=outcome
             )
 
+    async def hold_interrupted(self) -> None:
+        """Pause a reopened session that still has work, so only ``resume()`` continues it.
+
+        A step with a recorded answer stays open, and resuming settles its tool
+        calls. A step without one is closed as interrupted, and resuming asks the
+        model again. A stop or abort that was already requested is completed.
+        """
+        control = self.control
+        if control.stopped:
+            await self.repair_interrupted()
+            return
+        async with self._repair_lock:
+            waiting = self.open_turn is not None or self.has_wakeup
+            if control.state is ControlState.PAUSING or (waiting and not control.paused):
+                await self.append(Session.ControlChangedEvent(ControlState.PAUSED))
+            await self._close_waits(children=True)
+            activity = InterruptedActivity.scan(self._events)
+            records = (
+                activity.unconfirmed() if activity.resumable else activity.repairs(self.control)
+            )
+            for record in records:
+                await self.append(record)
+
     def _check_preconditions(
         self,
         event: DurableEvent,
@@ -900,6 +923,23 @@ class SessionLog:
         self, *, children: bool, discard_inbox: bool, outcome: TurnOutcome | None
     ) -> None:
         control = self.control
+        await self._close_waits(children=children)
+        for record in InterruptedActivity.scan(self._events).repairs(control):
+            if isinstance(record, TurnEvents.EndedEvent) and outcome is not None:
+                record = replace(record, reason=outcome)
+            await self.append(record)
+        if control.state == ControlState.PAUSING:
+            await self.append(Session.ControlChangedEvent(ControlState.PAUSED))
+        if discard_inbox or (control.stopped and not control.keep_inbox):
+            for item in self.inbox.pending:
+                await self.append(
+                    InboxEvents.RemovedEvent(item.message.id, InboxRemovalReason.DISCARDED)
+                )
+        if control.stopped:
+            await self.append(Session.ControlChangedEvent(ControlState.ACTIVE))
+
+    async def _close_waits(self, *, children: bool) -> None:
+        """Close the children, model requests and approvals that nobody waits for anymore."""
         for child in self.children:
             if children and child.latest.status is SubagentStatus.RUNNING:
                 await self.append(
@@ -922,16 +962,3 @@ class SessionLog:
             await self.append(
                 ApprovalEvents.ResolvedEvent(approval.request_id, status=ApprovalStatus.INTERRUPTED)
             )
-        for record in InterruptedActivity.scan(self._events).repairs(control):
-            if isinstance(record, TurnEvents.EndedEvent) and outcome is not None:
-                record = replace(record, reason=outcome)
-            await self.append(record)
-        if control.state == ControlState.PAUSING:
-            await self.append(Session.ControlChangedEvent(ControlState.PAUSED))
-        if discard_inbox or (control.stopped and not control.keep_inbox):
-            for item in self.inbox.pending:
-                await self.append(
-                    InboxEvents.RemovedEvent(item.message.id, InboxRemovalReason.DISCARDED)
-                )
-        if control.stopped:
-            await self.append(Session.ControlChangedEvent(ControlState.ACTIVE))

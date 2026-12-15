@@ -41,6 +41,14 @@ class Step:
     def closed(self) -> bool:
         return self.reason is not None
 
+    @property
+    def unanswered(self) -> bool:
+        """Whether an interruption closed this step before the model answered."""
+        return self.reason is StepOutcome.INTERRUPTED and not any(
+            isinstance(event, Message.AssistantEvent) and not event.interrupted
+            for event in self.events
+        )
+
 
 @dataclass(frozen=True)
 class Turn:

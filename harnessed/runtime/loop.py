@@ -58,7 +58,15 @@ class ActiveTurn:
 
     @property
     def steps(self) -> tuple[Step, ...]:
-        """The steps recorded so far, including those from before an interruption."""
+        """The answered steps so far, including those from before an interruption.
+
+        A model call that was interrupted before its answer is not listed, so a
+        loop decides as if it never ran. ``may_stop`` is false until it is repeated.
+        """
+        return tuple(step for step in self._recorded_steps if not step.unanswered)
+
+    @property
+    def _recorded_steps(self) -> tuple[Step, ...]:
         turn = self._log.current_turn()
         return turn.steps
 
@@ -86,11 +94,11 @@ class ActiveTurn:
                     run.usage.total_tokens for run in child.runs if run.turn_id == start.turn_id
                 )
             self._begin_budget(start, spent=spent)
-            self._next_step = len(previous.steps) + 1
+            await self._finish_open_step(start)
+            self._next_step = len(self._recorded_steps) + 1
             if (
-                previous.steps
-                and start.final_step is FinalStepPolicy.SUMMARIZE
-                and previous.steps[-1].number == start.limits.max_steps
+                start.final_step is FinalStepPolicy.SUMMARIZE
+                and self._allowance(self._next_step) - 1 == start.limits.max_steps
             ):
                 await self.end(TurnOutcome.MAX_STEPS)
         self._start = start
@@ -104,7 +112,7 @@ class ActiveTurn:
         if self._ended:
             return None
         step = self._next_step
-        budget = StepBudget.for_step(start, step)
+        budget = StepBudget.for_step(start, self._allowance(step))
         await self._control.checkpoint()
         await self._scope.settle()
         outcome = await self._step_outcome(step, budget=budget)
@@ -126,10 +134,11 @@ class ActiveTurn:
     async def may_stop(self) -> bool:
         """Ask whether the turn may end here.
 
-        Input steered into the turn and a plugin answering ``TurnStopping`` each
-        require another step.
+        Input steered into the turn, a model call without its answer and a plugin
+        answering ``TurnStopping`` each require another step.
         """
-        if self._log.has_step_wakeup:
+        steps = self._recorded_steps
+        if self._log.has_step_wakeup or (steps and steps[-1].unanswered):
             return False
         continuation = await self._scope.dispatch(TurnStopping(self._context))
         return not (continuation or self._log.has_step_wakeup)
@@ -138,6 +147,20 @@ class ActiveTurn:
         """Record the outcome and remove the turn's queued input if it was rejected."""
         await self._log.append(Turn.EndedEvent(self.id, outcome))
         self._ended = True
+
+    async def _finish_open_step(self, start: Turn.StartedEvent) -> None:
+        """Settle the tool calls of a step that was interrupted after the model's answer."""
+        steps = self._recorded_steps
+        if not steps or steps[-1].closed:
+            return
+        step = steps[-1]
+        budget = StepBudget.for_step(start, self._allowance(step.number))
+        with self._step_span(step.number):
+            await self._steps.resume(start, step, budget=budget)
+
+    def _allowance(self, step: int) -> int:
+        """Count a step against the limit; repeating an interrupted model call is free."""
+        return step - sum(item.unanswered for item in self._recorded_steps)
 
     async def _step_outcome(self, step: int, *, budget: StepBudget | None) -> TurnOutcome | None:
         if budget is not None and budget.remaining_steps == 0:

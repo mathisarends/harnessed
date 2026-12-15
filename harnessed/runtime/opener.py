@@ -100,12 +100,20 @@ async def open_session(
     validate_plugins(scope, plugin_validation)
     scope[ToolRegistry].validate_references()
     if selected is not None:
-        # Repair once every plugin is active, so all of them observe the records.
-        await log.repair_interrupted()
+        # Every plugin is active here, so all of them observe the records.
+        await _settle_interrupted(log, child)
     with bind_tracer(scope):
         await scope.dispatch(SessionOpened(runtime.plugin_context, at=monotonic()))
     runtime.start()
     return runtime
+
+
+async def _settle_interrupted(log: SessionLog, child: ChildSessionRequest | None) -> None:
+    """Hold interrupted work for ``resume()``; a child's follow-up run replaces it instead."""
+    if child is None:
+        await log.hold_interrupted()
+    else:
+        await log.repair_interrupted()
 
 
 def _check_options(

@@ -435,11 +435,11 @@ async def test_a_queued_stream_cannot_answer_a_different_turns_approval():
                         asked.append(event)
                         await session.approvals.allow(event.request_id)
 
-        headless = asyncio.create_task(session.run("No UI"))
+        headless = await session.submit("No UI")
         streaming = asyncio.create_task(consume())
         await asyncio.wait_for(enqueued.wait(), 3)
         await session.resume()
-        result, _ = await asyncio.wait_for(asyncio.gather(headless, streaming), 3)
+        result, _ = await asyncio.wait_for(asyncio.gather(headless.result(), streaming), 3)
         assert result.tool_calls[0][1].status == ToolStatus.UNAVAILABLE
         assert len(asked) == 1 and effects == ["published"]
 

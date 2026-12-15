@@ -89,7 +89,7 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
     for message in messages:
         if message.role == Role.ASSISTANT:
             state = message.provider_state
-            if state is not None:
+            if state is not None and _replayable(state, info):
                 history.append(
                     _restored_response(message, state, info, responses_api=responses_api)
                 )
@@ -119,6 +119,8 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
         message = request.messages[index]
         state = message.provider_state
         if not isinstance(message, AssistantMessage) or state is None:
+            continue
+        if not _replayable(state, info):
             continue
         if not any(part.get("part_kind") == "compaction" for part in state.data.get("parts", ())):
             continue
@@ -374,22 +376,22 @@ def _visible_tool(tool: ToolDefinition) -> NativeToolDefinition:
     return native
 
 
+def _replayable(state: ProviderState, info: ModelInfo) -> bool:
+    """Whether this model wrote the state; another model continues from the neutral message."""
+    return (
+        state.format == "pydantic-ai.response"
+        and state.version in (1, 2)
+        and state.provider == info.provider
+        and state.model == info.name
+    )
+
+
 def _restored_response(
     message: AssistantMessage, state: ProviderState, info: ModelInfo, *, responses_api: bool
 ) -> NativeResponse:
-    """Replay the original signed response, rejecting edits and foreign provider state."""
+    """Replay the original signed response, rejecting edits."""
     from pydantic_ai import messages as native
 
-    if (
-        state.format != "pydantic-ai.response"
-        or state.version not in (1, 2)
-        or state.provider != info.provider
-        or state.model != info.name
-    ):
-        raise InvalidRequest(
-            "Incompatible provider_state format or originating model; clear "
-            "provider_state explicitly to discard the original signed response"
-        )
     restored = native.ModelMessagesTypeAdapter.validate_json(
         json.dumps([to_dict(state.data)], allow_nan=False)
     )[0]

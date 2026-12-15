@@ -389,7 +389,7 @@ def test_native_models_require_an_explicit_adapter_at_the_agent_boundary():
         {"model": "another-model"},
     ],
 )
-async def test_incompatible_provider_state_is_rejected_before_calling_the_provider(changes):
+async def test_another_model_continues_from_the_neutral_message(changes):
     received = []
 
     def respond(messages, info):
@@ -401,12 +401,14 @@ async def test_incompatible_provider_state_is_rejected_before_calling_the_provid
     state = message.provider_state
     assert state.format == "pydantic-ai.response" and state.version == 1
     assert state.provider == model.info.provider and state.model == model.info.name
-    edited = replace(message, provider_state=replace(state, **changes))
-    with pytest.raises(InvalidRequest, match="Incompatible provider_state"):
-        await model.request(ModelRequest((edited,)))
-    assert len(received) == 1
-    await model.request(ModelRequest((replace(edited, provider_state=None),)))
-    assert len(received) == 2
+    foreign = replace(message, provider_state=replace(state, **changes))
+    await model.request(ModelRequest((foreign, UserMessage("continue"))))
+    await model.request(
+        ModelRequest((replace(foreign, provider_state=None), UserMessage("continue")))
+    )
+    replayed, cleared = (next(item.parts for item in history) for history in received[1:])
+    assert [part.content for part in replayed] == ["original"]
+    assert [part.content for part in cleared] == ["original"]
 
 
 @pytest.mark.parametrize("source", ["native", "adapter", "run"])

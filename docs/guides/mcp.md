@@ -130,8 +130,10 @@ name missing from the complete paginated catalog fails startup before a model
 request. Schemas are checked at mount time; arguments are validated without
 coercion before network execution. Schema references never trigger downloads.
 
-Server annotations and `readonly_tools` describe tool behavior. The application
-sets its policy on the agent. Bind a remote name at the client boundary with
+Server annotations and `readonly_tools` describe tool behavior. List only tools
+without side effects there: a readonly call that a
+[crash interrupted](sessions.md#resume-after-a-crash) runs again on `resume()`.
+The application sets its policy on the agent. Bind a remote name at the client boundary with
 `actions={"search": DocumentAction.SEARCH}` and refer to the enum in
 `Approvals(ask=[DocumentAction.SEARCH])`. An omitted policy permits remote tools.
 See [approvals](approvals.md).

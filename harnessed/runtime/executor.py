@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 from harnessed.approvals import Approvals
 from harnessed.approvals.session import SessionApprovals
@@ -15,6 +16,7 @@ from harnessed.models import ApprovalSource, Decision, ToolCall, ToolResult, Too
 from harnessed.models.messages import DenialSource
 from harnessed.sessions import SessionContext
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.repair import InterruptedActivity
 from harnessed.tools import (
     OutputLimit,
     PreparedToolCall,
@@ -31,11 +33,19 @@ from harnessed.tracing import span
 from .options import StepSettings
 
 
+class EarlierExecution(NamedTuple):
+    """The result of a call that began before the session closed and must not run again."""
+
+    result: ToolResult
+    reviewable: bool
+
+
 @dataclass
 class ToolBatch:
     """A monotonic boundary shared by workers of one assistant response."""
 
     broken: bool = False
+    earlier: Mapping[str, EarlierExecution] = field(default_factory=dict)
 
 
 class ToolExecutor:
@@ -59,34 +69,28 @@ class ToolExecutor:
         *,
         results: Mapping[str, ToolResult] | None = None,
         allow_execution: bool = True,
+        interrupted: InterruptedActivity | None = None,
     ) -> None:
+        """Answer every call in model order.
+
+        ``interrupted`` describes what the calls of a reopened step already did:
+        answered calls are left alone, recorded results are reused and only
+        readonly calls without a known outcome run again.
+        """
+        if interrupted is not None:
+            calls = tuple(call for call in calls if call.id in interrupted.unanswered)
         if not calls:
             return
         plans: list[PreparedToolCall] = []
-        registry = self.scope[ToolRegistry]
         for call in calls:
-            await self.log.append(Tool.CallRequestedEvent(call))
+            if interrupted is None or call.id not in interrupted.requested:
+                await self.log.append(Tool.CallRequestedEvent(call))
             if not allow_execution:
                 await self.skip(call, "Application actions are disabled in the final step")
                 continue
-            if results is not None and call.id in results:
-                plans.append(PreparedToolCall(call, ToolScheduling(), results[call.id]))
-                continue
-            try:
-                plans.append(registry.plan(call))
-            except Exception as exc:
-                # Preserve the batch when arbitrary tool-planning code fails.
-                plans.append(
-                    PreparedToolCall(
-                        call,
-                        ToolScheduling(),
-                        ToolResult.error(
-                            format_tool_error(call, exc, self.options.error_formatter)
-                        ),
-                    )
-                )
+            plans.append(self._plan(call, results))
         scheduler = ToolScheduler(self.options.max_parallel_tools)
-        batch = ToolBatch()
+        batch = ToolBatch() if interrupted is None else self._reopened_batch(interrupted)
         for group in scheduler.groups(plans):
             await self._run_group(group, scheduler, batch)
 
@@ -153,6 +157,32 @@ class ToolExecutor:
         assert result is not None
         return result, reviewable
 
+    def _plan(self, call: ToolCall, results: Mapping[str, ToolResult] | None) -> PreparedToolCall:
+        if results is not None and call.id in results:
+            return PreparedToolCall(call, ToolScheduling(), results[call.id])
+        try:
+            return self.scope[ToolRegistry].plan(call)
+        except Exception as exc:
+            # Preserve the batch when arbitrary tool-planning code fails.
+            error = format_tool_error(call, exc, self.options.error_formatter)
+            return PreparedToolCall(call, ToolScheduling(), ToolResult.error(error))
+
+    def _reopened_batch(self, interrupted: InterruptedActivity) -> ToolBatch:
+        """Settle the calls that already ran, so the remaining ones can execute."""
+        registry = self.scope[ToolRegistry]
+        earlier: dict[str, EarlierExecution] = {}
+        for call_id, call in interrupted.unanswered.items():
+            receipt = interrupted.receipts.get(call_id)
+            if receipt is None:
+                continue
+            if receipt.status is not ToolStatus.CANCELLED:
+                # The receipt is unreviewed, so it still passes through ReviewToolResult.
+                earlier[call_id] = EarlierExecution(receipt, reviewable=True)
+            elif not registry.is_readonly(call.name):
+                unknown = ToolResult(_UNKNOWN_OUTCOME, ToolStatus.CANCELLED)
+                earlier[call_id] = EarlierExecution(unknown, reviewable=False)
+        return ToolBatch(interrupted.chain_broken, earlier)
+
     async def _run_group(
         self, plans: tuple[PreparedToolCall, ...], scheduler: ToolScheduler, batch: ToolBatch
     ) -> None:
@@ -197,6 +227,9 @@ class ToolExecutor:
 
         Only invocation holds a parallel slot; waiting for approval does not.
         """
+        earlier = batch.earlier.get(plan.call.id)
+        if earlier is not None:
+            return earlier
         if batch.broken:
             return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
         result = await self._authorize(plan)
@@ -307,3 +340,7 @@ class ToolExecutor:
 
 
 _CHAIN_BROKEN = "Skipped because an earlier tool ended this action chain"
+_UNKNOWN_OUTCOME = (
+    "The session was interrupted while this tool ran. Its outcome is unknown and it may have "
+    "taken effect. Check the current state before repeating the action."
+)

@@ -88,6 +88,10 @@ registration replacement. These values stay process-local: they do not change
 model tool definitions, argument schemas or persisted events. MCP tools populate
 the same presentation from their remote catalog, including FastMCP tags.
 
+Declare `readonly=True` only for tools without side effects: a readonly call that a
+[crash interrupted](sessions.md#resume-after-a-crash) runs again. Every other call
+that may have taken effect is reported to the model instead.
+
 Annotations describe behavior; they never grant permissions. Only `readonly=True`
 and the application's approval policy control local authorization. Use `metadata=`
 for typed Python application values, and `presentation.meta` for JSON integration data.
@@ -510,9 +514,8 @@ before waiting for ordered result review. The receipt contains unreviewed output
 the audit log; it is not a model-visible result. `Tool.CallFinishedEvent`
 (`tool.call.finished`) commits the reviewed and limited result in model order,
 once for both history and the UI stream. There is no separate completion event.
-If execution finished but review did not, recovery retains the receipt and returns
-an explicit interrupted-review error without exposing raw output or repeating the
-action. Audit consumers must treat execution receipts as unreviewed data.
+If the process dies after execution but before review, resuming the session
+reviews the receipt without repeating the action. Audit consumers must treat execution receipts as unreviewed data.
 Receipt text respects the tool's configured output limit, including truncation
 metadata; review hooks and ToolOutputPreview still receive the complete execution result.
 Execution and reviewed-result checkpoints drain their write and flush on cancellation,

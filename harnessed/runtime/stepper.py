@@ -35,6 +35,7 @@ from harnessed.models import (
     ModelRequest,
     RetryKind,
     Role,
+    ToolRequirement,
     UserMessage,
 )
 from harnessed.models.model import resolve_request_settings
@@ -42,6 +43,8 @@ from harnessed.output.handler import OutputHandler
 from harnessed.prompts import SystemPromptStore
 from harnessed.sessions.context import PendingObservations, SessionContext
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.projections.turns import Step as RecordedStep
+from harnessed.sessions.repair import InterruptedActivity
 from harnessed.tools import ToolRegistry
 
 from .executor import ToolExecutor
@@ -74,7 +77,7 @@ class StepRunner:
         self._retries = RequestRetries(log, options)
 
     async def run(self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None) -> bool:
-        if not await self._start_step(start.turn_id, step, budget=budget):
+        if not await self._start_step(start, step, budget=budget):
             return False
         turn = start.turn_id
         model = self.scope[Model]
@@ -131,9 +134,43 @@ class StepRunner:
             return False
         return True
 
-    async def _start_step(self, turn: str, step: int, *, budget: StepBudget | None) -> bool:
+    async def resume(
+        self, start: Turn.StartedEvent, step: RecordedStep, *, budget: StepBudget | None
+    ) -> None:
+        """Finish a step whose model answer was recorded before the session closed."""
+        record = next(
+            event for event in step.events if isinstance(event, ModelEvents.RequestedEvent)
+        )
+        answer = next(
+            event for event in step.events if isinstance(event, MessageEvents.AssistantEvent)
+        )
+        request = record.request
+        await self._finish_step(
+            record,
+            answer.message,
+            request,
+            turn=start.turn_id,
+            step=step.number,
+            budget=budget,
+            final=request.tool_requirement == ToolRequirement.no_tool(),
+            interrupted=InterruptedActivity.scan(step.events),
+        )
+
+    def _step_input(self, start: Turn.StartedEvent, step: int) -> tuple[Inbox.AddedEvent, ...]:
+        """The queued input of a step, including turn input an interrupted step never recorded."""
+        inbox = self.log.inbox
+        earlier = self.log.current_turn().steps
+        unrecorded = all(item.unanswered for item in earlier) and any(
+            item.message.id == start.input_id for item in inbox.next_turn
+        )
+        return inbox.for_step(1 if unrecorded else step)
+
+    async def _start_step(
+        self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None
+    ) -> bool:
         """Apply PreStep to pending input and record the accepted step input."""
-        pending = self.log.inbox.for_step(step)
+        turn = start.turn_id
+        pending = self._step_input(start, step)
         incoming = tuple(item.message for item in pending)
         decision = await self.scope.dispatch(
             PreStep(self.context, incoming, step, budget=budget),
@@ -166,9 +203,6 @@ class StepRunner:
             message.role not in (Role.USER, Role.SYSTEM) for message in accepted
         ):
             raise ValueError("PreStep must return unique user or system messages")
-        for item in pending:
-            if item.message.id not in accepted_ids:
-                await self.log.append(Inbox.RemovedEvent(item.message.id))
         for message in accepted:
             event = (
                 MessageEvents.UserEvent(message)
@@ -176,6 +210,10 @@ class StepRunner:
                 else MessageEvents.AppendedEvent(message)
             )
             await self.log.append(event)
+        # A removal is committed at once, so its replacement must already be recorded.
+        for item in pending:
+            if item.message.id not in accepted_ids:
+                await self.log.append(Inbox.RemovedEvent(item.message.id))
 
     async def _prepare_request(
         self,
@@ -278,11 +316,20 @@ class StepRunner:
         step: int,
         budget: StepBudget | None,
         final: bool,
+        interrupted: InterruptedActivity | None = None,
     ) -> None:
         """Validate output, run tools, close the step and settle output corrections."""
         try:
-            results, failure = await self.outputs.validate(response, request.output_schema)
-            await self.tools.run(response.tool_calls, results=results, allow_execution=not final)
+            verdict = self.outputs.recorded(response) if interrupted is not None else None
+            if verdict is None:
+                verdict = await self.outputs.validate(response, request.output_schema)
+            results, failure = verdict
+            await self.tools.run(
+                response.tool_calls,
+                results=results,
+                allow_execution=not final,
+                interrupted=interrupted,
+            )
         except BaseException as error:
             await self._retries.finished(record, _failure_outcome(error))
             raise

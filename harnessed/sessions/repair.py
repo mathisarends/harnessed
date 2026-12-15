@@ -22,9 +22,13 @@ class InterruptedActivity:
 
     turn: str | None = None
     step: int | None = None
+    answered: bool = False
+    """Whether the open step holds a complete model answer."""
     unanswered: dict[str, ToolCall] = field(default_factory=dict)
+    requested: set[str] = field(default_factory=set)
     started: set[str] = field(default_factory=set)
     executed: set[str] = field(default_factory=set)
+    receipts: dict[str, ToolResult] = field(default_factory=dict)
     cancelled: set[str] = field(default_factory=set)
     batches: dict[str, str] = field(default_factory=dict)
     broken_batches: set[str] = field(default_factory=set)
@@ -36,9 +40,19 @@ class InterruptedActivity:
             activity._observe(event)
         return activity
 
-    def repairs(self, control: RunControl) -> tuple[DurableEvent, ...]:
-        """Return the records that answer every open call and close the open turn."""
-        records: list[DurableEvent] = [
+    @property
+    def resumable(self) -> bool:
+        """Whether the open step only lacks the results of its tool calls."""
+        return self.step is not None and self.answered
+
+    @property
+    def chain_broken(self) -> bool:
+        """Whether a finished call already ended the action chain of the open calls."""
+        return any(self.batches.get(call_id) in self.broken_batches for call_id in self.unanswered)
+
+    def unconfirmed(self) -> tuple[DurableEvent, ...]:
+        """Return a receipt for every execution whose outcome was never recorded."""
+        return tuple(
             Tool.ExecutionFinishedEvent(
                 call_id,
                 ToolResult(
@@ -47,7 +61,11 @@ class InterruptedActivity:
                 ),
             )
             for call_id in sorted(self.started - self.executed)
-        ]
+        )
+
+    def repairs(self, control: RunControl) -> tuple[DurableEvent, ...]:
+        """Return the records that answer every open call and close the open turn."""
+        records: list[DurableEvent] = [*self.unconfirmed()]
         records.extend(
             Tool.CallFinishedEvent(call, self._interrupted_result(call, control))
             for call in self.unanswered.values()
@@ -69,19 +87,25 @@ class InterruptedActivity:
                 self.turn = turn_id
             case Step.StartedEvent(step=index):
                 self.step = index
-            case Message.AssistantEvent(message=message):
+                self.answered = False
+            case Message.AssistantEvent(message=message, interrupted=interrupted):
+                self.answered = not interrupted
                 for call in message.tool_calls:
                     self.batches[call.id] = message.id
                     self.unanswered[call.id] = call
-                    self.started.discard(call.id)
-                    self.executed.discard(call.id)
+                    self.requested.discard(call.id)
+                    self._forget_execution(call.id)
+            case Tool.CallRequestedEvent(call=call):
+                self.requested.add(call.id)
             case Tool.CallFinishedEvent(call_id=call_id, result=result):
                 self._break_batch(call_id, result)
                 self.unanswered.pop(call_id, None)
             case Tool.ExecutionStartedEvent(call_id=call_id):
+                self._forget_execution(call_id)
                 self.started.add(call_id)
             case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
                 self.executed.add(call_id)
+                self.receipts[call_id] = result
                 self._break_batch(call_id, result)
                 if result.status is ToolStatus.CANCELLED:
                     self.cancelled.add(call_id)
@@ -89,6 +113,13 @@ class InterruptedActivity:
                 self.step = None
             case Turn.EndedEvent():
                 self.turn = None
+
+    def _forget_execution(self, call_id: str) -> None:
+        """A reused call ID or a repeated execution starts without earlier receipts."""
+        self.started.discard(call_id)
+        self.executed.discard(call_id)
+        self.cancelled.discard(call_id)
+        self.receipts.pop(call_id, None)
 
     def _break_batch(self, call_id: str, result: ToolResult) -> None:
         if result.break_chain and call_id in self.batches:

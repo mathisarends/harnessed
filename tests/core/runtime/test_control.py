@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from harnessed import Agent, Approvals, Inject, Plugin, ToolContext, tool
-from harnessed.errors import SessionClosed
+from harnessed.errors import SessionClosed, SessionStateError
 from harnessed.events import ControlState, Session, Tool
 from harnessed.models import Decision, ModelChunk, StopReason, ToolCall
 from harnessed.sessions.control import SessionControl, SessionStatus
@@ -200,7 +200,11 @@ async def test_pause_and_wait_until_idle_block_until_resume_and_reject_after_clo
         await session.pause()
         await session.pause()
         assert session.status is SessionStatus.PAUSED
-        run = asyncio.create_task(session.run("queued"))
+        with pytest.raises(SessionStateError, match=r"call resume\(\) before run"):
+            await session.run("rejected")
+        assert not session.inbox.pending
+        handle = await session.submit("queued")
+        run = asyncio.create_task(handle.result())
         idle = asyncio.create_task(session.wait_until_idle())
         await asyncio.sleep(0)
         assert not run.done() and not idle.done()
