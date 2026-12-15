@@ -1459,15 +1459,18 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
 
     # Compare wire bytes directly. Parsing and re-encoding would hide serializer changes.
     prefix = b'"input":[{"role":"system","content":"Use the calculator."},'
-    tools = (
-        b'"tools":[{"name":"add","parameters":{"additionalProperties":false,'
+    add = (
+        b'{"name":"add","parameters":{"additionalProperties":false,'
         b'"properties":{"a":{"type":"integer"},"b":{"type":"integer"}},'
         b'"required":["a","b"],"type":"object"},"type":"function","description":"",'
-        b'"strict":true}]'
+        b'"strict":true}'
     )
+    # The catalog, including the skill tools every Agent lists, must not change between requests.
+    catalogs = {body[body.index(b'"tools":[') :].partition(b"}]")[0] for body in bodies}
+    assert len(catalogs) == 1
     assert len(bodies) == 4
     for body in bodies:
-        assert prefix in body and tools in body
+        assert prefix in body and add in body
         assert json.loads(body)["context_management"] == [
             {"type": "compaction", "compact_threshold": 8000}
         ]
