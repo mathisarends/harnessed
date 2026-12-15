@@ -4,7 +4,7 @@ from time import monotonic
 import pytest
 
 from harnessed import Agent, Plugin, PluginScope, hook, needs
-from harnessed.events import Turn, TurnOutcome
+from harnessed.events import ControlState, Session, Step, StepOutcome
 from harnessed.hooks import SessionOpened
 from harnessed.models import ModelChunk, UserMessage
 from harnessed.sessions import SessionRecovery
@@ -76,19 +76,24 @@ async def _interrupted_checkpoint() -> SessionRecovery:
     return checkpoint
 
 
-async def test_reopening_repairs_the_interrupted_turn_after_every_plugin_is_active():
+async def test_reopening_holds_the_interrupted_turn_after_every_plugin_is_active():
     observed: list[str] = []
 
     class Watch(Plugin, needs=(SessionLog,)):
         log = needs(SessionLog)
 
-        @hook(Turn.EndedEvent)
-        def ended(self, event: Turn.EndedEvent) -> None:
-            observed.append(f"turn.ended({event.reason})")
+        @hook(Session.ControlChangedEvent)
+        def controlled(self, event: Session.ControlChangedEvent) -> None:
+            observed.append(event.state)
+
+        @hook(Step.EndedEvent)
+        def ended(self, event: Step.EndedEvent) -> None:
+            observed.append(event.reason)
 
         @hook(SessionOpened)
         def opened(self, event: SessionOpened) -> None:
-            observed.append(f"session.opened(open_turn={self.log.open_turn})")
+            assert self.log.open_turn is not None
+            observed.append("opened")
 
     checkpoint = await _interrupted_checkpoint()
     store = CommitRecorder()
@@ -96,10 +101,9 @@ async def test_reopening_repairs_the_interrupted_turn_after_every_plugin_is_acti
     agent = Agent(model=ScriptedModel([]), plugins=[Watch()])
     async with agent.session(id=checkpoint.session_id, store=store):
         assert observed == [
-            f"turn.ended({TurnOutcome.ABORTED})",
-            "session.opened(open_turn=None)",
+            ControlState.PAUSED,
+            StepOutcome.INTERRUPTED,
+            "opened",
         ]
-        assert any(
-            isinstance(entry.record, Turn.EndedEvent) and entry.record.reason is TurnOutcome.ABORTED
-            for entry in store.entries(checkpoint.session_id)
-        )
+        paused = store.entries(checkpoint.session_id)[0].record
+        assert isinstance(paused, Session.ControlChangedEvent)

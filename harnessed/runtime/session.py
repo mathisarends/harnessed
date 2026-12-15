@@ -346,7 +346,13 @@ class Session:
         await self.control.pause()
 
     async def resume(self) -> None:
-        """Resume a paused conversation; safe to call repeatedly."""
+        """Continue a paused or interrupted conversation; safe to call repeatedly.
+
+        A reopened session that still has work waits for this call. Recorded
+        tool results are reused and calls that never started run now. A call
+        with an unknown outcome runs again only if its tool is readonly;
+        otherwise the model learns that the outcome is unknown.
+        """
         await self.control.resume()
 
     async def wait_until_idle(self) -> None:
@@ -428,6 +434,15 @@ class Session:
         token_budget: int | None = None,
         output: type[Any] | OutputContract[Any] | None = None,
     ) -> RunResult[Any]:
+        """Run one turn and wait for its result.
+
+        A paused session raises ``SessionStateError`` because the result could
+        not arrive before ``resume()``; ``submit()`` still queues input there.
+        """
+        if self.status is SessionStatus.PAUSED:
+            raise SessionStateError(
+                "The session is paused; call resume() before run(), or queue input with submit()"
+            )
         handle = await self.submit(
             content,
             attachments=attachments,

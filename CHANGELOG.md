@@ -8,6 +8,13 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 - [`Agent`](docs/reference/sdk.md#agent) is the only entry point. It opens every
   session, and the application owns the resources its sessions share.
+- [Resume after a crash](docs/guides/sessions.md#resume-after-a-crash). A turn
+  interrupted by a crash waits for `session.resume()` and continues at the call
+  it stopped at. Recorded tool results are reused, and only `readonly` tools
+  with an unknown outcome run again.
+- A saved session continues with
+  [another model or provider](docs/guides/models.md). The new model receives
+  text and tool calls without the previous model's signed reasoning.
 
 ### Removed
 
@@ -28,6 +35,9 @@ Stored session formats are unchanged.
 | [Shared services](docs/reference/sdk.md#share-services-between-sessions) | Replace `Host(Service(Key, value))` and `host.bind(agent)` with `Service(Key, value)` in each agent's `plugins`. Enter resources in the application and close them after their sessions. `SessionRunner`, `AgentBinder` and `HostClosed` are removed, as is `describe().host`. |
 | [Host plugins](docs/guides/plugins.md) | List a plugin that observes sessions in each agent. Pass an `Agent` to code that starts work instead of declaring `needs(AgentBinder)`. |
 | [Specialists](docs/guides/subagents.md) | List the services a specialist needs in its own agent. It no longer inherits them from the coordinator's host. |
+| [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
+| [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
+| [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
 | [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
 | [Tool parameters](docs/guides/tools.md) | Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set that follows plugin state, check the value in the tool and raise `ToolError` with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`. |
 

@@ -68,6 +68,7 @@ async def test_reopen_v6_checkpoint_with_model_and_child_usage_from_0341():
     assert recorded.usage == ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
     async with Agent(model=ScriptedModel([])).session(state=value) as session:
         assert session.usage == recorded.usage
+        await session.abort()
         (child,) = session.state().children
         assert child.id == "fixture-child"
         assert child.usage == ModelUsage(19, 3, cost=0.25)

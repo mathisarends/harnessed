@@ -86,11 +86,11 @@ class ActiveTurn:
                     run.usage.total_tokens for run in child.runs if run.turn_id == start.turn_id
                 )
             self._begin_budget(start, spent=spent)
-            self._next_step = len(previous.steps) + 1
+            await self._finish_open_step(start)
+            self._next_step = len(self.steps) + 1
             if (
-                previous.steps
-                and start.final_step is FinalStepPolicy.SUMMARIZE
-                and previous.steps[-1].number == start.limits.max_steps
+                start.final_step is FinalStepPolicy.SUMMARIZE
+                and self._allowance(self._next_step) - 1 == start.limits.max_steps
             ):
                 await self.end(TurnOutcome.MAX_STEPS)
         self._start = start
@@ -104,7 +104,7 @@ class ActiveTurn:
         if self._ended:
             return None
         step = self._next_step
-        budget = StepBudget.for_step(start, step)
+        budget = StepBudget.for_step(start, self._allowance(step))
         await self._control.checkpoint()
         await self._scope.settle()
         outcome = await self._step_outcome(step, budget=budget)
@@ -138,6 +138,20 @@ class ActiveTurn:
         """Record the outcome and remove the turn's queued input if it was rejected."""
         await self._log.append(Turn.EndedEvent(self.id, outcome))
         self._ended = True
+
+    async def _finish_open_step(self, start: Turn.StartedEvent) -> None:
+        """Settle the tool calls of a step that was interrupted after the model's answer."""
+        steps = self.steps
+        if not steps or steps[-1].closed:
+            return
+        step = steps[-1]
+        budget = StepBudget.for_step(start, self._allowance(step.number))
+        with self._step_span(step.number):
+            await self._steps.resume(start, step, budget=budget)
+
+    def _allowance(self, step: int) -> int:
+        """Count a step against the limit; repeating an interrupted model call is free."""
+        return step - sum(item.unanswered for item in self.steps)
 
     async def _step_outcome(self, step: int, *, budget: StepBudget | None) -> TurnOutcome | None:
         if budget is not None and budget.remaining_steps == 0:
