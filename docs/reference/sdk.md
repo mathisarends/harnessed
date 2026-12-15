@@ -484,9 +484,9 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `turn.id` | The turn's identifier |
 | `await turn.start()` | Record and return the `Turn.StartedEvent` with resolved limits. A continued turn keeps its recorded start |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
-| `turn.steps` | The steps recorded so far, including those from before an interruption |
+| `turn.steps` | The answered steps so far, including those from before an interruption. A model call interrupted before its answer is not listed |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
-| `await turn.may_stop()` | `False` while steered input waits or a `TurnStopping` hook continues the turn |
+| `await turn.may_stop()` | `False` while steered input waits, an interrupted model call has no answer or a `TurnStopping` hook continues the turn |
 | `await turn.end(outcome=TurnOutcome.COMPLETED)` | Record the end of the turn. `REJECTED` also removes this turn's input if it is still queued, in the same commit |
 | `turn.ended` | Whether the end is recorded |
 

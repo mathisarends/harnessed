@@ -18,47 +18,10 @@ from harnessed.models import (
     ToolStatus,
     UserMessage,
 )
-from harnessed.sessions import SessionCommit
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolChain
 from tests._commits import CommitRecorder
-
-_WAIT_SECONDS = 5
-
-
-class ProcessDied(Exception):
-    """Stop the session at the first commit the dying process could not write."""
-
-
-class CrashingStore(CommitRecorder):
-    """A store whose process dies: nothing written afterwards survives.
-
-    ``writes`` kills the process at a commit, so it also starts no further tool.
-    """
-
-    def __init__(self, *, writes: int | None = None) -> None:
-        super().__init__(documents=True)
-        self.alive = True
-        self.died = asyncio.Event()
-        self.left = writes
-
-    async def write(self, commit: SessionCommit) -> None:
-        if self.left == 0:
-            self.alive = False
-            raise ProcessDied
-        if not self.alive:
-            return
-        if self.left is not None:
-            self.left -= 1
-        await super().write(commit)
-
-    def die(self) -> None:
-        self.alive = False
-        self.died.set()
-
-    def restart(self) -> None:
-        self.alive = True
-        self.left = None
+from tests._crashes import WAIT_SECONDS, CrashingStore, ProcessDied, finish
 
 
 class World(Plugin):
@@ -108,7 +71,7 @@ async def crash(opened: Agent, store: CrashingStore, reached: asyncio.Event, **o
     """Start a turn and let the process die once it reached the given point."""
     async with opened.session(id="s", store=store) as session:
         await session.submit("go", **options)
-        await asyncio.wait_for(reached.wait(), _WAIT_SECONDS)
+        await asyncio.wait_for(reached.wait(), WAIT_SECONDS)
         store.die()
     store.restart()
 
@@ -128,11 +91,6 @@ def answers(session) -> dict[str, ToolMessage]:
     ]
     assert [result.tool_call_id for result in results] == calls
     return {result.tool_call_id: result for result in results}
-
-
-async def finish(session) -> None:
-    await session.resume()
-    await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
 
 
 async def test_reopening_waits_for_resume_and_calls_no_model():
@@ -186,7 +144,7 @@ async def test_a_second_interruption_keeps_the_same_rules():
     reopened = Agent(model=model, plugins=[World(runs, "look", blocked)])
     async with reopened.session(id="s", store=store) as session:
         await session.resume()
-        await asyncio.wait_for(blocked.wait(), _WAIT_SECONDS)
+        await asyncio.wait_for(blocked.wait(), WAIT_SECONDS)
         store.die()
     store.restart()
     async with agent(model, runs).session(id="s", store=store) as session:
@@ -332,7 +290,7 @@ async def test_a_recorded_output_verdict_is_not_counted_twice(valid):
 
         session.scope.on(Tool.CallFinishedEvent, stop)
         await session.submit("report", output=Report)
-        await asyncio.wait_for(store.died.wait(), _WAIT_SECONDS)
+        await asyncio.wait_for(store.died.wait(), WAIT_SECONDS)
     store.restart()
     second = ScriptedModel([[ModelChunk(tool_call=good)]])
     opening = Agent(model=second).session(id="s", store=store, restore_outputs=[Report])
