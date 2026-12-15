@@ -307,8 +307,6 @@ def _extra(model: object) -> str:
         return "anthropic"
     if provider in ("google", "google-gla", "google-vertex"):
         return "google"
-    if provider == "typesafe":
-        return "typesafe"
     return "openai"
 
 
