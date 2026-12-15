@@ -101,8 +101,8 @@ warning and `--fail-on warning`:
 
 For staged checks, Smelt reads the configuration, listed rule modules and
 analyzed Python files from the Git index. Changed checks compare both source
-snapshots using the same current rule definitions. The qualified rule name is
-also its report code. Use it in inline suppressions, debt and CLI selectors.
+snapshots using the same current rule definitions. Use the same qualified rule
+name in reports, inline suppressions, debt and CLI selectors.
 
 ## Write the module as ordinary Python
 

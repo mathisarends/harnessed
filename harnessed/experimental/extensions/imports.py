@@ -51,7 +51,7 @@ class ExtensionImports(PathEntryFinder):
             spec.submodule_search_locations = [self._entry]
         return spec
 
-    def _import(  # smelt: ignore[CPX003] -- Python supplies all five import arguments positionally.
+    def _import(  # smelt: ignore[complexity/excess-positional-parameters] -- Matches __import__.
         self,
         name: str,
         globals_: dict[str, object] | None = None,

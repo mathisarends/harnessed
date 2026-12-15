@@ -127,17 +127,18 @@ class AutoReview:
         else:
             context = transcript.as_text()
         approval = request.approval
-        return json.dumps(
-            {
-                **({"user_instructions": instructions} if self._context is None else {}),
-                "execution": to_dict(request.execution),
-                "action": to_dict(approval.call),
-                "approval_reason": approval.reason,
-                "scope": approval.scope,
-                "context": context,
-            },
-            ensure_ascii=False,
-        )
+        evidence: dict[str, object] = {}
+        # A custom context function receives the instructions in its transcript and decides on them.
+        if self._context is None:
+            evidence["user_instructions"] = instructions
+        evidence |= {
+            "execution": to_dict(request.execution),
+            "action": to_dict(approval.call),
+            "approval_reason": approval.reason,
+            "scope": approval.scope,
+            "context": context,
+        }
+        return json.dumps(evidence, ensure_ascii=False)
 
 
 class _Verdict(BaseModel):

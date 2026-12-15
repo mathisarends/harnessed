@@ -26,15 +26,12 @@ architecture:
     domain: {path: domain, may_depend_on: []}
     application: {path: application, may_depend_on: [domain]}
     infrastructure: {path: infrastructure, may_depend_on: [domain, application]}
-
-rules:
-  architecture/layer-boundary: error
 ```
 
 **And what an agent sees when it breaks it:**
 
 ```text
-src/shop/application/checkout.py:2:42  ARC001 architecture/layer-boundary  [error]
+src/shop/application/checkout.py:2:42  architecture/forbidden-layer-dependency  [error]
   application must not depend on infrastructure
     from shop.infrastructure.database import SqlOrderRepository
   Allowed: application → domain
@@ -62,7 +59,7 @@ smelt init                  # draft smelt.yml from your layout
 smelt check                 # enforce it
 ```
 
-Upgrading to 0.23.0? See the [upgrade guide](docs/upgrading.md#0221-to-0230).
+Upgrading to 0.25.0? It needs YAML version 3. See the [upgrade guide](docs/upgrading.md#upgrade-to-yaml-version-3).
 
 | You want to… | Command |
 | --- | --- |
@@ -70,7 +67,7 @@ Upgrading to 0.23.0? See the [upgrade guide](docs/upgrading.md#0221-to-0230).
 | Check only your changes | `smelt check --changed` |
 | Check the commit | `smelt check --staged --fail-on warning` |
 | Get the rules for a file before writing it | `smelt context src/shop/application/refunds.py --guide` |
-| Understand a finding | `smelt explain ARC001` |
+| Understand a finding | `smelt explain architecture/forbidden-layer-dependency` |
 | Find rules you haven't decided on, cheapest first | `smelt rules --unconfigured --counts` |
 | Accept existing findings | `smelt debt` |
 | Give agents the offline reference | `smelt skill install` |
@@ -88,7 +85,7 @@ repos:
         name: smelt
         entry: smelt check --staged --fail-on warning
         language: python
-        additional_dependencies: [smelt-cli==0.23.0]
+        additional_dependencies: [smelt-cli==0.25.0]
         pass_filenames: false
         always_run: true
         require_serial: true

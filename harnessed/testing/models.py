@@ -211,7 +211,9 @@ def reply(text: str, *, reasoning: str = "", usage: ModelUsage | None = None) ->
     )
 
 
-def call(name: str | Callable[..., Any] | ToolReference, /, **arguments) -> ModelResponse:
+def call(  # smelt: ignore[typing/implicit-keyword-contract] -- The scripted tool names them.
+    name: str | Callable[..., Any] | ToolReference, /, **arguments
+) -> ModelResponse:
     """Script one model tool call; keyword arguments are its model-supplied form.
 
     A ``@tool`` method validates the arguments against its parameters. A plain

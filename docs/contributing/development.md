@@ -21,7 +21,7 @@ uv run twine check --strict dist/*
 If `dist/` contains older builds, pass the wheel path explicitly to
 `scripts/check_wheel.py`; its default requires exactly one wheel in that directory.
 
-`uv.lock` pins development tools, including Smelt CLI 0.23.0, and optional provider
+`uv.lock` pins development tools, including Smelt CLI 0.25.0, and optional provider
 dependencies. Install the commit hooks with `uv run prek install`.
 Existing pre-commit users should run
 `uv run prek install --force` once to replace the installed Git hooks.
@@ -64,11 +64,13 @@ The test tree groups topics under `tests/kernel/`, `tests/core/` (including
 runtime, prompt, session and tools), `tests/plugins/`, `tests/models/` and
 `tests/testing/`. Application composition, architecture and executable-example
 checks stay at the test root; consumer typing contracts live in `tests/typing/`.
-The architecture suite checks layer direction, feature independence (including
-package and relative imports), and the provider-SDK/YAML boundaries.
+The architecture suite checks the known runtime cycle, plugin independence
+(including package and relative imports), public exports and the unloaded extras
+of a plain SDK import.
 
 Smelt checks strict architecture coverage, direct and transitive dependencies,
-kernel facade imports, source conventions and test quality. Its full check runs
+the owners of provider SDKs and YAML, startup without optional extras, kernel
+facade imports, source conventions and test quality. Its full check runs
 through prek and CI; the changed check is for the edit loop. See the
 [Smelt policy and review guidance](smelt.md) for the configuration rationale,
 reviewed exceptions and analysis limits.

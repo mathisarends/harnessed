@@ -9,8 +9,8 @@ import pytest
 
 from harnessed.filesystem import LocalFilesystem, search_files
 from harnessed.integrations.sandbox import SandboxConfig, SandboxLimits, Workspace, worker
-from harnessed.integrations.sandbox._client import (  # smelt: ignore[TST002] -- Transport tests.
-    WorkerClient,
+from harnessed.integrations.sandbox._client import (
+    WorkerClient,  # smelt: ignore[tests/private-access] -- Transport tests.
 )
 from harnessed.integrations.sandbox.process import WorkerProcess
 from harnessed.integrations.sandbox.types import ProcessOutput
@@ -274,7 +274,7 @@ async def test_shell_client_uses_requested_deadline_without_extra_transport_grac
 
 async def test_worker_request_timeout_includes_waiting_for_serialized_channel():
     channel = WorkerProcess()
-    async with channel._lock:  # smelt: ignore[TST002] -- Ownership invariant.
+    async with channel._lock:  # smelt: ignore[tests/private-access] -- Ownership invariant.
         async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
             with pytest.raises(TimeoutError):
                 await channel.request(

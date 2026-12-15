@@ -58,7 +58,7 @@ dev = [
     "pytest-asyncio>=1,<2",
     "ruff>=0.17.3,<1",
     "setuptools>=77.0.3",
-    "smelt-cli==0.23.0",
+    "smelt-cli==0.25.0",
     "twine>=6.2,<8",
     "ty>=0.0.93,<1.3",
 ]
@@ -92,8 +92,8 @@ select = [
     # Interface hygiene: unused parameters, boolean flags and private access.
     "ARG", "FBT", "SLF001",
 ]
-# Duration units are checked by Smelt MOD010.
-# Smelt IDM006 requires reasons for broad exception handlers.
+# Smelt checks duration units (modeling/implicit-duration-unit) and requires reasons
+# for broad exception handlers (idioms/missing-broad-except-reason).
 # Architecture tests require plain sorted `__all__`; RUF022 uses isort-style order.
 # FBT001/FBT002 guard our signatures; FBT003 would only flag external positional APIs
 # such as OpenTelemetry attributes and Win32 calls.
@@ -111,10 +111,10 @@ max-complexity = 12
 "harnessed/models/pydantic_ai/**/*.py" = ["PLC0415"]
 "harnessed/skills/files.py" = ["PLC0415"]
 # Classes of the standalone kernel cooperate through private state by design;
-# Smelt checks known receivers at the kernel package boundary (VIS005).
+# Smelt checks known receivers at the kernel package boundary (visibility/foreign-private-access).
 "harnessed/kernel/**/*.py" = ["SLF001"]
 # Tests import optional integrations and patch import failures in their own scope.
-# Fakes implement protocols with unused parameters. Smelt TST002 checks private access.
+# Fakes implement protocols with unused parameters. Smelt tests/private-access covers SLF001.
 # Tests include intentionally ambiguous Unicode inputs.
 "tests/**/*.py" = ["PLC0415", "ARG", "FBT", "SLF001", "C90", "PLR09", "RUF001"]
 

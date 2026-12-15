@@ -1,5 +1,5 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.23.0/smelt.schema.json
-version: 2
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.25.0/smelt.schema.json
+version: 3
 
 project:
   root_packages: [harnessed]
@@ -118,6 +118,58 @@ architecture:
     cycles: [layers, modules]
     type_checking_cycles: ignore
 
+  # Layers admit these dependencies transitively. Direct imports stay with the module that owns them.
+  importers:
+    pydantic_ai:
+      only: [harnessed.models.pydantic_ai.**]
+      reason: The adapter translates provider types; the rest of the SDK uses harnessed.models.
+    yaml:
+      only: [harnessed.skills.files]
+      reason: Skill front matter is the only YAML the SDK reads.
+    fastmcp: &mcp-client
+      only: [harnessed.plugins.mcp.**]
+      reason: The MCP plugin owns the client transport, protocol types and remote schema validation.
+    fastmcp_tasks: *mcp-client
+    mcp: *mcp-client
+    jsonschema: *mcp-client
+    referencing: *mcp-client
+    httpx2: *mcp-client
+    anyio: *mcp-client
+    opentelemetry:
+      only: [harnessed.integrations.opentelemetry]
+      reason: Other modules report spans through harnessed.tracing.
+    genai_prices:
+      only: [harnessed.integrations.pricing]
+      reason: Prices reach the SDK through the PriceUsage hook.
+    harnessed.runtime.session:
+      only: [harnessed, harnessed.runtime.harness, harnessed.runtime.opener, harnessed.integrations.**]
+      reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
+
+  # Entry points that import without the extra. Runtime smoke tests cover parent packages and calls.
+  optional_imports:
+    models:
+      entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing, harnessed.models.pydantic_ai]
+      imports: [pydantic_ai]
+    skills:
+      entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing, harnessed.skills.files]
+      imports: [yaml]
+    mcp:
+      entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing]
+      imports: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
+    otel:
+      entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing, harnessed.integrations.opentelemetry]
+      imports: [opentelemetry]
+    pricing:
+      entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing, harnessed.integrations.pricing]
+      imports: [genai_prices]
+    # Development tools that no extra installs.
+    pytest:
+      entries: [harnessed.testing, harnessed.testing.contracts]
+      imports: [pytest]
+    setuptools:
+      entries: [harnessed.stubs, harnessed.stubs.__main__]
+      imports: [setuptools]
+
   packages:
     context-api:
       match: harnessed.context
@@ -150,7 +202,7 @@ architecture:
 
 style:
   forbidden_names: [utils, helpers]
-  # IMP004 reads these installed packages' public APIs; run Smelt in the locked environment.
+  # api/prefer-facade-import reads these installed packages' public APIs; run Smelt in the locked environment.
   third_party_reexports: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
   # Process pipes and the MCP client transport are standard SDK API, not Harnessed collaborators.
   navigation:
@@ -162,32 +214,34 @@ style:
   str_enum_values: explicit
   type_dispatch: {style: match}
   reexports: all
-  call_argument_kinds: [await, comprehension, aggregate]
   file_naming:
     yaml_extension: yaml
-  overrides:
-    plugin-imports:
-      match: harnessed.plugins
+
+overrides:
+  plugin-imports:
+    match: harnessed.plugins
+    rules:
+      layout/import-style-convention: error
+    style:
       imports: {style: relative, max_relative_level: 1}
-      rules:
-        imports/forbidden-import-style: error
-    model-adapter-structure:
-      match: harnessed.models.pydantic_ai
-      rules:
-        complexity/excess-constructor-decisions: error
-        complexity/excess-comprehension-loops: error
-    mcp-structure:
-      match: harnessed.plugins.mcp
-      rules:
-        complexity/excess-constructor-decisions: error
-        complexity/excess-comprehension-loops: error
-    worker-structure:
-      match: harnessed.integrations.sandbox.worker
-      rules:
-        complexity/excess-constructor-decisions: error
-        complexity/excess-comprehension-loops: error
-    kernel-cooperation:
-      match: harnessed.kernel
+  model-adapter-structure:
+    match: harnessed.models.pydantic_ai
+    rules:
+      complexity/excess-constructor-decisions: error
+      complexity/excess-comprehension-steps: error
+  mcp-structure:
+    match: harnessed.plugins.mcp
+    rules:
+      complexity/excess-constructor-decisions: error
+      complexity/excess-comprehension-steps: error
+  worker-structure:
+    match: harnessed.integrations.sandbox.worker
+    rules:
+      complexity/excess-constructor-decisions: error
+      complexity/excess-comprehension-steps: error
+  kernel-cooperation:
+    match: harnessed.kernel
+    style:
       private_attribute_boundary:
         value: package
         reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
@@ -197,10 +251,10 @@ tests:
   forbidden_mock_paths: [tests/test_architecture.py, tests/test_examples.py]
 
 ignore:
-  - rule: visibility/deep-package-reexport
+  - rule: api/deep-reexport
     paths: [harnessed/__init__.py]
     reason: SDK-only names are exported directly from their owners to keep them out of intermediate package APIs.
-  - rule: visibility/misplaced-dunder-all
+  - rule: api/misplaced-dunder-all
     paths:
       - harnessed/errors.py
       - harnessed/hooks.py
@@ -221,8 +275,8 @@ rules:
   # Architecture and imports
   architecture/uncovered-source: error
   architecture/import-cycle: error
-  imports/prefer-package-import: error
-  imports/excess-package-imports: warning
+  api/prefer-facade-import: error
+  api/excess-package-import-paths: warning
   meta/uncovered-package-facade: hint
   # Source structure
   layout/definition-order: error
@@ -231,8 +285,8 @@ rules:
   typing/redundant-future-annotations: error
   idioms/bundled-instance-assignment: error
   idioms/prefer-match-type-dispatch: error
-  typing/implicit-optional-default: error
-  visibility/misplaced-dunder-all: error
+  idioms/fallback-on-falsy-value: error
+  api/misplaced-dunder-all: error
   visibility/foreign-private-access: error
   layout/misplaced-private-constant: error
   complexity/inline-call-argument: error
@@ -241,9 +295,10 @@ rules:
   layout/redundant-module-name: error
   visibility/redundant-private-delegate: error
   idioms/redundant-name-alias: error
-  typing/prefer-deferred-annotations: error
+  idioms/conditional-dict-unpacking: error
+  typing/prefer-unquoted-annotations: error
   complexity/forbidden-nested-conditional: error
-  idioms/missing-interface-docstring: error
+  layout/missing-interface-docstring: error
   idioms/missing-broad-except-reason: error
   meta/missing-tool-suppression-reason: error
   layout/redundant-comment: error
@@ -252,7 +307,7 @@ rules:
   idioms/duplicate-narrowing-assert: error
   modeling/parallel-record-fields: error
   modeling/mutable-field-in-frozen-dataclass: error
-  visibility/excess-private-definitions: {severity: error, max: 12}
+  complexity/excess-private-definitions: {severity: error, max: 12}
   # Naming and types
   modeling/forbidden-class-affix: error
   modeling/prefer-error-name: error
@@ -261,14 +316,11 @@ rules:
   modeling/prefer-str-enum-discriminator: error
   modeling/implicit-duration-unit: error
   typing/duplicate-literal-type: error
-  typing/anonymous-tuple-type: error
+  typing/implicit-keyword-contract: error
+  modeling/anonymous-tuple-record: error
   # Public API surface, including APIs exposed only for tests
-  visibility/internal-public-member: error
-  visibility/internal-public-module-symbol: error
-  visibility/internal-public-attribute: error
-  visibility/test-only-public-function: error
-  visibility/test-only-public-attribute: error
-  visibility/deep-package-reexport: warning
+  visibility/prefer-private-symbol: error
+  api/deep-reexport: warning
   # Tests
   tests/private-access: error
   tests/string-patch-target: error
@@ -286,17 +338,18 @@ rules:
   tests/independent-case-loop: hint
   tests/duplicate-test-double: hint
   tests/missing-mock-spec: hint
-  tests/duplicate-fixture-name: hint
+  tests/fixture-shadowing: hint
   tests/parameter-dependent-branch: hint
-  tests/inline-cleanup: hint
+  # Cleanup of one scenario stays in its test; a lifecycle repeated across a module belongs in a fixture.
+  tests/inline-cleanup: {repeated_cleanup: {}}
   modeling/dataclass-field-mutation: hint
   idioms/loop-invariant-collection: hint
   idioms/redundant-getattr: hint
-  complexity/excess-comprehension-loops: {severity: hint, max: 1}
+  complexity/excess-comprehension-steps: {severity: hint, max: 1}
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
-  layout/reexport-only-module: hint
+  api/reexport-only-module: hint
   typing/prefer-inline-type-parameters: hint
-  typing/anonymous-dict-type: hint
-  typing/duplicate-enum-literal: hint
+  modeling/anonymous-dict-return: hint
+  typing/literal-duplicates-enum: hint
   # Review ownership before changing a supported SDK import path.
-  visibility/foreign-package-reexport: hint
+  api/foreign-reexport: hint
