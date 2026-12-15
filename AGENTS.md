@@ -118,13 +118,14 @@ remain discriminated. Custom plugins may define their own discriminator enums.
 Use stable dot-separated event tags, such as `assistant.message`, `tool.progress`
 and `step.ended`. JSON-schema keys remain ordinary strings.
 
-`Harness` owns session opening and takes only a plugin list. `Agent` translates
-its arguments into that list and imports public names only, which
-`tests/test_architecture.py` checks. Give a new `Agent` argument its behavior as
-a plugin in a slot; do not install services from `Agent`. The model, system
-prompt, approvals, context policy and loop fill the `model`, `prompt`,
-`approvals`, `context` and `loop` slots. A harness lists `Model` and
-`SystemPrompt` values as they are and mounts their plugins itself. The session log, tool registry and
+`Agent` is the only public way to open a session. It translates its arguments into
+a plugin list and hands it to the internal `AgentDefinition` in
+`harnessed/runtime/definition.py`, which mounts the list in a fresh scope per
+session. Do not export that class or add a second entry point. Give a new `Agent`
+argument its behavior as a plugin in a slot; do not install services from `Agent`.
+The model, system prompt, approvals, context policy and loop fill the `model`,
+`prompt`, `approvals`, `context` and `loop` slots. The application owns resources
+that sessions share and lists them as `Service` values. The session log, tool registry and
 system prompt store are the fixed vocabulary; keep them out of the list. The token counter and the skill
 tools are listed plugins that `Agent` places: `TokenEstimates` and `SkillTools` in the `skill_tools`
 slot. Declare `needs(TokenCounter)` on a plugin that counts tokens instead of reading the counter lazily.

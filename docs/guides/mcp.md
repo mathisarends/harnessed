@@ -195,8 +195,7 @@ lists relative filenames. Each resource read verifies the advertised size and
 SHA-256 digest, including the read of `SKILL.md`. A dynamic skill lists no files.
 The model can use `read_skill_file` with a relative path from its instructions.
 Loaded instructions participate in the same compaction and restoration as local
-skills. An explicit `Harness` needs `SkillTools()` active when registering server
-skills. `Agent` supplies it.
+skills.
 
 Set `server_instructions=True` to append the server's own instructions when
 present. Both options default to false and work on recipes returned by

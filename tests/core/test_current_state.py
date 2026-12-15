@@ -7,11 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from harnessed import (
     Agent,
     CurrentState,
-    Harness,
     Plugin,
-    ReActLoop,
-    SystemPrompt,
-    TokenEstimates,
     hook,
     tool,
 )
@@ -94,15 +90,13 @@ async def test_past_steps_keep_parallel_calls_with_their_results_in_this_turn() 
     calls = (ToolCall("read", {"label": "time"}), ToolCall("read", {"label": "price"}))
     batch = ModelResponse(AssistantMessage(tool_calls=calls))
     model = ScriptedModel(["previous answer", call(Screen.read, label="date"), batch, "done"])
-    harness = Harness(
-        model,
-        TokenEstimates(),
-        CurrentState(past_steps=1),
-        SystemPrompt("Read fields."),
-        Screen(),
-        ReActLoop(),
+    agent = Agent(
+        model=model,
+        instructions="Read fields.",
+        context=CurrentState(past_steps=1),
+        plugins=[Screen()],
     )
-    async with harness.session() as session:
+    async with agent.session() as session:
         await session.run("Previous task")
         await session.run("Find a train")
 
@@ -210,8 +204,8 @@ async def test_current_state_preserves_request_hook_edits_and_budgets_the_result
 
     model = ScriptedModel(["answer"])
     context = CurrentState(max_tokens=512, reserve_tokens=32)
-    harness = Harness(model, TokenEstimates(), context, ReActLoop())
-    async with harness.session() as session:
+    agent = Agent(model=model, context=context)
+    async with agent.session() as session:
         await session.append_message(UserMessage("old " * 2000))
         remove = session.scope.on(PrepareRequest, edit)
         await session.run("private")

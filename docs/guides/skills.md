@@ -163,19 +163,6 @@ with `output_limit=None`. Import `SkillTools` from `harnessed` and use
 `SkillTools.load_skill` and `SkillTools.read_skill_file` in policies, including
 before the first skill is mounted.
 
-A `Harness` lists the plugin itself:
-
-```python
-from harnessed import ReActLoop, Harness, SkillTools
-
-harness = Harness(model, ReActLoop(), SkillTools(), Hue())
-```
-
-Opening a session or mounting a plugin raises `ConfigError` if discovery finds
-skills and `SkillTools` is missing. An empty source list or a folder with no
-skills can be used without `SkillTools`. For runtime-only skills, mount
-`SkillTools()` before mounting the plugin that supplies them.
-
 ## Inspect and retain
 
 `agent.prompt` describes the sources of every listed plugin. Inside an open

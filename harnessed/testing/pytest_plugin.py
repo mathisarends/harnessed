@@ -8,7 +8,7 @@ from harnessed.models import Model
 from harnessed.plugin import Service
 from harnessed.prompts import SystemPrompt
 from harnessed.prompts.instructions import PromptRenderer
-from harnessed.runtime.harness import Harness
+from harnessed.runtime.definition import AgentDefinition, SessionOpening
 
 from .models import ScriptedModel
 
@@ -18,7 +18,7 @@ def harnessed_session():
     """Open a real session using a script and the configured public plugins."""
 
     def open_session(
-        agent: Harness | None = None,
+        agent: Agent | None = None,
         *,
         script=(),
         plugins=(),
@@ -27,8 +27,8 @@ def harnessed_session():
     ):
         model = ScriptedModel(script)
         if agent is None:
-            app: Harness = Agent(model=model, instructions=instructions, plugins=plugins)
-            return app.session(state=state)
+            fresh = Agent(model=model, instructions=instructions, plugins=plugins)
+            return fresh.session(state=state)
         # The scripted model, given instructions and given plugins replace their slots.
         replacements = [Service(Model, model), *plugins]
         if instructions is not None:
@@ -39,7 +39,9 @@ def harnessed_session():
         configured = tuple(
             value for value in agent.plugins if as_plugin_spec(value).slot not in replaced
         )
-        app = Harness(*configured, *replacements, plugin_validation=agent.plugin_validation)
-        return app.session(state=state)
+        definition = AgentDefinition(
+            (*configured, *replacements), plugin_validation=agent.plugin_validation
+        )
+        return definition.session(SessionOpening(state=state))
 
     return open_session

@@ -38,28 +38,10 @@ for GPT models. The check uses the adapter and its local model profile. It
 does not contact the endpoint, so a gateway can still reject the first request.
 The strategy checks the selected model again on each step.
 
-### Configure the Context plugin in a Harness
-
-`Context` fills the context slot. Pass the compaction policy to that plugin.
-List a model instance, a token counter and a loop in the same `Harness`.
-
-```python
-from harnessed import Context, Harness, ReActLoop, ServerSideCompaction, TokenEstimates
-from harnessed.models.pydantic_ai import PydanticAIModel
-
-harness = Harness(
-    PydanticAIModel("openai-responses:gpt-6.1-terra"),
-    TokenEstimates(),
-    Context(compaction=ServerSideCompaction(threshold_tokens=100_000)),
-    ReActLoop(),
-)
-```
-
 ### Allow local summaries
 
-Pass an explicit fallback to allow models without server support in either
-composition. The fallback's trigger applies when the active model lacks the
-capability.
+Pass an explicit fallback to allow models without server support. The fallback's
+trigger applies when the active model lacks the capability.
 
 ```python
 from harnessed import Compaction, Context, ServerSideCompaction
@@ -182,8 +164,7 @@ bound, set an explicit ceiling to avoid `ConfigError`. Token measurements use
 one session counter and calibration snapshot per operation. The default counter estimates
 UTF-8 bytes / 4 and calibrates from reported provider usage. Supply a tokenizer
 through `Service(TokenCounter, counter)` when available. `Agent` lists the
-default counter as `TokenEstimates()`; a `Harness` that lists `Context` lists a
-counter too.
+default counter as `TokenEstimates()`.
 
 `target_ratio` or `target_tokens` optionally sets an upper bound for the **entire
 input request after compaction**, including fixed instructions and tool/output
@@ -316,14 +297,11 @@ configuration. Pause a running turn first;
 compaction preserves pause state. Incoming queued input can arrive during
 summarization, but its model step waits until compaction finishes.
 
-A `Harness` without a plugin in the `context` slot compacts nothing, and
-`session.compact()` returns `None`.
-
 ## Replace the context strategy
 
 Pass a [`ContextStrategy`](../reference/sdk.md#context-strategy) to
-`Agent(context=...)`, list it in a `Harness`, or use `session.mount(strategy)`
-for a temporary replacement. A custom strategy takes over request preparation,
+`Agent(context=...)`, or use `session.mount(strategy)` for a temporary
+replacement. A custom strategy takes over request preparation,
 overflow recovery and manual compaction. The default tool output limit of
 32,000 characters applies unless the composition configures another limit.
 

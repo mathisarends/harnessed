@@ -2,6 +2,24 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+### Highlights
+
+- [`Agent`](docs/reference/sdk.md#agent) is the only entry point. It opens every
+  session, and the application owns the resources its sessions share.
+
+### Upgrade from 0.37.0
+
+Stored session formats are unchanged.
+
+| Area | Action |
+| --- | --- |
+| [Composition](docs/reference/sdk.md#slots-and-defaults) | Replace `Harness(model, SystemPrompt(text), loop, *plugins)` with `Agent(model=model, instructions=text, loop=loop, plugins=plugins)`. `Agent` always places `Context()`, `TokenEstimates()`, `Approvals()` and `SkillTools()`. `Agent(plugins=...)` takes plugins only; pass a `Model` or `SystemPrompt` as its own argument. |
+| [Shared services](docs/reference/sdk.md#share-services-between-sessions) | Replace `Host(Service(Key, value))` and `host.bind(agent)` with `Service(Key, value)` in each agent's `plugins`. Enter resources in the application and close them after their sessions. `SessionRunner`, `AgentBinder` and `HostClosed` are removed, as is `describe().host`. |
+| [Host plugins](docs/guides/plugins.md) | List a plugin that observes sessions in each agent. Pass an `Agent` to code that starts work instead of declaring `needs(AgentBinder)`. |
+| [Specialists](docs/guides/subagents.md) | List the services a specialist needs in its own agent. It no longer inherits them from the coordinator's host. |
+
 ## 0.37.0 (2026-12-12)
 
 ### Highlights
@@ -299,7 +317,6 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
   from the host. The host drains its sessions before releasing shared resources.
 - Host plugins can use `needs(AgentBinder)` to bind definitions during setup.
   `host.describe()` and `runner.describe().host` show the host declarations.
-  See the [Host reference](docs/reference/sdk.md#host).
 
 ### Upgrade from 0.32.1
 
@@ -373,8 +390,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
 - `Harness(*plugins)` opens sessions from an explicit plugin list and mounts
   nothing else. A `Model` and a `SystemPrompt` are listed as they are. `Agent`
   is now a shorthand over it that places one plugin per argument, and it uses
-  public names only. See the
-  [SDK reference](docs/reference/sdk.md#harness).
+  public names only.
 - `Loop` is the contract of the `loop` slot. A subclass implements
   `run_turn(turn)` and drives the turn through `ActiveTurn`: `start()`, `step()`,
   `may_stop()` and `end()`. `StepSettings` configures tool execution and output

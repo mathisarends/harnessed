@@ -2,19 +2,14 @@ from typing import assert_type
 
 from harnessed import (
     Agent,
-    AgentBinder,
     ContextStrategy,
-    Harness,
-    Host,
     Loop,
     Plugin,
     ReActLoop,
     RunResult,
-    SessionRunner,
     StepLimit,
 )
 from harnessed.runtime.composition import CompositionDescription, PluginDescription
-from harnessed.testing import ScriptedModel
 
 
 class OptionalFeature(Plugin):
@@ -42,17 +37,8 @@ Agent(plugins=[iter(configured)])  # ty: ignore[invalid-argument-type]
 Agent(loop=OptionalFeature())  # ty: ignore[invalid-argument-type]
 Agent(loop=ReActLoop())
 
-harness = Harness(ScriptedModel([]), ReActLoop(), OptionalFeature(), (optional, [configured]))
-assert_type(harness.plugins, tuple[Plugin, ...])
-assert_type(harness.describe(), CompositionDescription)
 assert_type(agent.describe().loop, str | None)
-Harness(ReActLoop(), False)  # ty: ignore[invalid-argument-type]
-Harness(ReActLoop(), iter(configured))  # ty: ignore[invalid-argument-type]
 
 
-async def hosted(host: Host, binder: AgentBinder) -> None:
-    runner = host.bind(agent)
-    assert_type(runner, SessionRunner)
-    assert_type(binder.bind(harness), SessionRunner)
-    assert_type(host[AgentBinder], AgentBinder)
-    assert_type(await runner.run("work", output=int), RunResult[int])
+async def run() -> None:
+    assert_type(await agent.run("work", output=int), RunResult[int])

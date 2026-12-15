@@ -32,12 +32,8 @@ from harnessed import (
     Agent,
     Compaction,
     Context,
-    Harness,
     Plugin,
-    ReActLoop,
     ServerSideCompaction,
-    SystemPrompt,
-    TokenEstimates,
     events,
     tool,
 )
@@ -1438,22 +1434,20 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
         provider = OpenAIProvider(api_key="test", http_client=client)
         model = PydanticAIModel(OpenAIResponsesModel("gpt-6.1-terra", provider=provider))
-        harness = Harness(
-            model,
-            TokenEstimates(),
-            Context(compaction=ServerSideCompaction(threshold_tokens=8000)),
-            SystemPrompt("Use the calculator."),
-            ReActLoop(),
-            Calculator(),
+        agent = Agent(
+            model=model,
+            instructions="Use the calculator.",
+            context=Context(compaction=ServerSideCompaction(threshold_tokens=8000)),
+            plugins=[Calculator()],
         )
-        async with harness.session() as session:
+        async with agent.session() as session:
             await session.run("first")
             await session.run("second")
             result = await session.run("third")
             assert result.text == "reply 3"
             assert await session.compact() is None
             state = SessionState.from_json(session.state().to_json())
-        async with harness.session(state=state) as session:
+        async with agent.session(state=state) as session:
             audit = Audit(session)
             await session.run("fourth")
             assert any(message.text == "first" for message in session.messages)

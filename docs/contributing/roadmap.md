@@ -72,8 +72,8 @@ Candidates:
 
 ## Composition follow-ups
 
-`Harness` takes an explicit plugin list, and `Agent` is a shorthand over it. The
-model, system prompt, approvals, context strategy and loop fill slots. A `Loop`
+`Agent` places the model, system prompt, approvals, context strategy and loop in
+slots next to the application's plugins. A `Loop`
 decides the steps of a turn through `ActiveTurn`, and the step itself stays
 with the engine. A `ContextStrategy` shapes requests and answers overflows.
 Candidates:
