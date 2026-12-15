@@ -1,7 +1,8 @@
+import json
 from dataclasses import replace
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from harnessed import (
     Agent,
@@ -15,11 +16,12 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ContextBudgetExceeded
-from harnessed.events import Observation
+from harnessed.events import Message, Observation
 from harnessed.hooks import Next, PrepareRequest, PreStep, StepDecision
 from harnessed.models import (
     AssistantMessage,
     ImagePart,
+    ModelInfo,
     ModelRequest,
     ModelResponse,
     SystemMessage,
@@ -120,6 +122,54 @@ async def test_past_steps_keep_parallel_calls_with_their_results_in_this_turn() 
     ]
     assert messages[2].tool_calls == calls
     assert [m.tool_call_id for m in messages if isinstance(m, ToolMessage)] == [c.id for c in calls]
+
+
+class Count(BaseModel):
+    count: int = Field(gt=0)
+
+
+def _count(count: int, *, native: bool) -> str | ModelResponse:
+    return json.dumps({"count": count}) if native else call("final_answer", count=count)
+
+
+@pytest.mark.parametrize(
+    ("native", "feedback"),
+    [
+        (False, "Count must be positive."),
+        (True, "Invalid structured answer. Correct these fields: count: greater_than"),
+    ],
+    ids=["tool", "native"],
+)
+async def test_output_correction_sees_its_rejected_answer_after_request_hooks(
+    native: bool, feedback: str
+) -> None:
+    answers = [_count(count, native=native) for count in (0, 2, 1)]
+    model = ScriptedModel(
+        [call(Screen.read, label="time"), *answers],
+        info=ModelInfo("scripted", supports_structured_output=native),
+    )
+
+    async def shorten(_event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        messages = tuple(
+            replace(m, content="Count must be positive.") if isinstance(m, ToolMessage) else m
+            for m in request.messages
+        )
+        return replace(request, messages=messages)
+
+    async with Agent(model=model, context=CurrentState(), plugins=[Screen()]).session() as session:
+        remove = session.scope.on(PrepareRequest, shorten)
+        first = await session.run("Count the trains", output=Count)
+        await remove()
+        second = await session.run("Count again", output=Count)
+
+    assert (first.output, second.output) == (Count(count=2), Count(count=1))
+    _, rejected, _ = (e.message for e in first.events if isinstance(e, Message.AssistantEvent))
+    correction = model.requests[2].messages
+    assert correction[1] == rejected
+    assert [m.text for m in correction] == ["Count the trains", rejected.text, feedback, "page 3"]
+    assert [m.text for m in model.requests[1].messages] == ["Count the trains", "page 2"]
+    assert [m.text for m in model.requests[3].messages] == ["Count again", "page 1"]
 
 
 async def test_an_identical_snapshot_in_another_turn_only_acknowledges_the_new_capture() -> None:

@@ -317,6 +317,8 @@ above. On step six the model sees the system prompt, the task and any steering
 from this turn, the assistant replies and tool results from steps three through
 five, and the observations recorded for step six. Parallel tool calls and
 their results count as one step. `CurrentState()` omits all past steps.
+When the model corrects a rejected structured answer, the request also keeps
+that answer with its validation feedback.
 
 Each source needs to supply a complete snapshot on every step that needs it.
 If a source is silent, its previous snapshot stays out of the request. Use

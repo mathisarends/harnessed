@@ -85,7 +85,6 @@ class PydanticAIModel:
         self._generation_settings = _generation_settings(self._native, settings)
         self._info = _model_info(self._native, context_window=context_window)
         self._responses_model = _openai_responses(self._native)
-        self._writes_text = writes_text(self._native)
 
     async def __aenter__(self) -> Self:
         await self._native.__aenter__()
@@ -188,7 +187,7 @@ class PydanticAIModel:
             request,
             self.info,
             responses_api=self._responses_model is not None,
-            instructions_apart=not self._writes_text,
+            instructions_apart=not self.info.supports_text_output,
         )
 
     def _parameters(self, request: ModelRequest) -> ModelRequestParameters:
@@ -196,7 +195,7 @@ class PydanticAIModel:
             request,
             native_output=self.info.supports_structured_output,
             native_tools=self.native_tools,
-            text_output=self._writes_text,
+            text_output=self.info.supports_text_output,
         )
 
     @asynccontextmanager
@@ -306,6 +305,7 @@ def _model_info(model: NativeModel, *, context_window: int | None) -> ModelInfo:
         ),
         supports_images=bool(profile.get("supports_image_input")),
         supports_structured_output=bool(profile.get("supports_json_schema_output")),
+        supports_text_output=writes_text(model),
     )
 
 

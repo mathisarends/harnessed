@@ -80,6 +80,11 @@ class StepRunner:
         model = self.scope[Model]
         final_step = budget is not None and budget.is_final_step
         token_summary = not final_step and self.log.budget.summary_due
+        if (final_step or token_summary) and not model.info.supports_text_output:
+            # The reserved response is a text summary, which this model cannot write.
+            outcome = TurnOutcome.MAX_STEPS if final_step else TurnOutcome.TOKEN_BUDGET
+            await self._end_before_request(turn, step, outcome)
+            return False
         prepared = await self._prepare_request(
             start.settings, model=model, step=step, budget=budget, final=final_step or token_summary
         )
@@ -92,8 +97,7 @@ class StepRunner:
             token_summary=token_summary,
         )
         if admitted is None:
-            await self.log.append(Step.EndedEvent(turn, step, StepOutcome.ABORTED))
-            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            await self._end_before_request(turn, step, TurnOutcome.TOKEN_BUDGET)
             return False
         request = admitted.request
         record = self._retries.request(request, uuid4().hex, model.info)
@@ -130,6 +134,11 @@ class StepRunner:
             await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         return True
+
+    async def _end_before_request(self, turn: str, step: int, outcome: TurnOutcome) -> None:
+        """End a started step and its turn when a limit leaves no request to send."""
+        await self.log.append(Step.EndedEvent(turn, step, StepOutcome.ABORTED))
+        await self.log.append(Turn.EndedEvent(turn, outcome))
 
     async def _start_step(self, turn: str, step: int, *, budget: StepBudget | None) -> bool:
         """Apply PreStep to pending input and record the accepted step input."""
