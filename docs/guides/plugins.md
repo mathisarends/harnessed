@@ -91,39 +91,20 @@ demand. See [skills a plugin brings](skills.md#skills-a-plugin-brings).
 Declare the [sandbox packages](installables.md) those skills need with
 `installables()`. The application chooses when to install them.
 
-### Build the list without Agent
+### Share a service between sessions
 
-`Harness(*plugins)` takes an explicit list of capabilities:
+A plugin is a recipe that each session activates for itself. The application
+opens a resource that several sessions share and lists it as a `Service`:
 
 ```python
-from harnessed import Approvals, Harness, ReActLoop, StepLimit, SystemPrompt
-from harnessed.plugins import Filesystem, FilesystemAction, LocalWorkspace
-
-harness = Harness(
-    model,
-    SystemPrompt("You are a careful coding agent."),
-    Approvals(ask=[FilesystemAction.DELETE]),
-    ReActLoop(),
-    StepLimit(max_steps=50),
-    LocalWorkspace(root="."),
-    Filesystem(),
-)
+async with open_pool() as pool:
+    agent = Agent(model=model, plugins=[Service(Pool, pool), Orders()])
+    async with agent.session() as session:
+        await session.run("Which orders are open?")
 ```
 
-The `model`, `prompt`, `approvals`, `context` and `loop` slots each hold one
-plugin. List the model and the `SystemPrompt` as they are: both are values
-shared by every session, so the harness publishes them instead of rebuilding
-them per session like a plugin. The harness requires a loop at construction and a
-model when opening a session. Without a `SystemPrompt` it renders the plugins'
-instructions alone. Leaving out `Approvals` runs every tool. Leaving out
-`Context` keeps only the default tool output limit and compacts nothing.
-
-`Agent` lists two more plugins. `TokenEstimates()` provides the token counter
-that `Context`, `ToolOutputPreview` and `Rules` need, and `SkillTools()` fills the
-`skill_tools` slot with the tools that load skills. Add them to a harness that
-lists such plugins or plugins with skills. The harness checks their
-requirements when a session opens. See the
-[SDK reference](../reference/sdk.md#harness).
+`Orders` declares `pool = needs(Pool)`. See
+[shared services](../reference/sdk.md#share-services-between-sessions).
 
 ### Write your own loop
 
@@ -132,7 +113,7 @@ The plugin in the `loop` slot decides which steps a turn runs and when it ends.
 `Loop` and implement `run_turn` for another strategy:
 
 ```python
-from harnessed import ActiveTurn, Harness, Loop
+from harnessed import ActiveTurn, Agent, Loop
 
 
 class SingleStep(Loop):
@@ -144,7 +125,7 @@ class SingleStep(Loop):
             await turn.end()
 
 
-harness = Harness(model, SingleStep())
+agent = Agent(model=model, loop=SingleStep())
 ```
 
 `turn.start()` records the start of the queued turn, or keeps the recorded start
@@ -163,8 +144,7 @@ condition. `turn.steps` and `turn.spent_tokens` describe the recorded work.
 Override `step_settings` to return `StepSettings(...)` with another tool
 timeout, tool parallelism, output retry count or error formatter. A session
 reads the loop at the start of each turn, so `session.mount(SingleStep())`
-drives the following turns until it is unmounted. `Agent(loop=SingleStep())`
-places a loop like `Harness` does.
+drives the following turns until it is unmounted.
 
 Run the [loop contract tests](testing.md#test-a-custom-loop) against your
 recipe to check turn boundaries, step limits, rejection, cancellation and recovery.
@@ -553,8 +533,8 @@ separate turn. The returned handle tracks that turn. A hook or tool in the same
 session should return after admission so the driver can finish its current work.
 Outside the driver, use `await handle.result()` to await the answer.
 
-Host plugins that start work choose the target conversation themselves or open a
-session through [a bound agent](../reference/sdk.md#host).
+Application code that starts work chooses the target conversation itself or opens
+a session with `agent.session()`.
 
 ## Test one activation without an agent
 
@@ -663,8 +643,7 @@ returns `None`. Snapshots hold the state at the time of the read. Call
   its provider where known, and whether it was inherited.
 * `provides` records declarations. `published` includes current dynamic
   publications. `services` lists the winning binding for each visible key.
-  Extended scopes share mounts. A hosted session sees inherited bindings
-  while the host's mount list and sibling sessions remain separate.
+  Extended scopes share mounts. The mounts of other sessions are never listed.
 * `dependencies(id)` follows missing requirements to declared candidates,
   visiting each mount at most once. A failed retained mount has status
   `failed`. A rolled-back load can leave no mount. An absent registration

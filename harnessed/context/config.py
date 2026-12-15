@@ -151,8 +151,8 @@ class Compaction:
         backend = self.llm
         if isinstance(backend, str):
             raise ConfigError(
-                f"Compaction(llm={backend!r}) names a model; Agent resolves names, "
-                "a Harness needs a Model instance"
+                f"Compaction(llm={backend!r}) names a model; Agent(context=...) resolves "
+                "names, a mounted Context needs a Model instance"
             )
         if isinstance(backend, AbstractAsyncContextManager):
             await scope.enter(backend)
@@ -306,6 +306,6 @@ class Context(BudgetedContext[ContextConfig]):
 
     @hook(SessionOpened)
     def _validate_server_compaction(self, _event: SessionOpened) -> None:
-        # A Harness may list the model after Context, so check the settled composition.
+        # A plugin may supply the model after Context mounts, so check the settled composition.
         if isinstance(self.compaction, ServerSideCompaction):
             self.compaction.adapter_for(self.scope[Model])

@@ -2,13 +2,13 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 
+from harnessed.agent import Agent
 from harnessed.events import ControlState, Session, Step, StepOutcome, Turn, TurnOutcome
 from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import ModelChunk, ModelRequest, StopReason, ToolCall, ToolStatus
 from harnessed.output.result import RunResult
 from harnessed.plugin import Plugin
 from harnessed.runtime.handles import RunHandle
-from harnessed.runtime.harness import Harness
 from harnessed.runtime.loop import Loop
 from harnessed.runtime.step_limit import StepLimit
 from harnessed.tools import tool
@@ -33,8 +33,8 @@ class LoopContract(ABC):
     async def test_independent_turns(self) -> None:
         # Supply enough replies for both budgets even when a loop revises plain text.
         model = ScriptedModel(["answer"] * 5)
-        harness = Harness(model, self.create_loop(), StepLimit(max_steps=3))
-        async with asyncio.timeout(_DEADLINE_SECONDS), harness.session() as session:
+        agent = Agent(model=model, loop=self.create_loop(), plugins=[StepLimit(max_steps=3)])
+        async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
             first = await session.submit("First question", max_steps=2)
             first_result = await first.result()
             await session.wait_until_idle()
@@ -52,8 +52,8 @@ class LoopContract(ABC):
     async def test_tool_calls_respect_step_limit(self) -> None:
         script = [call(_Tools.ping) for _ in range(3)]
         model = ScriptedModel(script)
-        harness = Harness(model, self.create_loop(), _Tools())
-        async with asyncio.timeout(_DEADLINE_SECONDS), harness.session() as session:
+        agent = Agent(model=model, loop=self.create_loop(), plugins=[_Tools()])
+        async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
             result = await session.run("Call ping", max_steps=2)
             await session.wait_until_idle()
 
@@ -73,8 +73,8 @@ class LoopContract(ABC):
             return StepDecision.reject()
 
         model = ScriptedModel([])
-        harness = Harness(model, self.create_loop())
-        async with asyncio.timeout(_DEADLINE_SECONDS), harness.session() as session:
+        agent = Agent(model=model, loop=self.create_loop())
+        async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
             session.scope.on(PreStep, reject)
             result = await session.run("First question")
             # The handle can resolve before a second, invalid turn.end() fails the driver.
@@ -86,8 +86,8 @@ class LoopContract(ABC):
 
     async def test_cancel_active_request(self) -> None:
         model = _BlockedModel()
-        harness = Harness(model, self.create_loop())
-        async with asyncio.timeout(_DEADLINE_SECONDS), harness.session() as session:
+        agent = Agent(model=model, loop=self.create_loop())
+        async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
             active = await session.submit("First question")
             await _wait_for_request(active, model.started)
             queued = await session.submit("Second question")
@@ -106,9 +106,11 @@ class LoopContract(ABC):
 
     async def test_resume_with_spent_step(self) -> None:
         model = _BlockedModel()
-        harness = Harness(model, self.create_loop(), _Tools(), StepLimit(max_steps=2))
+        agent = Agent(
+            model=model, loop=self.create_loop(), plugins=[_Tools(), StepLimit(max_steps=2)]
+        )
         async with asyncio.timeout(_DEADLINE_SECONDS):
-            async with harness.session() as session:
+            async with agent.session() as session:
                 session.scope.on(Session.ControlChangedEvent, model.release_on_pause)
                 active = await session.submit("Call ping", max_steps=1)
                 await _wait_for_request(active, model.started)
@@ -120,7 +122,7 @@ class LoopContract(ABC):
                 )
                 checkpoint = session.recovery()
 
-            async with harness.session(state=checkpoint) as resumed:
+            async with agent.session(state=checkpoint) as resumed:
                 ends: list[Turn.EndedEvent] = []
                 resumed.scope.on(Turn.EndedEvent, ends.append)
                 await resumed.resume()

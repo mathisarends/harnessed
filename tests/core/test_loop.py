@@ -5,7 +5,6 @@ import pytest
 from harnessed import (
     ActiveTurn,
     Agent,
-    Harness,
     Loop,
     Plugin,
     ReActLoop,
@@ -90,9 +89,8 @@ def _scripted(*script: object) -> ScriptedModel:
 
 
 async def test_a_custom_loop_decides_the_steps_of_a_turn():
-    harness = Harness(_scripted(call("ping"), "unused"), SingleStep(), Silent())
-    assert harness.describe().plugins[2].provides == (Loop,)
-    async with harness.session() as session:
+    agent = Agent(model=_scripted(call("ping"), "unused"), loop=SingleStep(), plugins=[Silent()])
+    async with agent.session() as session:
         result = await session.run("ping")
         assert session.model_request_count == 1
     ((_, output),) = result.tool_calls
@@ -106,9 +104,9 @@ async def test_a_custom_loop_decides_the_steps_of_a_turn():
 async def test_a_loop_rejects_only_its_input_and_commits_the_turn_once() -> None:
     store = CommitRecorder(documents=True)
     model = _scripted("accepted")
-    harness = Harness(model, RejectSelectedInput())
+    agent = Agent(model=model, loop=RejectSelectedInput())
     message = UserMessage("reject this", id=_REJECTED_INPUT_ID)
-    async with harness.session(id="early-rejection", store=store) as session:
+    async with agent.session(id="early-rejection", store=store) as session:
         await session.pause()
         rejected = await session.submit(message)
         accepted = await session.submit("please continue")
@@ -126,7 +124,7 @@ async def test_a_loop_rejects_only_its_input_and_commits_the_turn_once() -> None
 
     journal = [tuple(entry.record for entry in commit.journal) for commit in store.commits]
     assert [commit[-2:] for commit in journal if ended in commit] == [(removed, ended)]
-    async with harness.session(id="early-rejection", store=store) as reopened:
+    async with agent.session(id="early-rejection", store=store) as reopened:
         async with asyncio.timeout(_DEADLINE_SECONDS):
             await reopened.wait_until_idle()
         assert [message.text for message in reopened.messages] == ["please continue", "accepted"]
@@ -146,12 +144,12 @@ async def test_an_agent_takes_a_custom_loop():
         Agent(plugins=[SingleStep()])
 
 
-def test_the_loop_slot_requires_a_loop():
+def test_a_listed_plugin_cannot_take_the_loop_slot():
     class Claimed(Plugin, slot="loop"):
         pass
 
-    with pytest.raises(ConfigError, match="No Loop fills the 'loop' slot"):
-        Harness(_scripted(), Claimed())
+    with pytest.raises(PluginConflict, match="loop"):
+        Agent(plugins=[Claimed()])
 
 
 def test_a_custom_loop_runs_its_steps_with_the_react_loop_defaults():
@@ -166,8 +164,8 @@ def test_a_custom_loop_runs_its_steps_with_the_react_loop_defaults():
 async def test_a_step_limit_submitted_with_the_input_binds_a_custom_loop():
     limits: list[int | None] = []
     script = _scripted(call("ping"), "done", call("ping"))
-    harness = Harness(script, Limited(limits), Silent(), StepLimit(max_steps=5))
-    async with harness.session() as session:
+    agent = Agent(model=script, loop=Limited(limits), plugins=[Silent(), StepLimit(max_steps=5)])
+    async with agent.session() as session:
         first = await session.run("ping")
         second = await session.run("ping", max_steps=1)
     assert limits == [5, 1]
@@ -181,21 +179,20 @@ async def test_a_step_limit_submitted_with_the_input_binds_a_custom_loop():
 
 
 async def test_a_loop_cannot_step_past_the_limit_of_its_turn():
-    harness = Harness(
-        _scripted(call("ping"), call("ping"), call("ping")),
-        Unbounded(),
-        Silent(),
-        StepLimit(max_steps=2),
+    agent = Agent(
+        model=_scripted(call("ping"), call("ping"), call("ping")),
+        loop=Unbounded(),
+        plugins=[Silent(), StepLimit(max_steps=2)],
     )
-    async with harness.session() as session:
+    async with agent.session() as session:
         result = await session.run("ping")
         assert result.events[-1] == Turn.EndedEvent(result.turn_id, TurnOutcome.MAX_STEPS)
         assert session.model_request_count == 2
 
 
 async def test_a_loop_that_leaves_its_turn_open_fails_the_run():
-    harness = Harness(_scripted("unused"), Forgetful())
-    async with harness.session() as session:
+    agent = Agent(model=_scripted("unused"), loop=Forgetful())
+    async with agent.session() as session:
         with pytest.raises(RuntimeError, match=r"Forgetful.run_turn\(\) returned without ending"):
             await session.run("hello")
 

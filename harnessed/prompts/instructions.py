@@ -9,8 +9,8 @@ class PromptRenderer(Plugin, slot="prompt", needs=(SystemPromptStore,)):
     """Render the composed system prompt once when a session opens.
 
     ``document`` holds the application's own instructions. The composition adds
-    each listed plugin's block after it. A harness mounts this plugin for the
-    ``SystemPrompt`` in its list.
+    each listed plugin's block after it. ``Agent`` mounts this plugin for
+    its ``instructions``.
     """
 
     def __init__(self, document: str | SystemPrompt | None = None) -> None:

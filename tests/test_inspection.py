@@ -1,6 +1,6 @@
 import pytest
 
-from harnessed import Agent, Host, Plugin, PluginScope, Service, needs, observes, tool
+from harnessed import Agent, Plugin, PluginScope, Service, needs, observes, tool
 from harnessed.kernel import Key, PluginStatus, Scope
 from harnessed.plugins import LocalWorkspace, Shell
 from harnessed.sessions import SessionInspection
@@ -182,25 +182,3 @@ async def test_registry_owner_beats_declarations_including_overrides_and_dynamic
             assert state.mount(dynamic.mount_id).provides == ()
         assert inspect.explain_tool("dynamic").candidates == ()
         assert inspect.snapshot().mount(dynamic.mount_id) is None
-
-
-async def test_host_bindings_are_visible_without_exposing_other_sessions():
-    class Client(Plugin, needs=(str,)):
-        pass
-
-    async with Host(Service(str, "host secret")) as host:
-        runner = host.bind(Agent(model=ScriptedModel([])))
-        async with runner.session() as first, runner.session() as second:
-            client = await first.mount(Client())
-            sibling = await second.mount(Plugin(name="private sibling"))
-            state = first.inspection.snapshot()
-            binding = state.mount(client.mount_id).needs[0].binding
-            assert binding.inherited and binding.provider == "Service"
-            assert state.mount(binding.mount_id) is None
-            assert state.mount(sibling.mount_id) is None
-            assert "host secret" not in repr(state)
-            async with first.mount(Service(str, "local")) as local:
-                local_state = first.inspection.snapshot()
-                active = local_state.mount(client.mount_id).needs[0].binding
-                assert not active.inherited and active.mount_id == local.mount_id
-                assert binding in second.inspection.snapshot().services

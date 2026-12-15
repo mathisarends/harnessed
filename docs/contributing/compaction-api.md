@@ -8,8 +8,7 @@ next model request will see, including tool call and result pairs.
 
 The runtime asks the active `ContextStrategy` to prepare a request, recover
 from a context overflow or compact a session manually. The built-in
-`Context` strategy owns the compaction machinery. A harness with no strategy
-leaves history intact.
+`Context` strategy owns the compaction machinery.
 
 ## Select the history once
 

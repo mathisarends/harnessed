@@ -47,10 +47,6 @@ class ToolNameConflict(ConfigError):
     """Two live registrations claim the same name without an explicit override."""
 
 
-class HostClosed(HarnessedError, RuntimeError):
-    """An operation requires a running host."""
-
-
 class SessionStateError(HarnessedError, RuntimeError):
     """An operation is not valid in the session's current state."""
 
@@ -168,7 +164,6 @@ __all__ = [
     "ContextLengthExceeded",
     "HandOffError",
     "HarnessedError",
-    "HostClosed",
     "InvalidRequest",
     "OutputTokenLimit",
     "OutputUnavailable",
