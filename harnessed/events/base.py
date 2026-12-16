@@ -12,7 +12,11 @@ class SessionEvent(Emit):
 
 
 class DurableEvent(SessionEvent):
-    """A persisted event, built-in or application-defined, replayed with the log."""
+    """A record of execution, built-in or application-defined.
+
+    Appending one waits for the session's next commit, which hands it to the
+    store in ``commit.events``. The session itself keeps no events between turns.
+    """
 
 
 type Identifier = Annotated[str, Field(min_length=1)]

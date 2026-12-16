@@ -77,8 +77,13 @@ class StoredSession:
         if stored and checkpoint.next_position <= stored[-1].position:
             # The position itself was unreadable; never reuse one that is taken.
             checkpoint = replace(checkpoint, next_position=stored[-1].position + 1)
-        missing = set(checkpoint.retained) - {message.position for message in stored}
-        if missing:
+        # Count the suffix without allocating a range from an untrusted checkpoint.
+        boundary = checkpoint.compacted_through
+        visible = sum(message.position >= boundary for message in stored)
+        if (
+            visible != checkpoint.next_position - boundary
+            or not set(checkpoint.retained) <= decoded.keys()
+        ):
             raise SessionFormatError(f"The store lost messages of session {session_id!r}")
         if checkpoint.turn is not None:
             return StoredConversation(checkpoint, stored, _context(checkpoint, stored))

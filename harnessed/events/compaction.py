@@ -25,8 +25,10 @@ class CompactionOutcome(StrEnum):
 class CompactionAppliedEvent(DurableEvent):
     """Replace a prefix ending at imported history, a closed turn or a completed step.
 
-    preserve_turns pins full turns; retained_turns is temporary sliding retention.
-    preserve_inputs holds event offsets of task/context inputs kept verbatim.
+    ``through`` counts the messages in the prefix to summarize. Positions
+    start at zero. preserve_turns pins full turns.
+    retained_turns is temporary sliding retention. preserve_inputs holds the
+    positions of task and context inputs kept verbatim.
     Occupancy ratios measure the whole input request, excluding output reserve.
     accepted_note_keys identifies the plugin notes included in the summary.
     This is an applied history change, not a notification for every attempted

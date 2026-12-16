@@ -1,6 +1,7 @@
 import hashlib
+from bisect import bisect_left
 from collections.abc import Iterable, Mapping
-from dataclasses import field
+from dataclasses import field, replace
 from typing import Annotated, Self
 
 from pydantic import Field, ValidationError
@@ -27,6 +28,8 @@ from .records import ParentLink
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryEntry:
+    """One message of the conversation; ``position`` counts the messages before it."""
+
     position: Annotated[int, Field(ge=0)]
     message: Message
     turn_id: str | None = None
@@ -39,7 +42,7 @@ class HistoryEntry:
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryTurn:
     id: str
-    boundary: Annotated[int, Field(ge=1)]
+    boundary: Annotated[int, Field(ge=0)]
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -119,8 +122,8 @@ class SessionState(StoredValue):
         self._check_resources()
 
     @property
-    def next_sequence(self) -> int:
-        """The first log position after this conversation's retained history."""
+    def next_position(self) -> int:
+        """The position of the next message after this conversation."""
         return max(
             0,
             self.compacted_through,
@@ -215,6 +218,32 @@ class SessionState(StoredValue):
                 != resources[value.key].sha256
             ):
                 raise ValueError("Snapshot text resource integrity check failed")
+
+
+def renumbered(state: SessionState) -> SessionState:
+    """Number the messages 0, 1, 2 and move every boundary with them.
+
+    A state can lack messages that were dropped from what the model sees, such as
+    turn-scoped messages. A session that continues it stores its messages without gaps.
+    """
+    if state.next_position == len(state.history):
+        return state
+    positions = sorted(entry.position for entry in state.history)
+
+    def moved(boundary: int) -> int:
+        return bisect_left(positions, boundary)
+
+    steps = [
+        replace(step, start=moved(step.start), boundary=moved(step.boundary))
+        for step in state.steps
+    ]
+    return replace(
+        state,
+        history=tuple(replace(entry, position=moved(entry.position)) for entry in state.history),
+        turns=tuple(replace(turn, boundary=moved(turn.boundary)) for turn in state.turns),
+        steps=tuple(step for step in steps if step.start < step.boundary),
+        compacted_through=moved(state.compacted_through),
+    )
 
 
 def _validation_reason(error: ValidationError | ValueError | TypeError) -> str:

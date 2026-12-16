@@ -232,9 +232,9 @@ class WordCount(Plugin):
         (WORD_COUNT + "\n\nclass Second(Plugin):\n    pass\n", "this one defines 2"),
         (
             WORD_COUNT.replace(
-                "class WordCount(Plugin):", "class WordCount(Plugin):\n    events = (object,)"
+                "class WordCount(Plugin):", "class WordCount(Plugin):\n    emits = (object,)"
             ),
-            "Events must derive from DurableEvent or TransientEvent",
+            "WordCount.emits requires DurableEvent or TransientEvent classes",
         ),
         (
             WORD_COUNT.replace("async def word_count", "async def read_file"),

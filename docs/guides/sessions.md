@@ -92,9 +92,12 @@ conversation, and is otherwise rejected with `ConfigError`.
 | `events` | The durable events since the previous commit, for the application's own use |
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
-and the `turn_id` it belongs to. Positions increase but have gaps. The images and
-spilled tool output that a message is the first to use travel with it, so each is
-stored once.
+and the `turn_id` it belongs to. Positions start at zero and advance once per stored
+message, including summaries. The system prompt and events take no positions.
+`checkpoint.next_position` counts the messages written so far. Compaction
+keeps their positions stable. Importing state into a new session numbers the
+retained messages from zero. Each image or spilled tool output travels with
+the first message that uses it and is stored once.
 
 A write contains the new messages and the checkpoint, not the conversation before
 them. The checkpoint grows by the position of each turn and step until compaction
