@@ -1,7 +1,7 @@
 from enum import StrEnum
 
 from harnessed import event
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 
 
 class TrainingEventKind(StrEnum):
@@ -15,5 +15,5 @@ class ProgressEvent(TransientEvent):
 
 
 @event(TrainingEventKind.EPOCH_COMPLETED)
-class EpochCompletedEvent(DurableEvent):
+class EpochCompletedEvent(RecordedEvent):
     epoch: int

@@ -16,7 +16,7 @@ _DEFAULTS = ToolOutputLimitConfig()
 
 
 class ToolOutputLimit:
-    """Bound final tool results before they enter the durable log and model history.
+    """Bound final tool results before they enter the session log and model history.
 
     The session-wide limit is ``Context(max_tool_output_chars=...)``; tools may
     declare their own limit for individual results.

@@ -20,7 +20,7 @@ from harnessed import (
     observes,
     tool,
 )
-from harnessed.events import DurableEvent
+from harnessed.events import RecordedEvent
 from harnessed.testing import ScriptedModel, call, mount_plugin
 
 
@@ -42,7 +42,7 @@ class FileEventKind(StrEnum):
 
 
 @event(FileEventKind.DOCUMENT_READ)
-class DocumentReadEvent(DurableEvent):
+class DocumentReadEvent(RecordedEvent):
     name: str
     characters: int
 

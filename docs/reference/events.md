@@ -7,19 +7,19 @@ explicit namespaced `type` discriminator. Tags are independent of class names.
 
 `StreamEvent[T]` is the discriminated union of built-in UI notifications below.
 `StreamItem[T]` also admits declared application events. `LogEvent` is the
-closed union of built-in durable events. Every built-in or custom event derives
-from `DurableEvent` or `TransientEvent`; `SessionEvent` is their common root. See
+closed union of built-in recorded events. Every built-in or custom event derives
+from `RecordedEvent` or `TransientEvent`; `SessionEvent` is their common root. See
 [event schemas and extensions](../guides/events.md#discriminated-unions-and-json)
 for validation and explicit application unions.
 
 ## UI notifications
 
-`session.stream(...)` selects these notifications for its queued turn. Durable
+`session.stream(...)` selects these notifications for its queued turn. Recorded
 notifications are the same objects recorded in `session.events`; transient ones
 are available only live. A consumer may handle any subset of informational
 events. Live approval questions need an answer or a configured approver.
 
-| Event class | Tag | Durable | On stream | Meaning / identity |
+| Event class | Tag | Recorded | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
 | `Text.DeltaEvent` | `text.delta` | No | Yes | Generated text for `message_id` |
 | `Reasoning.DeltaEvent` | `reasoning.delta` | No | Yes | Generated reasoning for `message_id` |
@@ -81,7 +81,7 @@ a successor. A scheduled successor can be cancelled before starting.
 
 Provider telemetry can be absent, so a finish need not have an observed start.
 Runtime recovery first reports a retry start at attempt 2; the preceding
-decision describes attempt 1. The durable `Model.RequestedEvent.attempt` is a
+decision describes attempt 1. The recorded `Model.RequestedEvent.attempt` is a
 runtime position, not an observed SDK counter. See
 [model and retry activity](../guides/streaming.md#model-and-retry-activity)
 for provider instrumentation, limits and restoration.
@@ -90,12 +90,12 @@ for provider instrumentation, limits and restoration.
 
 These additional built-ins describe current-turn execution, available through
 `session.events`, `session.subscribe()` and kernel hooks. They are not forwarded
-as individual notifications by `session.stream(...)`. Durable records for a
+as individual notifications by `session.stream(...)`. Events recorded during a
 turn are also included in its final `RunResult.events`.
 
 ### Turns and inputs
 
-| Event class | Tag | Durable | On stream | Meaning / identity |
+| Event class | Tag | Recorded | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
 | `Inbox.AddedEvent` | `inbox.added` | Yes | No | Queued input `message.id` with its target, context and turn options |
 | `Inbox.RemovedEvent` | `inbox.removed` | Yes | No | Input `message_id` removed for the given `reason` |
@@ -105,13 +105,13 @@ turn are also included in its final `RunResult.events`.
 | `Step.EndedEvent` | `step.ended` | Yes | No | Outcome of step `(turn_id, step)` |
 | `Session.ControlChangedEvent` | `session.control.changed` | Yes | No | Committed control `state` and inbox retention policy |
 
-`Turn.EndedEvent` records the durable outcome. `TurnResultEvent[T]` carries the
+`Turn.EndedEvent` records the turn outcome. `TurnResultEvent[T]` carries the
 assembled result to one UI stream. The latter can be absent when the stream
 raises or disconnects; neither event means that the session has no queued work.
 
 ### Model requests and context
 
-| Event class | Tag | Durable | On stream | Meaning / identity |
+| Event class | Tag | Recorded | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
 | `Message.AssistantEvent` | `assistant.message` | Yes | No | Accepted or interrupted partial message closing `request_id` |
 | `Model.UsageRecordedEvent` | `model.usage.recorded` | Yes | No | Usage and purpose; response usage has a model `request_id` |
@@ -132,12 +132,12 @@ in a new step receives a new identity. See the
 
 ### Tools, approvals and output
 
-| Event class | Tag | Durable | On stream | Meaning / identity |
+| Event class | Tag | Recorded | On stream | Meaning / identity |
 | --- | --- | --- | --- | --- |
 | `Tool.PolicyAppliedEvent` | `tool.policy.applied` | Yes | No | Policy decision, source and `Denial` reason for `call_id` |
 | `Tool.ExecutionFinishedEvent` | `tool.execution.finished` | Yes | No | Raw execution receipt for `call_id`, before result review |
-| `Approval.RequestedEvent` | `approval.requested` | Yes | No | Durable approval question for `request_id`, including call and scope |
-| `Approval.ResolvedEvent` | `approval.resolved` | Yes | No | Durable outcome for approval `request_id`, including the answer's source and optional rationale |
+| `Approval.RequestedEvent` | `approval.requested` | Yes | No | Recorded approval question for `request_id`, including call and scope |
+| `Approval.ResolvedEvent` | `approval.resolved` | Yes | No | Recorded outcome for approval `request_id`, including the answer's source and optional rationale |
 | `Approval.RevokedEvent` | `approval.revoked` | Yes | No | Revoke a reusable grant identified by approval `request_id` |
 | `Output.ValidatedEvent` | `output.validated` | Yes | No | Validated output data for `turn_id`, `schema_id` and `message_id` |
 | `Output.ValidationFailedEvent` | `output.validation.failed` | Yes | No | Failed output-validation attempt and feedback for `turn_id` |
@@ -149,7 +149,7 @@ events. See the [tool lifecycle](../guides/events.md#tool-lifecycle).
 
 ## Application events and matching
 
-Use `@event` from `harnessed` with a `StrEnum` member on a `DurableEvent` or
+Use `@event` from `harnessed` with a `StrEnum` member on a `RecordedEvent` or
 `TransientEvent` subclass. List the classes in `Plugin.emits`. Each class is available by
 name on the plugin, for example `Training.ProgressEvent`. A pattern matches
 the class regardless of which instance emitted the event. Custom tags must be
@@ -161,9 +161,9 @@ application union or exhaustive match remains the application's chosen closed
 set of variants. See [declaring application events](../guides/events.md#declare-application-events)
 and [correlation identities](../guides/events.md#correlate-event-lifecycles).
 
-Serializable execution events are not automatically persisted. Use event hooks or
-subscriptions for an application-owned audit. Conversation continuation uses
-SessionState rather than replaying the audit stream.
+A configured store receives recorded events in `commit.events`. The application
+chooses which events to save for an audit. Harnessed restores the conversation
+from messages and a checkpoint without reading those events back.
 
 
 ## Compaction measurements

@@ -14,7 +14,7 @@ from harnessed.models import (
 )
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, Identifier, TransientEvent
+from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
@@ -31,7 +31,7 @@ class PolicySource(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ApprovalRequestedEvent(DurableEvent):
+class ApprovalRequestedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.APPROVAL_REQUESTED] = field(
@@ -59,7 +59,7 @@ class ApprovalRequestedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ApprovalResolvedEvent(DurableEvent):
+class ApprovalResolvedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.APPROVAL_RESOLVED] = field(
@@ -93,7 +93,7 @@ class ApprovalResolvedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ApprovalRevokedEvent(DurableEvent):
+class ApprovalRevokedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.APPROVAL_REVOKED] = field(

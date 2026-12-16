@@ -3,8 +3,8 @@ from typing import Self
 
 from harnessed.events import (
     ControlState,
-    DurableEvent,
     Message,
+    RecordedEvent,
     Step,
     StepOutcome,
     Tool,
@@ -72,7 +72,7 @@ class InterruptedActivity:
     def execution_pending(self, call_id: str) -> bool:
         return call_id in self.started and call_id not in self.receipts
 
-    def unconfirmed(self) -> tuple[DurableEvent, ...]:
+    def unconfirmed(self) -> tuple[RecordedEvent, ...]:
         """Return a receipt for every execution whose outcome was never recorded."""
         return tuple(
             Tool.ExecutionFinishedEvent(
@@ -85,9 +85,9 @@ class InterruptedActivity:
             for call_id in sorted(self.started - self.receipts.keys())
         )
 
-    def repairs(self, control: RunControl) -> tuple[DurableEvent, ...]:
+    def repairs(self, control: RunControl) -> tuple[RecordedEvent, ...]:
         """Return the records that answer every open call and close the open turn."""
-        records: list[DurableEvent] = [*self.unconfirmed()]
+        records: list[RecordedEvent] = [*self.unconfirmed()]
         records.extend(
             Tool.CallFinishedEvent(call, self._interrupted_result(call, control))
             for call in self.unanswered.values()
@@ -103,7 +103,7 @@ class InterruptedActivity:
             records.append(Turn.EndedEvent(self.turn, reason))
         return tuple(records)
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         match event:
             case Turn.StartedEvent(turn_id=turn_id):
                 self.turn = turn_id

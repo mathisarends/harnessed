@@ -5,7 +5,7 @@ from harnessed.events import (
     ChildActivity,
     ChildReportState,
     ChildRuntimeState,
-    DurableEvent,
+    RecordedEvent,
     Subagent,
     SubagentStatus,
 )
@@ -75,7 +75,7 @@ class ChildProjection:
             raise ValueError("A child requires one valid parent link")
         self.parent = parent
 
-    def validate(self, event: DurableEvent) -> None:
+    def validate(self, event: RecordedEvent) -> None:
         match event:
             case Subagent.LinkedEvent():
                 if self.parent is not None or not 1 <= event.depth <= event.depth_limit:
@@ -108,7 +108,7 @@ class ChildProjection:
                 ):
                     raise ValueError("Receipt belongs to another run")
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         match event:
             case Subagent.StartedEvent():
                 self.calls.add(event.call_id)

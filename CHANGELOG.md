@@ -34,7 +34,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - `SessionRecovery`, `SessionSnapshot`, `SnapshotSeed`, `JournalEntry`,
   `JournalRequest`, `JournalExtension` and `session.recovery()` are gone, and
   with them the format versions and their conversion on every read.
-- Custom durable events are no longer stored with the session. A store receives
+- Custom recorded events are no longer stored with the session. A store receives
   them in `commit.events`.
 - The versioned event record format is gone: `harnessed.events.codec` with
   `builtin_codec()`, and `EventRegistry.encode()`, `decode()` and `schema()`.
@@ -85,6 +85,7 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
 | [Message positions](docs/guides/sessions.md#persist-sessions-with-a-store) | Use `state.next_position` in place of `state.next_sequence`. Count stored messages when supplying compaction boundaries. The `SessionAppended` hook no longer exposes `seq`. |
+| [Event types](docs/guides/events.md#declare-application-events) | Replace `DurableEvent` with `RecordedEvent` from `harnessed.events` in imports, base classes, hooks and type annotations. Event tags, delivery and storage behavior are unchanged by this rename. |
 | [Plugin events](docs/guides/events.md#declare-application-events) | Declare custom events with `emits = (MyEvent,)` on the plugin class. `Plugin.events` no longer registers them. |
 | [Stored events](docs/guides/events.md#discriminated-unions-and-json) | Replace `registry.encode(event)` and `decode(record)` with a Pydantic `TypeAdapter` over the event classes you store, and drop the `version` envelope. |
 | [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `commit.checkpoint.parent.session_id` instead of `parent_session_id`, also on `SessionState.parent`. `session.parent` is still the `Subagent.LinkedEvent`. |

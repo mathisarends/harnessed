@@ -38,7 +38,7 @@ determines when resources acquired by the callback close.
 
 Use `scope.on()` and `scope.dispatch()` for kernel hooks. Declare session
 events with `Plugin.emits` and publish them through `SessionContext.emit()`.
-Durable events enter the session log. Transient events reach live listeners.
+Recorded events enter the session log. Transient events reach live listeners.
 
 See the [lifecycle guide](../guides/plugins.md#activation-scope-and-lifecycle-contract)
 for examples and the [SDK reference](../reference/sdk.md#session-tool-inspection-and-plugin-services)

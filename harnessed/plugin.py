@@ -21,7 +21,7 @@ from typing import (
 
 from pydantic import BaseModel, ConfigDict
 
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 from harnessed.kernel import (
     Key,
     PluginScope,
@@ -100,7 +100,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
     """
 
     config: ConfigT
-    emits: ClassVar[tuple[type[DurableEvent | TransientEvent], ...]] = ()
+    emits: ClassVar[tuple[type[RecordedEvent | TransientEvent], ...]] = ()
     _configuration_type: ClassVar[type[BaseModel] | None] = None
 
     @overload
@@ -246,7 +246,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         if not isinstance(declared, tuple):
             raise TypeError(f"{cls.__name__}.emits must be a tuple of event classes")
         # A diamond can inherit the same class twice. It is declared once.
-        inherited: dict[type[DurableEvent | TransientEvent], None] = {}
+        inherited: dict[type[RecordedEvent | TransientEvent], None] = {}
         for base in bases:
             inherited.update(dict.fromkeys(base.emits))
         kinds = (*inherited, *declared)
@@ -256,12 +256,12 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             setattr(cls, kind.__name__, kind)
 
     @classmethod
-    def _validate_event_names(cls, kinds: tuple[type[DurableEvent | TransientEvent], ...]) -> None:
+    def _validate_event_names(cls, kinds: tuple[type[RecordedEvent | TransientEvent], ...]) -> None:
         names: set[str] = set()
         for kind in kinds:
-            if not isinstance(kind, type) or not issubclass(kind, DurableEvent | TransientEvent):
+            if not isinstance(kind, type) or not issubclass(kind, RecordedEvent | TransientEvent):
                 raise TypeError(
-                    f"{cls.__name__}.emits requires DurableEvent or TransientEvent classes"
+                    f"{cls.__name__}.emits requires RecordedEvent or TransientEvent classes"
                 )
             name = kind.__name__
             if name in names:

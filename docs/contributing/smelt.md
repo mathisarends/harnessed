@@ -38,7 +38,7 @@ paths are for layouts with the same layer directories repeated inside features.
 
 The `harnessed.events` initializer exposes the event vocabulary. Event streams
 and registration use explicit modules because the terminal event carries the
-typed run result, which in turn needs the durable event catalog and session state.
+typed run result, which in turn needs the catalog of recorded events and session state.
 The tool package bundles the exported tool types. Its fan-out rule warns when a
 consumer reaches into three or more tool modules and prefers the facade for
 fully exported names. The internal runtime package has an empty initializer.

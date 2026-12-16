@@ -10,13 +10,13 @@ from harnessed.events import (
     ApprovalStatus,
     Compaction,
     ControlState,
-    DurableEvent,
     InboxMode,
     InboxRemovalReason,
     IncludedObservation,
     Model,
     ModelRequestOutcome,
     Observation,
+    RecordedEvent,
     Session,
     Subagent,
     SubagentStatus,
@@ -99,9 +99,9 @@ class SessionLog:
         self.registry = registry
         self.id = session_id
         self.scope = scope
-        self._events: list[DurableEvent] = []
-        self._snapshot: tuple[DurableEvent, ...] | None = None
-        self._last: dict[type[DurableEvent], tuple[int, DurableEvent]] = {}
+        self._events: list[RecordedEvent] = []
+        self._snapshot: tuple[RecordedEvent, ...] | None = None
+        self._last: dict[type[RecordedEvent], tuple[int, RecordedEvent]] = {}
         self._files = files if files is not None else MemoryFiles(state.files if state else ())
         self._assets = assets if assets is not None else MemoryAssets(state.assets if state else ())
         self._images = SessionImages(self._assets)
@@ -347,7 +347,7 @@ class SessionLog:
         return self._history.items()
 
     @property
-    def events(self) -> tuple[DurableEvent, ...]:
+    def events(self) -> tuple[RecordedEvent, ...]:
         """The open turn's events; a reopened session lists only those since it opened."""
         if self._snapshot is None:
             self._snapshot = tuple(self._events)
@@ -482,7 +482,7 @@ class SessionLog:
 
     def subscribe(
         self, *, transient: bool = False, buffer_size: int = 256
-    ) -> AsyncIterator[DurableEvent | TransientEvent]:
+    ) -> AsyncIterator[RecordedEvent | TransientEvent]:
         """Observe acknowledged records; optionally include live notifications."""
         return self._observers.subscribe(transient=transient, buffer_size=buffer_size)
 
@@ -497,12 +497,12 @@ class SessionLog:
     def uncompacted_turn_count(self) -> int:
         return self._uncompacted_turns
 
-    def last[E: DurableEvent](self, kind: type[E]) -> E | None:
+    def last[E: RecordedEvent](self, kind: type[E]) -> E | None:
         """Return the last event of an exact registered kind in constant time."""
         indexed = self._last.get(kind)
         return cast(E, indexed[1]) if indexed is not None else None
 
-    def since[E: DurableEvent](self, kind: type[E]) -> tuple[DurableEvent, ...]:
+    def since[E: RecordedEvent](self, kind: type[E]) -> tuple[RecordedEvent, ...]:
         """Return the suffix after the last event of this exact kind."""
         indexed = self._last.get(kind)
         start = indexed[0] + 1 - (self._sequence - len(self._events)) if indexed else 0
@@ -578,7 +578,7 @@ class SessionLog:
 
     async def append(
         self,
-        event: DurableEvent,
+        event: RecordedEvent,
         *,
         on_committed: Callable[[], None] | None = None,
         during_run: str | None = None,
@@ -643,7 +643,7 @@ class SessionLog:
 
     async def _append(
         self,
-        event: DurableEvent,
+        event: RecordedEvent,
         *,
         during_run: str | None = None,
         expected_turn: str | None = None,
@@ -737,14 +737,14 @@ class SessionLog:
             await self.scope.dispatch(SessionPublished(self, event))
             await self.scope.dispatch(event)
 
-    async def emit(self, event: DurableEvent | TransientEvent) -> None:
+    async def emit(self, event: RecordedEvent | TransientEvent) -> None:
         """Admit an execution record or publish a live notification through the same catalog."""
-        if isinstance(event, DurableEvent):
+        if isinstance(event, RecordedEvent):
             await self.append(event)
         elif isinstance(event, TransientEvent):
             await self.publish(event)
         else:
-            raise TypeError("emit requires a durable or transient event")
+            raise TypeError("emit requires a recorded or transient event")
 
     async def repair_interrupted(
         self,
@@ -787,7 +787,7 @@ class SessionLog:
 
     def _check_preconditions(
         self,
-        event: DurableEvent,
+        event: RecordedEvent,
         *,
         during_run: str | None,
         expected_turn: str | None,
@@ -837,7 +837,7 @@ class SessionLog:
         if pending_calls:
             raise ValueError("Compaction must not split unanswered tool calls")
 
-    def _project(self, event: DurableEvent, seq: int, approval: Approval | None) -> None:
+    def _project(self, event: RecordedEvent, seq: int, approval: Approval | None) -> None:
         # The conversation state holds neither controls nor queued input.
         if not isinstance(
             event, Session.ControlChangedEvent | InboxEvents.AddedEvent | InboxEvents.RemovedEvent

@@ -17,8 +17,8 @@ from harnessed.events import (
     ChildReport,
     ChildReportState,
     ChildRuntimeState,
-    DurableEvent,
     Model,
+    RecordedEvent,
     Step,
     Subagent,
     SubagentStatus,
@@ -436,7 +436,7 @@ class ChildExecution:
         state = replace(state, active_tools=tuple(self._tools.values()))
         await self._update(state)
 
-    def _advance(self, record: DurableEvent) -> ChildRuntimeState | None:
+    def _advance(self, record: RecordedEvent) -> ChildRuntimeState | None:
         """Track a child record; None when it does not change the observed runtime."""
         state = self.runtime
         match record:

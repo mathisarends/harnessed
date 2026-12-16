@@ -9,9 +9,9 @@ from pydantic import Field, TypeAdapter, ValidationError
 from harnessed import Agent, Approvals, Decision, Plugin, events, hook, tool
 from harnessed import event as declare_event
 from harnessed.events import (
-    DurableEvent,
     LogEvent,
     Message,
+    RecordedEvent,
     SessionEvent,
     Tool,
     TransientEvent,
@@ -38,11 +38,11 @@ def test_event_tag_matches_class_name(event_type: type) -> None:
 
 
 @pytest.mark.parametrize("event_type", builtin_event_types())
-def test_builtin_event_bases_describe_persistence(event_type: type) -> None:
-    durable = event_type in get_args(get_args(LogEvent.__value__)[0])
+def test_builtin_event_bases_match_log_membership(event_type: type) -> None:
+    recorded = event_type in get_args(get_args(LogEvent.__value__)[0])
     assert issubclass(event_type, SessionEvent)
-    assert issubclass(event_type, DurableEvent) is durable
-    assert issubclass(event_type, TransientEvent) is not durable
+    assert issubclass(event_type, RecordedEvent) is recorded
+    assert issubclass(event_type, TransientEvent) is not recorded
 
 
 def test_each_builtin_has_one_public_namespace_and_no_flat_export() -> None:
@@ -81,7 +81,7 @@ class ScoreEvent(TransientEvent):
 
 
 @declare_event(TrainingTag.FINISHED)
-class FinishedEvent(DurableEvent):
+class FinishedEvent(RecordedEvent):
     epochs: int
 
 
@@ -139,7 +139,7 @@ def test_short_name_event_namespaces_are_removed(namespace):
 
 
 async def test_direct_public_event_imports_observe_the_canonical_runtime_events():
-    observed: list[DurableEvent] = []
+    observed: list[RecordedEvent] = []
 
     class Observer(Plugin):
         @tool(readonly=True)

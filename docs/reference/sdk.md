@@ -361,12 +361,12 @@ bytes, or `None` for an unknown ID. `write(commit)` stores one `SessionCommit` i
 one transaction.
 `SessionCommit(session_id, messages, checkpoint, events=())` carries the
 `StoredMessage` values recorded since the previous commit, keyed by `position`,
-the current `SessionCheckpoint` and the durable events since the previous
+the current `SessionCheckpoint` and the recorded events since the previous
 commit. Insert the messages, replace the checkpoint and map domain rows from
 `events` in one application-owned transaction. Harnessed never reads the events
 back. Old messages are not written again on reopening. Token deltas are excluded.
 Commits are awaited inline at input, model/tool intent, result, pause, turn-end
-and custom durable event barriers; other durable events travel with the next
+and custom recorded event barriers. Other recorded events travel with the next
 barrier, `session.flush()` or close. Child sessions write through their parent's
 store. A store exception reaches run/result/stream consumers and rejects later
 admissions; reopen the session by its ID.
@@ -765,7 +765,7 @@ Each name has one import home:
 | --- | --- |
 | `harnessed` | What you write an agent or plugin with: `Agent`, `Session`, `Plugin`, `PluginConfig`, `PluginScope`, `PluginState`, `Service`, `SystemPrompt`, `Instructions`, `Skill`, `SkillSource`, `ToolContext`, `ToolError`, `FinalStepPolicy`, `tool`, `hook`, `needs`, `observes`, `Inject` |
 | `harnessed.hooks` | The hook points a plugin subscribes to, their decision values and `Next` |
-| `harnessed.events` | Durable and transient event records |
+| `harnessed.events` | Recorded and transient events |
 | `harnessed.models` | Messages, tool results and model values |
 | `harnessed.sessions` | `SessionContext`, `SessionValue` and conversation state |
 | `harnessed.skills` | `SkillCatalog` and its entries, the sources `SkillDirectory` and `SkillCollection` that `Skill.from_dir()` and `Skill.scan()` return, and `LoadedSkill`. The tools' selectors are on `SkillTools` from `harnessed` |
@@ -902,16 +902,16 @@ when a custom summarizer reports no model in its `Summary`.
 Import domains with `from harnessed.events import Compaction, Model, Text, Tool, Turn`.
 Use their members directly in annotations, hooks and patterns, for example
 `@hook(Compaction.AppliedEvent)` and `case Text.DeltaEvent(text=text)`.
-`Turn.EndedEvent` is the durable turn-end record.
+`Turn.EndedEvent` records the turn outcome.
 `TurnResultEvent[T]` from `harnessed.events.stream` carries the assembled result at the end of a UI stream.
 Every event has an explicit namespaced `type` discriminator.
 See [events and schemas](../guides/events.md).
 The [event reference](events.md) lists every built-in event, its discriminator
-and whether it is part of the UI stream or only the durable audit log.
+and whether it appears in the session log or the UI stream.
 
 From `harnessed.events.stream`, `StreamEvent[T]` describes the built-in UI union and `StreamItem[T]` includes the
 application extension bases. Use `@event` from `harnessed` with a `StrEnum` tag
-to define frozen dataclasses extending `DurableEvent`
+to define frozen dataclasses extending `RecordedEvent`
 or `TransientEvent` and list them in the class-level `Plugin.emits` tuple.
 The plugin exposes each original class under its name for matching and
 hooks. See [declarations and static typing](../guides/events.md#declare-application-events).

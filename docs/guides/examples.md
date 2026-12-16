@@ -139,7 +139,7 @@ The proposed calls and command execution remain simulated in both modes.
 | 09 | [Rules](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/09_rules.py) | A stateful review hook compared with declarative rules |
 | 10 | [Context](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/10_context.py) | A provided memory service, attachments and request preparation |
 | 11 | [Observations](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/11_observations.py) | Replacing stale observations before each step |
-| 12 | [Custom events](#custom-events) | Durable application events in the stream |
+| 12 | [Custom events](#custom-events) | Recorded application events in the stream |
 | 13 | [Plugin recipes](#plugin-recipes-and-dependencies) | Configuration, dependencies, events and `mount_plugin` tests |
 | 14 | [Plugin lifecycle](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/14_plugin_lifecycle.py) | Provided services, activation-owned state, teardown and scope listeners |
 | 15 | [Built-in tool lifetimes](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/15_builtin_tool_lifetimes.py) | Replacing a workspace backend in a running session |
@@ -168,7 +168,7 @@ and renders the same document as plain text, XML and Markdown. See
 ### Custom events
 
 `uv run python -m examples.plugin_authoring.12_custom_events` matches live
-progress and durable epoch completions through the `Training` plugin, builds
+progress and recorded epoch completions through the `Training` plugin, builds
 a discriminated union and decodes a stored completion.
 See [the event extension guide](events.md#declare-application-events).
 

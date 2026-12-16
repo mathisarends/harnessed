@@ -3,7 +3,7 @@ from harnessed.models.diagnostics import ModelAttemptOutcome, RetryKind, RetryRe
 from harnessed.models.model import UsagePurpose
 
 from .approvals import Approval, ApprovalStatus, PolicySource
-from .base import DurableEvent, SessionEvent, TransientEvent
+from .base import RecordedEvent, SessionEvent, TransientEvent
 from .child_status import ChildActivity, ChildReport, ChildReportState, ChildRuntimeState
 from .compaction import Compaction, CompactionOutcome
 from .inbox import Inbox, InboxMode, InboxRemovalReason, InboxTarget
@@ -28,7 +28,6 @@ __all__ = [
     "Compaction",
     "CompactionOutcome",
     "ControlState",
-    "DurableEvent",
     "EventKind",
     "Inbox",
     "InboxMode",
@@ -46,6 +45,7 @@ __all__ = [
     "Plugin",
     "PolicySource",
     "Reasoning",
+    "RecordedEvent",
     "RetryKind",
     "RetryReason",
     "Session",

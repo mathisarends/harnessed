@@ -6,7 +6,7 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, TransientEvent
+from .base import RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
@@ -28,7 +28,7 @@ class ControlState(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SessionControlChangedEvent(DurableEvent):
+class SessionControlChangedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.SESSION_CONTROL_CHANGED] = field(

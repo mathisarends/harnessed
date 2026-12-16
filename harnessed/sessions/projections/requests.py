@@ -1,4 +1,4 @@
-from harnessed.events import DurableEvent, Message, Model
+from harnessed.events import Message, Model, RecordedEvent
 from harnessed.models import ModelRequest, ModelUsage
 from harnessed.models.model import sum_usage
 from harnessed.sessions.checkpoint import TurnCheckpoint
@@ -47,7 +47,7 @@ class RequestProjection:
             if step.reply is not None or step.outcome is not None:
                 self._finished.add(step.request.id)
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         match event:
             case Model.RequestedEvent():
                 self.model_request_count += 1

@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 from harnessed.events.deltas import coalesce_deltas
 
 from .buffering import EventBuffer
@@ -14,7 +14,7 @@ class LogObservers:
     """
 
     def __init__(self) -> None:
-        self._queues: dict[EventBuffer[DurableEvent | TransientEvent | None], bool] = {}
+        self._queues: dict[EventBuffer[RecordedEvent | TransientEvent | None], bool] = {}
         self._finished = False
 
     def __len__(self) -> int:
@@ -22,10 +22,10 @@ class LogObservers:
 
     async def subscribe(
         self, *, transient: bool, buffer_size: int
-    ) -> AsyncIterator[DurableEvent | TransientEvent]:
+    ) -> AsyncIterator[RecordedEvent | TransientEvent]:
         if self._finished:
             return
-        queue: EventBuffer[DurableEvent | TransientEvent | None] = EventBuffer(
+        queue: EventBuffer[RecordedEvent | TransientEvent | None] = EventBuffer(
             buffer_size, merge=coalesce_deltas
         )
         self._queues[queue] = transient
@@ -35,9 +35,9 @@ class LogObservers:
         finally:
             self._queues.pop(queue, None)
 
-    def notify(self, event: DurableEvent | TransientEvent) -> None:
+    def notify(self, event: RecordedEvent | TransientEvent) -> None:
         for queue, transient in tuple(self._queues.items()):
-            if (isinstance(event, DurableEvent) or transient) and not queue.put(event):
+            if (isinstance(event, RecordedEvent) or transient) and not queue.put(event):
                 self._queues.pop(queue, None)
 
     def finish(self) -> None:

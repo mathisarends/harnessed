@@ -2,7 +2,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, overload
 
 from harnessed.errors import RunUnavailable, SessionClosed, SessionStateError
-from harnessed.events import DurableEvent, Inbox, InboxMode, InboxRemovalReason, Turn
+from harnessed.events import Inbox, InboxMode, InboxRemovalReason, RecordedEvent, Turn
 from harnessed.events.turn import TurnLimits
 from harnessed.models import GenerationSettings, OutputSchema, UserMessage
 from harnessed.output.contracts import OutputValues
@@ -107,7 +107,7 @@ class RunSubmissions:
             raise SessionStateError("The inbox accepted input without preparing its run")
         return submitted.handle
 
-    def observe(self, event: DurableEvent, *, boundary: SessionState) -> None:
+    def observe(self, event: RecordedEvent, *, boundary: SessionState) -> None:
         """Advance the run this committed record claims, discards or finishes.
 
         boundary is the conversation state at the latest closed turn; it backs

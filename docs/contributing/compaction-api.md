@@ -48,7 +48,7 @@ summary must survive reopening with the same accepted notes.
 
 ## Verify the lifecycle
 
-Correlate the transient start and finish with the durable applied record.
+Correlate the transient start and finish with the recorded `Compaction.AppliedEvent`.
 A discarded attempt reports unchanged input size. A failure before commit
 leaves the conversation untouched. An observer failure after commit must
 preserve the applied outcome and measured sizes.

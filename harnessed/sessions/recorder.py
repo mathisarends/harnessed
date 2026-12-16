@@ -1,8 +1,8 @@
 from collections.abc import Iterable
 from dataclasses import replace
 
-from harnessed.events import DurableEvent, Model, Output, Step, StepOutcome, Tool, Turn
 from harnessed.events import Message as MessageEvents
+from harnessed.events import Model, Output, RecordedEvent, Step, StepOutcome, Tool, Turn
 from harnessed.models import ImageReference
 from harnessed.models.assets import AssetRef, MemoryAssets
 from harnessed.models.messages import Content
@@ -46,7 +46,7 @@ class TurnRecorder:
             if call.receipt is not None and not call.finished
         ]
 
-    def observe(self, event: DurableEvent, position: int) -> None:
+    def observe(self, event: RecordedEvent, position: int) -> None:
         match event:
             case Turn.StartedEvent():
                 self._reset(TurnCheckpoint(TurnStart.of(event)))
@@ -65,7 +65,7 @@ class TurnRecorder:
         self._latest = latest
         self._calls = {call.id: call for call in latest.calls} if latest is not None else {}
 
-    def _observe_step(self, event: DurableEvent, position: int) -> None:
+    def _observe_step(self, event: RecordedEvent, position: int) -> None:
         if isinstance(event, Step.StartedEvent):
             self._close_latest()
             self._latest = StepCheckpoint(event.step, position)
@@ -95,7 +95,7 @@ class TurnRecorder:
             case _:
                 self._observe_call(event)
 
-    def _observe_call(self, event: DurableEvent) -> None:
+    def _observe_call(self, event: RecordedEvent) -> None:
         match event:
             case Tool.CallRequestedEvent(call=call):
                 self._update(call.id, requested=True)

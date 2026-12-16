@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import DurableEvent, Message, Model, Output, StepOutcome, Tool, TurnOutcome
+from harnessed.events import Message, Model, Output, RecordedEvent, StepOutcome, Tool, TurnOutcome
 from harnessed.events import Step as StepEvents
 from harnessed.events import Turn as TurnEvents
 from harnessed.models import AssistantMessage, ModelRequest, ModelUsage, StopReason
@@ -12,7 +12,7 @@ from harnessed.sessions.records import AcceptedOutput, RejectedOutput
 from harnessed.sessions.reopening import CompletedTool, RestoredTurn
 
 
-def recorded_usage(events: Iterable[DurableEvent]) -> ModelUsage:
+def recorded_usage(events: Iterable[RecordedEvent]) -> ModelUsage:
     """Sum all model usage records in the supplied events, including compaction."""
     return sum_usage(event.usage for event in events if isinstance(event, Model.UsageRecordedEvent))
 
@@ -22,7 +22,7 @@ class Step:
     __hash__ = None
     turn_id: str
     number: int
-    events: tuple[DurableEvent, ...]
+    events: tuple[RecordedEvent, ...]
     reason: StepOutcome | None = None
     _saved: StepCheckpoint | None = field(default=None, kw_only=True, repr=False)
     response: AssistantMessage | None = field(default=None, kw_only=True)
@@ -97,7 +97,7 @@ class Step:
 class Turn:
     __hash__ = None
     id: str
-    events: tuple[DurableEvent, ...]
+    events: tuple[RecordedEvent, ...]
     steps: tuple[Step, ...]
     reason: TurnOutcome | None = None
     _restored: RestoredTurn | None = field(default=None, kw_only=True, repr=False)
@@ -155,13 +155,13 @@ class Turn:
 class TurnProjection:
     """Incremental builder; immutable snapshots never reference its mutable buffers."""
 
-    def __init__(self, events: Iterable[DurableEvent] = ()) -> None:
+    def __init__(self, events: Iterable[RecordedEvent] = ()) -> None:
         self._restored: RestoredTurn | None = None
         self._closed: list[Turn] = []
         self._turn: str | None = None
-        self._events: list[DurableEvent] = []
+        self._events: list[RecordedEvent] = []
         self._steps: list[Step] = []
-        self._step: list[DurableEvent] | None = None
+        self._step: list[RecordedEvent] | None = None
         self._requests = 0
         self._open_snapshot: Turn | None = None
         self._snapshot: tuple[Turn, ...] | None = None
@@ -201,7 +201,7 @@ class TurnProjection:
     def closed_count(self) -> int:
         return len(self._closed)
 
-    def validate(self, event: DurableEvent) -> None:
+    def validate(self, event: RecordedEvent) -> None:
         if isinstance(event, Output.ValidatedEvent | Output.ValidationFailedEvent):
             self._validate_output_verdict(event)
         match event:
@@ -256,7 +256,7 @@ class TurnProjection:
         ):
             raise ValueError("An output verdict must match the current structured answer")
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         if isinstance(event, TurnEvents.StartedEvent):
             self._turn = event.turn_id
             self._events = []

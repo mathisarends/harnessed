@@ -17,7 +17,7 @@ class ProjectEventKind(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class ProjectIndexed(events.DurableEvent):
+class ProjectIndexed(events.RecordedEvent):
     files: int
     type: Literal[ProjectEventKind.INDEXED] = field(default=ProjectEventKind.INDEXED, kw_only=True)
 
@@ -29,7 +29,7 @@ class IndexProgress(events.TransientEvent):
 
 
 @dataclass(frozen=True, slots=True)
-class ReindexedProject(events.DurableEvent):
+class ReindexedProject(events.RecordedEvent):
     """A second version of ``ProjectIndexed``, as a reloaded plugin declares it."""
 
     files: int
@@ -103,7 +103,7 @@ def test_registry_rejects_collisions_atomically():
     registry = EventRegistry([ProjectIndexed])
 
     @dataclass(frozen=True)
-    class Collision(events.DurableEvent):
+    class Collision(events.RecordedEvent):
         type: Literal[ProjectEventKind.INDEXED] = "project.indexed"
 
     with pytest.raises(ValueError, match="Duplicate"):
@@ -133,15 +133,15 @@ def test_full_builtin_and_application_unions_support_schemas_and_terminal_result
 
 def test_mutable_untagged_and_builtin_subclass_events_are_not_extension_points():
     @dataclass
-    class Mutable(events.DurableEvent):
+    class Mutable(events.RecordedEvent):
         type: Literal["project.mutable"] = "project.mutable"
 
     @dataclass(frozen=True)
-    class Untagged(events.DurableEvent):
+    class Untagged(events.RecordedEvent):
         type: str = "project.untagged"
 
     @dataclass(frozen=True)
-    class Unsafe(events.Tool.CallRequestedEvent, events.DurableEvent):
+    class Unsafe(events.Tool.CallRequestedEvent, events.RecordedEvent):
         type: Literal["project.unsafe"] = field(default="project.unsafe", kw_only=True)
 
     @dataclass(frozen=True)

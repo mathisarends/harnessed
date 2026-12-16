@@ -4,7 +4,7 @@ import typing as _typing
 from enum import StrEnum
 
 from harnessed import event
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 
 class TrainingEventKind(StrEnum):
     PROGRESS = "training.progress"
@@ -18,7 +18,7 @@ class ProgressEvent(TransientEvent):
     )
 
 @event(TrainingEventKind.EPOCH_COMPLETED)
-class EpochCompletedEvent(DurableEvent):
+class EpochCompletedEvent(RecordedEvent):
     epoch: int
     type: _typing.Literal[TrainingEventKind.EPOCH_COMPLETED] = _dc.field(
         default=TrainingEventKind.EPOCH_COMPLETED, kw_only=True

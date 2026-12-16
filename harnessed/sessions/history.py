@@ -7,12 +7,12 @@ from typing import TypedDict, Unpack
 from harnessed.errors import SessionStateError
 from harnessed.events import (
     Compaction,
-    DurableEvent,
     IncludedObservation,
     MessageLifetime,
     Model,
     Observation,
     Plugin,
+    RecordedEvent,
     Spill,
     Step,
     StepOutcome,
@@ -108,7 +108,7 @@ class WorkingHistory:
         self._added.clear()
         return added
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         self._snapshot = None
         if isinstance(event, _BOUNDARY_EVENTS):
             self._apply_boundary(event)
@@ -201,7 +201,7 @@ class WorkingHistory:
             if item.observation is not None and item.position in selected
         )
 
-    def _apply_boundary(self, event: DurableEvent) -> None:
+    def _apply_boundary(self, event: RecordedEvent) -> None:
         match event:
             case Turn.StartedEvent():
                 self._turn = event.turn_id
@@ -231,7 +231,7 @@ class WorkingHistory:
                     step for step in self.completed_steps if step.boundary > event.through
                 ]
 
-    def _apply_message(self, event: DurableEvent) -> None:
+    def _apply_message(self, event: RecordedEvent) -> None:
         match event:
             case MessageEvents.SystemEvent():
                 self._system = None
@@ -254,7 +254,7 @@ class WorkingHistory:
             case MessageEvents.AppendedEvent():
                 self._put(event.message, lifetime=event.lifetime, is_input=True)
 
-    def _apply_context(self, event: DurableEvent) -> None:
+    def _apply_context(self, event: RecordedEvent) -> None:
         match event:
             case Plugin.ValueChangedEvent():
                 self.plugin_values[event.key] = event.value
@@ -403,15 +403,15 @@ def match_history(
     return matches
 
 
-def derive_requests(events: Iterable[DurableEvent]) -> tuple[ModelRequest, ...]:
+def derive_requests(events: Iterable[RecordedEvent]) -> tuple[ModelRequest, ...]:
     return tuple(event.request for event in events if isinstance(event, Model.RequestedEvent))
 
 
-def derive_messages(events: Iterable[DurableEvent]) -> tuple[Message, ...]:
+def derive_messages(events: Iterable[RecordedEvent]) -> tuple[Message, ...]:
     return tuple(message for _, message in _derive_message_entries(events))
 
 
-def _active_turn(events: tuple[DurableEvent, ...]) -> str | None:
+def _active_turn(events: tuple[RecordedEvent, ...]) -> str | None:
     active_turn = None
     for event in events:
         if isinstance(event, Turn.StartedEvent):
@@ -421,7 +421,7 @@ def _active_turn(events: tuple[DurableEvent, ...]) -> str | None:
     return active_turn
 
 
-def _visible_observations(events: tuple[DurableEvent, ...]) -> set[int]:
+def _visible_observations(events: tuple[RecordedEvent, ...]) -> set[int]:
     """Indices of the observations the final observation policy keeps per source."""
     max_observations = None
     observations: dict[str, list[int]] = {}
@@ -436,7 +436,7 @@ def _visible_observations(events: tuple[DurableEvent, ...]) -> set[int]:
     return visible
 
 
-def _positions(events: tuple[DurableEvent, ...]) -> dict[int, tuple[int, str | None]]:
+def _positions(events: tuple[RecordedEvent, ...]) -> dict[int, tuple[int, str | None]]:
     """The message position and turn of each event that records a message, by event index."""
     positions: dict[int, tuple[int, str | None]] = {}
     turn = None
@@ -497,7 +497,7 @@ def _compact_entries(
     return entries
 
 
-def _derive_message_entries(events: Iterable[DurableEvent]) -> tuple[tuple[int, Message], ...]:
+def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int, Message], ...]:
     events = tuple(events)
     active_turn = _active_turn(events)
     visible_observations = _visible_observations(events)

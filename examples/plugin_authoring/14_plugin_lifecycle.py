@@ -73,7 +73,7 @@ class Trace(Plugin):
             print(f"after {event.call.name}: {result.status}")
             return result
 
-        # Committed durable events are hooks themselves; no wrapper event is needed.
+        # Recorded events are hooks themselves; no wrapper event is needed.
         @scope.on(Turn.EndedEvent)
         def record(event: Turn.EndedEvent):
             print(f"turn {event.turn_id} ended: {event.reason}")
