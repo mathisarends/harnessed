@@ -210,9 +210,7 @@ def _settle(checkpoint: SessionCheckpoint, stored: tuple[StoredMessage, ...]) ->
     added = tuple(
         StoredMessage(
             position + offset,
-            ToolMessage(
-                _LOST_RESULT, tool_call_id=call_id, id=call_id, status=ToolStatus.CANCELLED
-            ),
+            ToolMessage(_LOST_RESULT, tool_call_id=call_id, id=call_id, status=ToolStatus.UNKNOWN),
             turn_id,
         )
         for offset, (call_id, turn_id) in enumerate(calls.items())

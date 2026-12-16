@@ -125,12 +125,14 @@ class CallCheckpoint:
     """How far one tool call of the latest step got.
 
     ``receipt`` is the unreviewed execution result. A started call without one
-    may or may not have acted.
+    may or may not have acted; ``retryable`` records whether its tool allowed
+    running it again when it started.
     """
 
     id: str
     requested: bool = False
     started: bool = False
+    retryable: bool = False
     receipt: ToolResult | None = None
     finished: bool = False
     break_chain: bool = False

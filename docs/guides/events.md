@@ -198,8 +198,10 @@ a final result or repeats a tool to recover its output.
 
 Each execution start has exactly one `Tool.ExecutionFinishedEvent`, including
 timeouts and cancellation. Its result uses `ToolStatus.TIMEOUT` or
-`ToolStatus.CANCELLED` for those outcomes. Recovery writes a cancelled receipt
-for an unfinished execution, including an execution whose call was never saved.
+`ToolStatus.CANCELLED` for those outcomes. Recovery writes a receipt with
+`ToolStatus.UNKNOWN` for an unfinished execution, including an execution whose
+call was never saved. `Tool.ExecutionStartedEvent.retryable` records whether the
+tool was readonly or idempotent when the execution started.
 `log.execution_pending(call_id)` reports a start awaiting its receipt.
 
 ## Compaction records

@@ -288,14 +288,19 @@ interrupted turn instead, call `abort()`.
 | Tool call with a recorded result | Reused. A result that was not reviewed yet passes through `ReviewToolResult`. |
 | Tool call that never started | Runs now. |
 | Tool call waiting for approval | Asks again. |
-| Started tool call, `@tool(readonly=True)` | Runs again. |
-| Started tool call, any other tool | Does not run again. The model receives a tool result saying that the outcome is unknown. |
+| Started tool call, `@tool(readonly=True)` or `@tool(idempotent=True)` | Runs again, through the usual approval checks. |
+| Started tool call, any other tool | Does not run again. Its result has `ToolStatus.UNKNOWN` and tells the model that the outcome is unknown. |
+| Tool call whose cancellation or result was recorded | Keeps that result. |
 | Running subagent | Marked `interrupted`. The model can start a follow-up run. |
 
 Harnessed cannot know whether an action took effect when the process died before
-its result was stored. For actions that must not happen twice, let the external
-system detect duplicates, for example through an idempotency key derived from
-the tool's arguments.
+its result was stored. `ToolStatus.UNKNOWN` marks exactly these calls, in the
+tool message and in `turn.completed_tools`, so an application can reconcile
+external state without reading the text. A turn that is aborted instead of
+resumed and a turn whose checkpoint was lost report them the same way. For
+actions that must not happen twice, let the external system detect duplicates,
+for example through an idempotency key derived from the tool's arguments; that
+is also what makes a tool safe to declare `idempotent`.
 
 `run()` raises `SessionStateError` on a paused session, because its result could
 not arrive before `resume()`. `submit()` still queues input there.

@@ -248,7 +248,7 @@ async def _continue(store: CommitRecorder) -> tuple[str, ...]:
         ]
         (result,) = [m for m in session.messages if isinstance(m, ToolMessage)]
         assert [call.id for call in calls] == [result.tool_call_id]
-        assert result.status is ToolStatus.CANCELLED and "unknown" in result.text
+        assert result.status is ToolStatus.UNKNOWN and "unknown" in result.text
         return tuple(message.text for message in session.messages if message.text)
 
 

@@ -96,6 +96,7 @@ class ToolSpec:
     parallel: bool = False
     resources: ResourceSpec = ()
     readonly: bool = False
+    idempotent: bool = False
     action: StrEnum | None = None
     override: bool = False
     output_limit: OutputLimitSetting = OutputLimit.INHERIT
@@ -409,6 +410,7 @@ class ToolRegistry:
         parallel: bool = False,
         resources: ResourceSpec = (),
         readonly: bool = False,
+        idempotent: bool = False,
         action: StrEnum | None = None,
         output_limit: OutputLimitSetting = OutputLimit.INHERIT,
         override: bool = False,
@@ -433,6 +435,7 @@ class ToolRegistry:
         parallel: bool = False,
         resources: ResourceSpec = (),
         readonly: bool = False,
+        idempotent: bool = False,
         action: StrEnum | None = None,
         output_limit: OutputLimitSetting = OutputLimit.INHERIT,
         override: bool = False,
@@ -454,6 +457,7 @@ class ToolRegistry:
                 parallel=parallel,
                 resources=resources,
                 readonly=readonly,
+                idempotent=idempotent,
                 action=action,
                 output_limit=output_limit,
                 override=override,
@@ -480,6 +484,7 @@ class ToolRegistry:
         parallel: bool = False,
         resources: ResourceSpec = (),
         readonly: bool = False,
+        idempotent: bool = False,
         action: StrEnum | None = None,
         output_limit: OutputLimitSetting = OutputLimit.INHERIT,
         override: bool = False,
@@ -501,6 +506,7 @@ class ToolRegistry:
             parallel=parallel,
             resources=resources,
             readonly=readonly,
+            idempotent=idempotent,
             action=action,
             override=override,
             output_limit=output_limit,
@@ -644,6 +650,11 @@ class ToolRegistry:
     def is_readonly(self, name: str) -> bool:
         tool = self._visible(self._tools.get(name, []))
         return tool is not None and tool.spec.readonly
+
+    def retries_safely(self, name: str) -> bool:
+        """Whether the tool bound to ``name`` now is readonly or idempotent."""
+        tool = self._visible(self._tools.get(name, []))
+        return tool is not None and (tool.spec.readonly or tool.spec.idempotent)
 
     def ownership(self, mounts: tuple[MountInfo, ...]) -> ToolOwnership:
         """Join declarations to current owners without evaluating availability readers."""
@@ -940,6 +951,7 @@ def _tool_info(spec: ToolSpec, layout: EnvelopeLayout, *, callback: Callable) ->
         spec.parallel,
         spec.chain,
         spec.presentation,
+        idempotent=spec.idempotent,
         action=spec.action,
         envelope=tuple(binding.model for binding in layout.bindings),
         callback=callback,
