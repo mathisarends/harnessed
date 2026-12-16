@@ -5,10 +5,10 @@ import pytest
 from harnessed import (
     ActiveTurn,
     Agent,
+    Limits,
     Loop,
     Plugin,
     ReActLoop,
-    StepLimit,
     StepSettings,
     hook,
     tool,
@@ -164,7 +164,9 @@ def test_a_custom_loop_runs_its_steps_with_the_react_loop_defaults():
 async def test_a_step_limit_submitted_with_the_input_binds_a_custom_loop():
     limits: list[int | None] = []
     script = _scripted(call("ping"), "done", call("ping"))
-    agent = Agent(model=script, loop=Limited(limits), plugins=[Silent(), StepLimit(max_steps=5)])
+    agent = Agent(
+        model=script, loop=Limited(limits), limits=Limits(default_steps=5), plugins=[Silent()]
+    )
     async with agent.session() as session:
         first = await session.run("ping")
         second = await session.run("ping", max_steps=1)
@@ -182,7 +184,7 @@ async def test_a_loop_cannot_step_past_the_limit_of_its_turn():
     agent = Agent(
         model=_scripted(call("ping"), call("ping"), call("ping")),
         loop=Unbounded(),
-        plugins=[Silent(), StepLimit(max_steps=2)],
+        plugins=[Silent(), Limits(max_steps=2)],
     )
     async with agent.session() as session:
         result = await session.run("ping")

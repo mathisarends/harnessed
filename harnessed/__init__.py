@@ -26,7 +26,6 @@ from .runtime.loop import ActiveTurn, Loop
 from .runtime.options import StepSettings
 from .runtime.react_loop import ReActLoop
 from .runtime.session import Session, Turns
-from .runtime.step_limit import StepLimit
 from .sessions.attachments import File, Image
 from .skills import Skill, SkillSource
 from .skills.tools import SkillTools
@@ -69,7 +68,6 @@ __all__ = [
     "Skill",
     "SkillSource",
     "SkillTools",
-    "StepLimit",
     "StepSettings",
     "SystemPrompt",
     "TokenEstimates",

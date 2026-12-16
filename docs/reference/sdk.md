@@ -441,7 +441,7 @@ one in `plugins` raises `PluginConflict`.
 | approvals | `approvals` | `Approvals()` allows every tool |
 | context | `context` | `Context()` budgets the input; pass `compaction` to summarize automatically |
 | loop | `loop` | `ReActLoop()` |
-| limits | `limits`, or a `StepLimit` in `plugins` | Unbounded |
+| limits | `limits` | Unbounded |
 | skill_tools | None; always `SkillTools()` | Loads the skills plugins bring |
 
 `TokenEstimates()` provides the session's `TokenCounter`: local estimates that
@@ -667,11 +667,23 @@ See [session boundaries and restart behavior](../guides/sessions.md).
 ## Turn limits
 
 Import `Limits` and `FinalStepPolicy` from `harnessed`. Pass
-`Limits(*, max_steps=None, token_budget=None, timeout_seconds=None, final_step=FinalStepPolicy.NONE)`
-to `Agent(limits=...)` or list it in `plugins`. Each new turn resolves
-the smaller of the configured and requested step and token limits independently.
-The time limit bounds each live turn. The token budget covers the whole
-delegation tree. All numeric limits must be positive.
+`Limits(*, max_steps=None, default_steps=None, token_budget=None, timeout_seconds=None, final_step=FinalStepPolicy.NONE)`
+to `Agent(limits=...)`. `max_steps` and `token_budget` are ceilings: a run's
+`max_steps=` and `token_budget=` may lower them but never raise them.
+`default_steps` is the step limit of a run that passes no `max_steps=`; a run's
+own value replaces it, up to `max_steps`. It cannot exceed `max_steps`. The time
+limit bounds each live turn. The token budget covers the whole delegation tree.
+All numeric limits must be positive.
+
+| Configuration | Run without `max_steps=` | `max_steps=10` | `max_steps=30` |
+| --- | --- | --- | --- |
+| No `Limits` | Unbounded | 10 | 30 |
+| `Limits(max_steps=20)` | 20 | 10 | 20 |
+| `Limits(default_steps=20)` | 20 | 10 | 30 |
+| `Limits(default_steps=20, max_steps=25)` | 20 | 10 | 25 |
+
+A turn records the limit it resolved when it starts. A turn that continues after
+an interruption keeps that limit, even if the agent's `Limits` changed.
 
 List `BudgetHints(warn_at=0.8, summarize_at=0.95)` from `harnessed.plugins`
 to warn the model and reserve the last fraction for a tool-free answer.
@@ -679,14 +691,12 @@ Thresholds must satisfy `0 < warn_at < summarize_at < 1`. See
 [agent limits](../guides/sessions.md#set-limits-on-an-agent) for examples,
 request reservations, estimation limits and stop reasons.
 
-Step limits are opt-in. Set a default with `StepLimit(max_steps=32)`.
-An explicit `max_steps=` overrides this default for one run. `StepLimit`
-and `Limits` share the `limits` slot, so choose one policy per agent.
+Step limits are opt-in.
 Use `ReActLoop` for parallelism, tool timeouts and output retries.
 Use `Context` for input tokens, output reserve, tool result length and compaction.
 Per-run `max_steps=` and `token_budget=` configure a single turn.
 
-`StepLimit(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)` reserves the last available
+`Limits(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)` reserves the last available
 step for an action-free text summary. Import `FinalStepPolicy` from
 `harnessed`; the default is `NONE`. The summary returns `MAX_STEPS` with
 `completed=False`, respects per-run limits and produces only `result.text`, even

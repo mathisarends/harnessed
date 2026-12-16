@@ -40,12 +40,13 @@ yours. Each session owns its registrations and resources.
 ## Configure the loop and add features
 
 ```python
-from harnessed import Agent, Approvals, Context, ReActLoop, StepLimit
+from harnessed import Agent, Approvals, Context, Limits, ReActLoop
 from harnessed.plugins import Filesystem, FilesystemAction, LocalWorkspace
 
 agent = Agent(
     model=model,
-    plugins=[LocalWorkspace(root="."), Filesystem(), StepLimit(max_steps=50)],
+    plugins=[LocalWorkspace(root="."), Filesystem()],
+    limits=Limits(max_steps=50),
     approvals=Approvals(ask=[FilesystemAction.DELETE]),
     context=Context(max_tool_output_chars=16_000),
     loop=ReActLoop(max_parallel_tools=4),
@@ -138,9 +139,9 @@ or a plugin's `TurnStopping` hook continues the turn. `turn.end(outcome)`
 records the end. A loop that returns without ending its turn fails the run.
 
 Use [`Agent(limits=Limits(max_steps=50))`](sessions.md#set-limits-on-an-agent)
-for a ceiling. Mount `StepLimit(max_steps=50)` for a default. A limit passed to
-`run(max_steps=...)` overrides the mounted limit for that turn. With neither,
-the default loop runs until completion, cancellation or another stopping
+for a ceiling that `run(max_steps=...)` can only lower, and
+`Limits(default_steps=50)` for a default that it replaces. Without a limit, the
+default loop runs until completion, cancellation or another stopping
 condition. `turn.steps` and `turn.spent_tokens` describe the recorded work.
 
 Override `step_settings` to return `StepSettings(...)` with another tool

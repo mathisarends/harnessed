@@ -20,7 +20,6 @@ from harnessed.tracing import span
 
 from .limits import Limits
 from .options import StepSettings
-from .step_limit import StepLimit
 from .stepper import StepRunner
 
 
@@ -198,16 +197,12 @@ class ActiveTurn:
         candidates = self._log.inbox.next_turn or self._log.inbox.next_step
         first = candidates[0] if candidates else None
         limits = first.limits if first is not None else TurnLimits()
-        policy = self._scope.get(StepLimit)
-        ceilings = self._scope.get(Limits)
+        # Without a policy, the run's own limits apply as requested.
+        policy = self._scope.get(Limits)
         final_step = FinalStepPolicy.NONE
-        if ceilings is not None:
-            limits = ceilings.resolve(limits)
-            final_step = ceilings.config.final_step
-        elif policy is not None:
+        if policy is not None:
+            limits = policy.resolve(limits)
             final_step = policy.config.final_step
-            if limits.max_steps is None:
-                limits = replace(limits, max_steps=policy.config.max_steps)
         input_id = first.message.id if first is not None else None
         continuation = self._log.notification_budget(input_id)
         prior = continuation.snapshot if continuation is not None else None
