@@ -7,6 +7,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Compaction, Context, Plugin, SessionStatus, tool
 from harnessed.errors import SessionFormatError
+from harnessed.events import Turn
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import (
     AssistantMessage,
@@ -33,7 +34,7 @@ from harnessed.sessions import (
     StoredMessage,
     StoredSession,
 )
-from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel, call
+from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel, call, reply
 from tests._commits import CommitRecorder
 from tests._crashes import CrashingStore
 
@@ -262,7 +263,13 @@ async def test_documents_with_fields_from_another_version_open_normally():
         assert session.messages[0].text == "Hello"
 
 
-@pytest.mark.parametrize("damage", ["turn", "open-call", "text", "list"])
+def _without_call_progress(document):
+    turn = document["turn"]
+    latest = {**turn["latest"], "calls": []}
+    return {**document, "turn": {**turn, "latest": latest}}
+
+
+@pytest.mark.parametrize("damage", ["turn", "open-call", "missing-progress", "text", "list"])
 async def test_an_unreadable_checkpoint_loses_the_turn_but_not_the_conversation(damage, caplog):
     store = await _stored_after_a_crash_in_a_tool()
     match damage:
@@ -271,6 +278,8 @@ async def test_an_unreadable_checkpoint_loses_the_turn_but_not_the_conversation(
         case "open-call":
             turn = {"turn": {"start": {"type": "turn.started"}, "latest": 7}}
             _change(store, lambda document: {**document, **turn})
+        case "missing-progress":
+            _change(store, _without_call_progress)
         case "text":
             _change(store, lambda _: "{not json")
         case "list":
@@ -396,8 +405,15 @@ async def test_a_reopened_turn_keeps_the_complete_usage_it_has_spent():
         await asyncio.wait_for(started.wait(), _WAIT_SECONDS)
         store.die()
     store.restart()
-    async with _desk(ScriptedModel([])).session(id="case", store=store) as session:
+    more = ModelUsage(4, 1, cache_write_tokens=1, cost=0.25)
+    model = ScriptedModel([reply("done", usage=more)])
+    async with _desk(model).session(id="case", store=store) as session:
         assert session.usage == spent
+        await session.resume()
+        await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
+        ended = session.last(Turn.EndedEvent)
+        assert ended is not None
+        assert ended.usage == ModelUsage(17, 3, cache_write_tokens=6, cost=0.75)
 
 
 async def test_messages_written_without_their_checkpoint_are_ignored():

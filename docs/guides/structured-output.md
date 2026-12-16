@@ -78,16 +78,14 @@ successful tool receipts so it also works after restoring paused execution:
 @hook(PrepareOutput)
 async def prepare_output(self, event: PrepareOutput, next_: Next[OutputDecision]) -> OutputDecision:
     finished = any(
-        isinstance(item, Tool.CallFinishedEvent)
-        and item.call.name == "done"
-        and item.result.status is ToolStatus.OK
-        for item in event.session.log.current_turn().events
+        item.call.name == "done" and item.status is ToolStatus.OK
+        for item in event.session.log.current_turn().completed_tools
     )
     return await next_() if finished else OutputDecision.DEFER
 ```
 
-`Tool.CallFinishedEvent` is public in `harnessed.events`; `ToolStatus` and `hook`
-come from `harnessed`. `next_()` preserves other policies; the default is
+`completed_tools` includes calls completed before the session reopened.
+`ToolStatus` and `hook` come from `harnessed`. `next_()` preserves other policies; the default is
 `OutputDecision.ENFORCE`. The hook receives the assembled request and the declared
 schema, after `PrepareRequest` and before output preparation and token checks.
 `DEFER` withholds both native JSON constraints and the reserved `final_answer`

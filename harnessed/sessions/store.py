@@ -6,6 +6,7 @@ commit contains, how stored documents are decoded and how a session reopens
 from them. Harnessed itself never stores anything.
 """
 
+import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol, runtime_checkable
@@ -19,7 +20,10 @@ from .checkpoint import SessionCheckpoint, StoredMessage, TurnSpan
 from .commit import SessionCommit
 from .documents import StoredDocument
 from .files import TextValue
+from .reopening import RestoredTurn
 from .state import HistoryEntry
+
+logger = logging.getLogger(__name__)
 
 _LOST_RESULT = (
     "This tool call was interrupted and its outcome is unknown. "
@@ -36,6 +40,7 @@ class StoredConversation:
     context: tuple[HistoryEntry, ...]
     added: tuple[StoredMessage, ...] = ()
     """Answers to tool calls of a turn that could not be restored; not stored yet."""
+    turn: RestoredTurn | None = None
 
     @property
     def assets(self) -> tuple[AssetValue, ...]:
@@ -86,7 +91,15 @@ class StoredSession:
         ):
             raise SessionFormatError(f"The store lost messages of session {session_id!r}")
         if checkpoint.turn is not None:
-            return StoredConversation(checkpoint, stored, _context(checkpoint, stored))
+            try:
+                turn = RestoredTurn.load(checkpoint.turn, stored)
+            except SessionFormatError as error:
+                logger.warning("Dropped unreadable turn of session %r: %s", session_id, error)
+                checkpoint = replace(checkpoint, turn=None)
+            else:
+                return StoredConversation(
+                    checkpoint, stored, _context(checkpoint, stored), turn=turn
+                )
         return _settle(checkpoint, stored)
 
 

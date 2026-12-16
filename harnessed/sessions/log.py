@@ -46,7 +46,7 @@ from harnessed.sessions.projections.children import ChildProjection, ChildSessio
 from harnessed.sessions.projections.control import RunControl
 from harnessed.sessions.projections.inbox import Inbox, InboxProjection
 from harnessed.sessions.projections.requests import RequestProjection
-from harnessed.sessions.projections.turns import Turn, TurnProjection, recorded_usage
+from harnessed.sessions.projections.turns import Turn, TurnProjection
 
 from .budgets import TokenLedger
 from .checkpoint import SessionCheckpoint, StepSpan, TurnSpan
@@ -60,7 +60,6 @@ from .images import SessionImages
 from .observers import LogObservers
 from .recorder import SessionRecorder, images
 from .records import ParentLink, QueuedInput
-from .reopening import OpenTurn
 from .repair import InterruptedActivity
 from .state import (
     HistoryEntry,
@@ -113,7 +112,7 @@ class SessionLog:
         self.budget = TokenLedger(None)
         self._notification_budgets: dict[str, TokenLedger] = {}
         self._approvals = ApprovalProjection()
-        self._control = RunControl(())
+        self._control = RunControl()
         self._requests = RequestProjection()
         self._turns = TurnProjection()
         self._children = self._child_projection(
@@ -139,7 +138,7 @@ class SessionLog:
         self._recorder: SessionRecorder | None = None
         if store is not None:
             self._record(state)
-        self._replayed = 0
+        self.activity = InterruptedActivity()
         self._idle_state: SessionState | None = None
         self._turn_input: InboxEvents.AddedEvent | None = None
 
@@ -205,36 +204,25 @@ class SessionLog:
         self._uncompacted_turns = checkpoint.turns_since_compaction
         self._compacted_through = checkpoint.compacted_through
         self._preserved_turns = checkpoint.preserved_turns
-        self._control = RunControl(
-            (Session.ControlChangedEvent(checkpoint.control, checkpoint.keep_inbox),)
-        )
+        self._control = RunControl(checkpoint.control, checkpoint.keep_inbox)
         for item in checkpoint.inbox:
             self._inbox.apply(item.event())
         for approval in checkpoint.approvals:
             self._approvals.apply(approval)
-        if checkpoint.turn is not None:
-            self._known_turns.add(checkpoint.turn.start.turn_id)
-            self._turn_input = self._inbox.get(checkpoint.turn.start.input_id or "")
-            turn = OpenTurn(checkpoint.turn, conversation.stored, conversation.context)
-            self._reopen(tuple(turn.events()), requests=checkpoint.turn.model_requests)
+        saved = conversation.turn
+        if saved is not None:
+            start = saved.checkpoint.start
+            self._known_turns.add(start.turn_id)
+            self._turn_input = self._inbox.get(start.input_id or "")
+            self._turns.restore(saved)
+            self._requests.restore(saved.checkpoint)
+            self.activity = InterruptedActivity.restore(saved)
         if self._recorder is not None:
             self._recorder.restore(checkpoint, conversation.stored)
             for message in conversation.added:
                 self._recorder.add(message)
         self._check_files()
         self._retain_resources()
-
-    def _reopen(self, events: tuple[DurableEvent, ...], *, requests: int) -> None:
-        """Show the open turn to the projections that read a turn through its events."""
-        for offset, event in enumerate(events, start=self._sequence):
-            self._events.append(event)
-            self._last[type(event)] = (offset, event)
-            self._turns.apply(event)
-            self._requests.apply(event)
-        self._sequence += len(events)
-        self._requests.model_request_count = requests
-        self._replayed = len(events)
-        self._snapshot = None
 
     def checkpoint(self) -> SessionCheckpoint:
         """The session's current state besides its messages."""
@@ -362,7 +350,7 @@ class SessionLog:
     def events(self) -> tuple[DurableEvent, ...]:
         """The open turn's events; a reopened session lists only those since it opened."""
         if self._snapshot is None:
-            self._snapshot = tuple(self._events[self._replayed :])
+            self._snapshot = tuple(self._events)
         return self._snapshot
 
     @property
@@ -474,7 +462,7 @@ class SessionLog:
     def _release_turn(self) -> None:
         """Release execution buffers after publishing the terminal result."""
         self._events.clear()
-        self._replayed = 0
+        self.activity = InterruptedActivity()
         self._snapshot = None
         self._turns.release_closed()
         self._requests.release_turn()
@@ -542,7 +530,7 @@ class SessionLog:
 
     def execution_pending(self, call_id: str) -> bool:
         """Whether a tool execution start is still missing its receipt."""
-        return self._requests.execution_pending(call_id)
+        return self.activity.execution_pending(call_id)
 
     @property
     def turns(self) -> tuple[Turn, ...]:
@@ -696,7 +684,7 @@ class SessionLog:
             rejected_input = None
             if isinstance(event, TurnEvents.EndedEvent):
                 turn = self.current_turn()
-                event = replace(event, usage=recorded_usage(turn.events))
+                event = replace(event, usage=turn.usage)
                 rejected_input = self._reject_turn_input(turn.start.input_id, event.reason)
             seq = self._sequence
             if isinstance(event, TurnEvents.StartedEvent):
@@ -790,7 +778,7 @@ class SessionLog:
             if control.state is ControlState.PAUSING or (waiting and not control.paused):
                 await self.append(Session.ControlChangedEvent(ControlState.PAUSED))
             await self._close_waits(children=True)
-            activity = InterruptedActivity.scan(self._events)
+            activity = self.activity
             records = (
                 activity.unconfirmed() if activity.resumable else activity.repairs(self.control)
             )
@@ -860,6 +848,7 @@ class SessionLog:
         self._last[type(event)] = (seq, event)
         self._snapshot = None
         self._turns.apply(event)
+        self.activity.apply(event)
         self._children.apply(event)
         if isinstance(event, InboxEvents.RemovedEvent):
             self._notification_budgets.pop(event.message_id, None)
@@ -890,7 +879,7 @@ class SessionLog:
         if approval is not None:
             self._approvals.apply(approval)
         if isinstance(event, Session.ControlChangedEvent):
-            self._control = RunControl((event,))
+            self._control = RunControl(event.state, event.keep_inbox)
 
     def _apply_compaction(self, event: Compaction.AppliedEvent) -> None:
         self._compacted_through = event.through
@@ -915,7 +904,7 @@ class SessionLog:
     ) -> None:
         control = self.control
         await self._close_waits(children=children)
-        for record in InterruptedActivity.scan(self._events).repairs(control):
+        for record in self.activity.repairs(control):
             if isinstance(record, TurnEvents.EndedEvent) and outcome is not None:
                 record = replace(record, reason=outcome)
             await self.append(record)

@@ -101,7 +101,10 @@ class PreStep(Waterfall[StepDecision]):
             if message.role == Role.USER:
                 return message.text
         event = self.session.log.last(MessageEvents.UserEvent)
-        return event.message.text if event is not None else ""
+        if event is not None:
+            return event.message.text
+        turn = self.session.log.open_turn
+        return turn.latest_user_text if turn is not None else ""
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,7 @@ from typing import Annotated, override
 
 from pydantic import Field
 
-from harnessed.events import Output, StepOutcome
+from harnessed.events import StepOutcome
 from harnessed.kernel import needs
 from harnessed.models import AssistantMessage, Model, ModelRequest, ToolMessage
 from harnessed.sessions import HistoryEntry, HistoryStep
@@ -74,9 +74,8 @@ class CurrentState(BudgetedContext[CurrentStateConfig]):
             return None
         earlier = self._log.current_turn().steps[:-1]
         latest = next((s for s in reversed(earlier) if s.reason is StepOutcome.COMPLETED), None)
-        events = latest.events if latest is not None else ()
-        failure = next((e for e in events if isinstance(e, Output.ValidationFailedEvent)), None)
-        return failure.message_id if failure is not None else None
+        rejected = latest.rejected if latest is not None else ()
+        return rejected[0].message_id if rejected else None
 
 
 def _answer_with_results(
@@ -106,8 +105,6 @@ def _visible(
     step: int,
     rejected: frozenset[int],
 ) -> bool:
-    if entry.message.id == "system":
-        return True
     if entry.turn_id != turn:
         return False
     if entry.observation is not None:

@@ -117,11 +117,6 @@ class AcceptedOutput:
     def of(cls, event: Output.ValidatedEvent) -> Self:
         return cls(event.id, event.schema_id, event.message_id, event.data, event.call_id)
 
-    def event(self, turn_id: str) -> Output.ValidatedEvent:
-        return Output.ValidatedEvent(
-            turn_id, self.schema_id, self.message_id, self.data, self.call_id, self.id
-        )
-
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class RejectedOutput:
@@ -136,11 +131,6 @@ class RejectedOutput:
     @classmethod
     def of(cls, event: Output.ValidationFailedEvent) -> Self:
         return cls(event.schema_id, event.message_id, event.attempt, event.message, event.call_id)
-
-    def event(self, turn_id: str) -> Output.ValidationFailedEvent:
-        return Output.ValidationFailedEvent(
-            turn_id, self.schema_id, self.message_id, self.attempt, self.message, self.call_id
-        )
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)

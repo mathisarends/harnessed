@@ -1,5 +1,5 @@
 from harnessed.errors import OutputTokenLimit
-from harnessed.events import Message, Output, StepOutcome
+from harnessed.events import StepOutcome
 from harnessed.models import StopReason, TokenLimitBehavior
 from harnessed.sessions.projections.turns import Step
 from harnessed.tools import ErrorFormatter
@@ -70,27 +70,18 @@ class ReActLoop(Loop[ReActLoopConfig]):
     async def _continues(self, turn: ActiveTurn, step: Step) -> bool:
         if step.reason == StepOutcome.CONTEXT_LIMIT:
             return True
-        response = next(
-            (event for event in reversed(step.events) if isinstance(event, Message.AssistantEvent)),
-            None,
-        )
-        if response is not None and response.stop_reason == StopReason.MAX_TOKENS:
+        response = step.response
+        if step.stop_reason == StopReason.MAX_TOKENS:
             if self.config.on_max_tokens == TokenLimitBehavior.FAIL:
                 raise OutputTokenLimit("The model reached its output token limit")
             if self.config.on_max_tokens == TokenLimitBehavior.CONTINUE:
                 return True
-        verdicts = [
-            e
-            for e in step.events
-            if isinstance(e, Output.ValidatedEvent | Output.ValidationFailedEvent)
-        ]
-        output_calls = {e.call_id for e in verdicts}
-        invalid = any(isinstance(e, Output.ValidationFailedEvent) for e in verdicts)
+        output_calls = {item.call_id for item in step.accepted}
         if (
             step.reason == StepOutcome.INTERRUPTED
             or response is None
-            or invalid
-            or any(call.id not in output_calls for call in response.message.tool_calls)
+            or step.rejected
+            or any(call.id not in output_calls for call in response.tool_calls)
         ):
             return True
         stops = await turn.may_stop()

@@ -7,6 +7,7 @@ from pydantic import TypeAdapter
 
 from harnessed import Session
 from harnessed.events import DurableEvent, Model
+from harnessed.events import Session as SessionEvents
 from harnessed.events import Step as StepEvents
 from harnessed.events import Turn as TurnEvents
 from harnessed.events.registry import EventRegistry
@@ -55,12 +56,20 @@ class AuditProjection:
         self.approvals = ApprovalState(self.events)
         self.turns = derive_turns(self.events)
         self.inbox = Inbox(self.events)
-        self.control = RunControl(self.events)
+        self.control = derive_control(self.events)
         self.messages = derive_messages(self.events)
         self.requests = derive_requests(self.events)
         self.usage: ModelUsage = sum_usage(
             event.usage for event in self.events if isinstance(event, Model.UsageRecordedEvent)
         )
+
+
+def derive_control(events: Iterable[DurableEvent]) -> RunControl:
+    control = RunControl()
+    for event in events:
+        if isinstance(event, SessionEvents.ControlChangedEvent):
+            control = RunControl(event.state, event.keep_inbox)
+    return control
 
 
 def derive_turns(events: Iterable[DurableEvent]) -> tuple[Turn, ...]:

@@ -16,6 +16,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.records import RejectedOutput
 
 from .contracts import FINAL_ANSWER, OutputTypes, OutputValues, validation_note
 
@@ -80,8 +81,8 @@ class OutputHandler:
         ordinary = [call for call in response.tool_calls if call.name != FINAL_ANSWER]
         if not outputs and ordinary:
             return {}, None
-        answer = self.log.last(Message.AssistantEvent)
-        if answer is None:
+        answer = current.steps[-1]
+        if answer.response is None:
             raise SessionStateError("Output validation requires a recorded assistant message")
         if not outputs and (
             answer.stop_reason in (StopReason.CONTENT_FILTER, StopReason.ERROR)
@@ -105,10 +106,7 @@ class OutputHandler:
         except Exception as error:
             # Feed arbitrary application-validator failures into output correction.
             note = str(error) if ordinary or len(outputs) > 1 else validation_note(error)
-            failures = {
-                e.message_id for e in current.events if isinstance(e, Output.ValidationFailedEvent)
-            }
-            attempt = len(failures) + 1
+            attempt = current.output_failures + 1
             for call in outputs or [None]:
                 await self.log.append(
                     Output.ValidationFailedEvent(
@@ -143,11 +141,11 @@ class OutputHandler:
         self, response: AssistantMessage
     ) -> tuple[dict[str, ToolResult], str | None] | None:
         """Return the verdict committed before the session closed, so it counts only once."""
+        step = self.log.current_turn().steps[-1]
         verdicts = [
-            event
-            for event in self.log.current_turn().steps[-1].events
-            if isinstance(event, Output.ValidatedEvent | Output.ValidationFailedEvent)
-            and event.message_id == response.id
+            verdict
+            for verdict in (*step.accepted, *step.rejected)
+            if verdict.message_id == response.id
         ]
         if not verdicts:
             return None
@@ -155,7 +153,7 @@ class OutputHandler:
         failure = None
         for verdict in verdicts:
             result = ToolResult(_ACCEPTED)
-            if isinstance(verdict, Output.ValidationFailedEvent):
+            if isinstance(verdict, RejectedOutput):
                 result = ToolResult.error(verdict.message)
                 if verdict.attempt > self.output_retries:
                     failure = verdict.message
