@@ -732,7 +732,7 @@ A result belongs to one turn. It provides `text`, `events`, `messages`, `usage`,
 `turn_id`, typed `stop_reason` and `(ToolCall, ToolResult)` pairs in `tool_calls`.
 `completed` is true only for `StopReason.END`; check it before trusting `text`,
 because limits, stops and discards return a result instead of raising.
-Passing `output=T` or `output=OutputContract("answer.v1", T)` adds a validated
+Passing `output=T` adds a validated
 `output` of type `T`; an unstructured result's
 output is None. See [structured answers](../guides/structured-output.md) for retry
 limits, incomplete turns and restoration after a process restart.
@@ -915,8 +915,8 @@ to define frozen dataclasses extending `DurableEvent`
 or `TransientEvent` and list them in the class-level `Plugin.emits` tuple.
 The plugin exposes each original class under its name for matching and
 hooks. See [declarations and static typing](../guides/events.md#declare-application-events).
-`EventRegistry` from `harnessed.events.registry` supplies session-local
-validation, durable schemas and encode/decode operations.
+`EventRegistry` from `harnessed.events.registry` is the session-local catalog
+of event classes by tag; a live session exposes it as `session.log.registry`.
 
 ### Stored images
 

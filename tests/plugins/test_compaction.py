@@ -20,7 +20,6 @@ from harnessed.errors import ConfigError, ContextLengthExceeded, SessionStateErr
 from harnessed.events import Compaction as CompactionEvents
 from harnessed.events import Model as ModelEvents
 from harnessed.events import Turn, TurnOutcome
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
     AssistantMessage,
@@ -36,7 +35,7 @@ from harnessed.models import (
 from harnessed.models.model import UsagePurpose
 from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel, reply
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 from tests._coordination import release_on_exit
 
 
@@ -258,9 +257,7 @@ async def test_default_summarizer_uses_the_session_model_and_preserves_fixed_ins
         assert await session.prompt.render() == "Fixed instructions."
         applied = session.last(CompactionEvents.AppliedEvent)
         assert applied.before_tokens > applied.after_tokens
-        records = [
-            builtin_codec().decode(builtin_codec().encode(event)) for event in session_audit.events
-        ]
+        records = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(records).messages == session.messages
 
 
@@ -295,9 +292,7 @@ async def test_compaction_usage_is_counted_and_replayed_even_when_no_summary_is_
         ]
         assert len(summaries) == 1 and summaries[0].usage == ModelUsage(123, 12)
         assert summaries[0].model == model.info
-        records = [
-            builtin_codec().decode(builtin_codec().encode(event)) for event in session_audit.events
-        ]
+        records = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(records).usage == session.usage
         assert (session.last(CompactionEvents.AppliedEvent) is not None) == reduces_context
 
@@ -325,9 +320,7 @@ async def test_invalid_summarizer_responses_still_contribute_their_usage(message
         assert session.usage.input_tokens == 151 and session.usage.output_tokens == 16
         recorded = session.last(ModelEvents.UsageRecordedEvent)
         assert recorded.purpose is UsagePurpose.COMPACTION and recorded.model == model.info
-        records = [
-            builtin_codec().decode(builtin_codec().encode(event)) for event in session_audit.events
-        ]
+        records = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(records).usage == session.usage
 
 
@@ -576,9 +569,7 @@ async def test_provider_context_error_compacts_once_then_retries_as_a_new_step()
             for step in session_audit.turns[-1].steps
         )
         assert not any(message.text == "x" * 4000 for message in model.requests[3].messages)
-        restored = [
-            builtin_codec().decode(builtin_codec().encode(event)) for event in session_audit.events
-        ]
+        restored = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(restored).turns == session_audit.turns
 
 

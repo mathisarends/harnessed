@@ -76,9 +76,10 @@ class WordCount(Plugin):
 ```
 
 A file must define exactly one `Plugin` subclass whose constructor takes no
-arguments. It may declare tools, hooks, `needs`, `PluginState` and `setup` or
-`teardown`. It cannot declare custom events: an event tag stays registered for
-the session, so a second version of the class could not be loaded.
+arguments. It may declare tools, hooks, `needs`, `PluginState`,
+[custom events](events.md#declare-application-events) and `setup` or `teardown`.
+Loading a new version releases the event tags of the old one, so the new version
+can declare them again.
 
 An extension can [declare sandbox packages](installables.md) alongside its
 skills by overriding `installables()`. With `Installables()` the model requests

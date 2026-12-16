@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from examples.plugin_authoring.training import Training
 from examples.plugin_authoring.training.events import ProgressEvent, TrainingEventKind
 from harnessed import Agent as AppAgent
-from harnessed import Limits, OutputContract, Plugin, StepLimit, ToolContext, Turns, tool
+from harnessed import Limits, Plugin, StepLimit, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     Compaction,
@@ -159,10 +159,9 @@ class Triage(BaseModel):
 class TriagePlugin(Plugin):
     turns = needs(Turns)
 
-    async def queue_triage(self, contract: OutputContract[Triage]) -> None:
+    async def queue_triage(self) -> None:
         assert_type(await self.turns.submit("Review"), RunHandle[None])
         assert_type(await self.turns.submit("Review", output=Triage), RunHandle[Triage])
-        assert_type(await self.turns.submit("Review", output=contract), RunHandle[Triage])
 
 
 async def structured_consumer(agent: AppAgent, session: Session) -> None:
@@ -177,9 +176,6 @@ async def structured_consumer(agent: AppAgent, session: Session) -> None:
     assert_type(await handle.result(), RunResult[Triage])
     assert_type((await handle.result()).output.severity, int)
     assert_type(await handle.cancel(), None)
-    contract = OutputContract("triage.v1", Triage)
-    assert_type(await session.run("Triage", output=contract), RunResult[Triage])
-    assert_type(await session.submit("Triage", output=contract), RunHandle[Triage])
     _ = result.output.missing  # ty: ignore[missing-attribute]
     await session.run("Triage", output="wrong type")  # ty: ignore[no-matching-overload]
 
@@ -237,7 +233,7 @@ async def typed_stream(session: Session) -> None:
     assert_type(state.mount("id"), MountInfo | None)
     assert_type(state.dependencies("id"), tuple[MountInfo, ...])
     assert_type(session.inspection.explain_tool("work"), ToolDiagnostic)
-    async with session.stream("Triage", output=OutputContract("triage.v1", Triage)) as run_stream:
+    async with session.stream("Triage", output=Triage) as run_stream:
         assert_type(run_stream, RunStream[Triage])
         assert_type(await wait_for_output(run_stream), RunResult[Triage])
         assert_type(await run_stream.result(), RunResult[Triage])

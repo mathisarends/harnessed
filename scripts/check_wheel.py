@@ -19,7 +19,6 @@ from harnessed.kernel import Scope, Key, needs
 from harnessed import (
     Agent,
     ReActLoop,
-    OutputContract,
     Plugin,
     PluginConfig,
     Service,
@@ -214,7 +213,7 @@ async def main():
         assert assert_tool_called(result, 'add', a=19, b=23)[1].content == '42'
         assert await session.prompt.render() == '## Role\n\nFixed instructions.'
     typed = await Agent(model=ScriptedModel([call('final_answer', value=42)])).run(
-        'Answer', output=OutputContract('answer.v1', Answer))
+        'Answer', output=Answer)
     assert isinstance(typed.require_output(), Answer) and typed.require_output().value == 42
     async with Agent(model=ScriptedModel([call('final_answer', value=43)])).session() as session:
         async with session.stream('Answer', output=Answer) as run:

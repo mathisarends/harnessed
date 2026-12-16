@@ -1,4 +1,9 @@
+import json
 from collections.abc import Iterable
+from functools import cache
+from typing import Any
+
+from pydantic import TypeAdapter
 
 from harnessed import Session
 from harnessed.events import DurableEvent, Model
@@ -7,6 +12,7 @@ from harnessed.events import Turn as TurnEvents
 from harnessed.events.registry import EventRegistry
 from harnessed.models import ModelRequest, ModelUsage
 from harnessed.models.model import sum_usage
+from harnessed.models.values import to_dict
 from harnessed.sessions.history import derive_messages, derive_requests
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.projections.approvals import ApprovalState
@@ -92,3 +98,14 @@ def derive_turns(events: Iterable[DurableEvent]) -> tuple[Turn, ...]:
             steps.append(Step(turn_id, step_number, events[step_start:]))
         turns.append(Turn(turn_id, events[turn_start:], tuple(steps)))
     return tuple(turns)
+
+
+@cache
+def _adapter(kind: type) -> TypeAdapter[Any]:
+    return TypeAdapter(kind)
+
+
+def roundtrip[E: DurableEvent](event: E) -> E:
+    """Return ``event`` as an application reads it back after storing it as JSON."""
+    payload = json.dumps(to_dict(event), allow_nan=False)
+    return _adapter(type(event)).validate_json(payload, strict=True)

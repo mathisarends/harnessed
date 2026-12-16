@@ -50,15 +50,13 @@ of its plugin once it is loaded. These remain proposals.
 it writes. The feature is experimental and lives in `harnessed.experimental`.
 `SessionMounts`, the service behind it, stays internal until the feature leaves
 that package. Procedures such as keeping versions in Git or reading a session's
-own journal belong in skills or in extensions the agent writes, not in the SDK.
+own history belong in skills or in extensions the agent writes, not in the SDK.
 Candidates:
 
 - Try a candidate extension in a child session, so the parent conversation keeps
   its cached prompt prefix until the finished version is loaded.
 - Run extension code in a separate process. It currently shares the application's
   process and privileges.
-- Custom events in extensions, by allowing a reloaded class to replace an event
-  declaration with an identical schema.
 - A fixed dispatch tool for extension tools, which keeps the tool catalog stable
   at the cost of native tool schemas.
 

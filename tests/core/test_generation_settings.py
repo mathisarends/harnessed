@@ -6,11 +6,11 @@ from pydantic import ValidationError
 
 from harnessed import Agent, Plugin, PluginScope
 from harnessed.events import Model as ModelEvents
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
 from harnessed.models import GenerationSettings, Model, ModelInfo, ModelRequest
 from harnessed.models.model import resolve_request_settings
 from harnessed.testing import ScriptedModel
+from tests._audit import roundtrip
 
 
 def test_generation_overrides_preserve_zero_and_freeze_provider_values():
@@ -64,7 +64,7 @@ async def test_shared_model_defaults_are_not_changed_by_session_overrides():
         event = first.last(ModelEvents.RequestedEvent)
         assert event.model == model.info
         assert event.request.settings == GenerationSettings(max_tokens=512, temperature=0.2)
-        assert builtin_codec().decode(builtin_codec().encode(event)) == event
+        assert roundtrip(event) == event
         assert model.requests[1].settings == defaults
     assert model.settings is defaults
 

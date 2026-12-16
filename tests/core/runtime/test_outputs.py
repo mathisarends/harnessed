@@ -5,10 +5,9 @@ from dataclasses import replace
 import pytest
 from pydantic import BaseModel, field_validator
 
-from harnessed import Agent, OutputContract, Plugin, PluginScope, ReActLoop, tool
+from harnessed import Agent, Plugin, PluginScope, ReActLoop, tool
 from harnessed.errors import ConfigError, OutputUnavailable, OutputValidationError
 from harnessed.events import Output, Turn, TurnOutcome
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
     AssistantMessage,
@@ -28,7 +27,7 @@ from harnessed.models import (
 from harnessed.output.contracts import OutputTypes
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools.hooks import ToolPolicy
-from tests._audit import Audit
+from tests._audit import Audit, roundtrip
 from tests._skills import own_tools
 
 
@@ -131,9 +130,7 @@ async def test_fallback_answer_is_validated_without_policies_or_application_tool
         request = model.requests[0]
         assert request.output_schema.mode == OutputMode.TOOL
         assert [tool.name for tool in own_tools(request.tools)] == ["final_answer"]
-        assert [
-            builtin_codec().decode(builtin_codec().encode(e)) for e in session_audit.events
-        ] == list(session_audit.events)
+        assert [roundtrip(e) for e in session_audit.events] == list(session_audit.events)
 
 
 async def test_native_json_retries_once_and_preserves_the_accepted_raw_input():
@@ -216,11 +213,11 @@ async def test_live_results_do_not_execute_non_idempotent_validators_twice():
     assert proof.data["value"] == 1
 
 
-async def test_schema_ids_cannot_silently_change_and_no_python_imports_come_from_logs():
+async def test_the_registered_type_decides_a_stored_schema_which_never_imports_code():
     outputs = OutputTypes()
     original = outputs.register(Triage).definition
-    with pytest.raises(ConfigError, match="cannot change"):
-        outputs.resolve(replace(original, json_schema={"type": "object"}))
+    stored = replace(original, json_schema={"type": "object"})
+    assert outputs.resolve(stored).definition == original
     with pytest.raises(ConfigError, match="restore_outputs"):
         OutputTypes().resolve(original)
 
@@ -276,9 +273,19 @@ def test_equal_json_schemas_do_not_substitute_python_validators():
     assert original.json_schema == other.json_schema
     with pytest.raises(ConfigError, match="restore_outputs"):
         restored.resolve(original)
-    restored.register(OutputContract("answer.v1", Original))
+
+
+def test_two_output_types_with_the_same_name_cannot_both_be_registered():
+    def answer_type() -> type[BaseModel]:
+        class Answer(BaseModel):
+            value: int
+
+        return Answer
+
+    outputs = OutputTypes()
+    outputs.register(answer_type())
     with pytest.raises(ConfigError, match="different Python validators"):
-        restored.register(OutputContract("answer.v1", Different))
+        outputs.register(answer_type())
 
 
 def test_generic_output_contracts_have_distinct_stable_identities():

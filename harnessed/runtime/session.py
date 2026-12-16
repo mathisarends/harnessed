@@ -31,7 +31,6 @@ from harnessed.models import (
 )
 from harnessed.models.assets import AssetStore
 from harnessed.models.model import resolve_request_settings
-from harnessed.output import OutputContract
 from harnessed.output.contracts import OutputTypes, OutputValues
 from harnessed.output.handler import OutputHandler
 from harnessed.output.result import RunResult, RunResults
@@ -77,7 +76,7 @@ class Turns:
         self,
         content: str | UserMessage,
         *,
-        output: type[T] | OutputContract[T],
+        output: type[T],
         **options: Unpack[RunOptions],
     ) -> RunHandle[T]: ...
 
@@ -90,7 +89,7 @@ class Turns:
         self,
         content: str | UserMessage,
         *,
-        output: type[Any] | OutputContract[Any] | None = None,
+        output: type[Any] | None = None,
         **options: Unpack[RunOptions],
     ) -> RunHandle[Any]:
         """Queue a separate turn and return its handle as soon as the input is admitted."""
@@ -404,7 +403,7 @@ class Session:
         self,
         content: str | UserMessage,
         *,
-        output: type[T] | OutputContract[T],
+        output: type[T],
         **options: Unpack[RunOptions],
     ) -> RunResult[T]: ...
 
@@ -421,7 +420,7 @@ class Session:
         settings: GenerationSettings | None = None,
         max_steps: int | None = None,
         token_budget: int | None = None,
-        output: type[Any] | OutputContract[Any] | None = None,
+        output: type[Any] | None = None,
     ) -> RunResult[Any]:
         """Run one turn and wait for its result.
 
@@ -447,7 +446,7 @@ class Session:
         self,
         content: str | UserMessage,
         *,
-        output: type[T] | OutputContract[T],
+        output: type[T],
         **options: Unpack[RunOptions],
     ) -> RunHandle[T]: ...
 
@@ -464,7 +463,7 @@ class Session:
         settings: GenerationSettings | None = None,
         max_steps: int | None = None,
         token_budget: int | None = None,
-        output: type[Any] | OutputContract[Any] | None = None,
+        output: type[Any] | None = None,
     ) -> RunHandle[Any]:
         """Admit a turn to the in-memory inbox and return its session-owned completion handle."""
         self.control.check_open()
@@ -484,7 +483,7 @@ class Session:
         self,
         content: str | UserMessage,
         *,
-        output: type[T] | OutputContract[T],
+        output: type[T],
         buffer_size: int = 256,
         **options: Unpack[RunOptions],
     ) -> AbstractAsyncContextManager[RunStream[T]]: ...
@@ -508,7 +507,7 @@ class Session:
         settings: GenerationSettings | None = None,
         max_steps: int | None = None,
         token_budget: int | None = None,
-        output: type[Any] | OutputContract[Any] | None = None,
+        output: type[Any] | None = None,
         buffer_size: int = 256,
     ) -> AsyncGenerator[RunStream[Any]]:
         """Queue one turn and own its live event observation for this context.

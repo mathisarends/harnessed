@@ -8,11 +8,11 @@ from harnessed import Approvals, Decision
 from harnessed.errors import SessionStateError
 from harnessed.events import Inbox as InboxEvents
 from harnessed.events import InboxMode, InboxRemovalReason, Message
-from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, system, user
+from harnessed.sessions import SessionCheckpoint
 from harnessed.sessions.projections.inbox import Inbox
 from harnessed.testing import CallbackModel, ScriptedModel
-from tests._audit import Audit
+from tests._audit import Audit, roundtrip
 
 
 async def test_run_scoped_steering_rejects_input_after_completion():
@@ -48,7 +48,7 @@ async def test_run_scoped_steering_rejects_input_after_completion():
 def test_input_modes_define_one_consistent_durable_route(mode, target):
     event = InboxEvents.AddedEvent.create(user("input"), mode)
     assert event.target == target
-    assert builtin_codec().decode(builtin_codec().encode(event)) == event
+    assert roundtrip(event) == event
 
 
 @pytest.mark.parametrize(
@@ -148,7 +148,8 @@ async def test_public_inbox_removal_discards_only_the_selected_queued_run():
         assert (await asyncio.wait_for(second.result(), timeout=5)).text == "kept"
 
 
-def test_old_inbox_records_have_a_deterministic_creation_time():
-    record = builtin_codec().encode(InboxEvents.AddedEvent.create(user("old"), InboxMode.FOLLOWUP))
-    record["data"].pop("created_at")
-    assert builtin_codec().decode(record).created_at == 0.0
+def test_queued_input_stored_without_a_creation_time_gets_a_fixed_one():
+    added = InboxEvents.AddedEvent.create(user("old"), InboxMode.FOLLOWUP)
+    stored = SessionCheckpoint("inbox", inbox=(added,)).to_dict()
+    del stored["inbox"][0]["created_at"]
+    assert SessionCheckpoint.from_dict(stored).inbox[0].created_at == 0.0

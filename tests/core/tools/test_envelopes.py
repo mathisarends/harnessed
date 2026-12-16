@@ -6,11 +6,11 @@ from pydantic import BaseModel, Field, RootModel
 from pydantic.json_schema import JsonSchemaValue, model_json_schema
 
 from harnessed import Agent, Plugin, ToolContext, hook, tool
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.models import ToolCall, ToolDefinition, ToolResult
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolEnvelope, ToolInfo, ToolRegistry, ToolSpec
+from tests._audit import roundtrip
 
 
 class ActionLabel(BaseModel):
@@ -75,9 +75,7 @@ async def test_envelope_fields_lead_the_schema_reach_hooks_and_never_reach_the_c
     finished_call, finished = result.tool_calls[0]
     assert finished.text == "clicked 3"
     assert finished_call.arguments == {"element": 3, "action_label": "Open the pricing page"}
-    assert all(
-        builtin_codec().decode(builtin_codec().encode(event)) == event for event in result.events
-    )
+    assert all(roundtrip(event) == event for event in result.events)
 
 
 @pytest.mark.parametrize(

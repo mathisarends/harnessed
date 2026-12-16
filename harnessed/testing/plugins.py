@@ -13,7 +13,7 @@ async def mount_plugin[T: Plugin](
 ) -> AsyncGenerator[T]:
     """Activate a recipe with explicit fake services and guarantee owned cleanup.
 
-    No agent, model, prompt rendering or event codec is required. The yielded
+    No agent, model, prompt rendering or event catalog is required. The yielded
     instance belongs to this mount and becomes invalid on context-manager exit.
     """
     services = tuple(services)

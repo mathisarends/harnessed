@@ -10,7 +10,7 @@ explicit namespaced `type` discriminator. Tags are independent of class names.
 closed union of built-in durable events. Every built-in or custom event derives
 from `DurableEvent` or `TransientEvent`; `SessionEvent` is their common root. See
 [event schemas and extensions](../guides/events.md#discriminated-unions-and-json)
-for validation, codecs and explicit application unions.
+for validation and explicit application unions.
 
 ## UI notifications
 

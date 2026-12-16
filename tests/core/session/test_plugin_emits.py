@@ -58,7 +58,7 @@ async def test_plugin_patterns_and_hooks_distinguish_same_named_events() -> None
                         output.append(("evaluate", percent))
                     case TurnResultEvent(result=result):
                         output.append(("result", result.text))
-        assert session.log.registry.kind("evaluation.progress") is Evaluation.ProgressEvent
+        assert session.log.registry.kind("evaluation.progress") is None
     assert observed == [TrainingProgressEvent(50.0)]
     assert observed[0] is streamed[0]
     assert output == [("train", 50.0), ("epoch", 1), ("evaluate", 50.0), ("result", "done")]

@@ -44,27 +44,25 @@ incomplete turn, naming its `stop_reason` in the exception. Inspect `result.text
 and `stop_reason` when the caller permits partial work. Completed unstructured
 runs return None from both output accessors.
 
-## Output contracts and conversation state
+## Output types and conversation state
 
-Each turn receives its output type or an explicit versioned `OutputContract`.
-`Output.ValidatedEvent` records accepted JSON and `Output.ValidationFailedEvent`
-records correction attempts. Neither imports or serializes Python code. Live
-results reuse the validated object so custom validators run once.
+Each turn receives its output type. `Output.ValidatedEvent` records accepted JSON
+and `Output.ValidationFailedEvent` records correction attempts. Neither imports or
+serializes Python code. Live results reuse the validated object so custom
+validators run once.
 
 ```python
-from harnessed import OutputContract
-
-triage_output = OutputContract("support.triage.v1", Triage)
-result = await agent.run(report, state=state, output=triage_output)
+result = await agent.run(report, state=state, output=Triage)
 await repository.save(conversation_id, result.state.to_json())
 ```
 
-Change the key when validation semantics change, including custom validators that
-leave JSON Schema unchanged. A registry matches validator identity and schema;
-equal schemas do not substitute validators. `output=Triage` and generic types
-such as `list[int]` remain supported. Supply the output type again for each turn.
-Conversation snapshots contain no pending outputs or Python validator registry;
-paused execution restoration is outside their contract.
+Generic types such as `list[int]` work as well. Supply the output type again for
+each turn. Conversation snapshots contain no pending outputs.
+
+A stored session that reopens with queued or open structured work needs its type
+again through `restore_outputs`, as [resuming after a crash](sessions.md#resume-after-a-crash)
+shows. The work names the type by module and qualified name, so a class that was
+moved or renamed is not found. The type as it is now decides validation.
 
 Run the offline [structured-output example](examples.md#structured-output) to see
 an invalid answer corrected through the tool fallback without provider credentials.

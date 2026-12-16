@@ -17,7 +17,6 @@ from .events.authoring import event
 from .events.turn import FinalStepPolicy
 from .kernel import Inject, PluginScope, PluginState, hook, needs, observes
 from .models import Decision
-from .output import OutputContract
 from .output.result import RunResult
 from .plugin import Plugin, PluginConfig, Service
 from .prompts import Instructions, SystemPrompt
@@ -56,7 +55,6 @@ __all__ = [
     "Instructions",
     "Limits",
     "Loop",
-    "OutputContract",
     "Plugin",
     "PluginConfig",
     "PluginScope",

@@ -51,7 +51,7 @@ Keep imports pointed at their owning layer. From lowest to highest, the layers
 are the standard-library-only `kernel`, model contracts and errors, the event
 vocabulary, the execution engine, optional features, and the application SDK.
 The engine has layers of its own, from lowest to highest: session state
-(`sessions`, `tools`, `prompts`, `skills`, `output` and the event codec, registry
+(`sessions`, `tools`, `prompts`, `skills`, `output` and the event registry
 and stream modules), the plugin base in `harnessed/plugin.py`, the built-in
 features (`approvals`, `children`, `context`, `filesystem`, `shell`), the hook catalog in
 `harnessed/hooks.py` and the `runtime` that drives turns. `sessions` and `tools`
@@ -192,9 +192,9 @@ event classes use full names ending in `Event`. The domain vocabulary is
 exported by `harnessed.events` and stream completion by `harnessed.events.stream`.
 Feature/model facades and the SDK root use plain imports and explicit `__all__`.
 
-Output restoration matches a registered validator identity and its schema, never
-JSON Schema alone. Use versioned `OutputContract` keys for persisted application
-workflows and bump the key when Python validation behavior changes.
+Output restoration finds the registered output type by its key, the module and
+qualified name of the type. A stored JSON Schema never loads code or selects a
+validator; the type registered now decides validation.
 
 ## Architecture and convention checks
 

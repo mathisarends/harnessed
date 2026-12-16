@@ -9,7 +9,6 @@ from harnessed.approvals.policy import ApprovalsConfig
 from harnessed.approvals.responders import Approver, CallbackApprover
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import Approval, ApprovalStatus, Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     ApprovalResponse,
     ApprovalSource,
@@ -21,7 +20,7 @@ from harnessed.models import (
 from harnessed.sessions.projections.approvals import ApprovalState
 from harnessed.testing import ScriptedModel
 from harnessed.tools.hooks import ToolPolicy
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 _ANSWER_DELAY_SECONDS = 0.05
 
@@ -89,9 +88,7 @@ async def test_approval_gate_without_a_ui_fails_closed_and_preserves_unrelated_c
         assert not approvals.pending and (not approvals.grants)
         assert approvals.records[0].resolution.status == ApprovalStatus.UNAVAILABLE
         assert approvals.records[0].decision is None
-        replay = AuditProjection(
-            tuple(builtin_codec().decode(builtin_codec().encode(e)) for e in agent_audit.events)
-        )
+        replay = AuditProjection(tuple(roundtrip(e) for e in agent_audit.events))
         assert replay.approvals == approvals
 
 

@@ -2,10 +2,8 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Context, Decision, Plugin, tool
-from harnessed.errors import SessionFormatError
 from harnessed.events import Inbox, Tool
 from harnessed.events import Plugin as PluginEvents
-from harnessed.events.codec import builtin_codec
 from harnessed.kernel import PluginScope, PluginStatus
 from harnessed.models import ModelChunk, Role, ToolCall, ToolResult, ToolStatus
 from harnessed.plugins import ShellAction
@@ -14,7 +12,7 @@ from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues
 from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 RULES_CONTEXT = "harnessed.rules.context"
 
@@ -32,19 +30,16 @@ def scripted_commands(commands):
     ]
 
 
-async def test_rules_events_require_the_plugin_catalog_for_replay():
+async def test_rules_events_require_the_plugin_catalog():
     rules = Rules([when(tool=Commands.bash).note("Record publication")])
     event = RuleTriggeredEvent("rules:0", "call", 1, (RuleAction.NOTE,))
     async with Application(model=ScriptedModel([]), plugins=[rules]).session() as session:
         audit = Audit(session)
         await session.emit(event)
         assert audit.events == (event,)
-        record = session.log.registry.encode(event)
-    async with Application(model=ScriptedModel([]), plugins=[rules]).session() as restored:
-        assert restored.log.registry.decode(record) == event
     async with Application(model=ScriptedModel([])).session() as bare:
-        with pytest.raises(SessionFormatError, match=r"Unknown session event type: rule.triggered"):
-            bare.log.registry.decode(record)
+        with pytest.raises(TypeError, match="registered"):
+            await bare.emit(event)
 
 
 async def test_rule_note_context_steer_order_and_structured_exit_code():
@@ -263,7 +258,7 @@ async def test_process_return_values_are_normalized_with_exit_codes():
         event = next(e for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert event.result.status == ToolStatus.ERROR and event.result.exit_code == 7
         assert event.result.with_note("note").exit_code == 7
-        assert builtin_codec().decode(builtin_codec().encode(event)) == event
+        assert roundtrip(event) == event
 
 
 @pytest.mark.parametrize(

@@ -6,11 +6,11 @@ from pydantic import ValidationError
 
 from harnessed import Agent, Plugin, ReActLoop, hook, tool
 from harnessed.events import Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import ReviewToolResult, ToolPolicy
 from harnessed.models import Decision, ModelChunk, ToolCall, ToolResult, ToolStatus
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolChain
+from tests._audit import roundtrip
 from tests._coordination import release_on_exit
 
 
@@ -56,9 +56,7 @@ async def test_static_boundary_preserves_prior_work_and_skips_the_suffix_even_on
     assert [call.id for call, _ in result.tool_calls] == [call.id for call in calls]
     receipts = [e.call_id for e in result.events if isinstance(e, Tool.ExecutionFinishedEvent)]
     assert set(receipts[:2]) == {call.id for call in calls[:2]} and receipts[2] == calls[2].id
-    assert all(
-        builtin_codec().decode(builtin_codec().encode(event)) == event for event in result.events
-    )
+    assert all(roundtrip(event) == event for event in result.events)
 
 
 @pytest.mark.parametrize("review_break", [False, True])

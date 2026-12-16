@@ -18,7 +18,7 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 from tests._coordination import release_on_exit
 from tests._events import read_through_first_preview
 
@@ -46,7 +46,6 @@ from harnessed.errors import (
     RateLimited,
 )
 from harnessed.events import Model
-from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     ImagePart,
     ModelRequest,
@@ -146,10 +145,7 @@ async def test_direct_stream_preserves_thinking_signature_tools_and_replay_state
         session_audit = Audit(session)
         result = await session.run("Add")
         assert result.text == "3" and result.tool_calls[0][1].content == "3"
-        records = json.loads(
-            json.dumps([builtin_codec().encode(event) for event in session_audit.events])
-        )
-        replay = AuditProjection([builtin_codec().decode(record) for record in records])
+        replay = AuditProjection([roundtrip(event) for event in session_audit.events])
         assert replay.messages == session.messages
         thinking = next(
             part
@@ -515,12 +511,7 @@ async def test_session_settings_are_durable_and_reach_each_step_of_the_turn():
     ).session() as session:
         session_audit = Audit(session)
         await session.run("Add", settings=GenerationSettings(temperature=0.1))
-        replay = AuditProjection(
-            [
-                builtin_codec().decode(builtin_codec().encode(event))
-                for event in session_audit.events
-            ]
-        )
+        replay = AuditProjection([roundtrip(event) for event in session_audit.events])
         assert [request.settings.temperature for request in replay.requests] == [0.1, 0.1]
     assert seen == [{"temperature": 0.1}, {"temperature": 0.1}]
 

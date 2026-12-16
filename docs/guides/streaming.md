@@ -302,9 +302,10 @@ subscriptions and hooks. See the
 retry boundaries. A subscription observes future events; start it before the
 work you want to observe.
 
-Use the versioned durable codec for storage and replication. UI notifications
-are a projection of that log plus transient data, rather than a persistence
-format. See [event schemas and extension catalogs](events.md).
+UI notifications are a live projection of durable events plus transient data,
+not a storage format. To keep a record of a session, store its
+[commits](sessions.md#commit-application-changes-atomically); see also
+[event schemas and extension catalogs](events.md).
 
 Run `uv run python -m examples.applications.02_ui_stream` for the detailed offline example with
 previews, approval, progress and a typed report; `examples.plugin_authoring.12_custom_events` adds

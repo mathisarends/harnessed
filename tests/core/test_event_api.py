@@ -18,12 +18,12 @@ from harnessed.events import (
     Turn,
     stream,
 )
-from harnessed.events.codec import builtin_codec
 from harnessed.events.registry import EventRegistry
 from harnessed.events.stream import StreamEvent, TurnResultEvent
 from harnessed.models import ModelChunk, ToolCall
+from harnessed.models.values import to_dict
 from harnessed.testing import ScriptedModel
-from tests._audit import Audit
+from tests._audit import Audit, roundtrip
 from tests._events import builtin_event_types, default_tag, tag_from_class_name
 
 type Notification = Annotated[
@@ -85,7 +85,7 @@ class FinishedEvent(DurableEvent):
     epochs: int
 
 
-def test_decorator_creates_frozen_discriminated_records_for_existing_codecs() -> None:
+def test_decorator_creates_frozen_discriminated_records() -> None:
     registry = EventRegistry((ScoreEvent, FinishedEvent))
     assert get_type_hints(ScoreEvent)["type"] == Literal[TrainingTag.SCORE]
     score = ScoreEvent(score=0.5)
@@ -96,9 +96,8 @@ def test_decorator_creates_frozen_discriminated_records_for_existing_codecs() ->
     adapter = TypeAdapter(Annotated[ScoreEvent | FinishedEvent, Field(discriminator="type")])
     assert adapter.validate_json(adapter.dump_json(score)) == score
     record = FinishedEvent(epochs=3)
-    envelope = registry.encode(record)
-    assert envelope["type"] == "training.finished"
-    assert registry.decode(envelope) == record
+    assert to_dict(record)["type"] == "training.finished"
+    assert roundtrip(record) == record
     with pytest.raises(ValidationError):
         ScoreEvent(score=1.0, type=TrainingTag.FINISHED)
     with pytest.raises(ValidationError):
@@ -176,29 +175,6 @@ async def test_direct_public_event_imports_observe_the_canonical_runtime_events(
         assert all(any(event is record for record in session_audit.events) for event in observed)
 
 
-def test_current_record_format_roundtrips_the_turn_end_payload():
-    record = {
-        "version": 12,
-        "type": "turn.ended",
-        "data": {
-            "turn_id": "turn",
-            "reason": "completed",
-            "usage": {
-                "input_tokens": 15,
-                "output_tokens": 4,
-                "cache_read_tokens": 10,
-                "cache_write_tokens": None,
-                "reasoning_tokens": 2,
-                "cost": 0.01,
-                "cache_write_1h_tokens": None,
-            },
-        },
-    }
-    event = builtin_codec().decode(record)
-    assert type(event) is Turn.EndedEvent
-    assert builtin_codec().encode(event) == record
-
-
 def test_data_notifications_roundtrip_through_a_discriminated_union():
     adapter = TypeAdapter(Notification)
     notifications = [
@@ -216,12 +192,10 @@ def test_data_notifications_roundtrip_through_a_discriminated_union():
 
 
 def test_namespaced_log_events_use_canonical_tags_only():
-    event = events.Turn.StartedEvent("turn")
-    record = builtin_codec().encode(event)
-    assert record["type"] == "turn.started" and record["version"] == 12
-    record.update(type="TurnStartedEvent", version=4)
-    with pytest.raises(ValueError):
-        builtin_codec().decode(record)
+    record = to_dict(events.Turn.StartedEvent("turn"))
+    assert record["type"] == "turn.started"
+    with pytest.raises(ValidationError):
+        TypeAdapter(events.LogEvent).validate_python({**record, "type": "TurnStartedEvent"})
     assert events.Compaction.AppliedEvent.type == "compaction.applied"
     assert events.Spill.CreatedEvent.type == "spill.created"
 
@@ -231,7 +205,7 @@ def test_live_notifications_cannot_spoof_a_different_registered_discriminator():
         events.Text.DeltaEvent("message", "hello", type="reasoning.delta")
 
 
-def test_compaction_lifecycle_roundtrips_as_live_events_but_cannot_enter_the_durable_codec():
+def test_compaction_lifecycle_roundtrips_as_live_events():
     adapter = TypeAdapter(StreamEvent[None])
     for event in (
         events.Compaction.StartedEvent("compact", before_tokens=100),
@@ -240,5 +214,4 @@ def test_compaction_lifecycle_roundtrips_as_live_events_but_cannot_enter_the_dur
         ),
     ):
         assert adapter.validate_json(adapter.dump_json(event)) == event
-        with pytest.raises(TypeError):
-            builtin_codec().encode(event)
+        assert isinstance(event, events.TransientEvent)

@@ -18,7 +18,6 @@ from harnessed import (
     tool,
 )
 from harnessed.events import Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.models import Decision, ModelChunk, Role, ToolCall, ToolStatus
 from harnessed.plugins import Filesystem
@@ -26,7 +25,7 @@ from harnessed.runtime.handles import RunHandle
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from harnessed.tools.hooks import ReviewToolResult
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 from tests._coordination import release_on_exit
 
 _RUN_TIMEOUT_SECONDS = 5
@@ -101,7 +100,7 @@ async def test_parallel_execution_overlaps_but_reviews_results_and_history_keep_
         assert [m.tool_call_id for m in model.requests[-1].messages if m.role == Role.TOOL] == [
             c.id for c in calls
         ]
-        restored = tuple(builtin_codec().decode(builtin_codec().encode(event)) for event in events)
+        restored = tuple(roundtrip(event) for event in events)
         assert AuditProjection(restored).messages == agent.log.messages
 
 
@@ -437,12 +436,7 @@ async def test_abort_after_final_commit_keeps_the_reviewed_result_without_duplic
         assert len(finished) == 1 and finished[0].call == call
         assert finished[0].result.content == "reviewed output"
         assert result.tool_calls == ((call, ToolResult("reviewed output")),)
-        replay = AuditProjection(
-            tuple(
-                builtin_codec().decode(builtin_codec().encode(event))
-                for event in session_audit.events
-            )
-        )
+        replay = AuditProjection(tuple(roundtrip(event) for event in session_audit.events))
         assert replay.events == session_audit.events
         assert "private raw result" not in result.tool_calls[0][1].content
 

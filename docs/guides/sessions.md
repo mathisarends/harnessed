@@ -294,11 +294,11 @@ the tool's arguments.
 `run()` raises `SessionStateError` on a paused session, because its result could
 not arrive before `resume()`. `submit()` still queues input there.
 
-Register the same custom event classes and explicitly supply validators for
-pending structured work with
-`agent.session(id=..., store=..., restore_outputs=[YourOutputTypeOrContract])`.
-Restoration matches validator identity and schema; stored JSON never imports
-Python code.
+Queued or open structured work needs its output type again:
+`agent.session(id=..., store=..., restore_outputs=[YourOutputType])`. The stored
+work names the type by module and qualified name, and stored JSON never imports
+Python code. The type as it is now decides validation, so a field added since the
+work was stored is asked for and checked.
 
 To create an independent branch, open `session.state()` under a new ID.
 

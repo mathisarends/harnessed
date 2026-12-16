@@ -20,7 +20,6 @@ from harnessed import (
 )
 from harnessed.approvals import ApprovalReviewRequest
 from harnessed.events import Approval, ApprovalStatus, Subagent, SubagentStatus, Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import SessionOpened
 from harnessed.models import (
     ApprovalResponse,
@@ -39,7 +38,7 @@ from harnessed.plugins import Subagents
 from harnessed.sessions import SessionState
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import CallbackModel, ScriptedModel
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 from tests._commits import CommitRecorder
 from tests._skills import own_tools
 
@@ -120,7 +119,7 @@ async def test_isolated_sessions_progress_receipts_and_usage():
         )
         for event in result.events:
             if isinstance(event, Subagent.StartedEvent | Subagent.FinishedEvent):
-                assert builtin_codec().decode(builtin_codec().encode(event)) == event
+                assert roundtrip(event) == event
         assert snapshot.id in store
     async with child.session(id=snapshot.id, store=store) as restored:
         assert restored.parent.parent_session_id == parent_id
@@ -599,7 +598,7 @@ async def test_configuration_and_link_validation():
     with pytest.raises(TypeError):
         Subagents({"bad": object()})
     link = Subagent.LinkedEvent("parent", "turn", "call", "review", 1, 1)
-    assert builtin_codec().decode(builtin_codec().encode(link)) == link
+    assert roundtrip(link) == link
     with pytest.raises(ValueError):
         from harnessed.sessions.log import SessionLog
 

@@ -6,11 +6,10 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Plugin, tool
 from harnessed.events import Message, Model, Step, StepOutcome, Tool, Turn, TurnOutcome
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PreStep, StepDecision
 from harnessed.models import ModelChunk, ModelInfo, ModelRequest, ToolCall
 from harnessed.testing import CallbackModel, ScriptedModel
-from tests._audit import Audit, AuditProjection, derive_turns
+from tests._audit import Audit, AuditProjection, derive_turns, roundtrip
 
 
 async def test_turns_group_model_requests_and_tools_while_followups_wait_for_their_turn():
@@ -59,9 +58,7 @@ async def test_turns_group_model_requests_and_tools_while_followups_wait_for_the
         second_users = [e.message.text for e in turns[1].events if isinstance(e, Message.UserEvent)]
         assert first_users == ["first task", "focus here"]
         assert second_users == ["second task"]
-        restored = tuple(
-            builtin_codec().decode(builtin_codec().encode(event)) for event in agent_audit.events
-        )
+        restored = tuple(roundtrip(event) for event in agent_audit.events)
         assert derive_turns(restored) == turns
         with pytest.raises(FrozenInstanceError):
             turns[0].steps[0].number = 2

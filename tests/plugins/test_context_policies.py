@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 import pytest
 
@@ -15,7 +14,6 @@ from harnessed.context.compaction import (
 from harnessed.context.tokens import ApproximateTokenCounter
 from harnessed.events import Compaction as CompactionEvents
 from harnessed.events import Message, Model, Observation, Spill, Turn
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.kernel import Next, hook, needs
 from harnessed.models import (
@@ -34,7 +32,7 @@ from harnessed.plugins.spill import SpillStore, ToolOutputPreview
 from harnessed.sessions.files import SessionFiles
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 from tests._skills import own_tools
 
 
@@ -68,10 +66,7 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
         assert {t.name for t in own_tools(model.requests[0].tools)} == {"large", "read_tool_output"}
         assert model.requests[1].messages[-1].text == result.content
         assert result.with_note("extra").spill == result.spill
-        events = tuple(
-            builtin_codec().decode(json.loads(json.dumps(builtin_codec().encode(e))))
-            for e in agent_audit.events
-        )
+        events = tuple(roundtrip(e) for e in agent_audit.events)
         assert AuditProjection(events).messages == agent.log.messages
         assert any(isinstance(e, Spill.CreatedEvent) for e in events)
         ref = result.spill
@@ -349,7 +344,7 @@ async def test_cache_usage_is_preserved_as_provider_reported_usage():
         await agent.run("one")
         event = agent.log.last(Model.UsageRecordedEvent)
         assert event.usage.cache_hit_rate == 0.8
-        assert builtin_codec().decode(builtin_codec().encode(event)) == event
+        assert roundtrip(event) == event
 
 
 async def test_model_summarizer_uses_explicit_model_without_tools_and_closes_stream():
