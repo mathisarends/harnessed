@@ -671,9 +671,10 @@ Import `Limits` and `FinalStepPolicy` from `harnessed`. Pass
 to `Agent(limits=...)`. `max_steps` and `token_budget` are ceilings: a run's
 `max_steps=` and `token_budget=` may lower them but never raise them.
 `default_steps` is the step limit of a run that passes no `max_steps=`; a run's
-own value replaces it, up to `max_steps`. It cannot exceed `max_steps`. The time
-limit bounds each live turn. The token budget covers the whole delegation tree.
-All numeric limits must be positive.
+own value replaces it, up to `max_steps`. It cannot exceed `max_steps`.
+`timeout_seconds` bounds the active time of each turn, without pauses and
+without the time the session was closed. The token budget covers the whole
+delegation tree. All numeric limits must be positive.
 
 | Configuration | Run without `max_steps=` | `max_steps=10` | `max_steps=30` |
 | --- | --- | --- | --- |
@@ -682,8 +683,9 @@ All numeric limits must be positive.
 | `Limits(default_steps=20)` | 20 | 10 | 30 |
 | `Limits(default_steps=20, max_steps=25)` | 20 | 10 | 25 |
 
-A turn records the limit it resolved when it starts. A turn that continues after
-an interruption keeps that limit, even if the agent's `Limits` changed.
+A turn records the limits it resolved when it starts, `timeout_seconds`
+included. A turn that continues after an interruption keeps them, even if the
+agent's `Limits` changed, and continues with the active time it has left.
 
 List `BudgetHints(warn_at=0.8, summarize_at=0.95)` from `harnessed.plugins`
 to warn the model and reserve the last fraction for a tool-free answer.

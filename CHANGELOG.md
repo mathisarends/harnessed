@@ -125,6 +125,13 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   return `ApprovalGrant` records. `session.approvals.records` is removed, and
   `StepBudget.for_step()` takes a `TurnStart`. Hooks, streams and
   `commit.events` still carry the events.
+- `Limits(timeout_seconds=...)` bounds the active time of a turn. A paused turn
+  spends none of it, and a turn resumed after a restart continues with what is
+  left instead of a fresh allowance. The turn records its timeout in
+  `TurnLimits.timeout_seconds` when it starts and keeps it if the agent's
+  `Limits` change. Each checkpoint stores the time spent in
+  `turn.active_seconds`; time between the last commit and a crash is not
+  counted.
 
 ### Upgrade from 0.37.0
 

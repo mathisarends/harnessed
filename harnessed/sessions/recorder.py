@@ -48,10 +48,15 @@ class TurnRecorder:
         self._calls: dict[str, CallCheckpoint] = {}
         self._reset(checkpoint)
 
-    def capture(self) -> TurnCheckpoint | None:
+    def capture(self, *, active_seconds: float) -> TurnCheckpoint | None:
         if self._turn is None:
             return None
-        return replace(self._turn, earlier=tuple(self._earlier), latest=self._step())
+        return replace(
+            self._turn,
+            earlier=tuple(self._earlier),
+            latest=self._step(),
+            active_seconds=active_seconds,
+        )
 
     def content(self) -> Iterable[Content]:
         """Tool results that no stored message holds yet."""

@@ -69,19 +69,41 @@ class TurnRunner:
                     self._trace = None
 
     async def _drive(self, loop: Loop, turn: ActiveTurn) -> None:
-        limits = self.scope.get(Limits)
-        seconds = limits.config.timeout_seconds if limits is not None else None
-        deadline = asyncio.timeout(seconds)
+        clock = self.log.turn_time
+        allowance = self._allowance_seconds()
+        if self.log.open_turn is None:
+            clock.restore(0.0)
+        remaining = clock.remaining_seconds(allowance)
+        if remaining is not None and remaining <= 0:
+            # The allowance ran out before the session closed; no further work starts.
+            await self._time_out(turn)
+            return
+        deadline = asyncio.timeout(None)
         try:
             async with deadline:
-                await loop.run_turn(turn)
+                clock.start(allowance, deadline)
+                try:
+                    await loop.run_turn(turn)
+                finally:
+                    clock.stop()
         except TimeoutError:
             if not deadline.expired():
                 raise
-            if not turn.ended and self.log.open_turn is None:
-                await turn.start()
-            await self.log.repair_interrupted(children=False, outcome=TurnOutcome.TIMEOUT)
+            await self._time_out(turn)
             return
         if not turn.ended:
             # An open turn would be handed to the loop again without end.
             raise RuntimeError(f"{type(loop).__name__}.run_turn() returned without ending the turn")
+
+    def _allowance_seconds(self) -> float | None:
+        """The active time of the open turn as it started, or that of a new turn."""
+        opened = self.log.open_turn
+        if opened is not None:
+            return opened.start.limits.timeout_seconds
+        limits = self.scope.get(Limits)
+        return limits.config.timeout_seconds if limits is not None else None
+
+    async def _time_out(self, turn: ActiveTurn) -> None:
+        if not turn.ended and self.log.open_turn is None:
+            await turn.start()
+        await self.log.repair_interrupted(children=False, outcome=TurnOutcome.TIMEOUT)
