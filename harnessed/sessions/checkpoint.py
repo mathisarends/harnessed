@@ -2,7 +2,7 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import field
-from typing import Annotated, NamedTuple, Self
+from typing import Annotated, Self
 
 from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
@@ -59,11 +59,12 @@ class StoredMessage(HistoryEntry, StoredValue):
         return decode(cls, payload, name="stored message")
 
 
-class StepSpan(NamedTuple):
+@dataclass(frozen=True, config=STORAGE_CONFIG)
+class StepSpan:
     """The positions of one completed model and tool batch."""
 
-    start: int
-    boundary: int
+    start: Position
+    boundary: Position
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -75,10 +76,11 @@ class TurnSpan:
     steps: tuple[StepSpan, ...] = ()
 
 
-class EarlierStep(NamedTuple):
+@dataclass(frozen=True, config=STORAGE_CONFIG)
+class EarlierStep:
     """A closed step of the open turn. Its messages are stored separately."""
 
-    start: int
+    start: Position
     outcome: StepOutcome
     answered: bool
 
