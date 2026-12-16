@@ -6,20 +6,26 @@ from typing import TypedDict, Unpack
 
 from harnessed.errors import SessionStateError
 from harnessed.events import (
-    Compaction,
+    AssistantMessageEvent,
+    CompactionAppliedEvent,
     IncludedObservation,
+    MessageAppendedEvent,
     MessageLifetime,
-    Model,
-    Observation,
-    Plugin,
+    ModelRequestedEvent,
+    ObservationPolicyAppliedEvent,
+    ObservationRecordedEvent,
+    PluginValueChangedEvent,
     RecordedEvent,
-    Spill,
-    Step,
+    SpillExpiredEvent,
+    StepEndedEvent,
     StepOutcome,
-    Tool,
-    Turn,
+    StepStartedEvent,
+    SystemMessageEvent,
+    ToolCallFinishedEvent,
+    TurnEndedEvent,
+    TurnStartedEvent,
+    UserMessageEvent,
 )
-from harnessed.events import Message as MessageEvents
 from harnessed.models import AssistantMessage, Message, ModelRequest, SystemMessage, ToolMessage
 from harnessed.models.messages import SpillRef
 from harnessed.models.values import JSONValue
@@ -200,24 +206,24 @@ class WorkingHistory:
 
     def _apply_boundary(self, event: RecordedEvent) -> None:
         match event:
-            case Turn.StartedEvent():
+            case TurnStartedEvent():
                 self._turn = event.turn_id
-            case Step.StartedEvent():
+            case StepStartedEvent():
                 self._step_start = self.next_position
-            case Step.EndedEvent():
+            case StepEndedEvent():
                 # A completed step without a message has nothing to retain or compact.
                 if event.reason is StepOutcome.COMPLETED and self.next_position > self._step_start:
                     self.completed_steps.append(
                         HistoryStep(event.turn_id, self._step_start, self.next_position)
                     )
-            case Turn.EndedEvent():
+            case TurnEndedEvent():
                 self._items = {
                     pos: item
                     for pos, item in self._items.items()
                     if item.lifetime != MessageLifetime.TURN
                 }
                 self._turn = None
-            case Compaction.AppliedEvent():
+            case CompactionAppliedEvent():
                 self._items = {item.position: item for item in self._compacted(event)}
                 self._expired = {
                     path: kept
@@ -230,13 +236,13 @@ class WorkingHistory:
 
     def _apply_message(self, event: RecordedEvent) -> None:
         match event:
-            case MessageEvents.SystemEvent():
+            case SystemMessageEvent():
                 self._system = None
                 if event.content:
                     self._system = SystemMessage(event.content, id="system")
-            case MessageEvents.UserEvent() | MessageEvents.AssistantEvent():
-                self._put(event.message, is_input=isinstance(event, MessageEvents.UserEvent))
-            case Tool.CallFinishedEvent():
+            case UserMessageEvent() | AssistantMessageEvent():
+                self._put(event.message, is_input=isinstance(event, UserMessageEvent))
+            case ToolCallFinishedEvent():
                 self._put(
                     ToolMessage(
                         event.result.content,
@@ -248,14 +254,14 @@ class WorkingHistory:
                     ),
                     resources=(event.result.spill,) if event.result.spill is not None else (),
                 )
-            case MessageEvents.AppendedEvent():
+            case MessageAppendedEvent():
                 self._put(event.message, lifetime=event.lifetime, is_input=True)
 
     def _apply_context(self, event: RecordedEvent) -> None:
         match event:
-            case Plugin.ValueChangedEvent():
+            case PluginValueChangedEvent():
                 self.plugin_values[event.key] = event.value
-            case Observation.RecordedEvent():
+            case ObservationRecordedEvent():
                 if event.message.content:
                     self._put(
                         event.message,
@@ -268,10 +274,10 @@ class WorkingHistory:
                         ),
                     )
                 self._limit_observations()
-            case Observation.PolicyAppliedEvent():
+            case ObservationPolicyAppliedEvent():
                 self.max_observations = event.max_observations
                 self._limit_observations()
-            case Spill.ExpiredEvent():
+            case SpillExpiredEvent():
                 self._expired[event.ref.path] = {
                     pos for pos, item in self._items.items() if event.ref in item.resources
                 }
@@ -285,7 +291,7 @@ class WorkingHistory:
                     for pos, item in self._items.items()
                 }
 
-    def _compacted(self, applied: Compaction.AppliedEvent) -> tuple[HistoryEntry, ...]:
+    def _compacted(self, applied: CompactionAppliedEvent) -> tuple[HistoryEntry, ...]:
         preserved = (*applied.preserve_turns, *applied.retained_turns)
         conversation = self.items()
         kept = [
@@ -343,29 +349,29 @@ _SYSTEM_OFFSET = -1
 
 
 _BOUNDARY_EVENTS = (
-    Turn.StartedEvent,
-    Step.StartedEvent,
-    Step.EndedEvent,
-    Turn.EndedEvent,
-    Compaction.AppliedEvent,
+    TurnStartedEvent,
+    StepStartedEvent,
+    StepEndedEvent,
+    TurnEndedEvent,
+    CompactionAppliedEvent,
 )
 
 
 _MESSAGE_EVENTS = (
-    MessageEvents.SystemEvent,
-    MessageEvents.UserEvent,
-    MessageEvents.AssistantEvent,
-    Tool.CallFinishedEvent,
-    MessageEvents.AppendedEvent,
+    SystemMessageEvent,
+    UserMessageEvent,
+    AssistantMessageEvent,
+    ToolCallFinishedEvent,
+    MessageAppendedEvent,
 )
 
 
 _RECORDING_EVENTS = (
-    MessageEvents.UserEvent,
-    MessageEvents.AssistantEvent,
-    Tool.CallFinishedEvent,
-    MessageEvents.AppendedEvent,
-    Compaction.AppliedEvent,
+    UserMessageEvent,
+    AssistantMessageEvent,
+    ToolCallFinishedEvent,
+    MessageAppendedEvent,
+    CompactionAppliedEvent,
 )
 
 
@@ -406,7 +412,7 @@ def match_history(
 
 
 def derive_requests(events: Iterable[RecordedEvent]) -> tuple[ModelRequest, ...]:
-    return tuple(event.request for event in events if isinstance(event, Model.RequestedEvent))
+    return tuple(event.request for event in events if isinstance(event, ModelRequestedEvent))
 
 
 def derive_messages(events: Iterable[RecordedEvent]) -> tuple[Message, ...]:
@@ -416,9 +422,9 @@ def derive_messages(events: Iterable[RecordedEvent]) -> tuple[Message, ...]:
 def _active_turn(events: tuple[RecordedEvent, ...]) -> str | None:
     active_turn = None
     for event in events:
-        if isinstance(event, Turn.StartedEvent):
+        if isinstance(event, TurnStartedEvent):
             active_turn = event.turn_id
-        elif isinstance(event, Turn.EndedEvent):
+        elif isinstance(event, TurnEndedEvent):
             active_turn = None
     return active_turn
 
@@ -428,9 +434,9 @@ def _visible_observations(events: tuple[RecordedEvent, ...]) -> set[int]:
     max_observations = None
     observations: dict[str, list[int]] = {}
     for index, event in enumerate(events):
-        if isinstance(event, Observation.PolicyAppliedEvent):
+        if isinstance(event, ObservationPolicyAppliedEvent):
             max_observations = event.max_observations
-        elif isinstance(event, Observation.RecordedEvent):
+        elif isinstance(event, ObservationRecordedEvent):
             observations.setdefault(event.source, []).append(index)
     visible: set[int] = set()
     for indices in observations.values():
@@ -444,11 +450,11 @@ def _positions(events: tuple[RecordedEvent, ...]) -> dict[int, tuple[int, str | 
     turn = None
     for index, event in enumerate(events):
         match event:
-            case Turn.StartedEvent():
+            case TurnStartedEvent():
                 turn = event.turn_id
-            case Turn.EndedEvent():
+            case TurnEndedEvent():
                 turn = None
-            case Observation.RecordedEvent() if event.message.content:
+            case ObservationRecordedEvent() if event.message.content:
                 positions[index] = (len(positions), turn)
             case _ if isinstance(event, _RECORDING_EVENTS):
                 positions[index] = (len(positions), turn)
@@ -456,7 +462,7 @@ def _positions(events: tuple[RecordedEvent, ...]) -> dict[int, tuple[int, str | 
 
 
 def _compact_entries(
-    event: Compaction.AppliedEvent,
+    event: CompactionAppliedEvent,
     position: int,
     *,
     entries: list[tuple[int, Message]],
@@ -513,7 +519,7 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
     summaries = {
         positions[index][0]
         for index, event in enumerate(events)
-        if isinstance(event, Compaction.AppliedEvent)
+        if isinstance(event, CompactionAppliedEvent)
     }
     entries: list[tuple[int, Message]] = []
     originals: list[tuple[int, Message]] = []
@@ -525,22 +531,19 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
 
     for index, event in enumerate(events):
         match event:
-            case MessageEvents.SystemEvent(content=content):
+            case SystemMessageEvent(content=content):
                 entries = [(offset, m) for offset, m in entries if offset != _SYSTEM_OFFSET]
                 if content:
                     entries.insert(0, (_SYSTEM_OFFSET, SystemMessage(content, id="system")))
-            case (
-                MessageEvents.UserEvent(message=message)
-                | MessageEvents.AssistantEvent(message=message)
-            ):
+            case UserMessageEvent(message=message) | AssistantMessageEvent(message=message):
                 add(index, message)
-            case MessageEvents.AppendedEvent(message=message, lifetime=lifetime, turn_id=turn_id):
+            case MessageAppendedEvent(message=message, lifetime=lifetime, turn_id=turn_id):
                 if lifetime == MessageLifetime.SESSION or turn_id == active_turn:
                     add(index, message)
-            case Observation.RecordedEvent(message=message):
+            case ObservationRecordedEvent(message=message):
                 if message.content and index in visible_observations:
                     add(index, message)
-            case Tool.CallFinishedEvent(call_id=call_id, result=result):
+            case ToolCallFinishedEvent(call_id=call_id, result=result):
                 add(
                     index,
                     ToolMessage(
@@ -552,7 +555,7 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
                         revealed_tools=result.revealed_tools,
                     ),
                 )
-            case Compaction.AppliedEvent():
+            case CompactionAppliedEvent():
                 position, _ = positions[index]
                 entries = _compact_entries(
                     event,

@@ -7,7 +7,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Compaction, Context, Plugin, SessionStatus, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import StepOutcome, Turn
+from harnessed.events import StepOutcome, TurnEndedEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import (
     AssistantMessage,
@@ -414,7 +414,7 @@ async def test_a_reopened_turn_keeps_the_complete_usage_it_has_spent():
         assert session.usage == spent
         await session.resume()
         await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
         assert ended is not None
         assert ended.usage == ModelUsage(17, 3, cache_write_tokens=6, cost=0.75)
 
@@ -514,7 +514,7 @@ async def test_earlier_steps_of_an_open_turn_are_read_with_fields_added_later():
         assert (step.reason, step.answered) == (StepOutcome.COMPLETED, True)
         await session.resume()
         await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
         assert ended is not None
         assert session.messages[-1].text == "done"
     (turn,) = store.checkpoint("case").turns

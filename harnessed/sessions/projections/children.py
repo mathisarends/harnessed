@@ -6,8 +6,13 @@ from harnessed.events import (
     ChildReportState,
     ChildRuntimeState,
     RecordedEvent,
-    Subagent,
+    SubagentApprovalRequestedEvent,
+    SubagentFinishedEvent,
+    SubagentLinkedEvent,
+    SubagentMessageSentEvent,
+    SubagentStartedEvent,
     SubagentStatus,
+    SubagentUpdatedEvent,
 )
 from harnessed.models import ModelUsage
 
@@ -64,7 +69,7 @@ class ChildSession(ChildRun):
 
 class ChildProjection:
     def __init__(
-        self, children: Iterable[ChildSession] = (), parent: Subagent.LinkedEvent | None = None
+        self, children: Iterable[ChildSession] = (), parent: SubagentLinkedEvent | None = None
     ) -> None:
         self.children = {child.id: child for child in children}
         runs = [run for child in self.children.values() for run in child.runs]
@@ -77,10 +82,10 @@ class ChildProjection:
 
     def validate(self, event: RecordedEvent) -> None:
         match event:
-            case Subagent.LinkedEvent():
+            case SubagentLinkedEvent():
                 if self.parent is not None or not 1 <= event.depth <= event.depth_limit:
                     raise ValueError("A child requires one valid parent link")
-            case Subagent.StartedEvent():
+            case SubagentStartedEvent():
                 child = self.children.get(event.child_session_id)
                 if event.followup and (
                     child is None
@@ -93,16 +98,16 @@ class ChildProjection:
                 if (child is not None and not event.followup) or event.call_id in self.calls:
                     raise ValueError("A delegation requires distinct child and call IDs")
             case (
-                Subagent.FinishedEvent()
-                | Subagent.ApprovalRequestedEvent()
-                | Subagent.UpdatedEvent()
-                | Subagent.MessageSentEvent()
+                SubagentFinishedEvent()
+                | SubagentApprovalRequestedEvent()
+                | SubagentUpdatedEvent()
+                | SubagentMessageSentEvent()
             ):
                 child = self.children.get(event.child_session_id)
                 if child is None or child.latest.status is not SubagentStatus.RUNNING:
                     raise ValueError("A child receipt or approval requires a running child")
                 if (
-                    isinstance(event, Subagent.FinishedEvent)
+                    isinstance(event, SubagentFinishedEvent)
                     and event.run_id is not None
                     and event.run_id != child.latest.call_id
                 ):
@@ -110,7 +115,7 @@ class ChildProjection:
 
     def apply(self, event: RecordedEvent) -> None:
         match event:
-            case Subagent.StartedEvent():
+            case SubagentStartedEvent():
                 self.calls.add(event.call_id)
                 run_type = ChildRun if event.followup else ChildSession
                 run = run_type(
@@ -129,7 +134,7 @@ class ChildProjection:
                 else:
                     child = self.children[run.id]
                     self.children[run.id] = replace(child, followups=(*child.followups, run))
-            case Subagent.FinishedEvent():
+            case SubagentFinishedEvent():
                 child = self.children.get(event.child_session_id)
                 if child is not None:
                     run = child.latest
@@ -150,10 +155,10 @@ class ChildProjection:
                         ),
                     )
                     self._update(child, updated)
-            case Subagent.UpdatedEvent():
+            case SubagentUpdatedEvent():
                 child = self.children[event.child_session_id]
                 self._update(child, replace(child.latest, runtime=event.runtime))
-            case Subagent.LinkedEvent():
+            case SubagentLinkedEvent():
                 self.parent = event
 
     def snapshot(self) -> tuple[ChildSession, ...]:

@@ -3,7 +3,12 @@ import asyncio
 from pydantic import TypeAdapter
 
 from harnessed import Agent, Plugin, events, tool
-from harnessed.events import Message, Text, Tool
+from harnessed.events import (
+    AssistantMessageEvent,
+    TextDeltaEvent,
+    ToolArgumentsDeltaEvent,
+    ToolCallRequestedEvent,
+)
 from harnessed.events.deltas import coalesce_deltas
 from harnessed.events.stream import StreamEvent
 from harnessed.models import (
@@ -54,27 +59,27 @@ async def test_previews_arrive_before_stream_completion_and_do_not_execute_argum
                 notifications = await read_through_first_preview(stream)
                 assert not stream.done() and effects == []
                 assert not any(
-                    isinstance(e, Message.AssistantEvent | Tool.CallRequestedEvent)
+                    isinstance(e, AssistantMessageEvent | ToolCallRequestedEvent)
                     for e in session_audit.events
                 )
             notifications += [event async for event in stream]
         assert effects == [(1, 2)]
         start = next(
-            e for e in notifications if isinstance(e, events.Tool.CallGenerationStartedEvent)
+            e for e in notifications if isinstance(e, events.ToolCallGenerationStartedEvent)
         )
-        deltas = [e for e in notifications if isinstance(e, events.Tool.ArgumentsDeltaEvent)]
+        deltas = [e for e in notifications if isinstance(e, events.ToolArgumentsDeltaEvent)]
         assert start.call == ToolCallStart(2, "ad", "early")
         assert {e.message_id for e in deltas} == {start.message_id}
         assert "".join(e.delta.arguments for e in deltas) == '{"a":1,"b":2}'
         assert deltas[-1].delta.name == "add" and deltas[-1].delta.call_id == "final"
         assert all(e.delta.index == 2 for e in deltas)
-        execution = next(e for e in notifications if isinstance(e, events.Tool.CallRequestedEvent))
+        execution = next(e for e in notifications if isinstance(e, events.ToolCallRequestedEvent))
         assert execution.call.id == deltas[-1].delta.call_id
         assert notifications.index(deltas[-1]) < notifications.index(execution)
         assert notifications[-1].result.text == "done"
         assert all(
             not isinstance(
-                e, events.Tool.CallGenerationStartedEvent | events.Tool.ArgumentsDeltaEvent
+                e, events.ToolCallGenerationStartedEvent | events.ToolArgumentsDeltaEvent
             )
             for e in session_audit.events
         )
@@ -100,7 +105,7 @@ async def test_abort_discards_argument_preview_and_closes_the_provider_without_e
             async with session.stream("add") as run_stream:
                 async for event in run_stream:
                     notifications.append(event)
-                    if isinstance(event, events.Tool.ArgumentsDeltaEvent):
+                    if isinstance(event, events.ToolArgumentsDeltaEvent):
                         seen.set()
             return notifications
 
@@ -111,7 +116,7 @@ async def test_abort_discards_argument_preview_and_closes_the_provider_without_e
         assert closed.is_set() and effects == []
         assert notifications[-1].result.stop_reason == StopReason.ABORTED
         assert not any(
-            isinstance(e, Message.AssistantEvent | Tool.CallRequestedEvent)
+            isinstance(e, AssistantMessageEvent | ToolCallRequestedEvent)
             for e in session_audit.events
         )
 
@@ -129,13 +134,13 @@ async def test_valid_preview_json_alone_does_not_schedule_a_tool_call():
     async with Agent(model=model, plugins=[Add(effects)]).session() as session:
         result = await session.run("preview")
         assert effects == [] and not result.tool_calls
-        assert not any(isinstance(e, Tool.CallRequestedEvent) for e in result.events)
+        assert not any(isinstance(e, ToolCallRequestedEvent) for e in result.events)
 
 
 def test_tool_previews_roundtrip_in_the_public_discriminated_stream_union():
     adapter = TypeAdapter(StreamEvent[None])
-    start = events.Tool.CallGenerationStartedEvent("message", ToolCallStart(0, "add", "call"))
-    delta = events.Tool.ArgumentsDeltaEvent(
+    start = events.ToolCallGenerationStartedEvent("message", ToolCallStart(0, "add", "call"))
+    delta = events.ToolArgumentsDeltaEvent(
         "message", ToolCallDelta(0, '{"a":1}', "add", "call", ToolArgumentsMode.REPLACE)
     )
     for event in (start, delta):
@@ -159,11 +164,11 @@ async def test_large_argument_previews_coalesce_for_a_slow_consumer_instead_of_o
         notifications = []
         async for event in stream:
             notifications.append(event)
-            if isinstance(event, events.Tool.ArgumentsDeltaEvent):
+            if isinstance(event, events.ToolArgumentsDeltaEvent):
                 break
         await session.wait_until_idle()  # read nothing while the model streams
         notifications += [event async for event in stream]
-    deltas = [e for e in notifications if isinstance(e, events.Tool.ArgumentsDeltaEvent)]
+    deltas = [e for e in notifications if isinstance(e, events.ToolArgumentsDeltaEvent)]
     assert len(deltas) < len(fragments)
     assert "".join(e.delta.arguments for e in deltas) == "".join(fragments)
     assert notifications[-1].result.text == "done"
@@ -171,16 +176,16 @@ async def test_large_argument_previews_coalesce_for_a_slow_consumer_instead_of_o
 
 def test_only_adjacent_deltas_of_the_same_call_or_message_coalesce():
     def args(text, index=0, mode=ToolArgumentsMode.APPEND, message="m"):
-        return Tool.ArgumentsDeltaEvent(message, ToolCallDelta(index, text, "add", "call", mode))
+        return ToolArgumentsDeltaEvent(message, ToolCallDelta(index, text, "add", "call", mode))
 
-    assert coalesce_deltas(Text.DeltaEvent("m", "a"), Text.DeltaEvent("m", "b")) == Text.DeltaEvent(
+    assert coalesce_deltas(TextDeltaEvent("m", "a"), TextDeltaEvent("m", "b")) == TextDeltaEvent(
         "m", "ab"
     )
-    assert coalesce_deltas(Text.DeltaEvent("m", "a"), Text.DeltaEvent("n", "b")) is None
+    assert coalesce_deltas(TextDeltaEvent("m", "a"), TextDeltaEvent("n", "b")) is None
     assert coalesce_deltas(args("{"), args("}")) == args("{}")
     assert coalesce_deltas(args("{"), args("}", index=1)) is None
     assert coalesce_deltas(args("{"), args("}", message="n")) is None
     snapshot = args('{"a":1}', mode=ToolArgumentsMode.REPLACE)
     assert coalesce_deltas(args("{"), snapshot) == snapshot
     assert coalesce_deltas(snapshot, args("}")) is None
-    assert coalesce_deltas(Text.DeltaEvent("m", "a"), args("{")) is None
+    assert coalesce_deltas(TextDeltaEvent("m", "a"), args("{")) is None

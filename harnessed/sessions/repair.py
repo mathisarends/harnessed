@@ -2,14 +2,19 @@ from dataclasses import dataclass, field
 from typing import Self
 
 from harnessed.events import (
+    AssistantMessageEvent,
     ControlState,
-    Message,
     RecordedEvent,
-    Step,
+    StepEndedEvent,
     StepOutcome,
-    Tool,
-    Turn,
+    StepStartedEvent,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    TurnEndedEvent,
     TurnOutcome,
+    TurnStartedEvent,
 )
 from harnessed.models import ToolCall, ToolResult, ToolStatus
 from harnessed.sessions.projections.control import RunControl
@@ -79,7 +84,7 @@ class InterruptedActivity:
     def unconfirmed(self) -> tuple[RecordedEvent, ...]:
         """Return a receipt for every execution whose outcome was never recorded."""
         return tuple(
-            Tool.ExecutionFinishedEvent(
+            ToolExecutionFinishedEvent(
                 call_id,
                 ToolResult(
                     "Tool execution interrupted; external outcome is unknown",
@@ -93,52 +98,52 @@ class InterruptedActivity:
         """Return the records that answer every open call and close the open turn."""
         records: list[RecordedEvent] = [*self.unconfirmed()]
         records.extend(
-            Tool.CallFinishedEvent(call, self._interrupted_result(call, control))
+            ToolCallFinishedEvent(call, self._interrupted_result(call, control))
             for call in self.unanswered.values()
         )
         if self.turn is None:
             return tuple(records)
         if self.step is not None:
             outcome = StepOutcome.INTERRUPTED if control.paused else StepOutcome.ABORTED
-            records.append(Step.EndedEvent(self.turn, self.step, outcome))
+            records.append(StepEndedEvent(self.turn, self.step, outcome))
         if not control.paused:
             stopping = control.state in (ControlState.STOPPING, ControlState.STOPPED)
             reason = TurnOutcome.STOPPED if stopping and self.step is None else TurnOutcome.ABORTED
-            records.append(Turn.EndedEvent(self.turn, reason))
+            records.append(TurnEndedEvent(self.turn, reason))
         return tuple(records)
 
     def apply(self, event: RecordedEvent) -> None:
         match event:
-            case Turn.StartedEvent(turn_id=turn_id):
+            case TurnStartedEvent(turn_id=turn_id):
                 self.turn = turn_id
-            case Step.StartedEvent(step=index):
+            case StepStartedEvent(step=index):
                 self.step = index
                 self.answered = False
-            case Message.AssistantEvent(message=message, interrupted=interrupted):
+            case AssistantMessageEvent(message=message, interrupted=interrupted):
                 self.answered = not interrupted
                 for call in message.tool_calls:
                     self.batches[call.id] = message.id
                     self.unanswered[call.id] = call
                     self.requested.discard(call.id)
                     self._forget_execution(call.id)
-            case Tool.CallRequestedEvent(call=call):
+            case ToolCallRequestedEvent(call=call):
                 self.requested.add(call.id)
-            case Tool.CallFinishedEvent(call_id=call_id, result=result):
+            case ToolCallFinishedEvent(call_id=call_id, result=result):
                 self._break_batch(call_id, result)
                 self.unanswered.pop(call_id, None)
                 self.batches.pop(call_id, None)
                 self.requested.discard(call_id)
                 self._forget_execution(call_id)
-            case Tool.ExecutionStartedEvent(call_id=call_id, retryable=retryable):
+            case ToolExecutionStartedEvent(call_id=call_id, retryable=retryable):
                 self._forget_execution(call_id)
                 self.started.add(call_id)
                 if retryable:
                     self.retryable.add(call_id)
-            case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
+            case ToolExecutionFinishedEvent(call_id=call_id, result=result):
                 self._receipt(call_id, result)
-            case Step.EndedEvent():
+            case StepEndedEvent():
                 self.step = None
-            case Turn.EndedEvent():
+            case TurnEndedEvent():
                 self.turn = None
 
     def _receipt(self, call_id: str, result: ToolResult) -> None:

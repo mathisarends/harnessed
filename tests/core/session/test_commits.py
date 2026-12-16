@@ -6,8 +6,14 @@ from typing import Literal
 from harnessed import Agent, Compaction, Context, Plugin
 from harnessed.context import every_turns
 from harnessed.context.compaction import CompactionRequest, Summary
-from harnessed.events import Compaction as CompactionEvents
-from harnessed.events import Message, Reasoning, RecordedEvent, Text, Tool
+from harnessed.events import (
+    CompactionAppliedEvent,
+    MessageAppendedEvent,
+    ReasoningDeltaEvent,
+    RecordedEvent,
+    TextDeltaEvent,
+    ToolArgumentsDeltaEvent,
+)
 from harnessed.models import ModelChunk, ModelRequest, ToolCallDelta, UserMessage
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.values import PluginValues
@@ -32,7 +38,7 @@ async def test_token_deltas_are_live_without_entering_commits():
     entered, start = asyncio.Event(), asyncio.Event()
     ready, release = asyncio.Event(), asyncio.Event()
     before_tokens: list[int] = []
-    live: list[Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent] = []
+    live: list[TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent] = []
 
     async def tokens(_request: ModelRequest) -> AsyncIterator[ModelChunk]:
         entered.set()
@@ -45,13 +51,13 @@ async def test_token_deltas_are_live_without_entering_commits():
         ready.set()
         await asyncio.wait_for(release.wait(), timeout=5)
 
-    def observe(event: Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent) -> None:
+    def observe(event: TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent) -> None:
         live.append(event)
 
     async with Agent(model=CallbackModel(tokens)).session(id="stream", store=store) as session:
-        session.scope.on(Text.DeltaEvent, observe)
-        session.scope.on(Reasoning.DeltaEvent, observe)
-        session.scope.on(Tool.ArgumentsDeltaEvent, observe)
+        session.scope.on(TextDeltaEvent, observe)
+        session.scope.on(ReasoningDeltaEvent, observe)
+        session.scope.on(ToolArgumentsDeltaEvent, observe)
         handle = await session.submit("Stream")
         with release_on_exit(release):
             await asyncio.wait_for(entered.wait(), timeout=5)
@@ -64,7 +70,7 @@ async def test_token_deltas_are_live_without_entering_commits():
             await asyncio.sleep(0.05)
             assert len(store.commits) == before_tokens[0]
             assert not any(
-                isinstance(event, Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent)
+                isinstance(event, TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent)
                 for event in store.events()
             )
             assert "x" * 1000 not in store.checkpoint("stream").to_json()
@@ -94,7 +100,7 @@ async def test_commits_hand_over_each_event_once_even_after_compaction_and_reope
         await session.run(first_input)
         await session.run("kept")
         await session.run("second input")
-        assert any(isinstance(event, CompactionEvents.AppliedEvent) for event in observed)
+        assert any(isinstance(event, CompactionAppliedEvent) for event in observed)
         assert first_input not in [entry.message.text for entry in session.state().history]
         assert store.events() == observed
 
@@ -114,13 +120,13 @@ async def test_pending_changes_keep_their_order_and_empty_flush_does_not_deliver
     async with Agent(model=ScriptedModel([])).session(store=store) as session:
         await session.scope[PluginValues].commit("seed", "ready")
         before = len(store.commits)
-        await session.emit(Message.AppendedEvent(UserMessage("first")))
-        await session.emit(Message.AppendedEvent(UserMessage("second")))
+        await session.emit(MessageAppendedEvent(UserMessage("first")))
+        await session.emit(MessageAppendedEvent(UserMessage("second")))
         assert len(store.commits) == before
         await session.flush()
         commit = store.commits[-1]
         assert len(store.commits) == before + 1
-        assert all(isinstance(event, Message.AppendedEvent) for event in commit.events)
+        assert all(isinstance(event, MessageAppendedEvent) for event in commit.events)
         assert [message.position for message in commit.messages] == [0, 1]
         assert [message.message.text for message in commit.messages] == ["first", "second"]
         await session.flush()

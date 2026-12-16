@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Annotated, Any, Self, override
+from typing import Annotated, Any, Self, override
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter
 from pydantic.dataclasses import dataclass
@@ -135,8 +135,6 @@ class Rules(Plugin):
     context = SessionValue(dict[str, str], key="harnessed.rules.context", default={})
 
     emits = (events.RuleTriggeredEvent,)
-    if TYPE_CHECKING:
-        RuleTriggeredEvent = events.RuleTriggeredEvent
 
     _counts = PluginState[Counter[tuple[int, str]]](Counter)
     _last_counts = PluginState[dict[int, int]](dict)

@@ -9,8 +9,13 @@ from typing import Self
 from uuid import uuid4
 
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import Approval as ApprovalEvents
-from harnessed.events import ApprovalStatus
+from harnessed.events import (
+    ApprovalNeededEvent,
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    ApprovalRevokedEvent,
+    ApprovalStatus,
+)
 from harnessed.kernel import Bail, Priority, Scope
 from harnessed.models import (
     ApprovalResponse,
@@ -46,13 +51,13 @@ logger = logging.getLogger(__name__)
 class _HumanRequest(Bail[ApprovalResponse]):
     """Reach live UI responders without dispatching generic automation hooks."""
 
-    request: ApprovalEvents.RequestedEvent
+    request: ApprovalRequestedEvent
 
 
 class LiveApproval:
     """A live approval handle; answer() waits for its decision's in-memory admission."""
 
-    def __init__(self, request: ApprovalEvents.RequestedEvent) -> None:
+    def __init__(self, request: ApprovalRequestedEvent) -> None:
         self.human = request.human
         self.request_id = request.request_id
         self.call = request.call
@@ -125,7 +130,7 @@ class LiveApprovals:
             None,
         )
 
-    def open(self, request: ApprovalEvents.RequestedEvent) -> LiveApproval:
+    def open(self, request: ApprovalRequestedEvent) -> LiveApproval:
         approval = LiveApproval(request)
         self._items[request.request_id] = approval
         return approval
@@ -194,7 +199,7 @@ class LiveResponder:
         self.pending[request.request_id] = request
         try:
             await self.log.publish(
-                ApprovalEvents.NeededEvent(
+                ApprovalNeededEvent(
                     request.request_id,
                     request.call,
                     request.reason,
@@ -211,7 +216,7 @@ class LiveResponder:
             raise
 
     def _ack(self, event: SessionAppended) -> None:
-        if not isinstance(event.event, ApprovalEvents.ResolvedEvent):
+        if not isinstance(event.event, ApprovalResolvedEvent):
             return
         record = event.event
         request = self.pending.pop(record.request_id, None)
@@ -235,13 +240,13 @@ class _Route:
         self.approver = approver
         self.review: ReviewOutcome | None = None
 
-    def requires_human(self, request: ApprovalEvents.RequestedEvent) -> bool:
+    def requires_human(self, request: ApprovalRequestedEvent) -> bool:
         return request.human or (self.review is not None and self.review.decision is Decision.HUMAN)
 
     def report(self, outcome: ReviewOutcome) -> None:
         self.review = outcome
 
-    def handoff(self, request: ApprovalEvents.RequestedEvent) -> ApprovalEvents.RequestedEvent:
+    def handoff(self, request: ApprovalRequestedEvent) -> ApprovalRequestedEvent:
         if self.review is None:
             return request
         return replace(
@@ -311,7 +316,7 @@ class SessionApprovals:
         """Keep approval requests answerable while this context is open.
 
         Requests of turns that no ``session.stream()`` owns stay pending, are
-        announced as ``ApprovalEvents.NeededEvent`` on ``session.subscribe(transient=True)``
+        announced as ``ApprovalNeededEvent`` on ``session.subscribe(transient=True)``
         and wait for ``allow()`` or ``deny()`` until their timeout. A stream that
         closes hands its pending requests over to an open responder.
         """
@@ -382,7 +387,7 @@ class SessionApprovals:
                 call, identity, execution, key=policy.grant_key if policy is not None else None
             )
             grant = self.log.approval_grant(identity, scope=scope)
-        request = ApprovalEvents.RequestedEvent(
+        request = ApprovalRequestedEvent(
             uuid4().hex,
             call,
             reason,
@@ -402,7 +407,7 @@ class SessionApprovals:
                         request, route, timeout_seconds=timeout_seconds
                     )
                 await self.log.append(
-                    ApprovalEvents.ResolvedEvent(
+                    ApprovalResolvedEvent(
                         request.request_id,
                         decision.decision,
                         remember=decision.remember,
@@ -422,7 +427,7 @@ class SessionApprovals:
             record = self.log.approval(request.request_id)
             if record is not None and record.pending:
                 await self.log.append(
-                    ApprovalEvents.ResolvedEvent(
+                    ApprovalResolvedEvent(
                         request.request_id,
                         review=route.review,
                         status=ApprovalStatus.UNAVAILABLE
@@ -439,7 +444,7 @@ class SessionApprovals:
         if record is None:
             raise KeyError(request_id)
         if not record.revoked:
-            await self.log.append(ApprovalEvents.RevokedEvent(request_id, reason))
+            await self.log.append(ApprovalRevokedEvent(request_id, reason))
 
     async def _answer(self, request_id: str, decision: ApprovalResponse) -> None:
         self.control.check_open()
@@ -460,7 +465,7 @@ class SessionApprovals:
             ):
                 raise ValueError("An approval cannot change its submitted decision")
             return
-        latest = self.log.last(ApprovalEvents.ResolvedEvent)
+        latest = self.log.last(ApprovalResolvedEvent)
         if (
             latest is not None
             and latest.request_id == request_id
@@ -481,7 +486,7 @@ class SessionApprovals:
 
     async def _answer_request(
         self,
-        request: ApprovalEvents.RequestedEvent,
+        request: ApprovalRequestedEvent,
         route: _Route,
         *,
         timeout_seconds: float,
@@ -499,7 +504,7 @@ class SessionApprovals:
 
     async def _wait(
         self,
-        request: ApprovalEvents.RequestedEvent,
+        request: ApprovalRequestedEvent,
         route: _Route,
         *,
         timeout_seconds: float,
@@ -542,7 +547,7 @@ class SessionApprovals:
         )
 
     async def _respond(
-        self, request: ApprovalEvents.RequestedEvent, route: _Route
+        self, request: ApprovalRequestedEvent, route: _Route
     ) -> ApprovalResponse | Decision | None:
         if route.parent is not None:
             return await route.parent.ask(request)

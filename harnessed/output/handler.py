@@ -1,7 +1,12 @@
 from dataclasses import replace
 
 from harnessed.errors import ConfigError, SessionStateError
-from harnessed.events import Message, MessageLifetime, Output
+from harnessed.events import (
+    MessageAppendedEvent,
+    MessageLifetime,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+)
 from harnessed.kernel import Scope
 from harnessed.models import (
     AssistantMessage,
@@ -109,7 +114,7 @@ class OutputHandler:
             attempt = current.output_failures + 1
             for call in outputs or [None]:
                 await self.log.append(
-                    Output.ValidationFailedEvent(
+                    OutputValidationFailedEvent(
                         current.id,
                         schema.id,
                         response.id,
@@ -120,20 +125,20 @@ class OutputHandler:
                 )
             if not outputs:
                 await self.log.append(
-                    Message.AppendedEvent(UserMessage(note), MessageLifetime.TURN, current.id)
+                    MessageAppendedEvent(UserMessage(note), MessageLifetime.TURN, current.id)
                 )
             return (
                 {call.id: ToolResult.error(note) for call in outputs},
                 note if attempt > self.output_retries else None,
             )
-        proof = Output.ValidatedEvent(
+        proof = OutputValidatedEvent(
             current.id, schema.id, response.id, data, outputs[0].id if outputs else None
         )
         try:
             await self.log.append(proof)
         finally:
             # Persistence acknowledges before listener delivery, even if the caller is cancelled.
-            if self.log.last(Output.ValidatedEvent) is proof:
+            if self.log.last(OutputValidatedEvent) is proof:
                 self.values.put(proof.id, schema.id, value)
         return {call.id: ToolResult(_ACCEPTED) for call in outputs}, None
 

@@ -1,4 +1,10 @@
-from harnessed.events import Model, StepOutcome
+from harnessed.events import (
+    ModelAttemptFinishedEvent,
+    ModelAttemptStartedEvent,
+    ModelRequestedEvent,
+    ModelRetryScheduledEvent,
+    StepOutcome,
+)
 from harnessed.models import ModelAttemptOutcome, ModelInfo, ModelRequest, RetryKind, RetryReason
 from harnessed.sessions.checkpoint import RequestCheckpoint
 from harnessed.sessions.log import SessionLog
@@ -15,7 +21,7 @@ class RequestRetries:
 
     def request(
         self, request: ModelRequest, request_id: str, model: ModelInfo
-    ) -> Model.RequestedEvent:
+    ) -> ModelRequestedEvent:
         steps = self.log.current_turn().steps
         previous = steps[-2] if len(steps) > 1 else None
         if previous is not None and previous.reason == StepOutcome.CONTEXT_LIMIT:
@@ -26,8 +32,8 @@ class RequestRetries:
             kind = None
         prior = previous.attempt if previous is not None and kind is not None else None
         if kind is None or prior is None:
-            return Model.RequestedEvent(request, model=model, request_id=request_id)
-        return Model.RequestedEvent(
+            return ModelRequestedEvent(request, model=model, request_id=request_id)
+        return ModelRequestedEvent(
             request,
             model=model,
             request_id=request_id,
@@ -37,10 +43,10 @@ class RequestRetries:
             max_retries=self._limit(prior, kind),
         )
 
-    async def started(self, request: Model.RequestedEvent) -> None:
+    async def started(self, request: ModelRequestedEvent) -> None:
         if request.retry_kind is not None and request.retry_group_id is not None:
             await self.log.publish(
-                Model.AttemptStartedEvent(
+                ModelAttemptStartedEvent(
                     request.request_id,
                     request.retry_group_id,
                     retry_kind=request.retry_kind,
@@ -69,7 +75,7 @@ class RequestRetries:
         if kind is None:
             return
         await self.log.publish(
-            Model.AttemptFinishedEvent(
+            ModelAttemptFinishedEvent(
                 request.id,
                 request.retry_group_id
                 if request.retry_kind == kind and request.retry_group_id
@@ -87,7 +93,7 @@ class RequestRetries:
     async def scheduled(self, request: RequestCheckpoint, kind: RetryKind) -> None:
         await self.finished(request, ModelAttemptOutcome.RETRYING, kind=kind)
         await self.log.publish(
-            Model.RetryScheduledEvent(
+            ModelRetryScheduledEvent(
                 request.id,
                 request.retry_group_id
                 if request.retry_kind == kind and request.retry_group_id

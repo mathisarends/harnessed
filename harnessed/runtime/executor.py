@@ -9,7 +9,14 @@ from harnessed.approvals import Approvals
 from harnessed.approvals.session import SessionApprovals
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import PolicySource, Tool
+from harnessed.events import (
+    PolicySource,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    ToolPolicyAppliedEvent,
+)
 from harnessed.hooks import Denial, ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.kernel import Scope
 from harnessed.models import ApprovalSource, Decision, ToolCall, ToolResult, ToolStatus
@@ -86,7 +93,7 @@ class ToolExecutor:
         plans: list[PreparedToolCall] = []
         for call in calls:
             if interrupted is None or call.id not in interrupted.requested:
-                await self.log.append(Tool.CallRequestedEvent(call))
+                await self.log.append(ToolCallRequestedEvent(call))
             if not allow_execution:
                 await self.skip(call, "Application actions are disabled in the final step")
                 continue
@@ -97,7 +104,7 @@ class ToolExecutor:
             await self._run_group(group, scheduler, batch)
 
     async def skip(self, call: ToolCall, reason: str) -> None:
-        await self.log.append(Tool.CallFinishedEvent(call, ToolResult(reason, ToolStatus.SKIPPED)))
+        await self.log.append(ToolCallFinishedEvent(call, ToolResult(reason, ToolStatus.SKIPPED)))
 
     async def invoke(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
         with span(
@@ -121,7 +128,7 @@ class ToolExecutor:
         reviewable = False
         try:
             await self.log.append(
-                Tool.ExecutionStartedEvent(call.id, retryable=_retryable(plan.tool))
+                ToolExecutionStartedEvent(call.id, retryable=_retryable(plan.tool))
             )
             validate_reviews()
             returned = await self.scope.dispatch(
@@ -157,7 +164,7 @@ class ToolExecutor:
             if result is not None and self.log.execution_pending(call.id):
                 limit = self._output_limit(plan)
                 receipt = limit.apply(result) if limit is not None else result
-                await self.log.append(Tool.ExecutionFinishedEvent(call.id, receipt))
+                await self.log.append(ToolExecutionFinishedEvent(call.id, receipt))
         assert result is not None
         return result, reviewable
 
@@ -209,7 +216,7 @@ class ToolExecutor:
                         batch.broken = True
                 if limit is not None:
                     result = limit.apply(result)
-                await self.log.append(Tool.CallFinishedEvent(plan.call, result))
+                await self.log.append(ToolCallFinishedEvent(plan.call, result))
             finally:
                 reviewed[index].set()
 
@@ -257,7 +264,7 @@ class ToolExecutor:
             return await self._apply_policy(plan)
         except ApprovalUnavailable as exc:
             await self.log.append(
-                Tool.PolicyAppliedEvent(call.id, Decision.DENY, PolicySource.UNAVAILABLE)
+                ToolPolicyAppliedEvent(call.id, Decision.DENY, PolicySource.UNAVAILABLE)
             )
             return ToolResult.unavailable(str(exc))
         except Exception as exc:
@@ -295,7 +302,7 @@ class ToolExecutor:
             else PolicySource.POLICY
         )
         reason = denial.reason if denial is not None else None
-        await self.log.append(Tool.PolicyAppliedEvent(call.id, decision, source, reason=reason))
+        await self.log.append(ToolPolicyAppliedEvent(call.id, decision, source, reason=reason))
         if decision is not Decision.DENY:
             return None
         if answered and record.decision is Decision.DENY:

@@ -11,8 +11,16 @@ from typing import Annotated, Self
 from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.events import Approval as ApprovalEvents
-from harnessed.events import Inbox, InboxMode, Output, Subagent, Turn
+from harnessed.events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    InboxAddedEvent,
+    InboxMode,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+    SubagentLinkedEvent,
+    TurnStartedEvent,
+)
 from harnessed.events.base import Identifier, StepNumber
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.models import (
@@ -58,7 +66,7 @@ class QueuedInput:
         _ = self.event(None)
 
     @classmethod
-    def of(cls, event: Inbox.AddedEvent) -> Self:
+    def of(cls, event: InboxAddedEvent) -> Self:
         return cls(
             event.message,
             event.mode,
@@ -69,9 +77,9 @@ class QueuedInput:
             event.limits,
         )
 
-    def event(self, output_schema: OutputSchema | None) -> Inbox.AddedEvent:
+    def event(self, output_schema: OutputSchema | None) -> InboxAddedEvent:
         """The queued event, with the schema registered now for ``output_type``."""
-        queued = Inbox.AddedEvent.create(
+        queued = InboxAddedEvent.create(
             self.message,
             self.mode,
             settings=self.settings,
@@ -97,7 +105,7 @@ class TurnStart:
     prior_tokens: NonNegativeInt = 0
 
     @classmethod
-    def of(cls, event: Turn.StartedEvent) -> Self:
+    def of(cls, event: TurnStartedEvent) -> Self:
         return cls(
             event.turn_id,
             event.input_id,
@@ -108,9 +116,9 @@ class TurnStart:
             event.prior_tokens,
         )
 
-    def event(self, output_schema: OutputSchema | None) -> Turn.StartedEvent:
+    def event(self, output_schema: OutputSchema | None) -> TurnStartedEvent:
         """The start event, with the schema registered now for ``output_type``."""
-        return Turn.StartedEvent(
+        return TurnStartedEvent(
             self.turn_id,
             self.input_id,
             self.settings,
@@ -139,7 +147,7 @@ class AcceptedOutput:
     call_id: str | None = None
 
     @classmethod
-    def of(cls, event: Output.ValidatedEvent) -> Self:
+    def of(cls, event: OutputValidatedEvent) -> Self:
         return cls(event.id, event.schema_id, event.message_id, event.data, event.call_id)
 
 
@@ -154,7 +162,7 @@ class RejectedOutput:
     call_id: str | None = None
 
     @classmethod
-    def of(cls, event: Output.ValidationFailedEvent) -> Self:
+    def of(cls, event: OutputValidationFailedEvent) -> Self:
         return cls(event.schema_id, event.message_id, event.attempt, event.message, event.call_id)
 
 
@@ -170,7 +178,7 @@ class ParentLink:
     depth_limit: StepNumber
 
     @classmethod
-    def of(cls, event: Subagent.LinkedEvent) -> Self:
+    def of(cls, event: SubagentLinkedEvent) -> Self:
         return cls(
             event.parent_session_id,
             event.parent_turn_id,
@@ -180,8 +188,8 @@ class ParentLink:
             event.depth_limit,
         )
 
-    def event(self) -> Subagent.LinkedEvent:
-        return Subagent.LinkedEvent(
+    def event(self) -> SubagentLinkedEvent:
+        return SubagentLinkedEvent(
             self.session_id, self.turn_id, self.call_id, self.agent, self.depth, self.depth_limit
         )
 
@@ -223,7 +231,7 @@ class PendingApproval:
 
     def approval(self) -> Approval:
         return Approval(
-            ApprovalEvents.RequestedEvent(
+            ApprovalRequestedEvent(
                 self.request_id,
                 self.call,
                 self.reason,
@@ -273,7 +281,7 @@ class ApprovalGrant:
 
     def approval(self) -> Approval:
         call = ToolCall(self.tool, id=self.call_id) if self.call_id else ToolCall(self.tool)
-        request = ApprovalEvents.RequestedEvent(
+        request = ApprovalRequestedEvent(
             self.request_id,
             call,
             self.reason,
@@ -281,7 +289,7 @@ class ApprovalGrant:
             identity=self.identity,
             review=self.review,
         )
-        resolution = ApprovalEvents.ResolvedEvent(
+        resolution = ApprovalResolvedEvent(
             self.request_id,
             Decision.ALLOW,
             remember=True,

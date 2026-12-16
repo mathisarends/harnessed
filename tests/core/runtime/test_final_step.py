@@ -5,7 +5,12 @@ from pydantic import BaseModel
 
 from harnessed import Agent, FinalStepPolicy, Limits, Plugin, hook, tool
 from harnessed.errors import OutputUnavailable
-from harnessed.events import Model, Output, Tool
+from harnessed.events import (
+    ModelRequestedEvent,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+    ToolExecutionStartedEvent,
+)
 from harnessed.hooks import PrepareRequest, PreStep, ToolPolicy, TurnStopping
 from harnessed.models import (
     ModelChunk,
@@ -79,7 +84,7 @@ async def test_final_step_reserves_one_step_and_blocks_calls_even_if_the_model_i
     assert final.messages[: len(first.messages)] == first.messages
     assert "final available step" in final.messages[-1].text
     assert [value.status for _, value in result.tool_calls] == [ToolStatus.OK, ToolStatus.SKIPPED]
-    assert sum(isinstance(e, Tool.ExecutionStartedEvent) for e in result.events) == 1
+    assert sum(isinstance(e, ToolExecutionStartedEvent) for e in result.events) == 1
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -106,7 +111,7 @@ async def test_single_reserved_step_returns_text_without_validating_a_structured
     assert request.tool_requirement == ToolRequirement.no_tool()
     assert request.output_schema is None
     assert not any(
-        isinstance(e, Output.ValidatedEvent | Output.ValidationFailedEvent) for e in result.events
+        isinstance(e, OutputValidatedEvent | OutputValidationFailedEvent) for e in result.events
     )
     with pytest.raises(OutputUnavailable):
         _ = result.output
@@ -130,7 +135,7 @@ async def test_reserved_summary_is_not_reported_as_a_successful_output_correctio
     result = await Agent(
         model=model, plugins=[Limits(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE)]
     ).run("go", output=Answer)
-    requests = [e for e in result.events if isinstance(e, Model.RequestedEvent)]
+    requests = [e for e in result.events if isinstance(e, ModelRequestedEvent)]
     assert len(requests) == 2 and requests[1].retry_kind is None
     assert result.text == "The requested value could not be established."
     assert result.stop_reason is StopReason.MAX_STEPS

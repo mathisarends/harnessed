@@ -5,7 +5,7 @@ import asyncio
 from harnessed import Agent, Compaction, Context
 from harnessed.context import at_ratio, every_turns
 from harnessed.errors import ContextBudgetExceeded
-from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import CompactionAppliedEvent
 from harnessed.models import GenerationSettings
 from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
@@ -31,15 +31,11 @@ async def compare(name, trigger):
     )
     async with app.session() as session:
         await session.run("GOAL: keep the public API stable. " + "detail " * 240)
-        applied: list[CompactionEvents.AppliedEvent] = []
+        applied: list[CompactionAppliedEvent] = []
         for index in range(1, 6):
             async with session.stream(f"task {index}: " + "detail " * 240) as run:
                 applied.extend(
-                    [
-                        event
-                        async for event in run
-                        if isinstance(event, CompactionEvents.AppliedEvent)
-                    ]
+                    [event async for event in run if isinstance(event, CompactionAppliedEvent)]
                 )
         print(f"{name}: {len(applied)} compactions")
         for event in applied:

@@ -95,8 +95,8 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
     with PluginState. Constructors describe capabilities; setup acquires resources
     and registers cleanup on its PluginScope. Agent composition collects instructions.
 
-    List session event classes in ``emits``. The plugin exposes each original class
-    by name for pattern matching and hooks, even before a session opens.
+    List session event classes in ``emits``. Mounting registers their tags for the
+    session; consumers import the classes from the module that defines them.
     """
 
     config: ConfigT
@@ -145,7 +145,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         if "Config" in vars(cls):
             raise TypeError("Config aliases were removed; declare Plugin[YourConfig] instead")
         cls._configuration_type = cls._configuration_schema()
-        cls._bind_emitted_events()
+        cls._collect_emitted_events()
         providers = ("instructions", "skills", "mcp_servers", "installables")
         for provider in providers:
             if provider in vars(cls) and not _synchronous(vars(cls)[provider]):
@@ -238,38 +238,24 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         """
 
     @classmethod
-    def _bind_emitted_events(cls) -> None:
+    def _collect_emitted_events(cls) -> None:
         bases = [base for base in cls.__bases__ if issubclass(base, Plugin)]
         if "emits" not in vars(cls) and not any(base.emits for base in bases):
             return
         declared = cls.emits if "emits" in vars(cls) else ()
         if not isinstance(declared, tuple):
             raise TypeError(f"{cls.__name__}.emits must be a tuple of event classes")
-        # A diamond can inherit the same class twice. It is declared once.
-        inherited: dict[type[RecordedEvent | TransientEvent], None] = {}
-        for base in bases:
-            inherited.update(dict.fromkeys(base.emits))
-        kinds = (*inherited, *declared)
-        cls._validate_event_names(kinds)
-        cls.emits = kinds
         for kind in declared:
-            setattr(cls, kind.__name__, kind)
-
-    @classmethod
-    def _validate_event_names(cls, kinds: tuple[type[RecordedEvent | TransientEvent], ...]) -> None:
-        names: set[str] = set()
-        for kind in kinds:
             if not isinstance(kind, type) or not issubclass(kind, RecordedEvent | TransientEvent):
                 raise TypeError(
                     f"{cls.__name__}.emits requires RecordedEvent or TransientEvent classes"
                 )
-            name = kind.__name__
-            if name in names:
-                raise TypeError(f"Duplicate event name in {cls.__name__}.emits: {name}")
-            # Inspect without invoking a tool, service or state descriptor.
-            if inspect.getattr_static(cls, name, kind) is not kind:
-                raise TypeError(f"Event name conflicts with plugin member {cls.__name__}.{name}")
-            names.add(name)
+        # Subclasses inherit their parents' events; a diamond declares each class once.
+        kinds: dict[type[RecordedEvent | TransientEvent], None] = {}
+        for base in bases:
+            kinds.update(dict.fromkeys(base.emits))
+        kinds.update(dict.fromkeys(declared))
+        cls.emits = tuple(kinds)
 
     def _configured_copy(self) -> Self:
         if self.recipe is not self:

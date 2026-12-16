@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import override
 
 from harnessed import Agent, Plugin, PluginScope, ReActLoop, needs, tool
-from harnessed.events import Tool
+from harnessed.events import ToolCallFinishedEvent
 from harnessed.filesystem import FilesystemBackend
 from harnessed.models import ModelChunk, Role, ToolCall
 from harnessed.plugins import Filesystem, LocalWorkspace
@@ -42,7 +42,7 @@ async def independent_calls():
         plugins=[tools],
     ).session() as session:
         result = await session.run("Look up records 0, 1 and 2.")
-        returned = [event for event in result.events if isinstance(event, Tool.CallFinishedEvent)]
+        returned = [event for event in result.events if isinstance(event, ToolCallFinishedEvent)]
         print("Actual completion order:", completion_order)
         print("Results in the log:", [event.result.content for event in returned])
         assert completion_order == [2, 1, 0]
@@ -81,7 +81,7 @@ async def writes_with_resource_keys(root: Path):
         model=model, plugins=[LocalWorkspace(root=root), filesystem, tools]
     ).session() as session:
         result = await session.run("Save both documents and then update a.txt.")
-        returned = [event for event in result.events if isinstance(event, Tool.CallFinishedEvent)]
+        returned = [event for event in result.events if isinstance(event, ToolCallFinishedEvent)]
         assert all(not event.result.is_error for event in returned)
         assert writes.index("first version") < writes.index("second version")
         assert await session.scope[FilesystemBackend].read(Path("a.txt")) == "second version"

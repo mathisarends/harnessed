@@ -5,7 +5,7 @@ from dataclasses import replace
 from pydantic import BaseModel
 
 from harnessed.children import ChildSessionRequest
-from harnessed.events import Turn, TurnOutcome
+from harnessed.events import TurnEndedEvent, TurnOutcome, TurnStartedEvent
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
@@ -46,7 +46,7 @@ class ActiveTurn:
         self._control = control
         self._steps = steps
         self._context = context
-        self._start: Turn.StartedEvent | None = None
+        self._start: TurnStartedEvent | None = None
         self._next_step = 1
         self._ended = False
 
@@ -75,7 +75,7 @@ class ActiveTurn:
         turn = self._log.current_turn()
         return turn.usage.total_tokens
 
-    async def start(self) -> Turn.StartedEvent:
+    async def start(self) -> TurnStartedEvent:
         """Start the turn or restore its recorded budget and next step."""
         if self._start is not None:
             return self._start
@@ -143,10 +143,10 @@ class ActiveTurn:
 
     async def end(self, outcome: TurnOutcome = TurnOutcome.COMPLETED) -> None:
         """Record the outcome and remove the turn's queued input if it was rejected."""
-        await self._log.append(Turn.EndedEvent(self.id, outcome))
+        await self._log.append(TurnEndedEvent(self.id, outcome))
         self._ended = True
 
-    async def _finish_open_step(self, start: Turn.StartedEvent) -> None:
+    async def _finish_open_step(self, start: TurnStartedEvent) -> None:
         """Settle the tool calls of a step that was interrupted after the model's answer."""
         steps = self._recorded_steps
         if not steps or steps[-1].closed:
@@ -170,7 +170,7 @@ class ActiveTurn:
             return TurnOutcome.TOKEN_BUDGET
         return await self._scope.dispatch(BeforeNextStep(self._context, step, budget))
 
-    def _begin_budget(self, start: Turn.StartedEvent, *, spent: int = 0) -> None:
+    def _begin_budget(self, start: TurnStartedEvent, *, spent: int = 0) -> None:
         continuation = self._log.notification_budget(start.input_id)
         if continuation is not None:
             self._log.budget = continuation
@@ -186,7 +186,7 @@ class ActiveTurn:
             estimate_input=Limits in self._scope or thresholds is not None,
         )
 
-    def _queued_start(self) -> Turn.StartedEvent:
+    def _queued_start(self) -> TurnStartedEvent:
         candidates = self._log.inbox.next_turn or self._log.inbox.next_step
         first = candidates[0] if candidates else None
         limits = first.limits if first is not None else TurnLimits()
@@ -201,7 +201,7 @@ class ActiveTurn:
         prior = continuation.snapshot if continuation is not None else None
         if prior is not None:
             limits = replace(limits, token_budget=prior.limit)
-        return Turn.StartedEvent(
+        return TurnStartedEvent(
             self.id,
             input_id,
             first.settings if first is not None else GenerationSettings(),

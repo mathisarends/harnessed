@@ -9,13 +9,13 @@ from pydantic import Field, TypeAdapter, ValidationError
 from harnessed import Agent, Approvals, Decision, Plugin, events, hook, tool
 from harnessed import event as declare_event
 from harnessed.events import (
+    AssistantMessageEvent,
     LogEvent,
-    Message,
     RecordedEvent,
     SessionEvent,
-    Tool,
+    ToolExecutionFinishedEvent,
     TransientEvent,
-    Turn,
+    TurnEndedEvent,
     stream,
 )
 from harnessed.events.registry import EventRegistry
@@ -27,7 +27,7 @@ from tests._audit import Audit, roundtrip
 from tests._events import builtin_event_types, default_tag, tag_from_class_name
 
 type Notification = Annotated[
-    events.Text.DeltaEvent | events.Reasoning.DeltaEvent | events.Approval.NeededEvent,
+    events.TextDeltaEvent | events.ReasoningDeltaEvent | events.ApprovalNeededEvent,
     Field(discriminator="type"),
 ]
 
@@ -45,20 +45,18 @@ def test_builtin_event_bases_match_log_membership(event_type: type) -> None:
     assert issubclass(event_type, TransientEvent) is not recorded
 
 
-def test_each_builtin_has_one_public_namespace_and_no_flat_export() -> None:
+def test_each_builtin_event_is_exported_under_its_class_name() -> None:
     assert stream.TurnResultEvent is TurnResultEvent
     expected = set(builtin_event_types()) - {TurnResultEvent}
-    exported = []
-    for name in events.__all__:
-        namespace = getattr(events, name)
-        if not isinstance(namespace, type):
-            continue
-        for member, kind in vars(namespace).items():
-            if member.endswith("Event"):
-                assert not hasattr(events, kind.__name__)
-                exported.append(kind)
-    assert set(exported) == expected
-    assert len(exported) == len(expected)
+    exported = {
+        kind
+        for name in events.__all__
+        if isinstance(kind := getattr(events, name), type)
+        and issubclass(kind, SessionEvent)
+        and kind not in {SessionEvent, RecordedEvent, TransientEvent}
+    }
+    assert exported == expected
+    assert all(getattr(events, kind.__name__) is kind for kind in expected)
 
 
 def test_registry_recognizes_every_builtin_stream_and_log_event():
@@ -146,16 +144,16 @@ async def test_direct_public_event_imports_observe_the_canonical_runtime_events(
         async def echo(self, value: str) -> str:
             return value
 
-        @hook(Message.AssistantEvent)
-        async def on_assistant(self, event: Message.AssistantEvent) -> None:
+        @hook(AssistantMessageEvent)
+        async def on_assistant(self, event: AssistantMessageEvent) -> None:
             observed.append(event)
 
-        @hook(Tool.ExecutionFinishedEvent)
-        async def on_tool_finished(self, event: Tool.ExecutionFinishedEvent) -> None:
+        @hook(ToolExecutionFinishedEvent)
+        async def on_tool_finished(self, event: ToolExecutionFinishedEvent) -> None:
             observed.append(event)
 
-        @hook(Turn.EndedEvent)
-        async def on_turn(self, event: Turn.EndedEvent) -> None:
+        @hook(TurnEndedEvent)
+        async def on_turn(self, event: TurnEndedEvent) -> None:
             observed.append(event)
 
     agent = Agent(
@@ -167,10 +165,10 @@ async def test_direct_public_event_imports_observe_the_canonical_runtime_events(
         session_audit = Audit(session)
         await session.run("Say hello")
         assert [type(event) for event in observed] == [
-            Message.AssistantEvent,
-            Tool.ExecutionFinishedEvent,
-            Message.AssistantEvent,
-            Turn.EndedEvent,
+            AssistantMessageEvent,
+            ToolExecutionFinishedEvent,
+            AssistantMessageEvent,
+            TurnEndedEvent,
         ]
         assert all(any(event is record for record in session_audit.events) for event in observed)
 
@@ -178,9 +176,9 @@ async def test_direct_public_event_imports_observe_the_canonical_runtime_events(
 def test_data_notifications_roundtrip_through_a_discriminated_union():
     adapter = TypeAdapter(Notification)
     notifications = [
-        events.Text.DeltaEvent("message", "hello"),
-        events.Reasoning.DeltaEvent("message", "thinking"),
-        events.Approval.NeededEvent("request", ToolCall("publish"), "Publish?"),
+        events.TextDeltaEvent("message", "hello"),
+        events.ReasoningDeltaEvent("message", "thinking"),
+        events.ApprovalNeededEvent("request", ToolCall("publish"), "Publish?"),
     ]
     assert set(adapter.json_schema()["discriminator"]["mapping"]) == {
         "text.delta",
@@ -192,24 +190,24 @@ def test_data_notifications_roundtrip_through_a_discriminated_union():
 
 
 def test_namespaced_log_events_use_canonical_tags_only():
-    record = to_dict(events.Turn.StartedEvent("turn"))
+    record = to_dict(events.TurnStartedEvent("turn"))
     assert record["type"] == "turn.started"
     with pytest.raises(ValidationError):
         TypeAdapter(events.LogEvent).validate_python({**record, "type": "TurnStartedEvent"})
-    assert events.Compaction.AppliedEvent.type == "compaction.applied"
-    assert events.Spill.CreatedEvent.type == "spill.created"
+    assert events.CompactionAppliedEvent.type == "compaction.applied"
+    assert events.SpillCreatedEvent.type == "spill.created"
 
 
 def test_live_notifications_cannot_spoof_a_different_registered_discriminator():
     with pytest.raises(ValidationError):
-        events.Text.DeltaEvent("message", "hello", type="reasoning.delta")
+        events.TextDeltaEvent("message", "hello", type="reasoning.delta")
 
 
 def test_compaction_lifecycle_roundtrips_as_live_events():
     adapter = TypeAdapter(StreamEvent[None])
     for event in (
-        events.Compaction.StartedEvent("compact", before_tokens=100),
-        events.Compaction.FinishedEvent(
+        events.CompactionStartedEvent("compact", before_tokens=100),
+        events.CompactionFinishedEvent(
             "compact", events.CompactionOutcome.CANCELLED, before_tokens=100
         ),
     ):

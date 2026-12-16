@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
@@ -52,8 +52,3 @@ class SessionStatusChangedEvent(TransientEvent):
         default=EventKind.SESSION_STATUS_CHANGED, kw_only=True
     )
     status: SessionStatus
-
-
-class Session:
-    ControlChangedEvent: TypeAlias = SessionControlChangedEvent
-    StatusChangedEvent: TypeAlias = SessionStatusChangedEvent

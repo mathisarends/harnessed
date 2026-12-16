@@ -1,4 +1,10 @@
-from harnessed.events import Message, Model, RecordedEvent
+from harnessed.events import (
+    AssistantMessageEvent,
+    ModelRequestedEvent,
+    ModelRequestFailedEvent,
+    ModelUsageRecordedEvent,
+    RecordedEvent,
+)
 from harnessed.models import ModelRequest, ModelUsage
 from harnessed.models.model import sum_usage
 from harnessed.sessions.checkpoint import TurnCheckpoint
@@ -49,14 +55,14 @@ class RequestProjection:
 
     def apply(self, event: RecordedEvent) -> None:
         match event:
-            case Model.RequestedEvent():
+            case ModelRequestedEvent():
                 self.model_request_count += 1
                 self._requests.append(event.request)
                 self._by_id[event.request_id] = event.request
                 self._snapshot = None
-            case Message.AssistantEvent() | Model.RequestFailedEvent():
+            case AssistantMessageEvent() | ModelRequestFailedEvent():
                 self._finished.add(event.request_id)
-            case Model.UsageRecordedEvent():
+            case ModelUsageRecordedEvent():
                 self._usage = (
                     event.usage if self._usage is None else sum_usage((self._usage, event.usage))
                 )

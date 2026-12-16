@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from pydantic import PositiveInt
 from pydantic.dataclasses import dataclass
@@ -80,14 +80,3 @@ class SpillExpiredEvent(RecordedEvent):
     type: Literal[EventKind.SPILL_EXPIRED] = field(default=EventKind.SPILL_EXPIRED, kw_only=True)
     ref: SpillRef
     reason: SpillExpirationReason = SpillExpirationReason.RETENTION
-
-
-class Observation:
-    RecordedEvent: TypeAlias = ObservationRecordedEvent
-    IncludedEvent: TypeAlias = ObservationsIncludedEvent
-    PolicyAppliedEvent: TypeAlias = ObservationPolicyAppliedEvent
-
-
-class Spill:
-    CreatedEvent: TypeAlias = SpillCreatedEvent
-    ExpiredEvent: TypeAlias = SpillExpiredEvent

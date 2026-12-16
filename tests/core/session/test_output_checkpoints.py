@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, create_model
 
 from harnessed import Agent, Plugin, tool
-from harnessed.events import Output, Turn, TurnOutcome
+from harnessed.events import OutputValidatedEvent, TurnEndedEvent, TurnOutcome
 from harnessed.models import (
     AssistantMessage,
     ModelChunk,
@@ -139,7 +139,7 @@ async def test_a_crashed_turn_continues_with_the_output_type_as_it_is_now(mode):
     second = Agent(model=model, plugins=[Notes()])
     async with second.session(id="case", store=store, restore_outputs=[deployed]) as session:
         await finish(session)
-        validated = session.last(Output.ValidatedEvent)
+        validated = session.last(OutputValidatedEvent)
     (request,) = model.requests
     assert request.output_schema is not None and request.output_schema.mode is mode
     assert "reason" in request.output_schema.json_schema["properties"]
@@ -156,7 +156,7 @@ async def test_a_crashed_turn_returns_a_wrapped_value(mode):
     second = Agent(model=model, plugins=[Notes()])
     async with second.session(id="case", store=store, restore_outputs=[list[int]]) as session:
         await finish(session)
-        validated = session.last(Output.ValidatedEvent)
+        validated = session.last(OutputValidatedEvent)
     (request,) = model.requests
     assert request.output_schema is not None and request.output_schema.wrapped
     assert validated is not None and validated.data == {"output": (1, 2, 3)}
@@ -186,6 +186,6 @@ async def test_an_answer_accepted_before_the_crash_is_not_requested_again():
     opened = Agent(model=second).session(id="case", store=store, restore_outputs=[list[int]])
     async with opened as session:
         await finish(session)
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
     assert second.requests == []
     assert ended is not None and ended.reason is TurnOutcome.COMPLETED
