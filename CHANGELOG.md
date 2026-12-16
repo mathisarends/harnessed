@@ -46,9 +46,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   schema no longer blocks reopening.
 - `SessionState.content_sha256` is gone.
 - Checkpoints and session states no longer hold session events. The queued
-  input, the open turn's start and output checks, and a child's parent link
-  are stored as records of their own, so a changed event class leaves stored
-  documents readable. `state.parent` and `checkpoint.parent` name the parent's
+  input, the open turn's start and output checks, a child's parent link,
+  pending approval requests and remembered grants are stored as records of
+  their own, so a changed event class leaves stored documents readable. A
+  stored grant omits the arguments of the call it answered. `state.parent` and `checkpoint.parent` name the parent's
   `session_id`, `turn_id` and `call_id` without the `parent_` prefix.
 
 ### Changed

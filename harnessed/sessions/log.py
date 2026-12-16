@@ -60,7 +60,7 @@ from .hooks import SessionAppended, SessionPublished
 from .images import SessionImages
 from .observers import LogObservers
 from .recorder import SessionRecorder, images
-from .records import ParentLink, QueuedInput
+from .records import ApprovalGrant, ParentLink, PendingApproval, QueuedInput
 from .repair import InterruptedActivity
 from .state import (
     HistoryEntry,
@@ -217,8 +217,10 @@ class SessionLog:
         self._control = RunControl(checkpoint.control, checkpoint.keep_inbox)
         for item in checkpoint.inbox:
             self._inbox.apply(item.event(_schema(item.output_type, output_schema)))
-        for approval in checkpoint.approvals:
-            self._approvals.apply(approval)
+        for grant in checkpoint.grants:
+            self._approvals.apply(grant.approval())
+        for pending in checkpoint.pending_approvals:
+            self._approvals.apply(pending.approval())
         saved = conversation.turn
         if saved is not None:
             start = saved.checkpoint.start
@@ -255,7 +257,8 @@ class SessionLog:
             control=self._control.state,
             keep_inbox=self._control.keep_inbox,
             inbox=tuple(QueuedInput.of(item) for item in self._inbox.pending),
-            approvals=tuple(a for a in self.approvals.records if a.is_grant or a.pending),
+            pending_approvals=tuple(map(PendingApproval.of, self.approvals.pending)),
+            grants=tuple(map(ApprovalGrant.of, self.approvals.grants)),
             children=self.children,
             parent=self._parent_link(),
             turn=recorder.turn.capture(),
