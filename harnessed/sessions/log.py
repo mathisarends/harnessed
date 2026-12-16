@@ -72,6 +72,7 @@ from .state import (
     validate_conversation_message_id,
 )
 from .store import SessionStore, StoredConversation
+from .turn_time import TurnTime
 
 
 class SessionLog:
@@ -109,6 +110,7 @@ class SessionLog:
         self._observers = LogObservers()
         self._lock = asyncio.Lock()
         self._repair_lock = asyncio.Lock()
+        self.turn_time = TurnTime()
         self._inbox = InboxProjection()
         self.budget = TokenLedger(None)
         self._notification_budgets: dict[str, TokenLedger] = {}
@@ -228,6 +230,7 @@ class SessionLog:
             self._turn_input = self._inbox.get(start.input_id or "")
             self._turns.restore(saved, start.event(_schema(start.output_type, output_schema)))
             self._requests.restore(saved.checkpoint)
+            self.turn_time.restore(saved.checkpoint.active_seconds)
             self.activity = InterruptedActivity.restore(saved)
         if self._recorder is not None:
             self._recorder.restore(checkpoint, conversation.stored)
@@ -261,7 +264,7 @@ class SessionLog:
             grants=tuple(map(ApprovalGrant.of, self.approvals.grants)),
             children=self.children,
             parent=self._parent_link(),
-            turn=recorder.turn.capture(),
+            turn=recorder.turn.capture(active_seconds=self.turn_time.spent_seconds),
             assets=self._assets.snapshot(images),
         )
 

@@ -1,8 +1,8 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Annotated, Literal, TypeAlias
 
-from pydantic import NonNegativeInt, PositiveInt
+from pydantic import Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
 from harnessed.models import GenerationSettings, ModelUsage, OutputSchema
@@ -38,10 +38,15 @@ class StepOutcome(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class TurnLimits:
-    """Queued overrides. Turn-start records store the resolved ceilings."""
+    """Queued overrides. Turn-start records store the resolved ceilings.
+
+    ``timeout_seconds`` is the active time the turn may run. Only a turn
+    start carries it; a run cannot request one.
+    """
 
     max_steps: PositiveInt | None = None
     token_budget: PositiveInt | None = None
+    timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)

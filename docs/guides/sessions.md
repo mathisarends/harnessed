@@ -265,7 +265,7 @@ async with agent.session(id="investigation", store=sessions) as session:
 ```
 
 Closing a paused session that has a store writes its open turn,
-completed steps, limits, queued inputs and active approval grants. Reopening keeps
+completed steps, limits, active time, queued inputs and active approval grants. Reopening keeps
 it paused until `resume()`; committed tools are not replayed. Live result handles,
 Python stacks, plugin counters, processes and connections do not survive closure.
 Closing an unpaused session still aborts and cleans up its unfinished work.
@@ -299,6 +299,12 @@ Harnessed cannot know whether an action took effect when the process died before
 its result was stored. For actions that must not happen twice, let the external
 system detect duplicates, for example through an idempotency key derived from
 the tool's arguments.
+
+Each commit also stores the active time the open turn has spent. Time between
+the last commit and the crash is not counted, so a resumed turn can run slightly
+longer than its `timeout_seconds`. A turn whose stored time already reaches the
+timeout ends with `StopReason.TIMEOUT` on `resume()`, before another model call
+or tool.
 
 `run()` raises `SessionStateError` on a paused session, because its result could
 not arrive before `resume()`. `submit()` still queues input there.
@@ -582,7 +588,11 @@ The 100,000 tokens cover input and output for the coordinator and all its
 [delegated sessions](subagents.md#limits-and-concurrency), including nested
 work and automatic context compaction. The 50 steps and 600 seconds apply to
 the coordinator's turn. The timeout includes time spent waiting for tools or
-delegations and returns `StopReason.TIMEOUT` after interruption cleanup.
+delegations and returns `StopReason.TIMEOUT` after interruption cleanup. It
+counts active time only: a paused turn spends none of it, and a turn reopened
+after a restart continues with what is left, however long the session was
+closed. A reopened turn keeps the timeout it started with; a changed `Limits`
+applies to the turns that start afterwards.
 A run can tighten the ceilings with `max_steps=` and `token_budget=`, but not
 raise them. For a step limit that a run may raise, set `default_steps` instead
 of `max_steps`; see [turn limits](../reference/sdk.md#turn-limits).

@@ -59,6 +59,7 @@ class Limits(Plugin[LimitsConfig], slot="limits", provides=True):
         return TurnLimits(
             max_steps=_smaller(self.config.max_steps, steps),
             token_budget=_smaller(self.config.token_budget, requested.token_budget),
+            timeout_seconds=self.config.timeout_seconds,
         )
 
 

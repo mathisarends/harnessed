@@ -159,7 +159,11 @@ class StepCheckpoint:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class TurnCheckpoint:
-    """The open turn: how it started, what it has spent and where it stopped."""
+    """The open turn: how it started, what it has spent and where it stopped.
+
+    ``active_seconds`` is the time the turn ran up to this commit, without
+    pauses and without the time the session was closed.
+    """
 
     start: TurnStart
     usage: ModelUsage | None = None
@@ -167,6 +171,7 @@ class TurnCheckpoint:
     earlier: tuple[EarlierStep, ...] = ()
     latest: StepCheckpoint | None = None
     output_failures: NonNegativeInt = 0
+    active_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False)] = 0.0
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)

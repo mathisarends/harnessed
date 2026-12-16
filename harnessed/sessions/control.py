@@ -190,7 +190,9 @@ class SessionControl:
             elif state in (ControlState.ABORTING, ControlState.STOPPED):
                 raise asyncio.CancelledError
             else:
-                await self._changed.wait()
+                # A paused turn spends none of its time allowance.
+                with self.log.turn_time.paused():
+                    await self._changed.wait()
 
     async def stop(self, *, keep_inbox: bool = False) -> None:
         await self._terminate(immediate=False, keep_inbox=keep_inbox)
