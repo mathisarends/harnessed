@@ -40,9 +40,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   `builtin_codec()`, and `EventRegistry.encode()`, `decode()` and `schema()`.
   Emitting a custom event no longer checks that it survives JSON or holds only
   immutable values, and registering one no longer requires a JSON schema.
-- `OutputContract` is gone. A stored structured turn names its output type by
-  module and qualified name, and the type registered now decides validation; a
-  changed schema no longer blocks reopening.
+- `OutputContract` is gone. Queued structured input and the open turn store
+  only the key of their output type, its module and qualified name, and no JSON
+  schema. The type registered now decides the schema and validation; a changed
+  schema no longer blocks reopening.
 - `SessionState.content_sha256` is gone.
 - Checkpoints and session states no longer hold session events. The queued
   input, the open turn's start and output checks, a child's parent link,

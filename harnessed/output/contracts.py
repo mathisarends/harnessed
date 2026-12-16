@@ -41,8 +41,9 @@ def _output_key(output: object) -> str:
 class OutputTypes:
     """Output types by key: the module and qualified name of the type.
 
-    A stored schema only names its key. It never loads code, and the type
-    registered now decides how answers are validated, even if it has changed.
+    A stored session keeps only the key. Looking it up never loads code, and
+    the type registered now decides the schema and how answers are validated,
+    even if it has changed.
     """
 
     def __init__(self) -> None:
@@ -84,14 +85,18 @@ class OutputTypes:
         self._ids[key] = compiled
         return compiled
 
-    def resolve(self, definition: OutputSchema) -> CompiledOutput[Any]:
-        """Return the type registered under the schema's key, with its current schema."""
-        if known := self._ids.get(definition.id):
+    def resolve(self, key: str) -> CompiledOutput[Any]:
+        """Return the type registered under ``key``, with its current schema."""
+        if known := self._ids.get(key):
             return known
         raise ConfigError(
-            f"Restore output type {definition.id!r} before resuming: "
+            f"Restore output type {key!r} before resuming: "
             "agent.session(id, restore_outputs=[YourOutputType])"
         )
+
+    def schema(self, key: str) -> OutputSchema:
+        """The schema sent to the model for the type registered under ``key``."""
+        return self.resolve(key).definition
 
 
 class OutputValues:
