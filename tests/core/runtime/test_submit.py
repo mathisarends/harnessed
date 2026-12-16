@@ -122,12 +122,11 @@ async def test_cancelled_submit_runs_once_after_its_input_commit_succeeds() -> N
         ]
 
 
-@pytest.mark.parametrize("message_id", ["system", "mount-context:1"])
-async def test_reserved_input_ids_are_rejected_before_admission(message_id: str) -> None:
+async def test_the_system_prompt_id_is_rejected_before_admission() -> None:
     store = CommitRecorder()
     model = ScriptedModel(["done"])
     async with Agent(model=model).session(store=store) as session:
-        message = UserMessage("invalid", id=message_id)
+        message = UserMessage("invalid", id="system")
         with pytest.raises(ValueError, match="reserved"):
             await session.run(message)
         with pytest.raises(ValueError, match="reserved"):

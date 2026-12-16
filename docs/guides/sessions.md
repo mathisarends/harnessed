@@ -92,7 +92,8 @@ conversation, and is otherwise rejected with `ConfigError`.
 | `events` | The recorded events since the previous commit, for the application's own use |
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
-and the `turn_id` it belongs to. Positions start at zero and advance once per stored
+and the `turn_id` it belongs to. `summary` marks a summary that compaction
+wrote; the latest one leads the conversation after reopening. Positions start at zero and advance once per stored
 message, including summaries. The system prompt and events take no positions.
 `checkpoint.next_position` counts the messages written so far. Compaction
 keeps their positions stable. Importing state into a new session numbers the
@@ -493,9 +494,10 @@ requests without starting work. `observe(observation)` buffers the latest pendin
 the next step records it. Unrecorded observations are not exported. Use these
 operations from hooks as described in [context](context.md).
 
-When assigning IDs to user messages, reserve `system` and the `mount-context:`
-prefix for agent configuration. Submitting, steering, appending or observing a
-message with one of those IDs raises `ValueError` before admission.
+Applications may choose any message ID except `system`, which the system prompt
+uses. Submitting, steering, appending or observing a message with that ID raises
+`ValueError` before admission. An ID never changes what a message is: a message
+with an ID such as `compaction:2` stays an ordinary message.
 
 ## Read results and usage
 
