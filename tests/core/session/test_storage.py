@@ -7,7 +7,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Compaction, Context, Plugin, SessionStatus, tool
 from harnessed.errors import SessionFormatError
-from harnessed.events import Turn
+from harnessed.events import StepOutcome, Turn
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import (
     AssistantMessage,
@@ -166,7 +166,10 @@ async def test_import_moves_boundaries_with_the_retained_messages():
     checkpoint = store.checkpoint("case")
     assert list(store.messages["case"]) == [0, 1, 2, 3]
     assert [turn.boundary for turn in checkpoint.turns] == [2, 4]
-    assert [step for turn in checkpoint.turns for step in turn.steps] == [(0, 2), (2, 4)]
+    assert [(step.start, step.boundary) for turn in checkpoint.turns for step in turn.steps] == [
+        (0, 2),
+        (2, 4),
+    ]
 
 
 async def test_the_checkpoint_does_not_repeat_the_conversation():
@@ -453,3 +456,117 @@ async def test_a_damaged_image_is_rejected():
     with pytest.raises(SessionFormatError):
         async with Agent(model=ScriptedModel([])).session(id="case", store=store):
             pytest.fail("A damaged image must not be sent to a model")
+
+
+def _with_unknown_field(record: dict) -> dict:
+    return {**record, "added_later": {"nested": True}}
+
+
+async def test_closed_steps_are_stored_by_name_and_read_with_fields_added_later():
+    store = CommitRecorder(documents=True)
+    agent = _desk(ScriptedModel([call("read", page=1), "done", "again"]))
+    async with agent.session(id="case", store=store) as session:
+        await session.run("Read")
+        state = _without_file_times(session.state())
+    steps = store.checkpoints["case"]["turns"][0]["steps"]
+    assert steps == [{"start": 0, "boundary": 3}, {"start": 3, "boundary": 4}]
+    _change(
+        store,
+        lambda document: {
+            **document,
+            "turns": [
+                {**turn, "steps": list(map(_with_unknown_field, turn["steps"]))}
+                for turn in document["turns"]
+            ],
+        },
+    )
+    async with agent.session(id="case", store=store) as session:
+        assert _without_file_times(session.state()) == state
+        await session.run("Again")
+        assert session.messages[-1].text == "again"
+
+
+async def test_earlier_steps_of_an_open_turn_are_read_with_fields_added_later():
+    store, started = CrashingStore(), asyncio.Event()
+
+    async def respond(request: ModelRequest) -> AsyncIterator[ModelChunk]:
+        if isinstance(request.messages[-1], ToolMessage):
+            started.set()
+            await asyncio.Event().wait()
+        yield ModelChunk(tool_call=ToolCall("note"))
+
+    async with _desk(CallbackModel(respond)).session(id="case", store=store) as session:
+        await session.submit("Note")
+        await asyncio.wait_for(started.wait(), _WAIT_SECONDS)
+        store.die()
+    store.restart()
+    earlier = store.checkpoints["case"]["turn"]["earlier"]
+    assert earlier == [{"start": 0, "outcome": "completed", "answered": True}]
+    _change(
+        store,
+        lambda document: {
+            **document,
+            "turn": {**document["turn"], "earlier": list(map(_with_unknown_field, earlier))},
+        },
+    )
+    async with _desk(ScriptedModel(["done"])).session(id="case", store=store) as session:
+        step = session.log.current_turn().steps[0]
+        assert (step.reason, step.answered) == (StepOutcome.COMPLETED, True)
+        await session.resume()
+        await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
+        ended = session.last(Turn.EndedEvent)
+        assert ended is not None
+        assert session.messages[-1].text == "done"
+    (turn,) = store.checkpoint("case").turns
+    assert [(step.start, step.boundary) for step in turn.steps] == [(0, 3), (3, 4)]
+
+
+class Rows(SessionStore):
+    """A store that returns its rows as they are, in any order and with any duplicates."""
+
+    def __init__(self, rows: list[str], checkpoint: str) -> None:
+        self.rows = rows
+        self.checkpoint = checkpoint
+
+    async def read(self, session_id: str) -> StoredSession | None:
+        return StoredSession(list(self.rows), self.checkpoint)
+
+    async def write(self, commit: SessionCommit) -> None:
+        pytest.fail("A session that cannot be read must not be written")
+
+
+async def _stored_greeting() -> tuple[str, str, str]:
+    store = CommitRecorder()
+    async with Agent(model=ScriptedModel(["hi"])).session(id="case", store=store) as session:
+        await session.run("hello")
+    rows = store.messages["case"]
+    return rows[0], rows[1], store.checkpoints["case"]
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        pytest.param((0, 1, 1), id="identical"),
+        pytest.param((0, 1, 2), id="conflicting"),
+        pytest.param((1, 0, 2), id="nonadjacent-unsorted"),
+    ],
+)
+async def test_two_messages_at_one_position_are_rejected_before_the_session_opens(order):
+    question, answer, checkpoint = await _stored_greeting()
+    secret = StoredMessage(1, AssistantMessage("secret reply")).to_json()
+    candidates = (question, answer, secret)
+    store = Rows([candidates[index] for index in order], checkpoint)
+    rows = list(store.rows)
+    with pytest.raises(SessionFormatError, match="two messages at position 1") as raised:
+        async with Agent(model=ScriptedModel([])).session(id="case", store=store):
+            pytest.fail("A session with two messages at one position must not open")
+    assert "secret" not in str(raised.value)
+    assert "hi" not in str(raised.value).replace("'case'", "")
+    assert store.rows == rows
+
+
+async def test_messages_in_any_order_are_read_by_their_position():
+    question, answer, checkpoint = await _stored_greeting()
+    store = Rows([answer, question], checkpoint)
+    async with Agent(model=ScriptedModel([])).session(id="case", store=store) as session:
+        assert [message.text for message in session.messages] == ["hello", "hi"]
