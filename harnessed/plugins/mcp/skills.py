@@ -1,9 +1,10 @@
 import base64
 from hashlib import sha256
 from pathlib import PureWindowsPath
+from typing import Literal
 from urllib.parse import quote, unquote, urlsplit
 
-from fastmcp.skills import Skill, SkillResource
+from fastmcp.skills import SkillResource
 from mcp.types import TextResourceContents
 from pydantic import AnyUrl
 
@@ -22,15 +23,18 @@ async def discover_skills(connection: Connection, plugin: str) -> tuple[SkillEnt
         info = SkillInfo(
             name=skill.frontmatter.name, description=skill.frontmatter.description, metadata=fields
         )
-        entries.append(SkillEntry(info, plugin, source=_ResourceReader(connection, skill)))
+        reader = _ResourceReader(connection, skill.uri, skill.resources)
+        entries.append(SkillEntry(info, plugin, source=reader))
     return tuple(entries)
 
 
 class _ResourceReader:
-    def __init__(self, connection: Connection, skill: Skill) -> None:
+    def __init__(
+        self, connection: Connection, uri: str, resources: list[SkillResource] | Literal["dynamic"]
+    ) -> None:
         self._connection = connection
-        self._uri = skill.uri
-        self._manifest = None if skill.resources == "dynamic" else _manifest(skill)
+        self._uri = uri
+        self._manifest = None if resources == "dynamic" else _manifest(uri, resources)
 
     async def files(self) -> tuple[str, ...]:
         return () if self._manifest is None else tuple(sorted(self._manifest))
@@ -74,11 +78,10 @@ class _ResourceReader:
         return data.decode("utf-8")
 
 
-def _manifest(skill: Skill) -> dict[str, SkillResource]:
-    assert isinstance(skill.resources, list)
-    base = unquote(urlsplit(skill.uri).path).rsplit("/", 1)[0] + "/"
+def _manifest(uri: str, resources: list[SkillResource]) -> dict[str, SkillResource]:
+    base = unquote(urlsplit(uri).path).rsplit("/", 1)[0] + "/"
     manifest: dict[str, SkillResource] = {}
-    for entry in skill.resources:
+    for entry in resources:
         path = unquote(urlsplit(entry.uri).path)
         if not path.startswith(base):
             raise ValueError("MCP skill resource outside its directory")

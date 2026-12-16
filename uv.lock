@@ -88,19 +88,6 @@ wheels = [
 ]
 
 [[package]]
-name = "authlib"
-version = "1.9.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cryptography" },
-    { name = "joserfc" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/b6/1c/4ed575b9e44da3f5ea2c325f50bb3b2016312efffc2b6a62eaf46845bb52/authlib-1.9.4.tar.gz", hash = "sha256:f55a25f561f1f157ceca64da9df776f469f23715ac89ee338aa2f83dc9774e13", size = 183479, upload-time = "2026-11-04T09:00:05.532Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/7b/f4/a13df57945062943b4240007b921fe318623da709a7db68b7f944e857333/authlib-1.9.4-py2.py3-none-any.whl", hash = "sha256:1b092ea87ba11cf3bd06d38ec993d82bc6255995fcd85ee436cbbba1d050b2fc", size = 266875, upload-time = "2026-11-04T09:00:03.573Z" },
-]
-
-[[package]]
 name = "beartype"
 version = "0.23.1"
 source = { registry = "https://pypi.org/simple" }
@@ -584,7 +571,7 @@ wheels = [
 
 [[package]]
 name = "fastmcp-slim"
-version = "4.1.6"
+version = "4.2.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mcp-types" },
@@ -595,24 +582,23 @@ dependencies = [
     { name = "rich" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7c/fb/b74c65952db7d60809bbc655afe00a76c41961c44fec82d4d2b65c0745fd/fastmcp_slim-4.1.6.tar.gz", hash = "sha256:cd181b9b780161bbfdfc16ca6e417aaa8efd75d0a9ae961fdd20fa992d3d789f", size = 754959, upload-time = "2026-11-03T02:53:14.487Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/67/30/4d07af1314109bbfc6c40f18875bd88ec274d69e13c64f7bc2c854779320/fastmcp_slim-4.2.9.tar.gz", hash = "sha256:4f2ba0a526170c602d748171ba364256e471c4a28ca7b6935cb7cd5802a5c6ba", size = 853565, upload-time = "2026-12-12T00:17:42.605Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0e/eb/708b5816058f72970f7ec79d3e6847ceda0f44ab38a7430cd9216ca25dd1/fastmcp_slim-4.1.6-py3-none-any.whl", hash = "sha256:d25691ae70a7f2b9d8197d6261bdd0f4b9ff33064087cd35c20539b0b48bb1ca", size = 937349, upload-time = "2026-11-03T02:53:12.882Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/ac/e5e79387d41e5c5ff38219f49774f2e66df446edc7bbecdca31f4e9648ab/fastmcp_slim-4.2.9-py3-none-any.whl", hash = "sha256:7c81ff1d128a34d869b904d2533a892f002342f93ad86826f6b1c124c16fb5ac", size = 1045663, upload-time = "2026-12-12T00:17:41.195Z" },
 ]
 
 [package.optional-dependencies]
 client = [
-    { name = "authlib" },
     { name = "beartype", marker = "python_full_version >= '3.15'" },
     { name = "exceptiongroup" },
     { name = "httpx2" },
     { name = "mcp" },
     { name = "opentelemetry-api" },
     { name = "py-key-value-aio", extra = ["filetree", "memory"] },
+    { name = "pyyaml" },
     { name = "starlette" },
 ]
 server = [
-    { name = "authlib" },
     { name = "beartype", marker = "python_full_version >= '3.15'" },
     { name = "certifi" },
     { name = "cyclopts" },
@@ -621,6 +607,7 @@ server = [
     { name = "httpx2" },
     { name = "joserfc" },
     { name = "jsonref" },
+    { name = "jsonschema" },
     { name = "jsonschema-path" },
     { name = "mcp" },
     { name = "openapi-pydantic" },
@@ -639,7 +626,7 @@ server = [
 
 [[package]]
 name = "fastmcp-tasks"
-version = "4.1.6"
+version = "4.2.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
@@ -647,9 +634,9 @@ dependencies = [
     { name = "pydocket" },
     { name = "redis" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ec/fe/995b27c866c1141e4344e14474c8d3d06f3cb70362266eeec5fcf486b503/fastmcp_tasks-4.1.6.tar.gz", hash = "sha256:f9ad90b0c55425cd345c6ccec6f331e1e031da050c37f4035e544d73d55a1779", size = 56084, upload-time = "2026-11-03T02:53:34.833Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/f0/dc272742f15f759328b337cf628cb7b363dd02387a8a2aebfe83b08e4da7/fastmcp_tasks-4.2.9.tar.gz", hash = "sha256:9e7730e9131369cd2af8b676d5de9cc3566344cc44e1dfcec6d1163098a2772d", size = 59691, upload-time = "2026-12-12T00:19:07.346Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/79/c4/2c2e6f6510246fd0fda970731973365255717eae3eb7dd9d831698348ba2/fastmcp_tasks-4.1.6-py3-none-any.whl", hash = "sha256:894f95e8e915c8bc7e99a6747c0580234c33758aba5a350764a73cab691fe455", size = 67194, upload-time = "2026-11-03T02:53:33.524Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/69/595a698d61b40a5574c5da3c2a70354e7004edb155dfe795e96b732eb6ea/fastmcp_tasks-4.2.9-py3-none-any.whl", hash = "sha256:e572d741028d2cd563ba48b44d44d74774b87e68684b5bc3a3d9904dcdf88545", size = 70707, upload-time = "2026-12-12T00:19:06.225Z" },
 ]
 
 [[package]]
