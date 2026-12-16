@@ -11,13 +11,24 @@ from typing import Annotated, Self
 from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
+from harnessed.events import Approval as ApprovalEvents
 from harnessed.events import Inbox, InboxMode, Output, Subagent, Turn
 from harnessed.events.base import Identifier, StepNumber
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
-from harnessed.models import GenerationSettings, OutputSchema, UserMessage
+from harnessed.models import (
+    ApprovalSource,
+    Decision,
+    ExecutionContext,
+    GenerationSettings,
+    OutputSchema,
+    ReviewOutcome,
+    ToolCall,
+    UserMessage,
+)
 from harnessed.models.values import JSONValue
 
 from .documents import STORAGE_CONFIG
+from .projections.approvals import Approval
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -159,3 +170,108 @@ class ParentLink:
         return Subagent.LinkedEvent(
             self.session_id, self.turn_id, self.call_id, self.agent, self.depth, self.depth_limit
         )
+
+
+@dataclass(frozen=True, config=STORAGE_CONFIG)
+class PendingApproval:
+    """An approval request that waited for its answer.
+
+    It keeps the call and everything shown to the person who decides, because
+    reopening closes it as interrupted and the call asks again.
+    """
+
+    __hash__ = None
+
+    request_id: Identifier
+    call: ToolCall
+    reason: str
+    scope: Identifier
+    grant_id: str | None = None
+    identity: str | None = None
+    execution: ExecutionContext | None = None
+    human: bool = False
+    review: ReviewOutcome | None = None
+
+    @classmethod
+    def of(cls, approval: Approval) -> Self:
+        request = approval.request
+        return cls(
+            request.request_id,
+            request.call,
+            request.reason,
+            request.scope,
+            request.grant_id,
+            request.identity,
+            request.execution,
+            request.human,
+            request.review,
+        )
+
+    def approval(self) -> Approval:
+        return Approval(
+            ApprovalEvents.RequestedEvent(
+                self.request_id,
+                self.call,
+                self.reason,
+                self.scope,
+                self.grant_id,
+                self.identity,
+                execution=self.execution,
+                human=self.human,
+                review=self.review,
+            )
+        )
+
+
+@dataclass(frozen=True, config=STORAGE_CONFIG)
+class ApprovalGrant:
+    """A remembered permission: the tool or identity it allows within its scope.
+
+    A grant holds no arguments of the call it answered. It matches later calls
+    by scope and by ``identity``, or by ``tool`` when it has no identity, and is
+    revoked by ``request_id``. Revoked and one-off decisions are never stored.
+    """
+
+    request_id: Identifier
+    tool: str
+    scope: Identifier
+    identity: str | None = None
+    call_id: str = ""
+    reason: str = ""
+    source: ApprovalSource | None = None
+    review: ReviewOutcome | None = None
+
+    @classmethod
+    def of(cls, approval: Approval) -> Self:
+        request, resolution = approval.request, approval.resolution
+        if not approval.is_grant or resolution is None:
+            raise ValueError("Only an active remembered approval is a grant")
+        return cls(
+            request.request_id,
+            request.call.name,
+            request.scope,
+            request.identity,
+            request.call.id,
+            request.reason,
+            resolution.source,
+            resolution.review,
+        )
+
+    def approval(self) -> Approval:
+        call = ToolCall(self.tool, id=self.call_id) if self.call_id else ToolCall(self.tool)
+        request = ApprovalEvents.RequestedEvent(
+            self.request_id,
+            call,
+            self.reason,
+            self.scope,
+            identity=self.identity,
+            review=self.review,
+        )
+        resolution = ApprovalEvents.ResolvedEvent(
+            self.request_id,
+            Decision.ALLOW,
+            remember=True,
+            source=self.source,
+            review=self.review,
+        )
+        return Approval(request, resolution)
