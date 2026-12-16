@@ -3,7 +3,16 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 
 from harnessed.agent import Agent
-from harnessed.events import ControlState, Session, Step, StepOutcome, Turn, TurnOutcome
+from harnessed.events import (
+    ControlState,
+    SessionControlChangedEvent,
+    StepEndedEvent,
+    StepOutcome,
+    StepStartedEvent,
+    TurnEndedEvent,
+    TurnOutcome,
+    TurnStartedEvent,
+)
 from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import ModelChunk, ModelRequest, StopReason, ToolCall, ToolStatus
 from harnessed.output.result import RunResult
@@ -101,7 +110,7 @@ class LoopContract(ABC):
 
         _assert_turn(cancelled, TurnOutcome.ABORTED)
         assert cancelled.stop_reason is StopReason.ABORTED, "Expected an aborted run"
-        steps = [e.reason for e in cancelled.events if isinstance(e, Step.EndedEvent)]
+        steps = [e.reason for e in cancelled.events if isinstance(e, StepEndedEvent)]
         assert steps == [StepOutcome.ABORTED], f"Expected one aborted step, got {steps}"
         _assert_turn(following, TurnOutcome.COMPLETED)
         assert following.text == "ready", "Cancelling a run must preserve queued work"
@@ -114,19 +123,19 @@ class LoopContract(ABC):
         )
         async with asyncio.timeout(_DEADLINE_SECONDS):
             async with agent.session(id=_SESSION_ID, store=store) as session:
-                session.scope.on(Session.ControlChangedEvent, model.release_on_pause)
+                session.scope.on(SessionControlChangedEvent, model.release_on_pause)
                 active = await session.submit("Call ping", max_steps=1)
                 await _wait_for_request(active, model.started)
                 await session.pause()
-                start = session.last(Turn.StartedEvent)
+                start = session.last(TurnStartedEvent)
                 assert start is not None, "Expected a started turn before the pause"
-                assert session.last(Step.EndedEvent) == Step.EndedEvent(start.turn_id, 1), (
+                assert session.last(StepEndedEvent) == StepEndedEvent(start.turn_id, 1), (
                     "The paused turn must have spent its only step"
                 )
 
             async with agent.session(id=_SESSION_ID, store=store) as resumed:
-                ends: list[Turn.EndedEvent] = []
-                resumed.scope.on(Turn.EndedEvent, ends.append)
+                ends: list[TurnEndedEvent] = []
+                resumed.scope.on(TurnEndedEvent, ends.append)
                 await resumed.resume()
                 await resumed.wait_until_idle()
                 assert [end.turn_id for end in ends] == [start.turn_id], (
@@ -136,17 +145,17 @@ class LoopContract(ABC):
                 assert len(model.requests) == 1, "Resume granted a fresh step budget"
 
 
-def _assert_turn(result: RunResult[None], *outcomes: TurnOutcome) -> Turn.StartedEvent:
-    starts = [e for e in result.events if isinstance(e, Turn.StartedEvent)]
-    ends = [e for e in result.events if isinstance(e, Turn.EndedEvent)]
+def _assert_turn(result: RunResult[None], *outcomes: TurnOutcome) -> TurnStartedEvent:
+    starts = [e for e in result.events if isinstance(e, TurnStartedEvent)]
+    ends = [e for e in result.events if isinstance(e, TurnEndedEvent)]
     assert len(starts) == len(ends) == 1, f"Got {len(starts)} turn starts and {len(ends)} ends"
     start = starts[0]
     end = ends[0]
     assert start.turn_id == result.turn_id == end.turn_id, "Mismatched turn records"
     assert end.reason in outcomes, f"Expected one of {outcomes}, got {end.reason}"
-    steps = [e for e in result.events if isinstance(e, Step.StartedEvent)]
+    steps = [e for e in result.events if isinstance(e, StepStartedEvent)]
     for number, step in enumerate(steps, start=1):
-        assert step == Step.StartedEvent(start.turn_id, number), f"Unexpected step record {step}"
+        assert step == StepStartedEvent(start.turn_id, number), f"Unexpected step record {step}"
     return start
 
 
@@ -199,7 +208,7 @@ class _BlockedModel(CallbackModel):
         self.closed = asyncio.Event()
         self._release = asyncio.Event()
 
-    def release_on_pause(self, event: Session.ControlChangedEvent) -> None:
+    def release_on_pause(self, event: SessionControlChangedEvent) -> None:
         if event.state is ControlState.PAUSING:
             self._release.set()
 

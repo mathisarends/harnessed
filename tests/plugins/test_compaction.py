@@ -17,9 +17,14 @@ from harnessed import (
 from harnessed.context import ContextState, at_ratio, every_turns
 from harnessed.context.compaction import Summary
 from harnessed.errors import ConfigError, ContextLengthExceeded, SessionStateError
-from harnessed.events import Compaction as CompactionEvents
-from harnessed.events import Model as ModelEvents
-from harnessed.events import Turn, TurnOutcome
+from harnessed.events import (
+    CompactionAppliedEvent,
+    CompactionStartedEvent,
+    ModelRequestedEvent,
+    ModelUsageRecordedEvent,
+    TurnEndedEvent,
+    TurnOutcome,
+)
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
     AssistantMessage,
@@ -172,7 +177,7 @@ async def test_default_summary_uses_captured_model_after_a_request_hook() -> Non
         await session.run("retained")
         session.scope.on(PrepareRequest, swap)
         assert (await session.run("current")).text == "second"
-        assert session.last(CompactionEvents.AppliedEvent).summary == "summary"
+        assert session.last(CompactionAppliedEvent).summary == "summary"
         assert len(original.requests) == 4
         assert replacement.requests == []
 
@@ -189,10 +194,10 @@ async def test_manual_summary_uses_captured_model_before_start_observers() -> No
         await session.run("x" * 4000)
         await session.run("retained")
 
-        def swap(event: CompactionEvents.StartedEvent) -> None:
+        def swap(event: CompactionStartedEvent) -> None:
             session.scope.provide(Model, replacement)
 
-        session.scope.on(CompactionEvents.StartedEvent, swap)
+        session.scope.on(CompactionStartedEvent, swap)
         applied = await session.compact()
         assert applied is not None and applied.summary == "summary"
         assert len(original.requests) == 3
@@ -225,10 +230,10 @@ async def test_context_recovery_summary_uses_captured_model() -> None:
         await session.run("retained")
         session.scope.on(PrepareRequest, swap)
         assert (await session.run("current")).text == "continued"
-        assert session.last(CompactionEvents.AppliedEvent).summary == "summary"
+        assert session.last(CompactionAppliedEvent).summary == "summary"
         assert len(original.requests) == 4
         assert len(replacement.requests) == 1
-        assert session.last(ModelEvents.RequestedEvent).model == replacement.info
+        assert session.last(ModelRequestedEvent).model == replacement.info
 
 
 async def test_default_summarizer_uses_the_session_model_and_preserves_fixed_instructions():
@@ -255,7 +260,7 @@ async def test_default_summarizer_uses_the_session_model_and_preserves_fixed_ins
             "current",
         ]
         assert await session.prompt.render() == "Fixed instructions."
-        applied = session.last(CompactionEvents.AppliedEvent)
+        applied = session.last(CompactionAppliedEvent)
         assert applied.before_tokens > applied.after_tokens
         records = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(records).messages == session.messages
@@ -283,18 +288,18 @@ async def test_compaction_usage_is_counted_and_replayed_even_when_no_summary_is_
         await session.run("retained")
         result = await session.run("current")
         assert session.usage.input_tokens == 158 and session.usage.output_tokens == 19
-        assert session.last(Turn.EndedEvent).usage == result.usage == ModelUsage(130, 15)
+        assert session.last(TurnEndedEvent).usage == result.usage == ModelUsage(130, 15)
         summaries = [
             event
             for event in session_audit.events
-            if isinstance(event, ModelEvents.UsageRecordedEvent)
+            if isinstance(event, ModelUsageRecordedEvent)
             and event.purpose is UsagePurpose.COMPACTION
         ]
         assert len(summaries) == 1 and summaries[0].usage == ModelUsage(123, 12)
         assert summaries[0].model == model.info
         records = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(records).usage == session.usage
-        assert (session.last(CompactionEvents.AppliedEvent) is not None) == reduces_context
+        assert (session.last(CompactionAppliedEvent) is not None) == reduces_context
 
 
 @pytest.mark.parametrize(
@@ -318,7 +323,7 @@ async def test_invalid_summarizer_responses_still_contribute_their_usage(message
         with pytest.raises(ValueError, match="Summarizer returned"):
             await session.run("current")
         assert session.usage.input_tokens == 151 and session.usage.output_tokens == 16
-        recorded = session.last(ModelEvents.UsageRecordedEvent)
+        recorded = session.last(ModelUsageRecordedEvent)
         assert recorded.purpose is UsagePurpose.COMPACTION and recorded.model == model.info
         records = [roundtrip(event) for event in session_audit.events]
         assert AuditProjection(records).usage == session.usage
@@ -338,10 +343,7 @@ async def test_periodic_trigger_counts_new_closed_turns_and_reuses_the_previous_
         for index in range(6):
             await session.run(f"task {index}: " + "x" * 500)
             counts.append(
-                sum(
-                    isinstance(event, CompactionEvents.AppliedEvent)
-                    for event in session_audit.events
-                )
+                sum(isinstance(event, CompactionAppliedEvent) for event in session_audit.events)
             )
         assert counts == [0, 0, 1, 1, 2, 2]
         assert any(
@@ -386,7 +388,7 @@ async def test_budget_overflow_forces_compaction_even_when_the_trigger_is_not_du
         await session.run("x" * 1000)
         await session.run("retained")
         await session.run("y" * 1000)
-        assert session.last(CompactionEvents.AppliedEvent) is not None and len(brief.sources) == 1
+        assert session.last(CompactionAppliedEvent) is not None and len(brief.sources) == 1
         assert not any(message.text == "x" * 1000 for message in model.requests[-1].messages)
 
 
@@ -565,7 +567,7 @@ async def test_provider_context_error_compacts_once_then_retries_as_a_new_step()
             "completed",
         ]
         assert all(
-            sum(isinstance(event, ModelEvents.RequestedEvent) for event in step.events) == 1
+            sum(isinstance(event, ModelRequestedEvent) for event in step.events) == 1
             for step in session_audit.turns[-1].steps
         )
         assert not any(message.text == "x" * 4000 for message in model.requests[3].messages)

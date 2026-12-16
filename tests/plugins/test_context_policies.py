@@ -12,8 +12,16 @@ from harnessed.context.compaction import (
     Summary,
 )
 from harnessed.context.tokens import ApproximateTokenCounter
-from harnessed.events import Compaction as CompactionEvents
-from harnessed.events import Message, Model, Observation, Spill, Turn
+from harnessed.events import (
+    CompactionAppliedEvent,
+    ModelUsageRecordedEvent,
+    ObservationPolicyAppliedEvent,
+    SpillCreatedEvent,
+    SystemMessageEvent,
+    TurnEndedEvent,
+    TurnStartedEvent,
+    UserMessageEvent,
+)
 from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.kernel import Next, hook, needs
 from harnessed.models import (
@@ -68,7 +76,7 @@ async def test_large_results_spill_to_session_files_and_keep_structured_metadata
         assert result.with_note("extra").spill == result.spill
         events = tuple(roundtrip(e) for e in agent_audit.events)
         assert AuditProjection(events).messages == agent.log.messages
-        assert any(isinstance(e, Spill.CreatedEvent) for e in events)
+        assert any(isinstance(e, SpillCreatedEvent) for e in events)
         ref = result.spill
         state = agent.state()
     spill_2 = ToolOutputPreview()
@@ -118,7 +126,7 @@ async def test_read_tool_output_tool_returns_bounded_ranges_without_respilling()
         )
         result = (await agent.run("read")).tool_calls[0][1]
         assert result.content == "x" * 40 and result.spill is None
-        assert not any(isinstance(e, Spill.CreatedEvent) for e in agent_audit.events)
+        assert not any(isinstance(e, SpillCreatedEvent) for e in agent_audit.events)
 
 
 async def test_threshold_compaction_commits_once_and_replays_and_forks(tmp_path):
@@ -149,7 +157,7 @@ async def test_threshold_compaction_commits_once_and_replays_and_forks(tmp_path)
         agent_audit = Audit(agent)
         await agent.run("old context " + "x" * 1200)
         await agent.run("current task\nTicket: preserve current context")
-        applied = [e for e in agent_audit.events if isinstance(e, CompactionEvents.AppliedEvent)]
+        applied = [e for e in agent_audit.events if isinstance(e, CompactionAppliedEvent)]
         assert len(applied) == 1
         request = model.requests[2]
         texts = [m.text for m in request.messages]
@@ -159,20 +167,20 @@ async def test_threshold_compaction_commits_once_and_replays_and_forks(tmp_path)
         replay = AuditProjection(agent_audit.events)
         assert replay.messages == agent.log.messages
         assert any(
-            isinstance(e, Message.UserEvent) and "x" * 1200 in e.message.text
+            isinstance(e, UserMessageEvent) and "x" * 1200 in e.message.text
             for e in agent_audit.events
         )
 
 
 async def test_compaction_preserves_base_prompt_recent_turns_and_replaces_previous_summary():
     session = SessionLog("projection")
-    await session.append(Message.SystemEvent("permanent rules"))
+    await session.append(SystemMessageEvent("permanent rules"))
     for name in ("one", "two"):
-        await session.append(Turn.StartedEvent(name))
-        await session.append(Message.UserEvent(UserMessage(name)))
-        await session.append(Turn.EndedEvent(name))
+        await session.append(TurnStartedEvent(name))
+        await session.append(UserMessageEvent(UserMessage(name)))
+        await session.append(TurnEndedEvent(name))
     await session.append(
-        CompactionEvents.AppliedEvent(1, "first summary", before_tokens=0, after_tokens=0)
+        CompactionAppliedEvent(1, "first summary", before_tokens=0, after_tokens=0)
     )
     assert [m.text for m in session.messages] == [
         "permanent rules",
@@ -180,7 +188,7 @@ async def test_compaction_preserves_base_prompt_recent_turns_and_replaces_previo
         "two",
     ]
     await session.append(
-        CompactionEvents.AppliedEvent(2, "combined summary", before_tokens=0, after_tokens=0)
+        CompactionAppliedEvent(2, "combined summary", before_tokens=0, after_tokens=0)
     )
     assert [m.text for m in session.messages] == [
         "permanent rules",
@@ -188,12 +196,10 @@ async def test_compaction_preserves_base_prompt_recent_turns_and_replaces_previo
     ]
     with pytest.raises(ValueError, match="advance"):
         await session.append(
-            CompactionEvents.AppliedEvent(2, "duplicate", before_tokens=0, after_tokens=0)
+            CompactionAppliedEvent(2, "duplicate", before_tokens=0, after_tokens=0)
         )
     with pytest.raises(ValueError, match="completed context boundary"):
-        await session.append(
-            CompactionEvents.AppliedEvent(1, "invalid", before_tokens=0, after_tokens=0)
-        )
+        await session.append(CompactionAppliedEvent(1, "invalid", before_tokens=0, after_tokens=0))
 
 
 async def test_failed_or_cancelled_compactor_does_not_commit_partial_compaction():
@@ -222,7 +228,7 @@ async def test_failed_or_cancelled_compactor_does_not_commit_partial_compaction(
         await agent.submit("next")
         await asyncio.wait_for(started.wait(), timeout=5)
         await agent.abort()
-        assert not any(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events)
+        assert not any(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events)
         assert "x" * 1000 in "\n".join(m.text for m in agent.log.messages)
 
 
@@ -247,7 +253,7 @@ async def test_compactor_error_is_reported_and_history_is_intact():
         await agent.run("kept")
         with pytest.raises(ValueError, match="summary failed"):
             await agent.run("next")
-        assert not any(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events)
+        assert not any(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events)
         assert len(model.requests) == 2
 
 
@@ -275,7 +281,7 @@ async def test_keep_turns_retains_recent_work_and_later_compaction_merges_old_su
         assert any("y" * 800 in text for text in texts)
         assert not any("x" * 800 in text for text in texts)
         await agent.run("next")
-        assert sum(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events) == 2
+        assert sum(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events) == 2
         assert sum(m.id.startswith("compaction:") for m in agent.log.messages) == 1
 
 
@@ -303,7 +309,7 @@ async def test_compaction_does_not_commit_a_summary_that_expands_the_request():
         agent_audit = Audit(agent)
         await agent.run("original" * 30)
         await agent.run("next")
-        assert not any(isinstance(e, CompactionEvents.AppliedEvent) for e in agent_audit.events)
+        assert not any(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events)
 
 
 async def test_latest_observation_policy_keeps_one_unchanged_snapshot_and_unwinds():
@@ -331,7 +337,7 @@ async def test_latest_observation_policy_keeps_one_unchanged_snapshot_and_unwind
         texts = [m.text for m in model.requests[-1].messages]
         assert "full 1" not in texts and "full 2" not in texts and "full 3" in texts
         assert AuditProjection(agent_audit.events).messages == agent.log.messages
-    assert isinstance(agent.log.events[-1], Observation.PolicyAppliedEvent)
+    assert isinstance(agent.log.events[-1], ObservationPolicyAppliedEvent)
     assert agent.log.events[-1].max_observations is None
 
 
@@ -342,7 +348,7 @@ async def test_cache_usage_is_preserved_as_provider_reported_usage():
         model=model, approvals=Approvals(default=Decision.ALLOW)
     ).session() as agent:
         await agent.run("one")
-        event = agent.log.last(Model.UsageRecordedEvent)
+        event = agent.log.last(ModelUsageRecordedEvent)
         assert event.usage.cache_hit_rate == 0.8
         assert roundtrip(event) == event
 
@@ -382,7 +388,7 @@ async def test_model_summarizer_keeps_tool_names_and_arguments_in_summary_input(
             trigger=at_ratio(0.8), summarizer=ExtractiveSummarizer(), keep_last_steps=-1
         ),
         lambda: ToolOutputPreview(threshold_tokens=0),
-        lambda: Observation.PolicyAppliedEvent(0),
+        lambda: ObservationPolicyAppliedEvent(0),
         lambda: ModelUsage(-1),
     ],
 )

@@ -28,7 +28,7 @@ from harnessed import (
 )
 from harnessed.errors import PluginConflict
 from harnessed.models import ModelRequest, StopReason, UserMessage
-from harnessed.events import Text
+from harnessed.events import TextDeltaEvent
 from harnessed.events.stream import TurnResultEvent
 from harnessed.plugins import Skills
 from harnessed.experimental import Extensions
@@ -233,7 +233,7 @@ async def main():
         handle = await session.submit('Cancel queued work')
         await handle.cancel()
         assert (await handle.result()).stop_reason is StopReason.DISCARDED
-    assert Text.DeltaEvent('message', 'hello').type == 'text.delta'
+    assert TextDeltaEvent('message', 'hello').type == 'text.delta'
     inline = Skill(name='notes', description='Write notes.', instructions='Keep notes concise.')
     skills = Skills(inline)
     async with Agent(model=ScriptedModel([call('load_skill', name='notes'), reply('Loaded')]),

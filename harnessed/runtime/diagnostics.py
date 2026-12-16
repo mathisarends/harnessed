@@ -1,7 +1,11 @@
 import asyncio
 
 from harnessed.errors import ContextLengthExceeded, ProviderError, RateLimited
-from harnessed.events import Model
+from harnessed.events import (
+    ModelAttemptFinishedEvent,
+    ModelAttemptStartedEvent,
+    ModelRetryScheduledEvent,
+)
 from harnessed.models import (
     ModelAttemptFinished,
     ModelAttemptOutcome,
@@ -45,7 +49,7 @@ class RequestDiagnostics:
                 self._observed = True
                 self._retry_pending = False
                 await self.log.publish(
-                    Model.AttemptStartedEvent(
+                    ModelAttemptStartedEvent(
                         self.request_id,
                         self.request_id,
                         attempt=diagnostic.attempt,
@@ -65,7 +69,7 @@ class RequestDiagnostics:
                     )
                 self._retry_pending = True
                 await self.log.publish(
-                    Model.RetryScheduledEvent(
+                    ModelRetryScheduledEvent(
                         self.request_id,
                         self.request_id,
                         attempt=diagnostic.attempt,
@@ -80,7 +84,7 @@ class RequestDiagnostics:
                     raise ValueError("Attempt completion must reference the running attempt")
                 self.open = False
                 await self.log.publish(
-                    Model.AttemptFinishedEvent(
+                    ModelAttemptFinishedEvent(
                         self.request_id,
                         self.request_id,
                         attempt=diagnostic.attempt,
@@ -103,7 +107,7 @@ class RequestDiagnostics:
             return
         self.open = False
         await self.log.publish(
-            Model.AttemptFinishedEvent(
+            ModelAttemptFinishedEvent(
                 self.request_id,
                 self.request_id,
                 attempt=self.attempt,

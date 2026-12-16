@@ -5,7 +5,17 @@ import asyncio
 from pydantic import BaseModel
 
 from harnessed import Agent, Inject, Plugin, ToolContext, tool
-from harnessed.events import Approval, Reasoning, Session, Text, Tool
+from harnessed.events import (
+    ApprovalNeededEvent,
+    ReasoningDeltaEvent,
+    SessionStatusChangedEvent,
+    TextDeltaEvent,
+    ToolArgumentsDeltaEvent,
+    ToolCallFinishedEvent,
+    ToolCallGenerationStartedEvent,
+    ToolCallRequestedEvent,
+    ToolProgressEvent,
+)
 from harnessed.events.stream import TurnResultEvent
 from harnessed.models import ModelChunk, ToolCall, ToolCallDelta, ToolCallStart
 from harnessed.testing import ScriptedModel
@@ -49,28 +59,28 @@ async def main():
     ):
         async for event in stream:
             match event:
-                case Text.DeltaEvent(text=text):
+                case TextDeltaEvent(text=text):
                     print(text)
-                case Reasoning.DeltaEvent(text=text):
+                case ReasoningDeltaEvent(text=text):
                     print("Thinking:", text)
-                case Tool.CallGenerationStartedEvent(call=preview):
+                case ToolCallGenerationStartedEvent(call=preview):
                     print("Generating call:", preview.name)
-                case Tool.ArgumentsDeltaEvent(delta=delta):
+                case ToolArgumentsDeltaEvent(delta=delta):
                     print("Arguments:", delta.arguments)
-                case Tool.CallRequestedEvent(call=call):
+                case ToolCallRequestedEvent(call=call):
                     print("Requested:", call.name)
-                case Tool.ProgressEvent(text=text):
+                case ToolProgressEvent(text=text):
                     print("Progress:", text)
-                case Tool.CallFinishedEvent(call=call, result=result):
+                case ToolCallFinishedEvent(call=call, result=result):
                     print(call.name, result.status)
-                case Approval.NeededEvent(request_id=request_id, call=call):
+                case ApprovalNeededEvent(request_id=request_id, call=call):
                     # A UI would present this choice; the demo explicitly approves.
                     print("Approving:", call.name)
                     await session.approvals.allow(request_id)
                 case TurnResultEvent(result=result):
                     print("Report:", result.output.summary)
                     print("Stop reason:", result.stop_reason)
-                case Session.StatusChangedEvent(status=status):
+                case SessionStatusChangedEvent(status=status):
                     print("Session:", status)
 
 

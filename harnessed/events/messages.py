@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Literal
 from uuid import uuid4
 
 from pydantic.dataclasses import dataclass
@@ -94,22 +94,3 @@ class ReasoningDeltaEvent(TransientEvent):
     )
     message_id: str
     text: str
-
-
-class Message:
-    SystemEvent: TypeAlias = SystemMessageEvent
-    UserEvent: TypeAlias = UserMessageEvent
-    AppendedEvent: TypeAlias = MessageAppendedEvent
-    AssistantEvent: TypeAlias = AssistantMessageEvent
-
-
-class Plugin:
-    ValueChangedEvent: TypeAlias = PluginValueChangedEvent
-
-
-class Text:
-    DeltaEvent: TypeAlias = TextDeltaEvent
-
-
-class Reasoning:
-    DeltaEvent: TypeAlias = ReasoningDeltaEvent

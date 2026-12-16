@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Plugin, hook, tool
-from harnessed.events import Message, Model, RecordedEvent, Turn
+from harnessed.events import ModelRequestedEvent, RecordedEvent, SystemMessageEvent, TurnEndedEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.hooks import PrepareRequest
 from harnessed.models import ModelChunk, SystemMessage, ToolCall, ToolResult
@@ -48,7 +48,7 @@ async def test_every_log_prefix_reconstructs_the_same_history_and_requests():
             assert replay.requests == derive_requests(prefix) == derive_requests(iter(prefix))
             assert replay.turns == AuditProjection(prefix).turns
         for seq, event in enumerate(log):
-            if isinstance(event, Model.RequestedEvent):
+            if isinstance(event, ModelRequestedEvent):
                 assert event.request.messages == derive_messages(log[:seq])
         assert tuple(model.requests) == agent_audit.requests
 
@@ -80,7 +80,7 @@ class UnknownEvent(RecordedEvent):
 
 def test_built_in_events_reject_mutable_values_on_construction():
     with pytest.raises(ValidationError):
-        Message.SystemEvent(["mutable"])
+        SystemMessageEvent(["mutable"])
 
 
 @pytest.mark.parametrize("event", [RecordedEvent(), UnknownEvent()])
@@ -103,19 +103,19 @@ def test_recorded_event_classes_are_frozen_and_event_snapshots_cannot_be_changed
         is_dataclass(kind) and kind.__dataclass_params__.frozen
         for kind in SESSION_EVENT_TYPES.values()
     )
-    event = Message.SystemEvent("hello")
+    event = SystemMessageEvent("hello")
     with pytest.raises(FrozenInstanceError):
         event.content = "changed"
     with pytest.raises(ValueError):
-        Turn.EndedEvent("turn", "invalid")
+        TurnEndedEvent("turn", "invalid")
 
 
 async def test_plugins_hook_recorded_events_directly():
     seen: list[RecordedEvent] = []
-    turns: list[Turn.EndedEvent] = []
+    turns: list[TurnEndedEvent] = []
 
     class Recorder(Plugin):
-        def __init__(self, events: list[RecordedEvent], ended: list[Turn.EndedEvent]) -> None:
+        def __init__(self, events: list[RecordedEvent], ended: list[TurnEndedEvent]) -> None:
             super().__init__()
             self.events = events
             self.ended = ended
@@ -124,8 +124,8 @@ async def test_plugins_hook_recorded_events_directly():
         def committed(self, event: RecordedEvent) -> None:
             self.events.append(event)
 
-        @hook(Turn.EndedEvent)
-        def turn_ended(self, event: Turn.EndedEvent) -> None:
+        @hook(TurnEndedEvent)
+        def turn_ended(self, event: TurnEndedEvent) -> None:
             self.ended.append(event)
 
     agent = Application(model=ScriptedModel(["hello"]), plugins=[Recorder(seen, turns)])

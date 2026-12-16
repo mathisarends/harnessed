@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from harnessed import Agent, Approvals, Plugin, tool
-from harnessed.events import Approval
+from harnessed.events import ApprovalRequestedEvent, ApprovalResolvedEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import ApprovalResponse, Decision, ToolCall
 from harnessed.testing import ScriptedModel, call
@@ -40,12 +40,12 @@ def _event_tags(store: CommitRecorder) -> set[str]:
 
 
 class Remember:
-    async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
         return ApprovalResponse(Decision.ALLOW, remember=True)
 
 
 class Once:
-    async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
         return ApprovalResponse(Decision.ALLOW)
 
 
@@ -61,7 +61,7 @@ async def test_a_pending_request_still_needs_an_answer_after_a_crash():
     store, asked = CrashingStore(), asyncio.Event()
     SENT.clear()
 
-    async def wait_forever(request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def wait_forever(request: ApprovalRequestedEvent) -> ApprovalResponse:
         asked.set()
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
@@ -82,9 +82,9 @@ async def test_a_pending_request_still_needs_an_answer_after_a_crash():
     assert not store.checkpoints["case"]["grants"]
     assert not _event_tags(store) & SESSION_EVENT_TYPES.keys()
 
-    requests: list[Approval.RequestedEvent] = []
+    requests: list[ApprovalRequestedEvent] = []
 
-    async def allow(request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def allow(request: ApprovalRequestedEvent) -> ApprovalResponse:
         requests.append(request)
         return ApprovalResponse(Decision.ALLOW)
 
@@ -113,7 +113,7 @@ async def test_a_remembered_grant_applies_only_to_its_tool_and_scope():
     asked: list[str] = []
 
     class Deny:
-        async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+        async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
             asked.append(f"{request.call.name}@{request.scope}")
             return ApprovalResponse(Decision.DENY)
 
@@ -166,7 +166,7 @@ async def test_a_pending_request_never_turns_into_a_grant():
     store, asked = CrashingStore(), asyncio.Event()
 
     class Absent:
-        async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+        async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
             asked.set()
             await asyncio.Event().wait()
             raise AssertionError("unreachable")
@@ -192,7 +192,7 @@ async def test_a_pending_request_never_turns_into_a_grant():
 async def test_commits_still_hand_over_the_approval_events():
     store = CommitRecorder()
     request_id = await _granted(store)
-    events = [event for event in store.events("case") if isinstance(event, Approval.RequestedEvent)]
-    resolved = [e for e in store.events("case") if isinstance(e, Approval.ResolvedEvent)]
+    events = [event for event in store.events("case") if isinstance(event, ApprovalRequestedEvent)]
+    resolved = [e for e in store.events("case") if isinstance(e, ApprovalResolvedEvent)]
     assert [event.request_id for event in events] == [request_id]
     assert [event.remember for event in resolved] == [True]

@@ -4,7 +4,7 @@ from collections import Counter
 import pytest
 
 from harnessed import Agent, Approvals, Plugin, hook, tool
-from harnessed.events import Approval
+from harnessed.events import ApprovalRequestedEvent
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import (
     ApprovalResponse,
@@ -199,7 +199,7 @@ async def test_a_retried_call_asks_for_approval_again(answer):
     asked: list[dict] = []
 
     def approver(decision: Decision):
-        async def ask(request: Approval.RequestedEvent) -> ApprovalResponse:
+        async def ask(request: ApprovalRequestedEvent) -> ApprovalResponse:
             asked.append(dict(request.call.arguments))
             return ApprovalResponse(decision)
 

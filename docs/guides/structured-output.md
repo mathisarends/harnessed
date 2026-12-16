@@ -46,8 +46,8 @@ runs return None from both output accessors.
 
 ## Output types and conversation state
 
-Each turn receives its output type. `Output.ValidatedEvent` records accepted JSON
-and `Output.ValidationFailedEvent` records correction attempts. Neither imports or
+Each turn receives its output type. `OutputValidatedEvent` records accepted JSON
+and `OutputValidationFailedEvent` records correction attempts. Neither imports or
 serializes Python code. Live results reuse the validated object so custom
 validators run once.
 

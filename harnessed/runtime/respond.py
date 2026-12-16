@@ -1,8 +1,14 @@
 from dataclasses import replace
 from uuid import uuid4
 
-from harnessed.events import Message, Reasoning, Text, Tool
-from harnessed.events import Model as ModelEvents
+from harnessed.events import (
+    AssistantMessageEvent,
+    ModelUsageRecordedEvent,
+    ReasoningDeltaEvent,
+    TextDeltaEvent,
+    ToolArgumentsDeltaEvent,
+    ToolCallGenerationStartedEvent,
+)
 from harnessed.hooks import PriceUsage, StreamModel
 from harnessed.kernel import Scope
 from harnessed.models import (
@@ -111,7 +117,7 @@ class ModelResponder:
                 )
                 trace.set_attribute("output", partial)
                 await self.log.append(
-                    Message.AssistantEvent(partial, request_id=request_id, interrupted=True)
+                    AssistantMessageEvent(partial, request_id=request_id, interrupted=True)
                 )
             raise
         trace.set_attribute("output", response.message)
@@ -123,7 +129,7 @@ class ModelResponder:
         trace.set_attribute("usage", usage)
         final = replace(response.message, id=message_id)
         await self.log.append(
-            Message.AssistantEvent(final, request_id=request_id, stop_reason=response.stop_reason)
+            AssistantMessageEvent(final, request_id=request_id, stop_reason=response.stop_reason)
         )
         return final
 
@@ -134,7 +140,7 @@ class ModelResponder:
         priced = await self.scope.dispatch(PriceUsage(usage, model.info), default=lambda: usage)
         self.log.budget.record(priced.total_tokens)
         await self.log.append(
-            ModelEvents.UsageRecordedEvent(priced, request_id=request_id, model=model.info)
+            ModelUsageRecordedEvent(priced, request_id=request_id, model=model.info)
         )
         return priced
 
@@ -142,13 +148,13 @@ class ModelResponder:
         """Publish a chunk's transient text, reasoning and tool-call generation deltas."""
         if chunk.text or chunk.text_part is not None:
             await self.log.publish(
-                Text.DeltaEvent(message_id, chunk.text, text_part=chunk.text_part)
+                TextDeltaEvent(message_id, chunk.text, text_part=chunk.text_part)
             )
         if chunk.reasoning:
-            await self.log.publish(Reasoning.DeltaEvent(message_id, chunk.reasoning))
+            await self.log.publish(ReasoningDeltaEvent(message_id, chunk.reasoning))
         if chunk.tool_call_start is not None:
             await self.log.publish(
-                Tool.CallGenerationStartedEvent(message_id, chunk.tool_call_start)
+                ToolCallGenerationStartedEvent(message_id, chunk.tool_call_start)
             )
         if chunk.tool_call_delta is not None:
-            await self.log.publish(Tool.ArgumentsDeltaEvent(message_id, chunk.tool_call_delta))
+            await self.log.publish(ToolArgumentsDeltaEvent(message_id, chunk.tool_call_delta))

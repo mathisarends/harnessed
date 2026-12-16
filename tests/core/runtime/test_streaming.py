@@ -8,17 +8,23 @@ from pydantic import BaseModel, field_validator
 from harnessed import Agent, Approvals, Decision, Inject, Plugin, ToolContext, tool
 from harnessed.errors import ApprovalUnavailable, OutputUnavailable, SessionClosed, StreamOverflow
 from harnessed.events import (
-    Approval,
+    ApprovalNeededEvent,
+    ApprovalResolvedEvent,
     ApprovalStatus,
-    Inbox,
-    Message,
-    Model,
+    AssistantMessageEvent,
+    InboxAddedEvent,
+    ModelAttemptFinishedEvent,
+    ModelRequestedEvent,
+    ModelRequestFailedEvent,
     ModelRequestOutcome,
-    Reasoning,
+    ReasoningDeltaEvent,
     RecordedEvent,
-    Session,
-    Text,
-    Tool,
+    SessionStatusChangedEvent,
+    TextDeltaEvent,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionStartedEvent,
+    ToolProgressEvent,
 )
 from harnessed.events.stream import StreamItem, TurnResultEvent
 from harnessed.models import (
@@ -67,24 +73,24 @@ async def test_model_failure_raises_without_a_terminal_ui_event(partial: bool) -
                     received.append(event)
 
         assert not any(isinstance(event, TurnResultEvent) for event in received)
-        assert "".join(event.text for event in received if isinstance(event, Text.DeltaEvent)) == (
+        assert "".join(event.text for event in received if isinstance(event, TextDeltaEvent)) == (
             "partial" if partial else ""
         )
-        requested = session.last(Model.RequestedEvent)
+        requested = session.last(ModelRequestedEvent)
         assert requested is not None
         completions = [
             event
             for event in session_audit.events
-            if isinstance(event, Message.AssistantEvent | Model.RequestFailedEvent)
+            if isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
             and event.request_id == requested.request_id
         ]
         assert len(completions) == 1
         completion = completions[0]
         if partial:
-            assert isinstance(completion, Message.AssistantEvent)
+            assert isinstance(completion, AssistantMessageEvent)
             assert completion.interrupted and completion.message.text == "partial"
         else:
-            assert isinstance(completion, Model.RequestFailedEvent)
+            assert isinstance(completion, ModelRequestFailedEvent)
             assert completion.outcome is ModelRequestOutcome.FAILED
 
 
@@ -172,7 +178,7 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
         with release_on_exit(release):
             async with session.stream("Review") as stream:
                 async for event in stream:
-                    if isinstance(event, Text.DeltaEvent):
+                    if isinstance(event, TextDeltaEvent):
                         break
                 else:
                     pytest.fail("The stream ended without text")
@@ -184,7 +190,7 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
             assert not stream.done()
             with pytest.raises(StopAsyncIteration):
                 await anext(stream)
-            requested = session.last(Model.RequestedEvent)
+            requested = session.last(ModelRequestedEvent)
             assert requested is not None
             assert not session.log.request_finished(requested.request_id)
 
@@ -192,11 +198,11 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
         result = await asyncio.wait_for(stream.result(), timeout=3)
         assert result.text == "partial reply" and stream.done()
         assert await stream.result() is result
-        response = session.last(Message.AssistantEvent)
+        response = session.last(AssistantMessageEvent)
         assert response is not None
         assert response.request_id == requested.request_id
         assert response.message.text == "partial reply" and not response.interrupted
-        assert session.last(Model.RequestFailedEvent) is None
+        assert session.last(ModelRequestFailedEvent) is None
 
 
 async def test_slow_stream_overflows_without_blocking_the_run_or_losing_the_durable_answer():
@@ -208,7 +214,7 @@ async def test_slow_stream_overflows_without_blocking_the_run_or_losing_the_dura
         session.stream("large reply", buffer_size=16) as stream,
     ):
         async for event in stream:
-            if isinstance(event, Text.DeltaEvent):
+            if isinstance(event, TextDeltaEvent):
                 break
         await session.wait_until_idle()
         with pytest.raises(StreamOverflow) as error:
@@ -238,7 +244,7 @@ async def test_answering_through_a_closed_session_fails_even_for_an_acknowledged
         request_id = None
         async with session.stream("Publish") as run_stream:
             async for event in run_stream:
-                if isinstance(event, Approval.NeededEvent):
+                if isinstance(event, ApprovalNeededEvent):
                     request_id = event.request_id
                     await session.approvals.allow(request_id)
     assert request_id is not None
@@ -261,9 +267,9 @@ async def test_stream_has_model_lifecycle_a_durable_approval_and_one_terminal_re
         async with session.stream("Publish") as run_stream:
             async for event in run_stream:
                 events.append(event)
-                if isinstance(event, Approval.NeededEvent):
+                if isinstance(event, ApprovalNeededEvent):
                     await session.approvals.allow(event.request_id)
-                    resolution = session.last(Approval.ResolvedEvent)
+                    resolution = session.last(ApprovalResolvedEvent)
                     assert resolution.request_id == event.request_id
                     assert resolution.status == ApprovalStatus.ANSWERED
                     # Repeating the same acknowledged decision is harmless.
@@ -272,16 +278,16 @@ async def test_stream_has_model_lifecycle_a_durable_approval_and_one_terminal_re
                         await session.approvals.deny(event.request_id)
         assert effects == ["published"]
         assert {type(e) for e in events} == {
-            Model.RequestedEvent,
-            Model.AttemptFinishedEvent,
-            Text.DeltaEvent,
-            Reasoning.DeltaEvent,
-            Tool.CallRequestedEvent,
-            Tool.ExecutionStartedEvent,
-            Tool.ProgressEvent,
-            Tool.CallFinishedEvent,
-            Approval.NeededEvent,
-            Session.StatusChangedEvent,
+            ModelRequestedEvent,
+            ModelAttemptFinishedEvent,
+            TextDeltaEvent,
+            ReasoningDeltaEvent,
+            ToolCallRequestedEvent,
+            ToolExecutionStartedEvent,
+            ToolProgressEvent,
+            ToolCallFinishedEvent,
+            ApprovalNeededEvent,
+            SessionStatusChangedEvent,
             TurnResultEvent,
         }
         assert isinstance(events[-1], TurnResultEvent)
@@ -292,30 +298,30 @@ async def test_stream_has_model_lifecycle_a_durable_approval_and_one_terminal_re
             for event in events
             if isinstance(
                 event,
-                Tool.CallRequestedEvent
-                | Approval.NeededEvent
-                | Tool.ExecutionStartedEvent
-                | Tool.ProgressEvent
-                | Tool.CallFinishedEvent,
+                ToolCallRequestedEvent
+                | ApprovalNeededEvent
+                | ToolExecutionStartedEvent
+                | ToolProgressEvent
+                | ToolCallFinishedEvent,
             )
         ]
         assert lifecycle == [
-            Tool.CallRequestedEvent,
-            Approval.NeededEvent,
-            Tool.ExecutionStartedEvent,
-            Tool.ProgressEvent,
-            Tool.CallFinishedEvent,
+            ToolCallRequestedEvent,
+            ApprovalNeededEvent,
+            ToolExecutionStartedEvent,
+            ToolProgressEvent,
+            ToolCallFinishedEvent,
         ]
         recorded = [event for event in events if isinstance(event, RecordedEvent)]
         assert {type(event) for event in recorded} == {
-            Model.RequestedEvent,
-            Tool.CallRequestedEvent,
-            Tool.ExecutionStartedEvent,
-            Tool.ProgressEvent,
-            Tool.CallFinishedEvent,
+            ModelRequestedEvent,
+            ToolCallRequestedEvent,
+            ToolExecutionStartedEvent,
+            ToolProgressEvent,
+            ToolCallFinishedEvent,
         }
         assert all(any(event is record for record in session_audit.events) for event in recorded)
-        finished = [event for event in events if isinstance(event, Tool.CallFinishedEvent)]
+        finished = [event for event in events if isinstance(event, ToolCallFinishedEvent)]
         assert len(finished) == 1 and finished[0].call.name == "publish"
 
 
@@ -336,18 +342,18 @@ async def test_execution_start_precedes_progress_without_approval():
         for event in events
         if isinstance(
             event,
-            Tool.CallRequestedEvent
-            | Approval.NeededEvent
-            | Tool.ExecutionStartedEvent
-            | Tool.ProgressEvent
-            | Tool.CallFinishedEvent,
+            ToolCallRequestedEvent
+            | ApprovalNeededEvent
+            | ToolExecutionStartedEvent
+            | ToolProgressEvent
+            | ToolCallFinishedEvent,
         )
     ]
     assert lifecycle == [
-        Tool.CallRequestedEvent,
-        Tool.ExecutionStartedEvent,
-        Tool.ProgressEvent,
-        Tool.CallFinishedEvent,
+        ToolCallRequestedEvent,
+        ToolExecutionStartedEvent,
+        ToolProgressEvent,
+        ToolCallFinishedEvent,
     ]
 
 
@@ -360,7 +366,7 @@ async def test_closing_the_stream_resolves_pending_approval_and_removes_its_resp
         question = None
         async with session.stream("Publish") as stream:
             async for event in stream:
-                if isinstance(event, Approval.NeededEvent):
+                if isinstance(event, ApprovalNeededEvent):
                     question = event
                     break
         await asyncio.wait_for(session.wait_until_idle(), 3)
@@ -382,7 +388,7 @@ async def test_answer_waits_for_admission_and_caller_cancellation_does_not_revok
         original = session.log._append
 
         async def append(event, *, during_run=None, expected_turn=None, expected_input=None):
-            if isinstance(event, Approval.ResolvedEvent):
+            if isinstance(event, ApprovalResolvedEvent):
                 entered.set()
                 await release.wait()
             return await original(
@@ -395,13 +401,13 @@ async def test_answer_waits_for_admission_and_caller_cancellation_does_not_revok
         monkeypatch.setattr(session.log, "_append", append)
         async with session.stream("Publish") as stream:
             async for event in stream:
-                if isinstance(event, Approval.NeededEvent):
+                if isinstance(event, ApprovalNeededEvent):
                     question = event
                     break
             answering = asyncio.create_task(session.approvals.allow(question.request_id))
             with release_on_exit(release):
                 await asyncio.wait_for(entered.wait(), 3)
-                assert not answering.done() and session.last(Approval.ResolvedEvent) is None
+                assert not answering.done() and session.last(ApprovalResolvedEvent) is None
                 answering.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await asyncio.wait_for(answering, timeout=5)
@@ -409,7 +415,7 @@ async def test_answer_waits_for_admission_and_caller_cancellation_does_not_revok
             await session.approvals.allow(question.request_id)
             assert effects == ["published"]
             assert isinstance(events[-1], TurnResultEvent)
-            assert session.last(Approval.ResolvedEvent).decision is Decision.ALLOW
+            assert session.last(ApprovalResolvedEvent).decision is Decision.ALLOW
 
 
 async def test_a_queued_stream_cannot_answer_a_different_turns_approval():
@@ -422,7 +428,7 @@ async def test_a_queued_stream_cannot_answer_a_different_turns_approval():
         enqueued = asyncio.Event()
         submitted = []
 
-        @session.scope.on(Inbox.AddedEvent)
+        @session.scope.on(InboxAddedEvent)
         def sent(event):
             submitted.append(event)
             if len(submitted) == 2:
@@ -431,7 +437,7 @@ async def test_a_queued_stream_cannot_answer_a_different_turns_approval():
         async def consume():
             async with session.stream("UI") as run_stream:
                 async for event in run_stream:
-                    if isinstance(event, Approval.NeededEvent):
+                    if isinstance(event, ApprovalNeededEvent):
                         asked.append(event)
                         await session.approvals.allow(event.request_id)
 
@@ -456,7 +462,7 @@ async def test_expired_ui_approval_cannot_be_answered_and_still_finishes_the_tur
         session.stream("Publish") as stream,
     ):
         async for event in stream:
-            if isinstance(event, Approval.NeededEvent):
+            if isinstance(event, ApprovalNeededEvent):
                 question = event
                 break
         await asyncio.wait_for(session.wait_until_idle(), 3)
@@ -465,7 +471,7 @@ async def test_expired_ui_approval_cannot_be_answered_and_still_finishes_the_tur
         rest = [event async for event in stream]
         assert isinstance(rest[-1], TurnResultEvent) and effects == []
         assert (
-            next(e.result.status for e in rest if isinstance(e, Tool.CallFinishedEvent))
+            next(e.result.status for e in rest if isinstance(e, ToolCallFinishedEvent))
             == "unavailable"
         )
 
@@ -484,7 +490,7 @@ async def test_abort_during_ui_approval_returns_an_aborted_terminal_result():
             async with session.stream("Publish") as run_stream:
                 async for event in run_stream:
                     events.append(event)
-                    if isinstance(event, Approval.NeededEvent):
+                    if isinstance(event, ApprovalNeededEvent):
                         questions.append(event)
                         ready.set()
             return events
@@ -514,10 +520,10 @@ async def test_structured_stream_preserves_the_output_type_without_control_tool_
         assert not any(
             isinstance(
                 e,
-                Tool.CallRequestedEvent
-                | Tool.CallFinishedEvent
-                | Approval.NeededEvent
-                | Tool.ExecutionStartedEvent,
+                ToolCallRequestedEvent
+                | ToolCallFinishedEvent
+                | ApprovalNeededEvent
+                | ToolExecutionStartedEvent,
             )
             for e in events
         )
@@ -530,7 +536,7 @@ async def test_discarded_structured_stream_has_a_terminal_result_without_an_outp
     async with Agent(model=ScriptedModel([])).session() as session:
         await session.pause()
         ready = asyncio.Event()
-        session.scope.on(Inbox.AddedEvent, lambda event: ready.set())
+        session.scope.on(InboxAddedEvent, lambda event: ready.set())
 
         async def consume():
             async with session.stream("Report", output=Report) as run_stream:
@@ -576,7 +582,7 @@ async def test_slow_stream_consumers_do_not_repeat_validators_after_many_complet
             )
             streams.append(stream)
             async for event in stream:
-                if isinstance(event, Text.DeltaEvent):
+                if isinstance(event, TextDeltaEvent):
                     break
             await session.wait_until_idle()
         assert len(validated) == 130
@@ -606,12 +612,12 @@ async def test_text_part_boundaries_survive_buffering_and_select_the_answer(purp
             deltas = [
                 (event.text_part, event.text)
                 async for event in stream
-                if isinstance(event, Text.DeltaEvent)
+                if isinstance(event, TextDeltaEvent)
             ]
         assert deltas == [(first, "same"), (second, "same")]
         assert result.text == expected
         assert SessionState.from_json(result.state.to_json()) == result.state
-        message = session.last(Message.AssistantEvent)
+        message = session.last(AssistantMessageEvent)
         assert message is not None
         assert message.message.content == (
             AssistantTextPart("same", ref=first),
@@ -631,7 +637,7 @@ async def test_interrupted_response_retains_partial_text_parts():
     async with Agent(model=CallbackModel(interrupted)).session() as session:
         with pytest.raises(RuntimeError, match="interrupted"):
             await session.run("work")
-        event = session.last(Message.AssistantEvent)
+        event = session.last(AssistantMessageEvent)
         assert event is not None and event.interrupted
         assert event.message.content == (
             AssistantTextPart("Looking up", ref=progress),

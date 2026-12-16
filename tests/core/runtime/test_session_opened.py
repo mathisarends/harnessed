@@ -4,7 +4,7 @@ from time import monotonic
 import pytest
 
 from harnessed import Agent, Plugin, PluginScope, hook, needs
-from harnessed.events import ControlState, Session, Step, StepOutcome
+from harnessed.events import ControlState, SessionControlChangedEvent, StepEndedEvent, StepOutcome
 from harnessed.hooks import SessionOpened
 from harnessed.models import ModelChunk, UserMessage
 from harnessed.sessions.log import SessionLog
@@ -83,12 +83,12 @@ async def test_reopening_holds_the_interrupted_turn_after_every_plugin_is_active
     class Watch(Plugin, needs=(SessionLog,)):
         log = needs(SessionLog)
 
-        @hook(Session.ControlChangedEvent)
-        def controlled(self, event: Session.ControlChangedEvent) -> None:
+        @hook(SessionControlChangedEvent)
+        def controlled(self, event: SessionControlChangedEvent) -> None:
             observed.append(event.state)
 
-        @hook(Step.EndedEvent)
-        def ended(self, event: Step.EndedEvent) -> None:
+        @hook(StepEndedEvent)
+        def ended(self, event: StepEndedEvent) -> None:
             observed.append(event.reason)
 
         @hook(SessionOpened)
@@ -106,4 +106,4 @@ async def test_reopening_holds_the_interrupted_turn_after_every_plugin_is_active
             "opened",
         ]
         paused = store.events()[before]
-        assert isinstance(paused, Session.ControlChangedEvent)
+        assert isinstance(paused, SessionControlChangedEvent)

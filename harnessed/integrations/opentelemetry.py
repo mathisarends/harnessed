@@ -12,7 +12,12 @@ from typing import Any, Protocol, Self, runtime_checkable
 
 from pydantic import Field, JsonValue, SecretBytes
 
-from harnessed.events import Message, Output, TurnOutcome
+from harnessed.events import (
+    AssistantMessageEvent,
+    OutputValidatedEvent,
+    TurnOutcome,
+    UserMessageEvent,
+)
 from harnessed.kernel import HookInstrumentation, PluginScope
 from harnessed.models import (
     AssistantMessage,
@@ -715,11 +720,11 @@ class _Span:
         messages = [
             portable_message(event.message, {})
             for event in turn.events
-            if isinstance(event, Message.UserEvent)
+            if isinstance(event, UserMessageEvent)
         ]
         self.content("input", TraceContentKind.TURN_INPUT, messages)
         final = next(
-            (event for event in reversed(turn.events) if isinstance(event, Message.AssistantEvent)),
+            (event for event in reversed(turn.events) if isinstance(event, AssistantMessageEvent)),
             None,
         )
         if final is None:
@@ -729,7 +734,7 @@ class _Span:
             (
                 event
                 for event in reversed(turn.events)
-                if isinstance(event, Output.ValidatedEvent) and event.message_id == final.message.id
+                if isinstance(event, OutputValidatedEvent) and event.message_id == final.message.id
             ),
             None,
         )

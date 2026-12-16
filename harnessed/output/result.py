@@ -6,8 +6,19 @@ from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 from pydantic import PlainSerializer, PlainValidator, TypeAdapter, ValidationInfo, WithJsonSchema
 
 from harnessed.errors import OutputUnavailable
-from harnessed.events import Compaction, EventKind, Output, RecordedEvent, Tool, Turn, TurnOutcome
-from harnessed.events import Message as MessageEvents
+from harnessed.events import (
+    AssistantMessageEvent,
+    CompactionAppliedEvent,
+    EventKind,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+    RecordedEvent,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    TurnEndedEvent,
+    TurnOutcome,
+    TurnStartedEvent,
+)
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import Message, ModelUsage, OutputSchema, StopReason, ToolCall, ToolResult
 from harnessed.models.values import to_dict
@@ -110,17 +121,17 @@ class RunResult[T]:
         control_calls = {
             e.call_id
             for e in self.events
-            if isinstance(e, Output.ValidatedEvent | Output.ValidationFailedEvent)
+            if isinstance(e, OutputValidatedEvent | OutputValidationFailedEvent)
         }
         calls = {
             event.call.id: event.call
             for event in self.events
-            if isinstance(event, Tool.CallRequestedEvent) and event.call.id not in control_calls
+            if isinstance(event, ToolCallRequestedEvent) and event.call.id not in control_calls
         }
         return tuple(
             (calls[event.call_id], event.result)
             for event in self.events
-            if isinstance(event, Tool.CallFinishedEvent) and event.call_id in calls
+            if isinstance(event, ToolCallFinishedEvent) and event.call_id in calls
         )
 
 
@@ -128,8 +139,8 @@ def _result_from_events(
     events: tuple[RecordedEvent, ...], *, output: Any = None, state: SessionState | None = None
 ) -> RunResult[Any]:
     """Build a turn-scoped result, giving explicit termination precedence."""
-    final = next((e for e in reversed(events) if isinstance(e, MessageEvents.AssistantEvent)), None)
-    turn = next((e for e in events if isinstance(e, Turn.EndedEvent)), None)
+    final = next((e for e in reversed(events) if isinstance(e, AssistantMessageEvent)), None)
+    turn = next((e for e in events if isinstance(e, TurnEndedEvent)), None)
     if turn is None:
         reason = StopReason.DISCARDED
     elif turn.reason != TurnOutcome.COMPLETED:
@@ -141,7 +152,7 @@ def _result_from_events(
     else:
         reason = final.stop_reason if final and final.stop_reason else StopReason.END
         if reason == StopReason.TOOL_CALLS and any(
-            isinstance(e, Output.ValidatedEvent)
+            isinstance(e, OutputValidatedEvent)
             and final is not None
             and e.message_id == final.message.id
             for e in events
@@ -154,7 +165,7 @@ def _result_from_events(
         reason,
         turn.turn_id if turn else None,
         derive_messages(
-            tuple(event for event in events if not isinstance(event, Compaction.AppliedEvent))
+            tuple(event for event in events if not isinstance(event, CompactionAppliedEvent))
         ),
         state=state if state is not None else SessionState(),
         _output=output,
@@ -175,17 +186,15 @@ class RunResults:
         schema: OutputSchema | None = None,
         state: SessionState | None = None,
     ) -> RunResult[Any]:
-        start = next((e for e in events if isinstance(e, Turn.StartedEvent)), None)
+        start = next((e for e in events if isinstance(e, TurnStartedEvent)), None)
         schema = start.output_schema if start is not None else schema
         value = _NO_OUTPUT if schema is not None else None
-        final = next(
-            (e for e in reversed(events) if isinstance(e, MessageEvents.AssistantEvent)), None
-        )
+        final = next((e for e in reversed(events) if isinstance(e, AssistantMessageEvent)), None)
         proof = next(
             (
                 e
                 for e in reversed(events)
-                if isinstance(e, Output.ValidatedEvent)
+                if isinstance(e, OutputValidatedEvent)
                 and final is not None
                 and e.message_id == final.message.id
             ),

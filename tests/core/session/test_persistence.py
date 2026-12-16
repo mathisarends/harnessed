@@ -11,7 +11,12 @@ from harnessed.errors import (
     SessionFormatError,
     SessionStateError,
 )
-from harnessed.events import Approval, Message, Model, Output
+from harnessed.events import (
+    ApprovalRequestedEvent,
+    MessageAppendedEvent,
+    ModelRequestedEvent,
+    OutputValidatedEvent,
+)
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
 from harnessed.plugins import ToolOutputPreview
 from harnessed.plugins.spill import SpillStore
@@ -129,7 +134,7 @@ async def test_rejected_append_delivers_no_commit(recorder) -> None:
         await session.flush()
         delivered = len(recorder.commits)
         with pytest.raises(ValueError, match="queued inbox"):
-            await session.emit(Message.AppendedEvent(message))
+            await session.emit(MessageAppendedEvent(message))
         assert len(recorder.commits) == delivered
         assert session.messages == ()
     async with agent.session(id="append-collision", store=recorder) as restored:
@@ -270,7 +275,7 @@ async def test_cancelled_delivery_finishes_before_cancellation_is_delivered(oper
 
     async with Agent(model=ScriptedModel([])).session(store=Writes(slow)) as session:
         if operation == "flush":
-            await session.emit(Message.AppendedEvent(UserMessage("retained")))
+            await session.emit(MessageAppendedEvent(UserMessage("retained")))
             write = asyncio.create_task(session.flush())
         else:
             write = asyncio.create_task(session.append_message(UserMessage("retained")))
@@ -300,7 +305,7 @@ async def test_queued_structured_work_needs_its_output_type_and_uses_it_as_it_is
         await asyncio.wait_for(restored.wait_until_idle(), timeout=5)
         assert len(model.requests) == 1
         assert "reason" in model.requests[0].output_schema.json_schema["properties"]
-        assert restored.last(Output.ValidatedEvent).data == {"value": 7, "reason": "checked"}
+        assert restored.last(OutputValidatedEvent).data == {"value": 7, "reason": "checked"}
 
 
 async def test_application_ids_need_no_handler_and_invalid_states_are_rejected():
@@ -340,7 +345,7 @@ def test_corrupt_documents_raise_a_format_error():
 
 async def test_approval_grants_survive_reopening(recorder):
     class Allow:
-        async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+        async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
             return ApprovalResponse(Decision.ALLOW, remember=True)
 
     agent = Agent(model=ScriptedModel([]))
@@ -397,8 +402,8 @@ async def test_intermediate_changes_wait_for_the_requested_boundary(boundary, co
     async with agent.session(id="batch", store=recorder) as session:
         await session.scope[PluginValues].commit("seed", "ready")
         before = len(recorder.commits)
-        await session.emit(Message.AppendedEvent(UserMessage("first")))
-        await session.emit(Message.AppendedEvent(UserMessage("second")))
+        await session.emit(MessageAppendedEvent(UserMessage("first")))
+        await session.emit(MessageAppendedEvent(UserMessage("second")))
         assert len(recorder.commits) == before
         if boundary == "flush":
             await session.flush()
@@ -419,7 +424,7 @@ async def test_undelivered_changes_are_reported_when_closing():
     agent = Agent(model=ScriptedModel([]))
     with pytest.raises(OSError, match="idle storage unavailable"):
         async with agent.session(store=recorder) as session:
-            await session.emit(Message.AppendedEvent(UserMessage("pending fact")))
+            await session.emit(MessageAppendedEvent(UserMessage("pending fact")))
 
 
 async def test_model_request_is_not_executed_when_its_intent_cannot_be_saved():
@@ -427,7 +432,7 @@ async def test_model_request_is_not_executed_when_its_intent_cannot_be_saved():
     model = ScriptedModel(["must not execute"])
 
     def unavailable(commit: SessionCommit) -> None:
-        if any(isinstance(event, Model.RequestedEvent) for event in commit.events):
+        if any(isinstance(event, ModelRequestedEvent) for event in commit.events):
             raise OSError("model intent unavailable")
 
     recorder.before = unavailable
