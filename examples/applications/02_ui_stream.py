@@ -12,9 +12,8 @@ from harnessed.testing import ScriptedModel
 
 
 class Notes(Plugin):
-    @tool
+    @tool(description="Publish a note; this offline example only simulates the effect.")
     async def publish(self, text: str, *, call: Inject[ToolContext]) -> str:
-        """Publish a note; this offline example only simulates the effect."""
         await call.progress("Preparing note")
         return f"Published: {text}"
 

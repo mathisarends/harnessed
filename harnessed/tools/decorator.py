@@ -23,7 +23,7 @@ def tool[F: Callable[..., Any]](fn: F, /) -> F: ...
 def tool[F: Callable[..., Any]](
     *,
     name: str | None = None,
-    description: str | None = None,
+    description: str = "",
     presentation: ToolPresentation | None = None,
     when: ToolCondition | None = None,
     timeout_seconds: ToolTimeout = None,
@@ -47,7 +47,7 @@ def tool(
     /,
     *,
     name: str | None = None,
-    description: str | None = None,
+    description: str = "",
     presentation: ToolPresentation | None = None,
     when: ToolCondition | None = None,
     timeout_seconds: ToolTimeout = None,
@@ -65,6 +65,9 @@ def tool(
     deferred: bool = False,
 ):
     """Declare a tool, optionally binding its arguments to a Pydantic params model.
+
+    ``description`` is the only model-facing description; the method's
+    docstring stays developer documentation and never reaches the model.
 
     ``when`` is a synchronous predicate evaluated once per activation, after
     setup; a false result keeps the tool out of model requests and rejects calls.

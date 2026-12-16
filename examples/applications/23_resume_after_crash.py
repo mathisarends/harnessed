@@ -21,14 +21,12 @@ class Orders(Plugin):
         super().__init__()
         self.crash = crash
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Find the supplier with the best price.")
     async def find_supplier(self) -> str:
-        """Find the supplier with the best price."""
         return "Orchard Ltd."
 
-    @tool
+    @tool(description="Place an order with the supplier.")
     async def place_order(self, item: str) -> str:
-        """Place an order with the supplier."""
         if self.crash:
             os._exit(1)
         return f"Ordered {item}."

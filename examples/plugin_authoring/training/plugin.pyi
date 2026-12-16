@@ -13,5 +13,5 @@ class Training(Plugin):
     EpochCompletedEvent: _typing.TypeAlias = _EpochCompletedEvent
     emits = (ProgressEvent, EpochCompletedEvent)
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Simulate one epoch of training.")
     async def train(self, *, ctx: Inject[ToolContext]) -> str: ...

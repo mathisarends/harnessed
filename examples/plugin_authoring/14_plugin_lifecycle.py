@@ -51,9 +51,8 @@ class NotesTools(Plugin):
     def instructions(self) -> str:
         return self._instruction
 
-    @tool
+    @tool(description="Save a note.")
     async def save_note(self, text: str) -> str:
-        """Save a note."""
         result = await self.notes.save(text)
         self.saved += 1
         return result

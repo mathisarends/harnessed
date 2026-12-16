@@ -13,9 +13,11 @@ class Work(Plugin, provides=True):
         self.started = asyncio.Event()
         self.finished = []
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description="Process one work item; observe cancellation of an async operation.",
+    )
     async def process(self, item: str) -> str:
-        """Process one work item; observe cancellation of an async operation."""
         self.started.set()
         await asyncio.sleep(0.02)  # Simulated async work finishes independently of the UI.
         self.finished.append(item)

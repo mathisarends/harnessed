@@ -106,7 +106,14 @@ class Subagents(Plugin[SubagentsConfig]):
         scope.on(SessionAborting, self._supervisor.aborting)
         scope.on(SessionClosing, self._supervisor.closing)
 
-    @tool(action=SubagentAction.DELEGATE, timeout_seconds=3600.0, parallel=True)
+    @tool(
+        action=SubagentAction.DELEGATE,
+        timeout_seconds=3600.0,
+        parallel=True,
+        description=(
+            "Wait for the result. Set fork to include the parent conversation at this call."
+        ),
+    )
     async def delegate(
         self,
         agent: str,
@@ -116,13 +123,18 @@ class Subagents(Plugin[SubagentsConfig]):
         token_budget: PositiveInt | None = None,
         context: Inject[ToolContext],
     ) -> ToolResult:
-        """Wait for the result. Set fork to include the parent conversation at this call."""
         request = DelegationRequest(
             call_id=context.call.id, task=task, fork=fork, token_budget=token_budget
         )
         return await self._supervisor.delegate(agent, request)
 
-    @tool(action=SubagentAction.SPAWN, parallel=True)
+    @tool(
+        action=SubagentAction.SPAWN,
+        parallel=True,
+        description=(
+            "Return child_id and run_id. Set fork to include the parent conversation at this call."
+        ),
+    )
     async def spawn(
         self,
         agent: str,
@@ -132,13 +144,16 @@ class Subagents(Plugin[SubagentsConfig]):
         token_budget: PositiveInt | None = None,
         context: Inject[ToolContext],
     ) -> ToolResult:
-        """Return child_id and run_id. Set fork to include the parent conversation at this call."""
         request = DelegationRequest(
             call_id=context.call.id, task=task, fork=fork, token_budget=token_budget
         )
         return await self._supervisor.spawn(agent, request)
 
-    @tool(action=SubagentAction.FOLLOWUP, parallel=True)
+    @tool(
+        action=SubagentAction.FOLLOWUP,
+        parallel=True,
+        description="Start another run in a finished child's conversation and return both IDs.",
+    )
     async def followup(
         self,
         child_id: str,
@@ -147,30 +162,50 @@ class Subagents(Plugin[SubagentsConfig]):
         token_budget: PositiveInt | None = None,
         context: Inject[ToolContext],
     ) -> ToolResult:
-        """Start another run in a finished child's conversation and return both IDs."""
         request = DelegationRequest(call_id=context.call.id, task=task, token_budget=token_budget)
         return await self._supervisor.followup(child_id, request)
 
-    @tool(action=SubagentAction.STATUS, timeout_seconds=3600.0, parallel=True, readonly=True)
+    @tool(
+        action=SubagentAction.STATUS,
+        timeout_seconds=3600.0,
+        parallel=True,
+        readonly=True,
+        description=(
+            "Ask the child for a fresh report; timeout returns pending without cancelling it."
+        ),
+    )
     async def status(self, child_id: str, timeout_seconds: float = 10.0) -> ToolResult:
-        """Ask the child for a fresh report; timeout returns pending without cancelling it."""
         return await self._supervisor.status(child_id, timeout_seconds)
 
-    @tool(action=SubagentAction.SEND, parallel=True)
+    @tool(
+        action=SubagentAction.SEND,
+        parallel=True,
+        description=(
+            "Deliver additional guidance at the child's next step without starting a new task."
+        ),
+    )
     async def send(
         self, child_id: str, message: Annotated[str, Field(min_length=1, max_length=32768)]
     ) -> ToolResult:
-        """Deliver additional guidance at the child's next step without starting a new task."""
         return await self._supervisor.send(child_id, message)
 
-    @tool(action=SubagentAction.WAIT, timeout_seconds=3600.0, parallel=True, readonly=True)
+    @tool(
+        action=SubagentAction.WAIT,
+        timeout_seconds=3600.0,
+        parallel=True,
+        readonly=True,
+        description="Wait for the named run, or the initial run when run_id is omitted.",
+    )
     async def wait(
         self, child_id: str, timeout_seconds: float = 30.0, *, run_id: str | None = None
     ) -> ToolResult:
-        """Wait for the named run, or the initial run when run_id is omitted."""
         return await self._supervisor.wait(child_id, timeout_seconds, run_id=run_id)
 
-    @tool(action=SubagentAction.CANCEL, timeout_seconds=3600.0, parallel=True)
+    @tool(
+        action=SubagentAction.CANCEL,
+        timeout_seconds=3600.0,
+        parallel=True,
+        description="Cancel a child and wait until its driver and plugin resources are drained.",
+    )
     async def cancel(self, child_id: str) -> ToolResult:
-        """Cancel a child and wait until its driver and plugin resources are drained."""
         return await self._supervisor.cancel(child_id)

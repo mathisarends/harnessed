@@ -19,9 +19,8 @@ NUDGE = "Check the file path before calling the tool again."
 
 
 class Files(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Count the lines in a workspace file.")
     async def count_lines(self, path: str) -> ToolResult:
-        """Count the lines in a workspace file."""
         return ToolResult(f"{path} does not exist.", ToolStatus.ERROR)
 
 

@@ -167,13 +167,17 @@ class Shell(Plugin[ShellConfig], slot="shell"):
             )
         return limit
 
-    @tool(action=ShellAction.EXECUTE, timeout_seconds=600, parameter_fields=_command_fields)
+    @tool(
+        action=ShellAction.EXECUTE,
+        timeout_seconds=600,
+        parameter_fields=_command_fields,
+        description="Run argv without shell expansion. Output and execution time are bounded.",
+    )
     async def run_command(
         self,
         argv: Annotated[list[str], Field(min_length=1)],
         timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None,
     ) -> ProcResult:
-        """Run argv without shell expansion. Output and execution time are bounded."""
         limit = self._limit(timeout_seconds, self.config.timeout_seconds)
         return await self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit)
 
@@ -182,6 +186,14 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         timeout_seconds=600,
         parameter_fields=_command_fields,
         when=_runs_in_background,
+        description=(
+            "Start argv without shell expansion and return a command_id without "
+            "waiting for exit.\n\n"
+            "Completion notifies the agent. Use read_command for live output, "
+            "write_command for stdin and terminate_command to stop a dead end. The "
+            "timeout bounds the command's entire lifetime, independently of this tool "
+            "call."
+        ),
     )
     async def start_command(
         self,
@@ -190,12 +202,6 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         *,
         context: Inject[ToolContext],
     ) -> CommandResult:
-        """Start argv without shell expansion and return a command_id without waiting for exit.
-
-        Completion notifies the agent. Use read_command for live output, write_command
-        for stdin and terminate_command to stop a dead end. The timeout bounds the
-        command's entire lifetime, independently of this tool call.
-        """
         lifetime = self.config.background_timeout_seconds
         limit = self._limit(
             timeout_seconds, lifetime if lifetime is not None else self.config.max_timeout_seconds
@@ -210,15 +216,16 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         parallel=True,
         timeout_seconds=35,
         when=_runs_in_background,
+        description=(
+            "Read bounded stdout/stderr and state, optionally waiting up to 30 "
+            "seconds for exit.\n\n"
+            "Repeated reads return snapshots without consuming output. A cancelled "
+            "read or an expired wait leaves the background command running."
+        ),
     )
     async def read_command(
         self, command_id: str, wait_seconds: Annotated[float, Field(ge=0, le=30)] = 0.0
     ) -> CommandResult:
-        """Read bounded stdout/stderr and state, optionally waiting up to 30 seconds for exit.
-
-        Repeated reads return snapshots without consuming output. A cancelled read
-        or an expired wait leaves the background command running.
-        """
         command = self._commands.get(command_id)
         if wait_seconds:
             try:
@@ -228,7 +235,15 @@ class Shell(Plugin[ShellConfig], slot="shell"):
                 pass
         return command.result()
 
-    @tool(action=ShellAction.WRITE_INPUT, when=_runs_in_background)
+    @tool(
+        action=ShellAction.WRITE_INPUT,
+        when=_runs_in_background,
+        description=(
+            "Write UTF-8 text to background stdin; eof=True closes stdin after this "
+            "input.\n\n"
+            "This is a pipe, not a terminal: use terminate_command to kill a command."
+        ),
+    )
     async def write_command(
         self,
         command_id: str,
@@ -236,27 +251,34 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         *,
         eof: bool = False,
     ) -> CommandResult:
-        """Write UTF-8 text to background stdin; eof=True closes stdin after this input.
-
-        This is a pipe, not a terminal: use terminate_command to kill a command.
-        """
         command = self._commands.get(command_id)
         await command.process.write(text, eof=eof)
         return command.result()
 
-    @tool(action=ShellAction.TERMINATE, timeout_seconds=600, when=_runs_in_background)
+    @tool(
+        action=ShellAction.TERMINATE,
+        timeout_seconds=600,
+        when=_runs_in_background,
+        description=(
+            "Kill a background command and its descendants, draining cleanup before "
+            "returning.\n\n"
+            "Safe to repeat on a completed command. Use a fresh start_command to "
+            "retry."
+        ),
+    )
     async def terminate_command(self, command_id: str) -> CommandResult:
-        """Kill a background command and its descendants, draining cleanup before returning.
-
-        Safe to repeat on a completed command. Use a fresh start_command to retry.
-        """
         command = self._commands.get(command_id)
         await command.process.terminate()
         return command.result()
 
-    @tool(action=ShellAction.LIST, readonly=True, parallel=True, when=_runs_in_background)
+    @tool(
+        action=ShellAction.LIST,
+        readonly=True,
+        parallel=True,
+        when=_runs_in_background,
+        description="List this mount's retained command IDs, argv, states and exit codes.",
+    )
     def list_commands(self) -> tuple[CommandInfo, ...]:
-        """List this mount's retained command IDs, argv, states and exit codes."""
         return self._commands.summaries()
 
 

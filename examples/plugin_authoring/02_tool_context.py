@@ -18,9 +18,8 @@ from harnessed.testing import ScriptedModel, call
 class WorkspaceTools(Plugin):
     filesystem = needs(FilesystemBackend)
 
-    @tool(readonly=True, timeout_seconds=5)
+    @tool(readonly=True, timeout_seconds=5, description="Count the lines in a workspace file.")
     async def count_lines(self, path: str, call: Inject[ToolContext]) -> int:
-        """Count the lines in a workspace file."""
         await call.progress(f"Reading {path}")
         return len((await self.filesystem.read(Path(path))).splitlines())
 

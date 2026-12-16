@@ -34,9 +34,8 @@ class BrowserTools(Plugin):
         scope.on(PageChanged, lambda _: print(f"Listener with {self.browser.name}"))
         scope.effect(lambda: print(f"Custom effect cleaned for {self.browser.name}"))
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Read the current page title.")
     async def title(self) -> str:
-        """Read the current page title."""
         return await self.browser.title()
 
     @override

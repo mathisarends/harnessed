@@ -90,9 +90,12 @@ class SkillTools(Plugin, slot="skill_tools"):
             request, messages=(*messages[:prefix_end], *retained, *messages[prefix_end:])
         )
 
-    @tool(readonly=True, output_limit=None)
+    @tool(
+        readonly=True,
+        output_limit=None,
+        description="Load a skill's complete instructions, directory and resource file names.",
+    )
     async def load_skill(self, name: SkillName) -> LoadedSkill:
-        """Load a skill's complete instructions, directory and resource file names."""
         source = self._entry(name).source
         if isinstance(source, Skill):
             return LoadedSkill(name=name, instructions=source.instructions)
@@ -113,9 +116,12 @@ class SkillTools(Plugin, slot="skill_tools"):
         except (ConfigError, OSError, ValueError) as error:
             raise ToolError(str(error)) from error
 
-    @tool(readonly=True, output_limit=None)
+    @tool(
+        readonly=True,
+        output_limit=None,
+        description="Read a complete UTF-8 resource inside the named skill; never execute it.",
+    )
     async def read_skill_file(self, name: SkillName, path: str) -> str:
-        """Read a complete UTF-8 resource inside the named skill; never execute it."""
         source = self._entry(name).source
         if isinstance(source, Skill):
             raise ToolError("Inline skills have no resource directory")

@@ -216,9 +216,14 @@ class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
         )
         return replace(result.with_text(text), spill=ref)
 
-    @tool(readonly=True, parallel=True, resources=("session-spills",), output_limit=None)
+    @tool(
+        readonly=True,
+        parallel=True,
+        resources=("session-spills",),
+        output_limit=None,
+        description="Read stored tool output by Unicode character range, up to 16000 characters.",
+    )
     async def read_tool_output(
         self, path: str, offset: FileOffset = 0, limit: ReadLimit = 4000
     ) -> str:
-        """Read stored tool output by Unicode character range, up to 16000 characters."""
         return await self.store.read(path, offset=offset, limit=limit)

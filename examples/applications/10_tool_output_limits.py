@@ -17,9 +17,8 @@ MAX_TOOL_OUTPUT_CHARS = 1024
 class LargeResultsTools(Plugin):
     fs = needs(FilesystemBackend)
 
-    @tool
+    @tool(description="Return a deliberately unbounded log, like cat without a range.")
     async def cat_log(self) -> ToolResult:
-        """Return a deliberately unbounded log, like cat without a range."""
         return ToolResult(await self.fs.read(Path("large.log")), ToolStatus.ERROR, exit_code=3)
 
 

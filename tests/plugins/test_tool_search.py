@@ -21,19 +21,16 @@ from tests._skills import own_tools
 
 
 class Weather(Plugin):
-    @tool(deferred=True, readonly=True)
+    @tool(deferred=True, readonly=True, description="Forecast the weather for a city.")
     def weather_forecast(self, city: str) -> str:
-        """Forecast the weather for a city."""
         return f"Sunny in {city}"
 
-    @tool(deferred=True, readonly=True)
+    @tool(deferred=True, readonly=True, description="List the tides of a harbour.")
     def tide_table(self, harbour: str) -> str:
-        """List the tides of a harbour."""
         return f"High tide in {harbour}"
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Tell the local time of a city.")
     def local_time(self, city: str) -> str:
-        """Tell the local time of a city."""
         return f"Noon in {city}"
 
 

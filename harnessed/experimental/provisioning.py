@@ -140,12 +140,20 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
 
         owner.register(install)
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description="List allowed requirements from active plugins without running commands.",
+    )
     async def list_installables(self) -> tuple[InstallableInfo, ...]:
-        """List allowed requirements from active plugins without running commands."""
         return tuple(self._available())
 
-    @tool(action=_Action.ENSURE, timeout_seconds=600)
+    @tool(
+        action=_Action.ENSURE,
+        timeout_seconds=600,
+        description=(
+            "Ensure one listed sandbox package. Copy its manager, name and version exactly."
+        ),
+    )
     async def ensure_installable(
         self,
         name: NonEmptyText,
@@ -153,7 +161,6 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
         *,
         manager: NonEmptyText = "uv",
     ) -> str:
-        """Ensure one listed sandbox package. Copy its manager, name and version exactly."""
         requested = InstallableInfo(manager, name, version)
         async with self._lock:
             # A waiting call must not follow a replacement to a different requirement.

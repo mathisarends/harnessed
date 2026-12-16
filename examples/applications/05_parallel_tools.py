@@ -23,9 +23,8 @@ async def independent_calls():
             self.together = asyncio.Barrier(3)
             self.finished = [asyncio.Event() for _ in range(3)]
 
-        @tool(parallel=True)
+        @tool(parallel=True, description="Look up one record from an independent source.")
         async def lookup(self, index: int) -> str:
-            """Look up one record from an independent source."""
             await self.together.wait()
             if index < 2:
                 await self.finished[index + 1].wait()
@@ -63,9 +62,8 @@ async def writes_with_resource_keys(root: Path):
     class DocumentsTools(Plugin):
         fs = needs(FilesystemBackend)
 
-        @tool(parallel=True, resources=resources)
+        @tool(parallel=True, resources=resources, description="Save one document in the workspace.")
         async def save_document(self, path: str, text: str) -> str:
-            """Save one document in the workspace."""
             writes.append(text)
             await self.fs.write(Path(path), text)
             return f"Saved {path}"

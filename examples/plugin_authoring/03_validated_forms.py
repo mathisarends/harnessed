@@ -41,9 +41,8 @@ async def validated_tool():
     created = []
 
     class IssuesTools(Plugin):
-        @tool
+        @tool(description="Create an issue after validating its title, assignee and priority.")
         async def create_issue(self, form: IssueForm, call: Inject[ToolContext]) -> IssueReceipt:
-            """Create an issue after validating its title, assignee and priority."""
             assert isinstance(form.assignee, Assignee) and isinstance(form.priority, Priority)
             await call.progress(f"Creating issue for {form.assignee.handle}")
             created.append(form)

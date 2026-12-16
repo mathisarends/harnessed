@@ -43,9 +43,8 @@ class TestDiscipline(Plugin):
 
 
 class SimulatedCommandsTools(Plugin):
-    @tool
+    @tool(description="Run the simulated test command.")
     async def run_command(self, argv: list[str]) -> ToolResult:
-        """Run the simulated test command."""
         output = f"$ {' '.join(argv)}\nFAILED tests/test_auth.py::test_login"
         return ToolResult(output, ToolStatus.ERROR, exit_code=1)
 

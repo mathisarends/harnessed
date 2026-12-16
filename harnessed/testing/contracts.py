@@ -185,9 +185,8 @@ class _MemoryStore(SessionStore):
 
 
 class _Tools(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Return a deterministic result for a tool round.")
     def ping(self) -> str:
-        """Return a deterministic result for a tool round."""
         return "pong"
 
 
