@@ -7,7 +7,7 @@ from pydantic import Field, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import IncludedObservation, MessageLifetime, Subagent
+from harnessed.events import IncludedObservation, MessageLifetime
 from harnessed.models import (
     AssistantMessage,
     ImageReference,
@@ -22,6 +22,7 @@ from harnessed.sessions.projections import ChildSession
 
 from .documents import STORAGE_CONFIG, StoredValue, decode
 from .files import TextValue
+from .records import ParentLink
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -109,7 +110,7 @@ class SessionState(StoredValue):
     assets: tuple[AssetValue, ...] = ()
     files: tuple[TextValue, ...] = ()
     children: tuple[ChildSession, ...] = ()
-    parent: Subagent.LinkedEvent | None = None
+    parent: ParentLink | None = None
 
     def __post_init__(self) -> None:
         self._check_links()

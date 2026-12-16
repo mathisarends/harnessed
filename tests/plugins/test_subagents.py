@@ -854,7 +854,7 @@ async def test_snapshot_restoration_preserves_receipts_call_limits_and_parent_li
         assert "call limit" in result.tool_calls[1][1].text
         assert len(child_model.requests) == 1
     link = store.checkpoint(state.children[0].id).parent
-    assert link is not None and link.parent_call_id == "stable"
+    assert link is not None and link.call_id == "stable"
 
 
 async def test_start_and_receipt_are_committed_before_crossing_session_boundaries():
@@ -867,7 +867,7 @@ async def test_start_and_receipt_are_committed_before_crossing_session_boundarie
         assert stored_child.id == starts[0].child_session_id
         child_checkpoint = store.checkpoint(stored_child.id)
         assert child_checkpoint.parent is not None
-        assert child_checkpoint.parent.parent_session_id == "parent"
+        assert child_checkpoint.parent.session_id == "parent"
         yield ModelChunk(text="Child answer")
 
     calls = 0

@@ -85,12 +85,18 @@ async def test_equal_values_append_nothing_and_updates_are_serialized():
         assert len(changes) == 5
 
 
-async def test_stored_values_that_no_longer_match_the_declared_type_fail_on_read():
+async def test_a_stored_value_that_no_longer_fits_reads_as_the_default_until_written(
+    caplog: pytest.LogCaptureFixture,
+):
     state = SessionState(plugin_values={"tests.todos": [{"done": True}]})
     async with Agent(model=ScriptedModel([])).session(state=state) as session:
         plugin = await mounted(session)
-        with pytest.raises(ValueError, match=r"tests.todos"):
-            plugin.items.get()
+        assert plugin.items.get() == []
+        assert plugin.items.get() == []
+        warnings = [record for record in caplog.records if "tests.todos" in record.getMessage()]
+        assert len(warnings) == 1
+        await plugin.items.update(lambda items: [*items, Todo(title="Fresh")])
+        assert session.state().plugin_values["tests.todos"] == ({"title": "Fresh", "done": False},)
 
 
 async def test_failed_in_place_update_leaves_each_sessions_default_unchanged():

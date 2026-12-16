@@ -46,13 +46,14 @@ class OpenTurn:
         context: Sequence[HistoryEntry],
     ) -> None:
         self._checkpoint = checkpoint
+        self._start = checkpoint.start
         self._turn_id = checkpoint.start.turn_id
         self._messages = [entry for entry in stored if entry.turn_id == self._turn_id]
         self._context = context
         self._calls: dict[str, ToolCall] = {}
 
     def events(self) -> Iterator[DurableEvent]:
-        yield self._checkpoint.start
+        yield self._start.event()
         if self._checkpoint.usage is not None:
             yield Model.UsageRecordedEvent(self._checkpoint.usage)
         steps = self._steps()
@@ -104,7 +105,7 @@ class OpenTurn:
             for entry in self._context
             if answer is None or entry.position < answer or _is_summary(entry.message)
         )
-        schema: OutputSchema | None = self._checkpoint.start.output_schema
+        schema: OutputSchema | None = self._start.output_schema
         if request.output_mode is None:
             schema = None
         elif schema is not None:
@@ -112,7 +113,7 @@ class OpenTurn:
         return Model.RequestedEvent(
             ModelRequest(
                 sent,
-                settings=self._checkpoint.start.settings,
+                settings=self._start.settings,
                 output_schema=schema,
                 tool_requirement=(
                     ToolRequirement.no_tool() if request.final else ToolRequirement()
@@ -155,8 +156,8 @@ class OpenTurn:
             stop_reason=reply.stop_reason if reply is not None else None,
         )
         if latest is not None:
-            yield from latest.accepted
-            yield from latest.rejected
+            yield from (output.event(self._turn_id) for output in latest.accepted)
+            yield from (output.event(self._turn_id) for output in latest.rejected)
         self._calls.update((call.id, call) for call in message.tool_calls)
         progress = {call.id: call for call in latest.calls} if latest is not None else {}
         for call in message.tool_calls:

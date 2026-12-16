@@ -44,6 +44,17 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   module and qualified name, and the type registered now decides validation; a
   changed schema no longer blocks reopening.
 - `SessionState.content_sha256` is gone.
+- Checkpoints and session states no longer hold session events. The queued
+  input, the open turn's start and output checks, and a child's parent link
+  are stored as records of their own, so a changed event class leaves stored
+  documents readable. `state.parent` and `checkpoint.parent` name the parent's
+  `session_id`, `turn_id` and `call_id` without the `parent_` prefix.
+
+### Changed
+
+- A stored `SessionValue` that no longer matches its declared type reads as
+  the default and logs a warning instead of raising `ValueError`. The next
+  write replaces it.
 
 ### Upgrade from 0.37.0
 
@@ -71,6 +82,8 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
 | [Stored events](docs/guides/events.md#discriminated-unions-and-json) | Replace `registry.encode(event)` and `decode(record)` with a Pydantic `TypeAdapter` over the event classes you store, and drop the `version` envelope. |
+| [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `commit.checkpoint.parent.session_id` instead of `parent_session_id`, also on `SessionState.parent`. `session.parent` is still the `Subagent.LinkedEvent`. |
+| [Session values](docs/guides/plugins.md) | A value that no longer matches its schema now reads as the default. Use a new key for a value whose loss matters, such as a spent budget. |
 | [Structured output](docs/guides/structured-output.md#output-types-and-conversation-state) | Pass the output type instead of `OutputContract(key, Type)`, also in `restore_outputs`. Keep the type's module and name stable while stored sessions wait for it. |
 | [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
 | [Tool parameters](docs/guides/tools.md) | Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set that follows plugin state, check the value in the tool and raise `ToolError` with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`. |

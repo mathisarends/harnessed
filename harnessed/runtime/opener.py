@@ -41,7 +41,7 @@ async def open_session(
         stored = await _read_stored(store, id, state)
     if child is not None and child.resume:
         previous = stored.checkpoint if stored is not None else state
-        if previous is None or previous.parent != child.link:
+        if previous is None or previous.parent is None or previous.parent.event() != child.link:
             raise ConfigError("The original child conversation is unavailable for this parent")
     log = SessionLog(
         uuid4().hex if id is None else id,

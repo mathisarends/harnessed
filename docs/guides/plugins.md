@@ -234,12 +234,14 @@ the first write. Without `default=`, the value type includes `None`.
 `await update(change)` applies a synchronous function to a copy of the current
 value and commits the result atomically. A callback or validation failure
 leaves the current value intact. Values must round-trip through the declared
-schema as JSON. Reading a stored value that no longer matches the schema
-raises `ValueError`.
+schema as JSON. A stored value that no longer matches the schema, such as an
+`int` stored before the schema became a model, reads as the default and logs a
+warning. The next write replaces it. Give a value whose loss matters, such as a
+spent budget, a new key instead of an incompatible schema.
 
 The key is the stored identity. Every instance of the plugin class shares it,
-so give it a namespace you own and keep it stable: renaming the key or changing
-the schema incompatibly orphans the values in stored sessions. Child sessions
+so give it a namespace you own and keep it stable: renaming the key orphans the
+values in stored sessions. Child sessions
 start without values. Use `PluginState` instead for data that should reset with
 each mount.
 

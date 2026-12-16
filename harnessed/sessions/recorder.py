@@ -19,6 +19,7 @@ from .checkpoint import (
     TurnCheckpoint,
 )
 from .files import MemoryFiles
+from .records import AcceptedOutput, RejectedOutput, TurnStart
 from .state import HistoryEntry, image_refs
 
 
@@ -48,7 +49,7 @@ class TurnRecorder:
     def observe(self, event: DurableEvent, position: int) -> None:
         match event:
             case Turn.StartedEvent():
-                self._reset(TurnCheckpoint(event))
+                self._reset(TurnCheckpoint(TurnStart.of(event)))
             case Turn.EndedEvent():
                 self._reset(None)
             case Model.UsageRecordedEvent(usage=usage) if self._turn is not None:
@@ -84,9 +85,9 @@ class TurnRecorder:
                 self._latest = replace(step, reply=reply)
                 self._calls = {call.id: CallCheckpoint(call.id) for call in message.tool_calls}
             case Output.ValidatedEvent():
-                self._latest = replace(step, accepted=(*step.accepted, event))
+                self._latest = replace(step, accepted=(*step.accepted, AcceptedOutput.of(event)))
             case Output.ValidationFailedEvent():
-                self._latest = replace(step, rejected=(*step.rejected, event))
+                self._latest = replace(step, rejected=(*step.rejected, RejectedOutput.of(event)))
             case Step.EndedEvent(reason=reason):
                 self._latest = replace(step, outcome=reason)
             case _:
