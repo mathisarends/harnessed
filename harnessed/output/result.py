@@ -1,12 +1,14 @@
+import json
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal
+from functools import cache
+from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
-from pydantic import PlainSerializer, PlainValidator, ValidationInfo, WithJsonSchema
+from pydantic import PlainSerializer, PlainValidator, TypeAdapter, ValidationInfo, WithJsonSchema
 
 from harnessed.errors import OutputUnavailable
 from harnessed.events import Compaction, DurableEvent, EventKind, Output, Tool, Turn, TurnOutcome
 from harnessed.events import Message as MessageEvents
-from harnessed.events.codec import CURRENT_VERSION, EventDecoder, builtin_codec
+from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import Message, ModelUsage, OutputSchema, StopReason, ToolCall, ToolResult
 from harnessed.models.values import to_dict
 from harnessed.sessions import SessionState
@@ -24,17 +26,33 @@ class _NoOutput:
 _NO_OUTPUT = _NoOutput()
 
 
+@runtime_checkable
+class EventCatalog(Protocol):
+    """Finds the class of an event tag, as a session's ``EventRegistry`` does."""
+
+    def kind(self, tag: str) -> type | None:
+        """Return the event class registered for ``tag``, if any."""
+        ...
+
+
+@cache
+def _event_adapter(kind: type[DurableEvent]) -> TypeAdapter[DurableEvent]:
+    return TypeAdapter(kind)
+
+
 def _result_event(value: Any, info: ValidationInfo) -> DurableEvent:
+    """Read a result event back; application events need their catalog as context."""
     if isinstance(value, DurableEvent):
         return value
-    if not isinstance(value, dict):
+    tag = value.get("type") if isinstance(value, dict) else None
+    if not isinstance(tag, str):
         raise ValueError("Result events require tagged data")
-    body = dict(value)
-    tag = body.pop("type", None)
-    decoder = info.context.get("events") if isinstance(info.context, dict) else None
-    if not isinstance(decoder, EventDecoder):
-        decoder = builtin_codec()
-    return decoder.decode({"version": CURRENT_VERSION, "type": tag, "data": body})
+    catalog = info.context.get("events") if isinstance(info.context, dict) else None
+    kind = catalog.kind(tag) if isinstance(catalog, EventCatalog) else SESSION_EVENT_TYPES.get(tag)
+    if kind is None or not issubclass(kind, DurableEvent):
+        raise ValueError(f"Unknown result event type: {tag}")
+    payload = json.dumps(value, allow_nan=False)
+    return _event_adapter(kind).validate_json(payload, strict=True)
 
 
 type ResultEvent = Annotated[

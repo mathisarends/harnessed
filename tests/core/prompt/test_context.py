@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import pytest
@@ -7,7 +6,6 @@ from harnessed import Agent as Application
 from harnessed import Approvals, Decision, File, Image, Inject, Plugin, hook, tool
 from harnessed.errors import SessionClosed
 from harnessed.events import Model, Observation
-from harnessed.events.codec import builtin_codec
 from harnessed.filesystem import FilesystemBackend
 from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.models import (
@@ -23,7 +21,7 @@ from harnessed.models import (
 from harnessed.plugins import LocalWorkspace
 from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 
 async def test_task_background_is_ordinary_user_input_and_remains_in_history():
@@ -55,10 +53,7 @@ async def test_file_and_image_attachments_are_snapshotted_in_log_and_wire_payloa
         image_part = next(part for part in message.content if isinstance(part, ImagePart))
         assert image_part.url.startswith("data:image/png;")
         diff.write_text("changed after admission", encoding="utf-8")
-        restored = tuple(
-            builtin_codec().decode(json.loads(json.dumps(builtin_codec().encode(e))))
-            for e in agent_audit.events
-        )
+        restored = tuple(roundtrip(e) for e in agent_audit.events)
         recorded = next(e.request for e in restored if isinstance(e, Model.RequestedEvent))
         assert await agent.log.resolve_request(recorded) == request
         assert "changed after admission" not in recorded.messages[0].text

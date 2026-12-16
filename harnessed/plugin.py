@@ -248,14 +248,14 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         declared = cls.emits if "emits" in vars(cls) else ()
         if not isinstance(declared, tuple):
             raise TypeError(f"{cls.__name__}.emits must be a tuple of event classes")
-        # A diamond can inherit the same class twice. Both paths share a single codec.
+        # A diamond can inherit the same class twice. It is declared once.
         inherited: dict[type[DurableEvent | TransientEvent], None] = {}
         for base in bases:
             inherited.update(dict.fromkeys(base.emits))
         kinds = (*inherited, *declared)
         cls._validate_event_names(kinds)
         cls.emits = kinds
-        # Older audit readers build an EventRegistry from e.g. Rules.events.
+        # Code that still reads the older ``events`` attribute sees the same classes.
         cls.events = kinds
         for kind in declared:
             setattr(cls, kind.__name__, kind)

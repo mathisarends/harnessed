@@ -1,13 +1,11 @@
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
 import pytest
-from pydantic import PydanticInvalidForJsonSchema, TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
 from harnessed import Agent, Inject, Plugin, RunResult, ToolContext, events, tool
-from harnessed.errors import SessionFormatError
 from harnessed.events.registry import EventRegistry
 from harnessed.events.stream import StreamEvent, TurnResultEvent
 from harnessed.testing import ScriptedModel, call
@@ -30,6 +28,18 @@ class IndexProgress(events.TransientEvent):
     type: Literal["project.progress"] = field(default="project.progress", kw_only=True)
 
 
+@dataclass(frozen=True, slots=True)
+class ReindexedProject(events.DurableEvent):
+    """A second version of ``ProjectIndexed``, as a reloaded plugin declares it."""
+
+    files: int
+    type: Literal[ProjectEventKind.INDEXED] = field(default=ProjectEventKind.INDEXED, kw_only=True)
+
+
+class Reindexer(Plugin):
+    emits = (ReindexedProject,)
+
+
 class Indexer(Plugin):
     emits = (ProjectIndexed, IndexProgress)
 
@@ -49,9 +59,7 @@ async def test_custom_audit_events_are_separate_from_conversation_state():
         assert next(event for event in live if isinstance(event, IndexProgress)).text == "Indexing"
         assert next(event for event in live if isinstance(event, ProjectIndexed)).files == 42
         assert not any(isinstance(event, IndexProgress) for event in audit.events)
-        indexed = next(event for event in audit.events if isinstance(event, ProjectIndexed))
-        registry = session.log.registry
-        assert registry.decode(registry.encode(indexed)) == indexed
+        assert any(isinstance(event, ProjectIndexed) for event in audit.events)
         state = live[-1].result.state
     fresh_model = ScriptedModel([])
     async with Agent(model=fresh_model).session(state=state) as restored:
@@ -59,37 +67,40 @@ async def test_custom_audit_events_are_separate_from_conversation_state():
         assert restored.messages[-1].text == "done"
 
 
-async def test_runtime_declarations_remain_readable_after_plugin_disposal():
+async def test_a_mount_block_releases_its_events_when_it_ends():
     async with Agent(model=ScriptedModel([])).session() as session:
         audit = Audit(session)
-        handle = await session.mount(Indexer())
-        await session.emit(Indexer.ProjectIndexed(3))
-        await handle.aclose()
-        await session.emit(ProjectIndexed(4))
-        records = [session.log.registry.encode(event) for event in audit.events]
-        assert [session.log.registry.decode(record).files for record in records] == [3, 4]
+        async with session.mount(Indexer()):
+            await session.emit(Indexer.ProjectIndexed(3))
+        with pytest.raises(TypeError, match="registered"):
+            await session.emit(ProjectIndexed(4))
+        async with session.mount(Reindexer()):
+            await session.emit(ReindexedProject(5))
+        assert [event.files for event in audit.events] == [3, 5]
 
 
 async def test_event_catalogs_are_isolated_between_configurations():
     async with Agent(model=ScriptedModel([]), plugins=[Indexer()]).session() as session:
-        record = session.log.registry.encode(ProjectIndexed(1))
+        await session.emit(ProjectIndexed(1))
     async with Agent(model=ScriptedModel([])).session() as bare:
-        with pytest.raises(SessionFormatError, match="Unknown session event"):
-            bare.log.registry.decode(record)
         with pytest.raises(TypeError, match="registered"):
             await bare.emit(ProjectIndexed(2))
 
 
-def test_custom_event_schema_is_strict_and_registry_rejects_collisions_atomically():
+def test_a_tag_is_free_again_once_every_registration_is_released():
+    registry = EventRegistry()
+    registry.register([ProjectIndexed, ProjectIndexed])
+    registry.release([ProjectIndexed])
+    assert registry.kind(ProjectEventKind.INDEXED) is ProjectIndexed
+    with pytest.raises(ValueError, match="Duplicate"):
+        registry.register([ReindexedProject])
+    registry.release([ProjectIndexed])
+    registry.register([ReindexedProject])
+    assert registry.kind(ProjectEventKind.INDEXED) is ReindexedProject
+
+
+def test_registry_rejects_collisions_atomically():
     registry = EventRegistry([ProjectIndexed])
-    value = ProjectIndexed(5)
-    assert registry.decode(registry.encode(value)) == value
-    with pytest.raises(ValidationError):
-        registry.encode(ProjectIndexed("five"))
-    with pytest.raises(SessionFormatError):
-        registry.decode({"version": 5, "type": "project.indexed", "data": {"files": True}})
-    with pytest.raises(SessionFormatError):
-        registry.decode({"version": 5, "type": "project.indexed", "data": {"files": 1, "extra": 2}})
 
     @dataclass(frozen=True)
     class Collision(events.DurableEvent):
@@ -144,16 +155,3 @@ def test_mutable_untagged_and_builtin_subclass_events_are_not_extension_points()
     for kind in (Mutable, Untagged, Unsafe, RootOnly, UnsafeLive):
         with pytest.raises(TypeError):
             EventRegistry([kind])
-
-
-def test_non_json_event_schemas_fail_before_registration_is_committed():
-    @dataclass(frozen=True)
-    class CallbackEvent(events.DurableEvent):
-        callback: Callable[[], None]
-        type: Literal["project.callback"] = field(default="project.callback", kw_only=True)
-
-    registry = EventRegistry()
-    with pytest.raises(PydanticInvalidForJsonSchema):
-        registry.register([IndexProgress, CallbackEvent])
-    with pytest.raises(TypeError, match="registered"):
-        registry.validate(IndexProgress("not registered"))

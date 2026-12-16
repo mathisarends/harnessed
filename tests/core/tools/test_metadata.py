@@ -4,11 +4,11 @@ from dataclasses import FrozenInstanceError, dataclass
 import pytest
 
 from harnessed import Agent, Plugin, ToolContext, hook, tool
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import ExecuteTool, ReviewToolResult, ToolPolicy
 from harnessed.models import ToolCall, ToolDefinition, ToolResult
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolInfo, ToolMetadata, ToolRegistry, ToolSpec
+from tests._audit import roundtrip
 
 
 @dataclass(frozen=True)
@@ -65,9 +65,7 @@ async def test_hooks_share_the_captured_description_without_sending_or_persistin
     assert seen[0].metadata.get(AuditTag) == AuditTag("private audit category")
     assert seen[0].definition.name == "inspect" and seen[0].readonly
     assert "private audit category" not in str(model.requests)
-    assert all(
-        builtin_codec().decode(builtin_codec().encode(event)) == event for event in result.events
-    )
+    assert all(roundtrip(event) == event for event in result.events)
 
 
 @pytest.mark.parametrize("route", ["register", "decorator", "external"])

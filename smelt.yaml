@@ -39,7 +39,7 @@ architecture:
     # drives turns. Annotation-only references count for these boundaries.
     state:
       # Session records and live services, tool, prompt, skill and output
-      # declarations, and the event codec, registry and stream catalog.
+      # declarations, and the event registry and stream catalog.
       # Sessions and tools reference each other in annotations only.
       modules:
         - harnessed.output
@@ -47,7 +47,6 @@ architecture:
         - harnessed.sessions
         - harnessed.skills
         - harnessed.tools
-        - harnessed.events.codec
         - harnessed.events.completion
         - harnessed.events.live
         - harnessed.events.registry

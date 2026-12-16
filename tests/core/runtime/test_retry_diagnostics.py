@@ -17,7 +17,6 @@ from harnessed import (
 )
 from harnessed.errors import ContextLengthExceeded, OutputValidationError, RateLimited
 from harnessed.events import Model, ModelAttemptOutcome, ModelRequestOutcome, RetryKind, RetryReason
-from harnessed.events.codec import builtin_codec
 from harnessed.events.stream import StreamEvent, TurnResultEvent
 from harnessed.models import (
     ModelAttemptFinished,
@@ -28,7 +27,7 @@ from harnessed.models import (
     report_model_diagnostic,
 )
 from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel
-from tests._audit import Audit
+from tests._audit import Audit, roundtrip
 
 
 class InstrumentedModel(ScriptedModel):
@@ -217,7 +216,7 @@ async def test_output_corrections_have_their_own_counter_and_durable_request_cor
         records = [e for e in session_audit.events if isinstance(e, Model.RequestedEvent)]
         assert len(records) == 2
         assert records[1].retry_group_id == records[0].request_id == scheduled[0].retry_group_id
-        assert builtin_codec().decode(builtin_codec().encode(records[1])) == records[1]
+        assert roundtrip(records[1]) == records[1]
         finished = [
             e
             for e in notifications

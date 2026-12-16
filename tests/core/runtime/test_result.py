@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 import pytest
 
@@ -7,7 +6,6 @@ from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Plugin, ReActLoop, StepLimit, tool
 from harnessed.errors import OutputTokenLimit
 from harnessed.events import Inbox, InboxMode, Text
-from harnessed.events.codec import builtin_codec
 from harnessed.events.stream import TurnResultEvent
 from harnessed.events.turn import TurnLimits
 from harnessed.models import (
@@ -21,7 +19,7 @@ from harnessed.models import (
     user,
 )
 from harnessed.testing import CallbackModel, ScriptedModel
-from tests._audit import Audit
+from tests._audit import Audit, roundtrip
 from tests._coordination import release_on_exit
 
 _TURN_TIMEOUT_SECONDS = 5
@@ -173,7 +171,7 @@ async def test_token_budget_stops_before_the_step_that_would_exceed_it():
         assert len(model.requests) == 2
         start = session_audit.turns[-1].start
         assert start.limits == TurnLimits(token_budget=20)
-        restored = builtin_codec().decode(json.loads(json.dumps(builtin_codec().encode(start))))
+        restored = roundtrip(start)
         assert restored == start
 
 

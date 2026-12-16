@@ -32,7 +32,7 @@ Event consumers import the explicit `harnessed.events` facade. Internally, each
 domain owns its durable and transient events. `events.unions` assembles the
 durable catalog; `events.live` assembles the live catalog, including the terminal
 result event. `events.stream` defines the public UI union. Keeping these catalogs separate lets result validation
-use the durable codec without a dependency cycle through the terminal event.
+use the durable catalog without a dependency cycle through the terminal event.
 `runtime.streaming` projects records for UIs; `approvals.stream`
 owns live approval waits. Neither mechanism belongs to the event vocabulary.
 See [implementation decisions](plugin-recipes.md) for recipe and activation ownership and [Smelt policy](smelt.md) for their executable constraints.

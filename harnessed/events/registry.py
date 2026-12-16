@@ -1,112 +1,90 @@
-import json
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
-from typing import Any, Literal, Self, get_args, get_origin, get_type_hints
-
-from pydantic import TypeAdapter
-
-from harnessed.models.values import to_dict
+from typing import Literal, Self, get_args, get_origin, get_type_hints
 
 from .base import (
     DurableEvent,
     TransientEvent,
 )
-from .codec import SessionCodec, validate_event
 from .live import LIVE_EVENT_TYPES
 from .unions import SESSION_EVENT_TYPES
 
+type EventClass = type[DurableEvent | TransientEvent]
+
 
 class EventRegistry:
-    """A session-local event catalog, populated before persistence is opened.
+    """A session-local event catalog: which class each event tag belongs to.
 
-    Event declarations outlive mounted plugins so their stored records remain
-    readable after plugin disposal. Different classes may never share a tag.
+    Different classes may never share a tag while both are registered. A plugin
+    that is unmounted releases its classes, so a new version of the class, such
+    as one from a reloaded extension, can take the tag.
     """
 
-    def __init__(self, kinds: Iterable[type[DurableEvent | TransientEvent]] = ()) -> None:
+    def __init__(self, kinds: Iterable[EventClass] = ()) -> None:
         self._types: dict[str, type] = {**SESSION_EVENT_TYPES, **LIVE_EVENT_TYPES}
         self._builtin_types = frozenset(self._types.values())
-        self._custom: dict[type[DurableEvent | TransientEvent], TypeAdapter] = {}
-        self._codec: SessionCodec | None = None
+        # How many registrations hold each application class.
+        self._custom: Counter[EventClass] = Counter()
         self.register(kinds)
 
     def copy(self) -> Self:
         return type(self)(self._custom)
 
-    def register(self, kinds: Iterable[type[DurableEvent | TransientEvent]]) -> None:
+    def register(self, kinds: Iterable[EventClass]) -> None:
+        """Add application event classes; nothing is added if one of them is invalid."""
         proposed = dict(self._types)
-        validators = dict(self._custom)
+        added: Counter[EventClass] = Counter()
         for kind in kinds:
-            if not isinstance(kind, type) or not issubclass(kind, DurableEvent | TransientEvent):
-                raise TypeError("Events must derive from DurableEvent or TransientEvent")
-            if kind in proposed.values():
+            if kind in self._builtin_types:
                 continue
-            parameters = getattr(kind, "__dataclass_params__", None)
-            if not is_dataclass(kind) or parameters is None or not parameters.frozen:
-                raise TypeError("Custom events must be frozen dataclasses")
-            if any(issubclass(kind, builtin) for builtin in self._builtin_types):
-                raise TypeError("Custom events must not subclass built-in event kinds")
-            hint = get_type_hints(kind, include_extras=True).get("type")
-            if get_origin(hint) is not Literal or len(get_args(hint)) != 1:
-                raise TypeError("Custom events require a single Literal type discriminator")
-            tag = get_args(hint)[0]
-            if (
-                not isinstance(tag, str)
-                or "." not in tag
-                or any(not part for part in tag.split("."))
-            ):
-                raise ValueError("Custom event tags must be nonempty namespaced strings")
-            tag_field = next((item for item in fields(kind) if item.name == "type"), None)
-            if tag_field is None or tag_field.default != tag:
-                raise ValueError("Event discriminator default must match its Literal tag")
-            if tag in proposed:
-                raise ValueError(f"Duplicate event tag: {tag}")
-            adapter = TypeAdapter(kind)
-            adapter.json_schema()
-            validators[kind] = adapter
-            proposed[tag] = kind
+            if kind not in self._custom and kind not in added:
+                tag = self._check(kind)
+                if tag in proposed:
+                    raise ValueError(f"Duplicate event tag: {tag}")
+                proposed[tag] = kind
+            added[kind] += 1
         self._types = proposed
-        self._custom = validators
-        self._codec = None
+        self._custom.update(added)
+
+    def release(self, kinds: Iterable[EventClass]) -> None:
+        """Undo one registration of each class and free the tags no longer held."""
+        for kind in kinds:
+            if self._custom[kind] == 0:
+                continue
+            self._custom[kind] -= 1
+            if self._custom[kind] == 0:
+                del self._custom[kind]
+                del self._types[_tag(kind)]
 
     def kind(self, tag: str) -> type | None:
         """Return the event class registered for ``tag``, if any."""
         return self._types.get(tag)
 
     def validate(self, event: DurableEvent | TransientEvent) -> None:
-        kind = type(event)
-        if self._types.get(event.type) is not kind:
+        """Require an instance of the class registered for the event's tag."""
+        if self._types.get(event.type) is not type(event):
             raise TypeError("Only registered frozen event instances may be emitted")
-        adapter = self._custom.get(kind)
-        # Built-in live notifications are internal values on the token path.
-        # Application data still crosses the full immutable/schema boundary.
-        if isinstance(event, TransientEvent) and adapter is None:
-            return
-        validate_event(event, self._types)
-        if adapter is not None:
-            adapter.validate_json(json.dumps(to_dict(event), allow_nan=False), strict=True)
 
-    @property
-    def codec(self) -> SessionCodec:
-        """Return the session record format of this catalog's durable events."""
-        if self._codec is None:
-            kinds = {
-                tag: kind for tag, kind in self._types.items() if issubclass(kind, DurableEvent)
-            }
-            self._codec = SessionCodec(kinds)
-        return self._codec
+    def _check(self, kind: object) -> str:
+        if not isinstance(kind, type) or not issubclass(kind, DurableEvent | TransientEvent):
+            raise TypeError("Events must derive from DurableEvent or TransientEvent")
+        parameters = getattr(kind, "__dataclass_params__", None)
+        if not is_dataclass(kind) or parameters is None or not parameters.frozen:
+            raise TypeError("Custom events must be frozen dataclasses")
+        if any(issubclass(kind, builtin) for builtin in self._builtin_types):
+            raise TypeError("Custom events must not subclass built-in event kinds")
+        tag = _tag(kind)
+        if not isinstance(tag, str) or "." not in tag or any(not part for part in tag.split(".")):
+            raise ValueError("Custom event tags must be nonempty namespaced strings")
+        tag_field = next((item for item in fields(kind) if item.name == "type"), None)
+        if tag_field is None or tag_field.default != tag:
+            raise ValueError("Event discriminator default must match its Literal tag")
+        return tag
 
-    def schema(self) -> dict:
-        """Return the complete discriminated schema of this catalog's durable events."""
-        return self.codec.adapter.json_schema()
 
-    def encode(self, event: DurableEvent) -> dict[str, Any]:
-        """Encode a registered durable event as one current session record."""
-        self.validate(event)
-        return self.codec.encode(event)
-
-    def decode(self, record: Mapping[str, Any]) -> DurableEvent:
-        """Decode one session record, including application-defined events."""
-        event = self.codec.decode(record)
-        self.validate(event)
-        return event
+def _tag(kind: type) -> str:
+    hint = get_type_hints(kind, include_extras=True).get("type")
+    if get_origin(hint) is not Literal or len(get_args(hint)) != 1:
+        raise TypeError("Custom events require a single Literal type discriminator")
+    return get_args(hint)[0]

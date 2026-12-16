@@ -17,6 +17,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   carry no version: unknown fields are ignored, new fields get a default, and a
   checkpoint that cannot be read costs the started turn but not the conversation.
 - `session.state()` works at any time, also while a turn runs or is paused.
+- [Extensions](docs/guides/extensions.md) can declare custom events. Loading a
+  new version releases the event tags of the old one.
 - A saved session continues with
   [another model or provider](docs/guides/models.md). The new model receives
   text and tool calls without the previous model's signed reasoning.
@@ -34,6 +36,14 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   with them the format versions and their conversion on every read.
 - Custom durable events are no longer stored with the session. A store receives
   them in `commit.events`.
+- The versioned event record format is gone: `harnessed.events.codec` with
+  `builtin_codec()`, and `EventRegistry.encode()`, `decode()` and `schema()`.
+  Emitting a custom event no longer checks that it survives JSON or holds only
+  immutable values, and registering one no longer requires a JSON schema.
+- `OutputContract` is gone. A stored structured turn names its output type by
+  module and qualified name, and the type registered now decides validation; a
+  changed schema no longer blocks reopening.
+- `SessionState.content_sha256` is gone.
 
 ### Upgrade from 0.37.0
 
@@ -60,6 +70,8 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
+| [Stored events](docs/guides/events.md#discriminated-unions-and-json) | Replace `registry.encode(event)` and `decode(record)` with a Pydantic `TypeAdapter` over the event classes you store, and drop the `version` envelope. |
+| [Structured output](docs/guides/structured-output.md#output-types-and-conversation-state) | Pass the output type instead of `OutputContract(key, Type)`, also in `restore_outputs`. Keep the type's module and name stable while stored sessions wait for it. |
 | [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
 | [Tool parameters](docs/guides/tools.md) | Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set that follows plugin state, check the value in the tool and raise `ToolError` with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`. |
 

@@ -32,28 +32,6 @@ class CompiledOutput[T]:
         return cast(T, parsed.output if self.definition.wrapped else parsed), data
 
 
-def _signature(definition: OutputSchema) -> str:
-    return json.dumps(
-        [definition.wrapped, to_dict(definition.json_schema)], sort_keys=True, separators=(",", ":")
-    )
-
-
-@dataclass(frozen=True)
-class OutputContract[T]:
-    """An application-owned, versioned identity for one Python output validator.
-
-    Change the key when validation semantics change, even if JSON Schema is unchanged.
-    Reopening a session requires explicit registration; keys never trigger imports.
-    """
-
-    key: str
-    output: type[T]
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.key, str) or not self.key.strip():
-            raise ValueError("Output contract keys must be non-empty")
-
-
 def _output_key(output: object) -> str:
     if isinstance(output, type) and get_origin(output) is None:
         return f"{output.__module__}:{output.__qualname__}"
@@ -61,22 +39,25 @@ def _output_key(output: object) -> str:
 
 
 class OutputTypes:
-    """Register Python validators by identity; persisted schemas never load code."""
+    """Output types by key: the module and qualified name of the type.
+
+    A stored schema only names its key. It never loads code, and the type
+    registered now decides how answers are validated, even if it has changed.
+    """
 
     def __init__(self) -> None:
         # The registry is heterogeneous; each register() call preserves its own T.
         self._ids: dict[str, CompiledOutput[Any]] = {}
         self._owners: dict[str, object] = {}
 
-    def register[T](self, output: type[T] | OutputContract[T]) -> CompiledOutput[T]:
-        key = output.key if isinstance(output, OutputContract) else _output_key(output)
-        kind = output.output if isinstance(output, OutputContract) else output
+    def register[T](self, output: type[T]) -> CompiledOutput[T]:
+        key = _output_key(output)
         if known := self._ids.get(key):
-            if self._owners[key] != kind:
-                raise ConfigError("An output contract key cannot name different Python validators")
+            if self._owners[key] != output:
+                raise ConfigError(f"Output types named {key!r} are different Python validators")
             return known
         try:
-            adapter = TypeAdapter(kind)
+            adapter = TypeAdapter(output)
             schema = adapter.json_schema()
             wrapped = schema.get("type") != "object"
             wire_adapter = (
@@ -84,7 +65,7 @@ class OutputTypes:
                     create_model(
                         "StructuredAnswer",
                         __config__=ConfigDict(extra="forbid", strict=True),
-                        output=(kind, ...),
+                        output=(output, ...),
                     )
                 )
                 if wrapped
@@ -92,25 +73,24 @@ class OutputTypes:
             )
             definition = OutputSchema(
                 key,
-                getattr(kind, "__name__", "response"),
+                getattr(output, "__name__", "response"),
                 wire_adapter.json_schema(),
                 wrapped,
             )
         except Exception as error:
             raise ConfigError(f"Output types must have a Pydantic JSON schema: {error}") from error
         compiled = CompiledOutput(definition, adapter, wire_adapter)
-        self._owners[key] = kind
+        self._owners[key] = output
         self._ids[key] = compiled
         return compiled
 
     def resolve(self, definition: OutputSchema) -> CompiledOutput[Any]:
+        """Return the type registered under the schema's key, with its current schema."""
         if known := self._ids.get(definition.id):
-            if _signature(known.definition) != _signature(definition):
-                raise ConfigError("An output contract ID cannot change its schema")
             return known
         raise ConfigError(
-            f"Restore output contract {definition.id!r} before resuming: "
-            "agent.session(id, restore_outputs=[YourOutputTypeOrContract])"
+            f"Restore output type {definition.id!r} before resuming: "
+            "agent.session(id, restore_outputs=[YourOutputType])"
         )
 
 

@@ -1,11 +1,9 @@
 import asyncio
 
-import pytest
 from pydantic import TypeAdapter
 
 from harnessed import Agent, Plugin, events, tool
 from harnessed.events import Message, Text, Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.events.deltas import coalesce_deltas
 from harnessed.events.stream import StreamEvent
 from harnessed.models import (
@@ -74,8 +72,6 @@ async def test_previews_arrive_before_stream_completion_and_do_not_execute_argum
         assert execution.call.id == deltas[-1].delta.call_id
         assert notifications.index(deltas[-1]) < notifications.index(execution)
         assert notifications[-1].result.text == "done"
-        with pytest.raises(TypeError, match="durable"):
-            builtin_codec().encode(deltas[0])
         assert all(
             not isinstance(
                 e, events.Tool.CallGenerationStartedEvent | events.Tool.ArgumentsDeltaEvent

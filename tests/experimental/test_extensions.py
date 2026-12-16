@@ -8,6 +8,7 @@ from harnessed import Agent, Approvals, Decision
 from harnessed.experimental import ExtensionAction, Extensions
 from harnessed.experimental.extensions import ExtensionRecord
 from harnessed.models import ModelRequest, Role
+from harnessed.models.values import to_dict
 from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
@@ -177,6 +178,51 @@ async def test_failed_helper_reload_preserves_each_sessions_loaded_imports(tmp_p
     assert extension_modules() == before
 
 
+async def test_an_extension_declares_events_and_its_reload_declares_them_again(tmp_path):
+    counting = """from dataclasses import dataclass, field
+from typing import Literal
+
+from harnessed import Inject, Plugin, ToolContext, tool
+from harnessed.events import DurableEvent
+
+
+@dataclass(frozen=True)
+class CountedEvent(DurableEvent):
+    words: int
+    type: Literal["counting.counted"] = field(default="counting.counted", kw_only=True)
+
+
+class WordCount(Plugin):
+    emits = (CountedEvent,)
+
+    @tool(readonly=True)
+    async def word_count(self, text: str, *, ctx: Inject[ToolContext]) -> int:
+        \"\"\"Count the words in a text.\"\"\"
+        words = len(text.split())
+        await ctx.emit(CountedEvent(words))
+        return words
+"""
+    characters = counting.replace("len(text.split())", "len(text)")
+    model = ScriptedModel(
+        [
+            call("write_file", path="extensions/counting.py", text=counting),
+            call("load_extension", name="counting"),
+            call("word_count", text="one two three"),
+            call("write_file", path="extensions/counting.py", text=characters),
+            call("load_extension", name="counting"),
+            call("word_count", text="one two three"),
+            "done",
+        ]
+    )
+    async with agent(model, tmp_path).session() as session:
+        result = await session.run("Extend yourself")
+    counted = [
+        to_dict(event)["words"] for event in result.events if event.type == "counting.counted"
+    ]
+    # The second version is a new class under the same tag.
+    assert counted == [3, 13]
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
@@ -188,7 +234,7 @@ async def test_failed_helper_reload_preserves_each_sessions_loaded_imports(tmp_p
             WORD_COUNT.replace(
                 "class WordCount(Plugin):", "class WordCount(Plugin):\n    events = (object,)"
             ),
-            "cannot declare custom events",
+            "Events must derive from DurableEvent or TransientEvent",
         ),
         (
             WORD_COUNT.replace("async def word_count", "async def read_file"),

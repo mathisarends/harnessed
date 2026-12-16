@@ -1,8 +1,6 @@
 import hashlib
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import field
-from functools import cached_property
 from typing import Annotated, Self
 
 from pydantic import Field, ValidationError
@@ -129,12 +127,6 @@ class SessionState(StoredValue):
             *(turn.boundary for turn in self.turns),
             *(step.boundary for step in self.steps),
         )
-
-    @cached_property
-    def content_sha256(self) -> str:
-        """Identify the immutable state across JSON stores that may reorder object keys."""
-        canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:

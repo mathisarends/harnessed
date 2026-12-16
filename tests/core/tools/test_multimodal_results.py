@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from harnessed import Agent, Context, Plugin, tool
@@ -19,7 +17,7 @@ from harnessed.models import (
 from harnessed.plugins import Rules, when
 from harnessed.plugins.spill import SpillStore, ToolOutputPreview
 from harnessed.testing import ScriptedModel, call
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 IMAGE = ImagePart("data:image/png;base64,aW1hZ2U=", detail=ImageDetail.HIGH)
 TEXT = "large tool output " * 500
@@ -58,10 +56,7 @@ async def test_multimodal_tool_loop_retains_images_and_metadata_through_replay(t
         )
         assert history.content == resolved.messages[0].content
         assert history.status == tool_result.status and history.exit_code == 0
-        records = json.loads(
-            json.dumps([session.log.registry.encode(e) for e in session_audit.events])
-        )
-        replay = AuditProjection([session.log.registry.decode(e) for e in records])
+        replay = AuditProjection([roundtrip(e) for e in session_audit.events])
         assert replay.messages == session.messages
         if policy == "limit":
             assert tool_result.truncation and len(tool_result.text) <= 256

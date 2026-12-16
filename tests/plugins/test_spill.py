@@ -1,5 +1,3 @@
-import json
-
 import pytest
 from pydantic import ValidationError
 
@@ -10,7 +8,7 @@ from harnessed.plugins import Rules, ToolOutputPreview, when
 from harnessed.plugins.spill import SpillStore
 from harnessed.sessions.files import SessionFiles
 from harnessed.testing import ScriptedModel, call
-from tests._audit import Audit
+from tests._audit import Audit, roundtrip
 
 
 class Source(Plugin):
@@ -50,13 +48,7 @@ async def test_spill_is_owned_by_its_session_and_resumes_with_exact_content(tmp_
         assert ref.path.startswith("spills/") and str(tmp_path) not in result.text
         assert await session.scope[SpillStore].read(ref.path, offset=1, limit=2) == "😀l"
         events = session_audit.events
-        assert (
-            tuple(
-                session.log.registry.decode(json.loads(json.dumps(session.log.registry.encode(e))))
-                for e in events
-            )
-            == events
-        )
+        assert tuple(roundtrip(e) for e in events) == events
         state = session.state()
     app = configure(ScriptedModel([]), plugins=[ToolOutputPreview(threshold_tokens=32)])
     async with app.session(state=state) as session:

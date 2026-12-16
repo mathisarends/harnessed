@@ -16,9 +16,9 @@ PACKAGE = ROOT / "harnessed"
 
 
 def test_event_vocabulary_does_not_depend_on_runtime():
-    live_and_persistence = {"codec.py", "completion.py", "live.py", "registry.py", "stream.py"}
+    live_and_catalog = {"completion.py", "live.py", "registry.py", "stream.py"}
     paths = [
-        path for path in (PACKAGE / "events").glob("*.py") if path.name not in live_and_persistence
+        path for path in (PACKAGE / "events").glob("*.py") if path.name not in live_and_catalog
     ]
     assert paths
     violations = []
@@ -50,7 +50,6 @@ def test_event_vocabulary_does_not_depend_on_runtime():
 def test_runtime_imports_between_packages_form_one_known_cycle():
     # smelt.yaml assigns these modules to a layer apart from their package.
     separate = (
-        "events.codec",
         "events.completion",
         "events.live",
         "events.registry",
@@ -162,7 +161,6 @@ def test_pydantic_is_the_only_required_dependency():
         "harnessed.experimental",
         "harnessed.context",
         "harnessed.approvals",
-        "harnessed.output",
         "harnessed.prompts",
         "harnessed.sessions",
         "harnessed.skills",
@@ -222,7 +220,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "Image",
         "Limits",
         "Loop",
-        "OutputContract",
         "Plugin",
         "PluginConfig",
         "PluginScope",

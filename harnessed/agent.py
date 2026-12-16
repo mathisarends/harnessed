@@ -8,7 +8,6 @@ from harnessed.context import Context, ContextStrategy, TokenEstimates
 from harnessed.errors import ConfigError
 from harnessed.models import Model, UserMessage
 from harnessed.models.pydantic_ai import PydanticAIModel
-from harnessed.output import OutputContract
 from harnessed.output.result import RunResult
 from harnessed.plugin import Plugin, Service
 from harnessed.prompts import SystemPrompt
@@ -110,7 +109,7 @@ class Agent:
         id: str | None = None,
         store: SessionStore | None = None,
         commit_timeout_seconds: float | None = None,
-        restore_outputs: Iterable[type[Any] | OutputContract[Any]] = (),
+        restore_outputs: Iterable[type[Any]] = (),
     ) -> AsyncGenerator[Session]:
         """Open a live conversation, optionally continuing an application-owned value.
 
@@ -154,7 +153,7 @@ class Agent:
         content: str | UserMessage,
         *,
         state: SessionState | None = None,
-        output: type[T] | OutputContract[T],
+        output: type[T],
         **options: Unpack[RunOptions],
     ) -> RunResult[T]: ...
 
@@ -173,7 +172,7 @@ class Agent:
         content: str | UserMessage,
         *,
         state: SessionState | None = None,
-        output: type[Any] | OutputContract[Any] | None = None,
+        output: type[Any] | None = None,
         **options: Unpack[RunOptions],
     ) -> RunResult[Any]:
         """Run one task in a new session."""

@@ -289,7 +289,7 @@ class. This also makes `@hook(Training.ProgressEvent)` available before mounting
 Subclasses inherit their parents' event classes and can declare additional
 ones. A repeated event name or a collision with a plugin member raises
 `TypeError` at class creation. Existing `events = (...,)` declarations still
-register codecs. Use one declaration style per plugin.
+register their classes. Use one declaration style per plugin.
 
 The class pattern identifies an event type. If evaluation also reports
 progress, give `Evaluation.ProgressEvent` its own class and tag, such as
@@ -305,10 +305,12 @@ creates an archive. Applications subscribe or use hooks to save a complete audit
 Custom audit records are excluded from conversation snapshots.
 
 The Agent collects declarations before runtime startup. `session.mount(plugin)`
-registers types before setup and retains their codecs after disposal. Catalogs
-are isolated between sessions. An external audit reader must supply its own
-matching declarations for custom records. Importing a conversation snapshot does
-not require plugin declarations used only by an earlier audit.
+registers types before setup. Catalogs are isolated between sessions. A tag
+belongs to one class at a time. When an `async with session.mount(...)` block
+ends or `SessionMounts` unmounts a plugin, its classes are released, so a new
+version of the class, such as one from a reloaded extension, can declare the
+same tag. Reopening a session or importing a conversation snapshot does not
+require the declarations of earlier events.
 
 Different classes cannot share a tag. Mutable dataclasses, missing Literal tags,
 non-finite or mutable payloads, and subclasses of built-in event kinds are
@@ -382,25 +384,24 @@ Consumers can ignore unmatched event classes. Applications that use exhaustive
 matching or a closed JSON union must maintain that explicit list when adopting
 additional variants; an optional `case _: pass` does not change their schema.
 
-For durable JSON envelopes, import `EventRegistry` from `harnessed.events.registry`.
-`EventRegistry(Training.emits)` provides `schema()`,
-`encode(event)` and `decode(record)`. A live session exposes its complete catalog
-at `session.log.registry`. Use `context={"events": registry}` when decoding a
-Pydantic terminal result whose nested log contains application events.
-`builtin_codec()` from `harnessed.events.codec` encodes and decodes built-in
-events only; it is the default when no registry is supplied.
+To store events as JSON, build a `TypeAdapter` over the union of the classes
+you keep, as above, and write their JSON with your own rows. Harnessed does not
+read stored events back. A live session exposes its complete catalog at
+`session.log.registry`. Use `context={"events": session.log.registry}` when
+validating a JSON terminal result whose events include application events;
+without it, only built-in events are read.
 Request IDs and approval payloads are data; answer them through
 `session.approvals.allow(request_id)` or `session.approvals.deny(request_id)`, not through an event handle.
 
-`DurableEvent` and `TransientEvent` describe persistence for both built-in and
-application classes. `SessionEvent` is their common root for generic observers;
-authors subclass one of the two concrete roles. Durable events may also appear
-on the UI stream; transient events never enter the audit codec.
+`DurableEvent` and `TransientEvent` describe the role of both built-in and
+application classes. Durable events are records of what happened: they appear
+in `commit.events`, current-turn buffers and returned results, and may also
+appear on the UI stream. Transient events are live notifications only.
+`SessionEvent` is their common root for generic observers; authors subclass one
+of the two concrete roles.
 
 The rules plugin exposes `Rules.RuleTriggeredEvent`. The same class and its
 `RuleAction` values are available from `harnessed.plugins.rules`.
-Decoding `rule.triggered` requires the plugin's declaration in the registry.
-A missing declaration raises an unknown-event error.
 
 Run `uv run python -m examples.plugin_authoring.12_custom_events` for streaming, schema generation
 and replay in one offline example.
@@ -411,9 +412,8 @@ and replay in one offline example.
 A configured plugin declares `emits = FILE_EVENTS` just like a plain plugin.
 Event types remain module-level contracts. `@hook(DocumentReadEvent)` subscribes
 to the type without adding a dependency on a producer; the observer may start
-without one and receive events from multiple producers. Producers declare codecs,
-while hooks belong to individual activations. Disposal removes listeners and
-retains registered codecs for later audit decoding.
+without one and receive events from multiple producers. Producers declare event
+classes, while hooks belong to individual activations. Disposal removes listeners.
 
 Run `uv run python -m examples.plugin_authoring.13_plugin_recipes` for one complete example of
 `Plugin[FileToolsConfig]`, explicit `config=FileToolsConfig(...)`, `FILE_EVENTS`,

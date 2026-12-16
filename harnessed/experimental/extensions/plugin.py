@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginScope, PluginState, hook, needs, run_sync
-from harnessed.plugin import Plugin, PluginConfig, plugin_events
+from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.runtime.mounts import SessionMounts
 from harnessed.sessions import SessionContext, SessionValue
@@ -105,7 +105,7 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
                 "You can give yourself new tools while you work. Write a Python file "
                 f"<name>.py into {directory}, then call load_extension with that name. "
                 "The file must define exactly one harnessed.Plugin subclass whose "
-                "constructor takes no arguments and which declares no custom events. "
+                "constructor takes no arguments. "
                 "Its @tool methods are your tools from the next step on, and the "
                 "text its instructions() method returns is added to your "
                 "instructions. "
@@ -271,10 +271,7 @@ def _description(path: Path) -> str | None:
 def _import_plugin(path: Path, modules: ExtensionImports) -> Plugin:
     try:
         module = modules.open(path.stem)
-        plugin = _plugin_class(module)()
-        if plugin_events(plugin):
-            raise ToolError("An extension cannot declare custom events; remove its events.")
-        return plugin
+        return _plugin_class(module)()
     except ToolError:
         raise
     except Exception as error:

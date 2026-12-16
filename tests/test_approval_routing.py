@@ -7,12 +7,12 @@ from harnessed import Agent, Approvals, AutoReview, Decision, Inject, Plugin, To
 from harnessed.approvals import RiskLevel, UserAuthorization
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import Approval
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import RequestApproval, ToolPolicy
 from harnessed.models import ApprovalResponse, ApprovalSource, ShellExecution, ToolCall, ToolStatus
 from harnessed.plugins import CustomWorkspace, Shell, ShellAction
 from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
+from tests._audit import roundtrip
 from tests._commits import CommitRecorder
 
 _DEADLINE_SECONDS = 5
@@ -223,7 +223,7 @@ async def test_risk_ceiling_carries_the_assessment_to_the_ui_and_durable_resolut
     assert resolved.review.reason == "Bounded change"
     assert resolved.review.risk is RiskLevel.MEDIUM
     assert resolved.review.authorization is UserAuthorization.EXPLICIT
-    assert builtin_codec().decode(builtin_codec().encode(resolved)) == resolved
+    assert roundtrip(resolved) == resolved
 
 
 def test_human_is_a_requirement_and_never_a_final_answer():

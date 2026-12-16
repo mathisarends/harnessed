@@ -1,12 +1,10 @@
 import asyncio
-import json
 from contextlib import aclosing
 
 import pytest
 
 from harnessed.errors import StreamOverflow
 from harnessed.events import Inbox, InboxMode, InboxTarget, Message, Model, Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     AssistantMessage,
     ModelInfo,
@@ -17,7 +15,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.sessions.log import SessionLog, derive_messages
-from tests._audit import AuditProjection
+from tests._audit import AuditProjection, roundtrip
 
 
 async def test_slow_subscription_disconnects_without_affecting_other_consumers_or_the_log():
@@ -71,8 +69,6 @@ def test_event_json_roundtrip_includes_requests_and_frozen_tool_data():
         ),
         Tool.CallFinishedEvent(call, ToolResult("ok")),
     )
-    restored = tuple(
-        builtin_codec().decode(json.loads(json.dumps(builtin_codec().encode(e)))) for e in events
-    )
+    restored = tuple(roundtrip(e) for e in events)
     assert restored == events
     assert derive_messages(restored) == derive_messages(events)

@@ -18,7 +18,7 @@ this checkout's maintained source or configuration.
 The kernel accepts only standard-library dependencies. Model contracts and event
 values sit below the execution engine. The engine accepts Pydantic and is cut
 into five layers: `state` (session records and live services, tool, prompt, skill
-and output declarations, the event codec, registry and stream catalog),
+and output declarations, the event registry and stream catalog),
 `plugin` (the plugin base), `features` (approvals, child sessions, context
 management and the filesystem and shell services), `hooks` (the hook catalog) and `runtime`
 (turn orchestration). Smelt checks layer cycles and exact module cycles, not
@@ -31,14 +31,14 @@ layers use the public `harnessed.kernel` API, including DI binding plans and
 plugin-spec normalization. Kernel implementations retain sibling imports.
 `architecture.layers.<layer>.modules` is the source of layer assignments. The
 most specific prefix wins, so `harnessed.events` owns the event vocabulary and
-the explicit stream and persistence modules belong to `state`. In the same way,
+the explicit stream and registry modules belong to `state`. In the same way,
 `harnessed.prompts.instructions` is a feature and `harnessed.skills.tools`
 belongs to `runtime`, because each is a built-in plugin inside a state package. Relative layer
 paths are for layouts with the same layer directories repeated inside features.
 
 The `harnessed.events` initializer exposes the event vocabulary. Event streams
 and registration use explicit modules because the terminal event carries the
-typed run result, which in turn needs the durable event codec and session state.
+typed run result, which in turn needs the durable event catalog and session state.
 The tool package bundles the exported tool types. Its fan-out rule warns when a
 consumer reaches into three or more tool modules and prefers the facade for
 fully exported names. The internal runtime package has an empty initializer.

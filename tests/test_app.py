@@ -8,7 +8,6 @@ from harnessed import Agent, Approvals, Instructions, Plugin, PluginScope, Syste
 from harnessed.errors import PluginConflict
 from harnessed.events import Approval, Compaction, Tool, Turn
 from harnessed.events import Plugin as PluginEvents
-from harnessed.events.codec import builtin_codec
 from harnessed.models import (
     ApprovalResponse,
     ApprovalSource,
@@ -21,6 +20,7 @@ from harnessed.sessions import SessionValue
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues
 from harnessed.testing import ScriptedModel
+from tests._audit import roundtrip
 
 
 class Calculator(Plugin):
@@ -197,7 +197,7 @@ async def test_denial_provenance_is_recorded_in_log_and_result(source, denied_by
                 else None
             )
             assert resolution.reason == expected_reason
-            assert builtin_codec().decode(builtin_codec().encode(resolution)) == resolution
+            assert roundtrip(resolution) == resolution
 
 
 async def test_feature_instruction_state_survives_compaction_without_creating_messages():

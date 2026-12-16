@@ -7,14 +7,14 @@ from harnessed import Agent as Application
 from harnessed import Approvals, Context, Decision, Plugin, hook, tool
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.events import Tool
-from harnessed.events.codec import builtin_codec
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus
+from harnessed.models.values import to_dict
 from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ToolOutputPreview
 from harnessed.sessions.files import SessionFiles
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
 from harnessed.tools.hooks import ReviewToolResult
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 
 def test_output_limit_includes_notice_keeps_head_and_tail_and_is_idempotent():
@@ -64,17 +64,12 @@ async def test_two_megabyte_result_is_bounded_in_model_log_and_replay_by_default
         receipt = agent.last(Tool.ExecutionFinishedEvent).result
         assert len(receipt.content) == 32000
         assert receipt.truncation.original_chars == len(source)
-        restored = tuple(
-            builtin_codec().decode(builtin_codec().encode(e)) for e in agent_audit.events
-        )
+        restored = tuple(roundtrip(e) for e in agent_audit.events)
         assert AuditProjection(restored).messages == agent.log.messages
         replayed = next(e.result for e in restored if isinstance(e, Tool.CallFinishedEvent))
         assert replayed == result and replayed.exit_code == 3
     # The unreviewed receipt adds one bounded copy to the durable audit trail.
-    assert (
-        len(json.dumps([builtin_codec().encode(e) for e in restored]))
-        < 5 * ToolOutputLimit().max_chars
-    )
+    assert len(json.dumps([to_dict(e) for e in restored])) < 5 * ToolOutputLimit().max_chars
 
 
 @pytest.mark.parametrize("stage", ["execution", "review", "error"])
@@ -107,15 +102,8 @@ async def test_final_guard_also_limits_review_enrichment_and_tool_errors(stage):
         result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
         assert len(result.content) <= 512 and result.truncation is not None
         assert (result.status == ToolStatus.ERROR) == (stage == "error")
-        assert builtin_codec().decode(
-            json.loads(
-                json.dumps(
-                    builtin_codec().encode(
-                        Tool.CallFinishedEvent(ToolCall("call", id="call"), result)
-                    )
-                )
-            )
-        ) == Tool.CallFinishedEvent(ToolCall("call", id="call"), result)
+        finished = Tool.CallFinishedEvent(ToolCall("call", id="call"), result)
+        assert roundtrip(finished) == finished
         assert model.requests[-1].messages[-1].text == result.content
 
 

@@ -9,7 +9,6 @@ from harnessed.children import ChildSessionRequest
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.events.registry import EventRegistry
 from harnessed.kernel import Scope
-from harnessed.output import OutputContract
 from harnessed.output.contracts import OutputTypes
 from harnessed.plugin import Plugin, plugin_events
 from harnessed.prompts.instructions import PromptRenderer
@@ -32,7 +31,7 @@ class SessionOpening:
     id: str | None = None
     store: SessionStore | None = None
     commit_timeout_seconds: float | None = None
-    restore_outputs: Iterable[type[Any] | OutputContract[Any]] = ()
+    restore_outputs: Iterable[type[Any]] = ()
     child: ChildSessionRequest | None = None
 
 

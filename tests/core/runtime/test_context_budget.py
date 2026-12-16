@@ -1,5 +1,4 @@
 import asyncio
-import json
 from dataclasses import replace
 
 import pytest
@@ -22,7 +21,6 @@ from harnessed.errors import ContextBudgetExceeded, ContextLengthExceeded
 from harnessed.events import Compaction as CompactionEvents
 from harnessed.events import Message, ModelRequestOutcome, TurnOutcome
 from harnessed.events import Model as ModelEvents
-from harnessed.events.codec import builtin_codec
 from harnessed.hooks import DeferCompaction, PrepareRequest
 from harnessed.models import (
     GenerationSettings,
@@ -34,7 +32,7 @@ from harnessed.models import (
     ToolCall,
 )
 from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 
 class RecordingCompactor:
@@ -92,10 +90,7 @@ async def test_sliding_window_preserves_recent_turns_first_turn_and_tool_pairs_v
         assert any(m.text == "CURRENT" for m in request.messages)
         assert not any(m.role == Role.TOOL for m in request.messages)
         assert any(m.text.startswith("FIRST GOAL") for m in summaries.sources[1])
-        replayed = tuple(
-            builtin_codec().decode(json.loads(json.dumps(builtin_codec().encode(e))))
-            for e in events
-        )
+        replayed = tuple(roundtrip(e) for e in events)
         assert AuditProjection(replayed).messages == agent.log.messages
         assert events[: len(prefix)] == prefix
 

@@ -1,4 +1,3 @@
-import json
 from dataclasses import FrozenInstanceError, dataclass, is_dataclass, replace
 from typing import ClassVar
 
@@ -8,20 +7,16 @@ from pydantic import ValidationError
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Plugin, hook, tool
 from harnessed.events import DurableEvent, Message, Model, Turn
-from harnessed.events.codec import builtin_codec
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.hooks import PrepareRequest
 from harnessed.models import ModelChunk, SystemMessage, ToolCall, ToolResult
 from harnessed.sessions.log import SessionLog, derive_messages, derive_requests
 from harnessed.testing import ScriptedModel
-from tests._audit import Audit, AuditProjection
+from tests._audit import Audit, AuditProjection, roundtrip
 
 
-def roundtrip(events):
-    return tuple(
-        builtin_codec().decode(record)
-        for record in json.loads(json.dumps([builtin_codec().encode(e) for e in events]))
-    )
+def roundtrip_all(events):
+    return tuple(roundtrip(event) for event in events)
 
 
 async def test_every_log_prefix_reconstructs_the_same_history_and_requests():
@@ -45,7 +40,7 @@ async def test_every_log_prefix_reconstructs_the_same_history_and_requests():
         agent_audit = Audit(agent)
         await agent.run("Add. Ticket: one")
         log = agent_audit.events
-        restored = roundtrip(log)
+        restored = roundtrip_all(log)
         for offset in range(len(log) + 1):
             prefix = log[:offset]
             replay = AuditProjection(restored[:offset])
@@ -72,7 +67,7 @@ async def test_exact_requests_include_request_hook_changes_without_rerunning_the
         agent.scope.on(PrepareRequest, configure)
         agent_audit = Audit(agent)
         await agent.run("hello")
-        replay = AuditProjection(roundtrip(agent_audit.events))
+        replay = AuditProjection(roundtrip_all(agent_audit.events))
         assert replay.requests == tuple(model.requests)
         assert replay.requests[0].messages[-1].text == "request context"
         assert invocations == [True]
@@ -89,14 +84,12 @@ def test_built_in_events_reject_mutable_values_on_construction():
 
 
 @pytest.mark.parametrize("event", [DurableEvent(), UnknownEvent()])
-async def test_memory_logs_seeds_and_codecs_reject_unregistered_events(event):
+async def test_logs_and_projections_reject_unregistered_events(event):
     session = SessionLog("immutable")
     with pytest.raises(TypeError):
         await session.append(event)
     with pytest.raises(TypeError):
         AuditProjection([event])
-    with pytest.raises(TypeError):
-        builtin_codec().encode(event)
     assert session.events == ()
 
 

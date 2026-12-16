@@ -1,9 +1,9 @@
 import asyncio
 
 import pytest
-from pydantic import BaseModel
+from pydantic import create_model
 
-from harnessed import Agent, OutputContract, Plugin, StepLimit, tool
+from harnessed import Agent, Plugin, StepLimit, tool
 from harnessed.errors import (
     CommitTimeout,
     ConfigError,
@@ -11,7 +11,7 @@ from harnessed.errors import (
     SessionFormatError,
     SessionStateError,
 )
-from harnessed.events import Approval, Message, Model
+from harnessed.events import Approval, Message, Model, Output
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
 from harnessed.plugins import ToolOutputPreview
 from harnessed.plugins.spill import SpillStore
@@ -282,28 +282,25 @@ async def test_cancelled_delivery_finishes_before_cancellation_is_delivered(oper
         assert commits[-1].messages[-1].message.text == "retained"
 
 
-async def test_restoring_structured_pending_work_requires_the_registered_output_identity(
-    recorder,
-):
-    class Answer(BaseModel):
-        value: int
-
-    contract = OutputContract("answer.v1", Answer)
-    model = ScriptedModel([call("final_answer", value=7)])
+async def test_queued_structured_work_needs_its_output_type_and_uses_it_as_it_is_now(recorder):
+    stored = create_model("Answer", __module__=__name__, value=(int, ...))
+    deployed = create_model("Answer", __module__=__name__, value=(int, ...), reason=(str, ...))
+    model = ScriptedModel([call("final_answer", value=7, reason="checked")])
     agent = Agent(model=model)
     async with agent.session(id="structured", store=recorder) as session:
         await session.pause()
-        await session.submit("Answer", output=contract)
-    with pytest.raises(ConfigError, match="Restore output contract"):
+        await session.submit("Answer", output=stored)
+    with pytest.raises(ConfigError, match="Restore output type"):
         async with agent.session(id="structured", store=recorder):
             pytest.fail("Missing validators must fail before executing stored work")
     async with agent.session(
-        id="structured", store=recorder, restore_outputs=[contract]
+        id="structured", store=recorder, restore_outputs=[deployed]
     ) as restored:
         await restored.resume()
         await asyncio.wait_for(restored.wait_until_idle(), timeout=5)
         assert len(model.requests) == 1
-        assert model.requests[0].output_schema.id == "answer.v1"
+        assert "reason" in model.requests[0].output_schema.json_schema["properties"]
+        assert restored.last(Output.ValidatedEvent).data == {"value": 7, "reason": "checked"}
 
 
 async def test_application_ids_need_no_handler_and_invalid_states_are_rejected():
