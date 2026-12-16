@@ -229,6 +229,7 @@ step when Harnessed adds to them:
 | Lacks fields this version added | They get their default. |
 | Checkpoint with an unreadable part | That part is dropped with a logged warning. An open turn is closed and its unanswered tool calls report an unknown outcome. |
 | Message that is invalid or missing from the visible conversation | Opening fails with `SessionFormatError`. |
+| Two messages at the same position, even identical ones | Opening fails with `SessionFormatError`. |
 | Documents of another session | Opening fails with `SessionFormatError`. |
 
 The conversation therefore opens even when its checkpoint cannot be read. Only

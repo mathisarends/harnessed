@@ -55,6 +55,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 - Stored messages have consecutive positions starting at zero. Turn, step and
   compaction boundaries count the messages before them.
+- A checkpoint stores each step as an object with named fields, such as
+  `{"start": 0, "boundary": 5}`, so a field added later keeps the turns readable.
+- Opening a session whose store returns two messages at one position raises
+  `SessionFormatError` instead of keeping one of them.
 - A stored `SessionValue` that no longer matches its declared type reads as
   the default and logs a warning instead of raising `ValueError`. The next
   write replaces it.

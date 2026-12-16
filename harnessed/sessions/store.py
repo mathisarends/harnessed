@@ -74,7 +74,7 @@ class StoredSession:
     def load(self, session_id: str) -> StoredConversation:
         """Decode the documents. An unreadable checkpoint still opens the conversation."""
         checkpoint = SessionCheckpoint.salvage(self.checkpoint, session_id=session_id)
-        decoded = {message.position: message for message in map(_decode_message, self.messages)}
+        decoded = _by_position(map(_decode_message, self.messages), session_id)
         stored = tuple(decoded[position] for position in sorted(decoded))
         if checkpoint.next_position:
             # A store that is not transactional can hold messages whose checkpoint was lost.
@@ -130,6 +130,19 @@ def _decode_message(document: StoredDocument) -> StoredMessage:
     if isinstance(document, Mapping):
         return StoredMessage.from_dict(document)
     return StoredMessage.from_json(document)
+
+
+def _by_position(messages: Iterable[StoredMessage], session_id: str) -> dict[int, StoredMessage]:
+    """Index the messages; a position holds one message, even if the copies are equal."""
+    decoded: dict[int, StoredMessage] = {}
+    for message in messages:
+        if message.position in decoded:
+            raise SessionFormatError(
+                f"The store returned two messages at position {message.position} "
+                f"of session {session_id!r}"
+            )
+        decoded[message.position] = message
+    return decoded
 
 
 def _context(
