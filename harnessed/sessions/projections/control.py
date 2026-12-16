@@ -1,21 +1,12 @@
-from collections.abc import Iterable
 from dataclasses import dataclass
 
-from harnessed.events import ControlState, DurableEvent, Session
+from harnessed.events import ControlState
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True)
 class RunControl:
-    state: ControlState
-    keep_inbox: bool
-
-    def __init__(self, events: Iterable[DurableEvent]) -> None:
-        state, keep_inbox = ControlState.ACTIVE, False
-        for event in events:
-            if isinstance(event, Session.ControlChangedEvent):
-                state, keep_inbox = event.state, event.keep_inbox
-        object.__setattr__(self, "state", state)
-        object.__setattr__(self, "keep_inbox", keep_inbox)
+    state: ControlState = ControlState.ACTIVE
+    keep_inbox: bool = False
 
     @property
     def paused(self) -> bool:

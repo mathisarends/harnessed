@@ -4,17 +4,18 @@ from collections.abc import Mapping
 from dataclasses import field
 from typing import Annotated, NamedTuple, Self
 
-from pydantic import Field
+from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import ControlState, StepOutcome
+from harnessed.events import ControlState, Model, StepOutcome
 from harnessed.models import (
     ModelInfo,
     ModelUsage,
     OutputMode,
     RetryKind,
     StopReason,
+    ToolRequirement,
     ToolResult,
 )
 from harnessed.models.assets import AssetValue
@@ -95,6 +96,20 @@ class RequestCheckpoint:
     attempt: int = 1
     max_retries: int | None = None
 
+    @classmethod
+    def of(cls, event: Model.RequestedEvent) -> Self:
+        schema = event.request.output_schema
+        return cls(
+            event.request_id,
+            event.model,
+            final=event.request.tool_requirement == ToolRequirement.no_tool(),
+            output_mode=schema.mode if schema is not None else None,
+            retry_group_id=event.retry_group_id,
+            retry_kind=event.retry_kind,
+            attempt=event.attempt,
+            max_retries=event.max_retries,
+        )
+
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class ReplyCheckpoint:
@@ -142,6 +157,7 @@ class TurnCheckpoint:
     model_requests: int = 0
     earlier: tuple[EarlierStep, ...] = ()
     latest: StepCheckpoint | None = None
+    output_failures: NonNegativeInt = 0
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)

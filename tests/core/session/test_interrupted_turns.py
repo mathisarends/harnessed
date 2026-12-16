@@ -5,9 +5,19 @@ from contextlib import aclosing
 import pytest
 from pydantic import BaseModel
 
-from harnessed import Agent, Approvals, Decision, Plugin, hook, tool
-from harnessed.errors import SessionStateError
-from harnessed.events import Approval, Session, SessionStatus, Tool, Turn, TurnOutcome
+from harnessed import Agent, Approvals, Decision, Plugin, ReActLoop, hook, tool
+from harnessed.errors import OutputValidationError, SessionStateError
+from harnessed.events import (
+    Approval,
+    Message,
+    Model,
+    Output,
+    Session,
+    SessionStatus,
+    Tool,
+    Turn,
+    TurnOutcome,
+)
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import (
     AssistantMessage,
@@ -99,7 +109,15 @@ async def test_reopening_waits_for_resume_and_calls_no_model():
     await crash_inside("send", model, runs, store)
     async with agent(model, runs).session(id="s", store=store) as session:
         assert session.status is SessionStatus.PAUSED
-        assert len(model.requests) == 1
+        turn = session.log.current_turn()
+        assert turn.events == session.events
+        assert turn.steps[-1].events == session.events
+        assert turn.steps[-1].response == session.messages[-1]
+        assert session.last(Turn.StartedEvent) is None
+        assert session.last(Model.RequestedEvent) is None
+        assert session.last(Message.AssistantEvent) is None
+        assert session.log.requests == ()
+        assert session.model_request_count == len(model.requests) == 1
         with pytest.raises(SessionStateError, match=r"call resume\(\)"):
             await session.run("next")
         await finish(session)
@@ -300,6 +318,30 @@ async def test_a_recorded_output_verdict_is_not_counted_twice(valid):
         assert ended is not None and ended.reason is TurnOutcome.COMPLETED
         assert set(answers(session)) == ({"good"} if valid else {"good", "bad"})
     assert len(second.requests) == (0 if valid else 1)
+
+
+async def test_an_interrupted_correction_keeps_the_turn_retry_limit():
+    store = CrashingStore()
+    bad = [ModelChunk(tool_call=ToolCall("final_answer", {"summary": 3}))]
+    good = [ModelChunk(tool_call=ToolCall("final_answer", {"summary": "done"}))]
+    first = ScriptedModel([bad, good])
+
+    def interrupt_retry(event: Model.RequestedEvent) -> None:
+        if event.attempt == 2:
+            store.die()
+
+    async with Agent(model=first).session(id="s", store=store) as session:
+        session.scope.on(Model.RequestedEvent, interrupt_retry)
+        await session.run("report", output=Report)
+    store.restart()
+    second = ScriptedModel([bad, good])
+    opened = Agent(model=second, loop=ReActLoop(output_retries=1))
+    async with opened.session(id="s", store=store, restore_outputs=[Report]) as session:
+        with pytest.raises(OutputValidationError, match="retry limit"):
+            await finish(session)
+        assert len(second.requests) == 1
+        failure = session.last(Output.ValidationFailedEvent)
+        assert failure is not None and failure.attempt == 2
 
 
 async def _survive(writes: int) -> tuple[Counter[str], bool]:

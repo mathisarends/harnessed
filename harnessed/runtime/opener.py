@@ -4,7 +4,6 @@ from uuid import uuid4
 from harnessed.children import ChildSessionRequest
 from harnessed.children.reports import ChildReports
 from harnessed.errors import ConfigError
-from harnessed.events import Turn
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginSpec, Scope
 from harnessed.models import Model
@@ -133,9 +132,9 @@ async def _read_stored(
 
 def _restore_output_schemas(outputs: OutputTypes, log: SessionLog) -> None:
     schemas = [item.output_schema for item in log.inbox.pending]
-    start = log.last(Turn.StartedEvent)
-    if log.open_turn is not None and start is not None:
-        schemas.append(start.output_schema)
+    turn = log.open_turn
+    if turn is not None:
+        schemas.append(turn.start.output_schema)
     for schema in schemas:
         if schema is not None:
             outputs.resolve(schema)

@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from harnessed.events import DurableEvent, Model, Output, Step, StepOutcome, Tool, Turn
 from harnessed.events import Message as MessageEvents
-from harnessed.models import ImageReference, ToolRequirement
+from harnessed.models import ImageReference
 from harnessed.models.assets import AssetRef, MemoryAssets
 from harnessed.models.messages import Content
 from harnessed.models.model import sum_usage
@@ -77,7 +77,7 @@ class TurnRecorder:
             case Model.RequestedEvent():
                 assert self._turn is not None
                 self._turn = replace(self._turn, model_requests=self._turn.model_requests + 1)
-                self._latest = replace(step, request=_request(event))
+                self._latest = replace(step, request=RequestCheckpoint.of(event))
             case MessageEvents.AssistantEvent(message=message):
                 reply = ReplyCheckpoint(
                     message.id, stop_reason=event.stop_reason, interrupted=event.interrupted
@@ -87,6 +87,8 @@ class TurnRecorder:
             case Output.ValidatedEvent():
                 self._latest = replace(step, accepted=(*step.accepted, AcceptedOutput.of(event)))
             case Output.ValidationFailedEvent():
+                assert self._turn is not None
+                self._turn = replace(self._turn, output_failures=event.attempt)
                 self._latest = replace(step, rejected=(*step.rejected, RejectedOutput.of(event)))
             case Step.EndedEvent(reason=reason):
                 self._latest = replace(step, outcome=reason)
@@ -191,17 +193,3 @@ def images(contents: Iterable[Content]) -> set[AssetRef]:
         for part in content
         if isinstance(part, ImageReference)
     }
-
-
-def _request(event: Model.RequestedEvent) -> RequestCheckpoint:
-    schema = event.request.output_schema
-    return RequestCheckpoint(
-        event.request_id,
-        event.model,
-        final=event.request.tool_requirement == ToolRequirement.no_tool(),
-        output_mode=schema.mode if schema is not None else None,
-        retry_group_id=event.retry_group_id,
-        retry_kind=event.retry_kind,
-        attempt=event.attempt,
-        max_retries=event.max_retries,
-    )

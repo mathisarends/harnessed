@@ -649,9 +649,11 @@ with a full buffer are disconnected with `StreamOverflow`; they do not stop the
 producer. Already returned `RunResult.events` remain available to their caller.
 
 `session.events`, `session.turns` and request lookup describe the current turn's
-execution buffer, which is released after terminal delivery. They are not an
-archive of earlier runs. `session.messages` exposes retained working context;
-`session.last(Event)` provides limited recent diagnostics and can be cleared by
-compaction. Use snapshots for continuation and an external audit for historical
+execution buffer, which is released after terminal delivery. After reopening,
+event buffers and request lookup contain only activity since opening. Read
+`turn.steps` for step outcomes, `step.response` for the assistant message and
+`turn.completed_tools` for finished calls and their statuses across a restart.
+`session.messages` exposes retained working context. Compaction can clear
+`session.last(Event)`. Use an external audit for historical
 inspection. [Event extensions](events.md) remain available for typed application
 records; custom audit events do not automatically become conversation state.
