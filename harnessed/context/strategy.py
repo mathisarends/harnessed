@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from harnessed.events import Compaction
+from harnessed.events import CompactionAppliedEvent
 from harnessed.models import Model, ModelRequest
 from harnessed.plugin import Plugin
 
@@ -42,6 +42,6 @@ class ContextStrategy[ConfigT: BaseModel](Plugin[ConfigT], slot="context", provi
         request: ModelRequest,  # noqa: ARG002 -- part of the contract; the next request
         *,
         model: Model,  # noqa: ARG002 -- part of the contract; the session's model
-    ) -> Compaction.AppliedEvent | None:
+    ) -> CompactionAppliedEvent | None:
         """Reduce the history for ``session.compact()`` and return its record, if any."""
         return None

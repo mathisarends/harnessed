@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping
 from hashlib import sha256
 
-from harnessed.events import Subagent, SubagentStatus
+from harnessed.events import SubagentLinkedEvent, SubagentStartedEvent, SubagentStatus
 from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage
 from harnessed.models.values import to_dict
 from harnessed.sessions import ChildRun, ChildSession, SessionState
@@ -164,7 +164,7 @@ class ChildSessionSupervisor:
         *,
         background: bool,
         previous: ChildSession | None,
-    ) -> tuple[Subagent.StartedEvent, Subagent.LinkedEvent]:
+    ) -> tuple[SubagentStartedEvent, SubagentLinkedEvent]:
         parent = self.parent.link
         depth = parent.depth + 1 if parent is not None else 1
         limit = self.limits.max_depth
@@ -178,7 +178,7 @@ class ChildSessionSupervisor:
         call_id = request.call_id
         digest = sha256(f"{self.parent.id}:{call_id}".encode()).hexdigest()
         child_id = previous.id if previous is not None else f"child-{digest[:48]}"
-        started = Subagent.StartedEvent(
+        started = SubagentStartedEvent(
             child_id,
             agent,
             request.task,
@@ -190,7 +190,7 @@ class ChildSessionSupervisor:
             followup=previous is not None,
             requested_token_budget=request.token_budget,
         )
-        origin = Subagent.LinkedEvent(
+        origin = SubagentLinkedEvent(
             self.parent.id,
             previous.turn_id if previous else turn.id,
             previous.call_id if previous else call_id,
@@ -201,7 +201,7 @@ class ChildSessionSupervisor:
         return started, origin
 
     def _initial_state(
-        self, started: Subagent.StartedEvent, previous: ChildSession | None
+        self, started: SubagentStartedEvent, previous: ChildSession | None
     ) -> SessionState | None:
         if previous is None:
             return self.parent.log.fork_conversation(started.call_id) if started.fork else None
@@ -216,7 +216,7 @@ class ChildSessionSupervisor:
             raise ToolError("The original child conversation is unavailable")
         return execution.state
 
-    def _replayed(self, started: Subagent.StartedEvent) -> ChildRun | None:
+    def _replayed(self, started: SubagentStartedEvent) -> ChildRun | None:
         for child in self.parent.children:
             for run in child.runs:
                 if run.call_id != started.call_id:

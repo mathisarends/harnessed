@@ -16,7 +16,17 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ContextLengthExceeded, OutputValidationError, RateLimited
-from harnessed.events import Model, ModelAttemptOutcome, ModelRequestOutcome, RetryKind, RetryReason
+from harnessed.events import (
+    ModelAttemptFinishedEvent,
+    ModelAttemptOutcome,
+    ModelAttemptStartedEvent,
+    ModelRequestedEvent,
+    ModelRequestFailedEvent,
+    ModelRequestOutcome,
+    ModelRetryScheduledEvent,
+    RetryKind,
+    RetryReason,
+)
 from harnessed.events.stream import StreamEvent, TurnResultEvent
 from harnessed.models import (
     ModelAttemptFinished,
@@ -82,9 +92,9 @@ async def test_observed_sdk_attempts_reach_ui_before_success_or_final_failure(ex
         session_audit = Audit(session)
         with pytest.raises(RateLimited) if exhausted else nullcontext():
             await collect(session, notifications)
-        starts = [e for e in notifications if isinstance(e, Model.AttemptStartedEvent)]
-        scheduled = [e for e in notifications if isinstance(e, Model.RetryScheduledEvent)]
-        finished = [e for e in notifications if isinstance(e, Model.AttemptFinishedEvent)]
+        starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
+        scheduled = [e for e in notifications if isinstance(e, ModelRetryScheduledEvent)]
+        finished = [e for e in notifications if isinstance(e, ModelAttemptFinishedEvent)]
         assert [e.attempt for e in starts] == [1, 2, 3]
         assert [e.retry_count for e in starts] == [0, 1, 2]
         assert [e.retry_count for e in scheduled] == [0, 1]
@@ -94,13 +104,13 @@ async def test_observed_sdk_attempts_reach_ui_before_success_or_final_failure(ex
             ModelAttemptOutcome.RETRYING,
             ModelAttemptOutcome.EXHAUSTED if exhausted else ModelAttemptOutcome.SUCCEEDED,
         ]
-        record = session.last(Model.RequestedEvent)
+        record = session.last(ModelRequestedEvent)
         assert {e.request_id for e in starts + scheduled + finished} == {record.request_id}
         assert {e.retry_group_id for e in starts + scheduled + finished} == {record.request_id}
-        assert not any(isinstance(e, Model.AttemptStartedEvent) for e in session_audit.events)
+        assert not any(isinstance(e, ModelAttemptStartedEvent) for e in session_audit.events)
         terminal = notifications[-1]
-        assert isinstance(terminal, Model.RequestFailedEvent if exhausted else TurnResultEvent)
-        if isinstance(terminal, Model.RequestFailedEvent):
+        assert isinstance(terminal, ModelRequestFailedEvent if exhausted else TurnResultEvent)
+        if isinstance(terminal, ModelRequestFailedEvent):
             assert terminal.outcome is ModelRequestOutcome.FAILED
             assert terminal.request_id == record.request_id
         else:
@@ -119,19 +129,19 @@ async def test_cancellation_during_backoff_does_not_start_a_planned_retry():
         await asyncio.wait_for(backoff.wait(), 3)
         await session.abort()
         await asyncio.wait_for(task, 3)
-        starts = [e for e in notifications if isinstance(e, Model.AttemptStartedEvent)]
+        starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
         assert [e.attempt for e in starts] == [1]
-        scheduled = [e for e in notifications if isinstance(e, Model.RetryScheduledEvent)]
+        scheduled = [e for e in notifications if isinstance(e, ModelRetryScheduledEvent)]
         assert len(scheduled) == 1 and scheduled[0].retry_count == 0
-        assert session.last(Model.RequestFailedEvent).outcome is ModelRequestOutcome.CANCELLED
+        assert session.last(ModelRequestFailedEvent).outcome is ModelRequestOutcome.CANCELLED
 
 
 async def test_uninstrumented_models_report_unknown_provider_counts():
     async with Agent(model=ScriptedModel(["answer"])).session() as session:
         async with session.stream("work") as run_stream:
             notifications = [e async for e in run_stream]
-        assert not any(isinstance(e, Model.AttemptStartedEvent) for e in notifications)
-        finished = [e for e in notifications if isinstance(e, Model.AttemptFinishedEvent)]
+        assert not any(isinstance(e, ModelAttemptStartedEvent) for e in notifications)
+        finished = [e for e in notifications if isinstance(e, ModelAttemptFinishedEvent)]
         assert len(finished) == 1 and finished[0].outcome is ModelAttemptOutcome.SUCCEEDED
         assert finished[0].attempt is finished[0].retry_count is finished[0].max_retries is None
 
@@ -154,7 +164,7 @@ async def test_diagnostics_are_metadata_and_concurrent_requests_stay_separate(ca
         )
         ids = []
         for notifications, session, answer in ((first, one, "first"), (second, two, "second")):
-            observed = [e for e in notifications if isinstance(e, Model.AttemptStartedEvent)]
+            observed = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
             assert len(observed) == 1 and observed[0].attempt == 1
             ids.append(observed[0].request_id)
             assert session.messages[-1].text == answer
@@ -186,9 +196,9 @@ async def test_partial_response_prevents_provider_retry_replay(partial, expected
             await collect(session, notifications)
         assert not any(message.tool_calls for message in session.messages)
         assert [message.text for message in session.messages] == expected_messages
-        finished = [e for e in notifications if isinstance(e, Model.AttemptFinishedEvent)]
+        finished = [e for e in notifications if isinstance(e, ModelAttemptFinishedEvent)]
         assert finished[-1].partial and finished[-1].outcome is ModelAttemptOutcome.FAILED
-        assert not any(isinstance(e, Model.RetryScheduledEvent) for e in notifications)
+        assert not any(isinstance(e, ModelRetryScheduledEvent) for e in notifications)
 
 
 @pytest.mark.parametrize("exhausted", [False, True])
@@ -208,19 +218,19 @@ async def test_output_corrections_have_their_own_counter_and_durable_request_cor
         session_audit = Audit(session)
         with pytest.raises(OutputValidationError) if exhausted else nullcontext():
             await collect(session, notifications, output=Answer)
-        scheduled = [e for e in notifications if isinstance(e, Model.RetryScheduledEvent)]
+        scheduled = [e for e in notifications if isinstance(e, ModelRetryScheduledEvent)]
         assert len(scheduled) == 1 and scheduled[0].retry_kind is RetryKind.OUTPUT_CORRECTION
         assert scheduled[0].attempt == 1 and scheduled[0].retry_count == 0
-        starts = [e for e in notifications if isinstance(e, Model.AttemptStartedEvent)]
+        starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
         assert len(starts) == 1 and starts[0].attempt == 2 and starts[0].max_retries == 1
-        records = [e for e in session_audit.events if isinstance(e, Model.RequestedEvent)]
+        records = [e for e in session_audit.events if isinstance(e, ModelRequestedEvent)]
         assert len(records) == 2
         assert records[1].retry_group_id == records[0].request_id == scheduled[0].retry_group_id
         assert roundtrip(records[1]) == records[1]
         finished = [
             e
             for e in notifications
-            if isinstance(e, Model.AttemptFinishedEvent)
+            if isinstance(e, ModelAttemptFinishedEvent)
             and e.retry_kind is RetryKind.OUTPUT_CORRECTION
         ]
         assert finished[-1].outcome is (
@@ -254,11 +264,11 @@ async def test_context_recovery_links_new_requests_without_counting_normal_steps
         await session.run("retained")
         async with session.stream("next") as run_stream:
             notifications = [e async for e in run_stream]
-        scheduled = [e for e in notifications if isinstance(e, Model.RetryScheduledEvent)]
+        scheduled = [e for e in notifications if isinstance(e, ModelRetryScheduledEvent)]
         assert len(scheduled) == 1 and scheduled[0].retry_kind is RetryKind.CONTEXT_RECOVERY
-        starts = [e for e in notifications if isinstance(e, Model.AttemptStartedEvent)]
+        starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
         assert len(starts) == 1 and starts[0].attempt == 2 and starts[0].max_retries == 1
-        records = [e for e in session_audit.events if isinstance(e, Model.RequestedEvent)]
+        records = [e for e in session_audit.events if isinstance(e, ModelRequestedEvent)]
         assert records[-1].retry_group_id == records[-2].request_id
         assert records[0].retry_kind is None and records[1].retry_kind is None
         assert records[-1].request_id != records[-2].request_id
@@ -288,11 +298,11 @@ async def test_tool_steps_do_not_count_as_retries_and_new_groups_use_the_remaini
         session_audit = Audit(session)
         async with session.stream("work", output=Answer) as run_stream:
             notifications = [e async for e in run_stream]
-        starts = [e for e in notifications if isinstance(e, Model.AttemptStartedEvent)]
+        starts = [e for e in notifications if isinstance(e, ModelAttemptStartedEvent)]
         assert [e.attempt for e in starts] == [2, 2]
         assert [e.max_retries for e in starts] == [2, 1]
         assert starts[0].retry_group_id != starts[1].retry_group_id
-        records = [e for e in session_audit.events if isinstance(e, Model.RequestedEvent)]
+        records = [e for e in session_audit.events if isinstance(e, ModelRequestedEvent)]
         assert records[2].retry_kind is None
         assert records[3].retry_group_id == records[2].request_id
 

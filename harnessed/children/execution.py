@@ -12,18 +12,29 @@ from uuid import uuid4
 from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.errors import SessionStateError
 from harnessed.events import (
-    Approval,
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
     ChildActivity,
     ChildReport,
     ChildReportState,
     ChildRuntimeState,
-    Model,
+    ModelRequestedEvent,
     RecordedEvent,
-    Step,
-    Subagent,
+    StepEndedEvent,
+    SubagentApprovalRequestedEvent,
+    SubagentFinishedEvent,
+    SubagentLinkedEvent,
+    SubagentMessageSentEvent,
+    SubagentStartedEvent,
     SubagentStatus,
-    Tool,
-    Turn,
+    SubagentUpdatedEvent,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    ToolProgressEvent,
+    TurnEndedEvent,
+    TurnStartedEvent,
 )
 from harnessed.models import (
     ApprovalResponse,
@@ -76,7 +87,7 @@ class ChildParent:
         return self.log.children
 
     @property
-    def link(self) -> Subagent.LinkedEvent | None:
+    def link(self) -> SubagentLinkedEvent | None:
         """The parent's own delegation link when it is itself a child session."""
         return self.log.parent
 
@@ -97,14 +108,14 @@ class ParentApprover:
         self._child_id = child_id
         self.agent = agent
 
-    async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
         call = ToolCall(
             request.call.name,
             request.call.arguments,
             id=f"{self._child_id}-{request.request_id}",
         )
         await self.parent.log.append(
-            Subagent.ApprovalRequestedEvent(self._child_id, request.request_id, call.id)
+            SubagentApprovalRequestedEvent(self._child_id, request.request_id, call.id)
         )
         response = await self.parent.approvals.request_response(
             call,
@@ -132,11 +143,11 @@ class ChildExecution:
         self,
         parent: ChildParent,
         factory: ChildSessionFactory,
-        started: Subagent.StartedEvent,
+        started: SubagentStartedEvent,
         limits: ChildLimits,
         slots: asyncio.Semaphore,
         *,
-        origin: Subagent.LinkedEvent,
+        origin: SubagentLinkedEvent,
         state: SessionState | None,
     ) -> None:
         self.parent = parent
@@ -151,7 +162,7 @@ class ChildExecution:
         self.slots = slots
         loop = asyncio.get_running_loop()
         self.admitted: asyncio.Future[Exception | None] = loop.create_future()
-        self.completion: asyncio.Future[Subagent.FinishedEvent | Exception] = loop.create_future()
+        self.completion: asyncio.Future[SubagentFinishedEvent | Exception] = loop.create_future()
         self.task: asyncio.Task[None] | None = None
         self.child: ChildRuntime | None = None
         self.runtime = ChildRuntimeState(
@@ -223,7 +234,7 @@ class ChildExecution:
         if not self._accepting:
             raise ToolError("Child task has finished; use followup to start another run")
         await self.parent.log.append(
-            Subagent.MessageSentEvent(self.started.child_session_id, message)
+            SubagentMessageSentEvent(self.started.child_session_id, message)
         )
         await self.parent.log.flush()
         await self._deliver(message)
@@ -298,7 +309,7 @@ class ChildExecution:
                     report = ChildReport(request.id, ChildReportState.UNAVAILABLE)
                     await self._update(replace(self.runtime, report=report))
                     request.completion.set_result(report)
-                receipt = Subagent.FinishedEvent(
+                receipt = SubagentFinishedEvent(
                     self.started.child_session_id,
                     status,
                     text,
@@ -340,7 +351,7 @@ class ChildExecution:
 
     async def _update(self, runtime: ChildRuntimeState) -> None:
         self.runtime = runtime
-        await self.parent.log.append(Subagent.UpdatedEvent(self.started.child_session_id, runtime))
+        await self.parent.log.append(SubagentUpdatedEvent(self.started.child_session_id, runtime))
 
     async def _admit(self) -> None:
         """Record the start receipt and release the caller waiting for admission."""
@@ -419,9 +430,9 @@ class ChildExecution:
         if self.child is None:
             return
         record = event.event
-        if isinstance(record, Tool.ProgressEvent):
+        if isinstance(record, ToolProgressEvent):
             await self.parent.log.append(
-                Tool.ProgressEvent(
+                ToolProgressEvent(
                     self.started.call_id,
                     f"[{self.started.agent} {self.started.child_session_id}] {record.text}",
                 )
@@ -440,37 +451,37 @@ class ChildExecution:
         """Track a child record; None when it does not change the observed runtime."""
         state = self.runtime
         match record:
-            case Turn.StartedEvent(limits=limits):
+            case TurnStartedEvent(limits=limits):
                 state = replace(state, token_budget=limits.token_budget)
-            case Model.RequestedEvent():
+            case ModelRequestedEvent():
                 state = replace(state, activity=ChildActivity.MODEL)
-            case Step.EndedEvent():
+            case StepEndedEvent():
                 state = replace(
                     state,
                     steps_completed=state.steps_completed + 1,
                     activity=ChildActivity.IDLE,
                 )
-            case Tool.CallRequestedEvent(call=call):
+            case ToolCallRequestedEvent(call=call):
                 self._calls[call.id] = call.name
                 state = replace(state, activity=ChildActivity.IDLE)
-            case Tool.ExecutionStartedEvent(call_id=call_id):
+            case ToolExecutionStartedEvent(call_id=call_id):
                 self._tools[call_id] = self._calls[call_id]
                 state = replace(state, activity=ChildActivity.TOOL)
-            case Tool.ExecutionFinishedEvent(call_id=call_id):
+            case ToolExecutionFinishedEvent(call_id=call_id):
                 self._tools.pop(call_id, None)
                 state = replace(state, activity=ChildActivity.IDLE)
-            case Tool.CallFinishedEvent(call=call):
+            case ToolCallFinishedEvent(call=call):
                 self._tools.pop(call.id, None)
                 self._calls.pop(call.id, None)
                 state = replace(state, activity=ChildActivity.IDLE)
-            case Approval.RequestedEvent(request_id=request_id):
+            case ApprovalRequestedEvent(request_id=request_id):
                 self._approvals.add(request_id)
-            case Approval.ResolvedEvent(request_id=request_id):
+            case ApprovalResolvedEvent(request_id=request_id):
                 self._approvals.discard(request_id)
                 state = replace(state, activity=ChildActivity.IDLE)
-            case Tool.ProgressEvent(text=text):
+            case ToolProgressEvent(text=text):
                 state = replace(state, last_progress=text[:4096], progress_at=time())
-            case Turn.EndedEvent():
+            case TurnEndedEvent():
                 self._accepting = False
             case _:
                 return None

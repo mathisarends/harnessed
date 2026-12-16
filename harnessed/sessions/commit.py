@@ -5,34 +5,39 @@ from typing import NamedTuple
 
 from harnessed.errors import CommitTimeout, SessionStateError
 from harnessed.events import (
-    Approval,
-    Compaction,
-    Inbox,
-    Model,
-    Plugin,
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    ApprovalRevokedEvent,
+    CompactionAppliedEvent,
+    InboxAddedEvent,
+    InboxRemovedEvent,
+    ModelRequestedEvent,
+    PluginValueChangedEvent,
     RecordedEvent,
-    Session,
-    Tool,
-    Turn,
+    SessionControlChangedEvent,
+    ToolCallFinishedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    TurnEndedEvent,
 )
 from harnessed.events.unions import SESSION_EVENT_TYPES
 
 from .checkpoint import SessionCheckpoint, StoredMessage
 
 _BARRIERS = (
-    Inbox.AddedEvent
-    | Inbox.RemovedEvent
-    | Model.RequestedEvent
-    | Tool.ExecutionStartedEvent
-    | Tool.ExecutionFinishedEvent
-    | Tool.CallFinishedEvent
-    | Turn.EndedEvent
-    | Session.ControlChangedEvent
-    | Approval.RequestedEvent
-    | Approval.ResolvedEvent
-    | Approval.RevokedEvent
-    | Plugin.ValueChangedEvent
-    | Compaction.AppliedEvent
+    InboxAddedEvent
+    | InboxRemovedEvent
+    | ModelRequestedEvent
+    | ToolExecutionStartedEvent
+    | ToolExecutionFinishedEvent
+    | ToolCallFinishedEvent
+    | TurnEndedEvent
+    | SessionControlChangedEvent
+    | ApprovalRequestedEvent
+    | ApprovalResolvedEvent
+    | ApprovalRevokedEvent
+    | PluginValueChangedEvent
+    | CompactionAppliedEvent
 )
 
 

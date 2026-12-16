@@ -5,7 +5,7 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, File, Image, Inject, Plugin, hook, tool
 from harnessed.errors import SessionClosed
-from harnessed.events import Model, Observation
+from harnessed.events import ModelRequestedEvent, ObservationRecordedEvent
 from harnessed.filesystem import FilesystemBackend
 from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.models import (
@@ -54,7 +54,7 @@ async def test_file_and_image_attachments_are_snapshotted_in_log_and_wire_payloa
         assert image_part.url.startswith("data:image/png;")
         diff.write_text("changed after admission", encoding="utf-8")
         restored = tuple(roundtrip(e) for e in agent_audit.events)
-        recorded = next(e.request for e in restored if isinstance(e, Model.RequestedEvent))
+        recorded = next(e.request for e in restored if isinstance(e, ModelRequestedEvent))
         assert await agent.log.resolve_request(recorded) == request
         assert "changed after admission" not in recorded.messages[0].text
 
@@ -205,7 +205,7 @@ async def test_observations_remain_unchanged_in_later_steps():
         texts = [m.text for m in model.requests[1].messages]
         assert "FULL before refs" in texts
         assert texts[-1] == "FULL after refs"
-        assert any(isinstance(e, Observation.RecordedEvent) for e in agent_audit.events)
+        assert any(isinstance(e, ObservationRecordedEvent) for e in agent_audit.events)
         replay = AuditProjection(agent_audit.events)
         assert replay.messages == agent.log.messages
         assert [m.text for m in replay.messages if m.text.startswith("FULL")] == [

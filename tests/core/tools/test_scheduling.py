@@ -17,7 +17,12 @@ from harnessed import (
     hook,
     tool,
 )
-from harnessed.events import Tool
+from harnessed.events import (
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionFinishedEvent,
+    ToolProgressEvent,
+)
 from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.models import Decision, ModelChunk, Role, ToolCall, ToolStatus
 from harnessed.plugins import Filesystem
@@ -86,13 +91,13 @@ async def test_parallel_execution_overlaps_but_reviews_results_and_history_keep_
         assert (await run.result()).text == "done"
         assert finished == [2, 1, 0] and reviews == [0, 1, 2]
         events = agent_audit.events
-        assert [e.call.id for e in events if isinstance(e, Tool.CallRequestedEvent)] == [
+        assert [e.call.id for e in events if isinstance(e, ToolCallRequestedEvent)] == [
             c.id for c in calls
         ]
-        assert [e.call_id for e in events if isinstance(e, Tool.CallFinishedEvent)] == [
+        assert [e.call_id for e in events if isinstance(e, ToolCallFinishedEvent)] == [
             c.id for c in calls
         ]
-        assert [e.text for e in events if isinstance(e, Tool.ProgressEvent)] == [
+        assert [e.text for e in events if isinstance(e, ToolProgressEvent)] == [
             "finished 2",
             "finished 1",
             "finished 0",
@@ -151,7 +156,7 @@ async def test_resource_dependencies_are_fifo_and_do_not_hold_slots_while_waitin
         assert all(
             not e.result.is_error
             for e in agent_audit.events
-            if isinstance(e, Tool.CallFinishedEvent)
+            if isinstance(e, ToolCallFinishedEvent)
         )
 
 
@@ -221,7 +226,7 @@ async def test_builtin_writes_are_barriers_between_read_groups_and_same_file_ali
             await asyncio.wait_for(first_write_started.wait(), 2)
             assert writes == ["FIRST"]
         await asyncio.wait_for(running, 2)
-        results = [e for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
+        results = [e for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert all(not event.result.is_error for event in results)
         assert results[-1].result.content == "SECOND"
         assert writes == ["FIRST", "SECOND"]
@@ -259,7 +264,7 @@ async def test_global_parallel_limit_bounds_execution_and_can_force_serial_mode(
         agent_audit = Audit(agent)
         await asyncio.wait_for(agent.run("go"), 3)
         assert peak == limit
-        assert [e.call_id for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)] == [
+        assert [e.call_id for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)] == [
             c.id for c in calls
         ]
 
@@ -295,7 +300,7 @@ async def test_tool_errors_and_denials_do_not_cancel_independent_calls():
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        results = [e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
+        results = [e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert [result.status for result in results] == ["error", "denied", "ok"]
         assert executed == [0, 2] and reviewed == [0, 2]
 
@@ -327,7 +332,7 @@ async def test_cancelling_a_parallel_batch_drains_tasks_and_repairs_results_in_m
         await asyncio.wait_for(started.wait(), 2)
         await agent.abort()
         assert sorted(cleaned) == [0, 1, 2] and all(call.signal.is_set() for call in contexts)
-        results = [e for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
+        results = [e for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert [event.call_id for event in results] == [call.id for call in calls]
         assert all(event.result.is_error for event in results)
         assert not any(
@@ -363,14 +368,14 @@ async def test_fast_execution_is_durable_before_slow_sibling_review_and_safe_to_
     model = ScriptedModel([[ModelChunk(tool_call=call) for call in calls], "done"])
     async with Application(model=model, plugins=[Work()]).session() as session:
         session_audit = Audit(session)
-        session.scope.on(Tool.ExecutionFinishedEvent, lambda event: receipt.set())
+        session.scope.on(ToolExecutionFinishedEvent, lambda event: receipt.set())
         handle = await session.submit("go")
         with release_on_exit(release):
             await asyncio.wait_for(receipt.wait(), 2)
             prefix = session_audit.events
             assert not reviews
-            assert not any(isinstance(e, Tool.CallFinishedEvent) for e in prefix)
-            raw = [e for e in prefix if isinstance(e, Tool.ExecutionFinishedEvent)]
+            assert not any(isinstance(e, ToolCallFinishedEvent) for e in prefix)
+            raw = [e for e in prefix if isinstance(e, ToolExecutionFinishedEvent)]
             assert len(raw) == 1 and raw[0].call_id == calls[1].id
             assert executions == [0, 1]
         result = await asyncio.wait_for(handle.result(), 2)
@@ -398,7 +403,7 @@ async def test_abort_during_review_preserves_raw_receipt_without_bypassing_revie
         await asyncio.wait_for(reviewing.wait(), 2)
         await session.abort()
         result = await handle.result()
-        assert session.last(Tool.ExecutionFinishedEvent).result.content == "private raw result"
+        assert session.last(ToolExecutionFinishedEvent).result.content == "private raw result"
         assert "execution finished" in result.tool_calls[0][1].content
 
 
@@ -421,7 +426,7 @@ async def test_abort_after_final_commit_keeps_the_reviewed_result_without_duplic
     async with Application(model=model, plugins=[Work()]).session() as session:
         session_audit = Audit(session)
 
-        @session.scope.on(Tool.CallFinishedEvent)
+        @session.scope.on(ToolCallFinishedEvent)
         async def observe(event):
             committed.set()
             await asyncio.Event().wait()
@@ -431,7 +436,7 @@ async def test_abort_after_final_commit_keeps_the_reviewed_result_without_duplic
         await session.abort()
         result = await handle.result()
         finished = [
-            event for event in session_audit.events if isinstance(event, Tool.CallFinishedEvent)
+            event for event in session_audit.events if isinstance(event, ToolCallFinishedEvent)
         ]
         assert len(finished) == 1 and finished[0].call == call
         assert finished[0].result.content == "reviewed output"
@@ -479,7 +484,7 @@ async def test_sync_timeout_keeps_resource_until_the_worker_finishes():
             assert order == ["first-enter"] and (not running.done())
         await asyncio.wait_for(running, 2)
         assert order == ["first-enter", "first-exit", "second-enter"]
-        results = [e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
+        results = [e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert "TimeoutError" in results[0].content and (not results[1].is_error)
 
 
@@ -498,7 +503,7 @@ async def test_invalid_resource_resolver_is_a_bounded_tool_error():
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        result = next(e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent))
+        result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
         assert result.is_error and result.content == "invalid failed: ValueError"
 
 
@@ -536,7 +541,7 @@ async def test_replaced_tool_registration_cannot_run_with_stale_parallel_metadat
     ).session() as agent:
         agent_audit = Audit(agent)
         await agent.run("go")
-        results = [e.result for e in agent_audit.events if isinstance(e, Tool.CallFinishedEvent)]
+        results = [e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert executed == []
         assert all(
             result.is_error and "registration changed" in result.content for result in results
@@ -596,7 +601,7 @@ async def test_calls_waiting_for_approval_do_not_hold_parallel_slots():
             assert executed == []
         assert (await run.result()).text == "done"
         assert sorted(executed) == [0, 1]
-        finished = [e for e in session_audit.events if isinstance(e, Tool.CallFinishedEvent)]
+        finished = [e for e in session_audit.events if isinstance(e, ToolCallFinishedEvent)]
         assert [event.call_id for event in finished] == [call.id for call in calls]
         assert all(event.result.status is ToolStatus.OK for event in finished)
 

@@ -33,7 +33,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   whether a tool is readonly or idempotent.
 - `ToolStatus.UNKNOWN` marks a tool call that started but whose outcome was not
   recorded, after `resume()`, `abort()` or a lost checkpoint.
-  `Tool.ExecutionStartedEvent.retryable` and the checkpoint's call record store
+  `ToolExecutionStartedEvent.retryable` and the checkpoint's call record store
   whether the tool allowed a retry when the call started.
 
 ### Removed
@@ -78,9 +78,20 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   their own, so a changed event class leaves stored documents readable. A
   stored grant omits the arguments of the call it answered. `state.parent` and `checkpoint.parent` name the parent's
   `session_id`, `turn_id` and `call_id` without the `parent_` prefix.
+- The stub generator `harnessed.stubs` is gone, with its `--watch` and `--check`
+  commands and the setuptools command `harnessed.stubs.build.BuildPy`. Type
+  checkers read the `type` of an `@event` class as `str`; class patterns still
+  narrow events.
 
 ### Changed
 
+- Built-in event classes are imported from `harnessed.events` under their class
+  names, such as `UserMessageEvent` and `ToolCallFinishedEvent`. The domain
+  namespaces `Message`, `Tool`, `Turn` and the others are gone; nine of them
+  shared a name with an SDK type and needed an alias.
+- A plugin no longer exposes its `emits` classes as attributes such as
+  `Training.ProgressEvent`. Consumers import the classes from their module. One
+  plugin can list two classes with the same name when their tags differ.
 - A compaction summary is marked by `HistoryEntry.summary` (also on
   `StoredMessage`) instead of the message ID prefix `compaction:`. A message
   whose ID merely looks like a summary's stays an ordinary message, and
@@ -150,11 +161,13 @@ summary when it lacks the `summary` field.
 | [Event types](docs/guides/events.md#declare-application-events) | Replace `DurableEvent` with `RecordedEvent` from `harnessed.events` in imports, base classes, hooks and type annotations. Event tags, delivery and storage behavior are unchanged by this rename. |
 | [Plugin events](docs/guides/events.md#declare-application-events) | Declare custom events with `emits = (MyEvent,)` on the plugin class. `Plugin.events` no longer registers them. |
 | [Stored events](docs/guides/events.md#discriminated-unions-and-json) | Replace `registry.encode(event)` and `decode(record)` with a Pydantic `TypeAdapter` over the event classes you store, and drop the `version` envelope. |
-| [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `commit.checkpoint.parent.session_id` instead of `parent_session_id`, also on `SessionState.parent`. `session.parent` is still the `Subagent.LinkedEvent`. |
+| [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `commit.checkpoint.parent.session_id` instead of `parent_session_id`, also on `SessionState.parent`. `session.parent` is still the `SubagentLinkedEvent`. |
 | [Session values](docs/guides/plugins.md) | A value that no longer matches its schema now reads as the default. Use a new key for a value whose loss matters, such as a spent budget. |
 | [Structured output](docs/guides/structured-output.md#output-types-and-conversation-state) | Pass the output type instead of `OutputContract(key, Type)`, also in `restore_outputs`. Keep the type's module and name stable while stored sessions wait for it. |
 | [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
 | [Tool parameters](docs/guides/tools.md) | Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set that follows plugin state, check the value in the tool and raise `ToolError` with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`. |
+| [Event classes](docs/reference/events.md) | Import built-in events by class name from `harnessed.events`: `Message.UserEvent` becomes `UserMessageEvent`, `Tool.CallFinishedEvent` becomes `ToolCallFinishedEvent` and `Compaction.AppliedEvent` becomes `CompactionAppliedEvent`. Drop aliases such as `Plugin as PluginEvents`. |
+| [Plugin events](docs/guides/events.md#declare-application-events) | Replace `Training.ProgressEvent` with `ProgressEvent` imported from its module, and `Rules.RuleTriggeredEvent` with `RuleTriggeredEvent` from `harnessed.plugins.rules`. Remove `harnessed.stubs.build.BuildPy` from `[tool.setuptools.cmdclass]` and delete the generated `.pyi` files. |
 | [Tool descriptions](docs/guides/tools.md) | Move the docstring the model should read into `@tool(description="...")`, also on tools registered with `ToolRegistry.register()`. Replace `description=None` with no argument. |
 
 ## 0.37.0 (2026-12-12)

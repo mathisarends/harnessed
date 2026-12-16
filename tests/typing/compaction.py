@@ -10,7 +10,11 @@ from harnessed.context.compaction import (
     Summarizer,
     Summary,
 )
-from harnessed.events import Compaction as CompactionEvents
+from harnessed.events import (
+    CompactionAppliedEvent,
+    CompactionFinishedEvent,
+    CompactionStartedEvent,
+)
 from harnessed.models import Message, SystemMessage
 
 
@@ -36,9 +40,9 @@ custom = Compaction(summarizer=summarizer, max_summary_tokens=2000)
 
 
 def metrics(
-    started: CompactionEvents.StartedEvent,
-    applied: CompactionEvents.AppliedEvent,
-    finished: CompactionEvents.FinishedEvent,
+    started: CompactionStartedEvent,
+    applied: CompactionAppliedEvent,
+    finished: CompactionFinishedEvent,
 ) -> None:
     assert_type(started.before_tokens, int)
     assert_type(started.before_ratio, float | None)

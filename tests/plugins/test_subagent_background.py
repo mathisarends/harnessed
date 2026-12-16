@@ -5,13 +5,15 @@ import pytest
 
 from harnessed import Agent, Approvals, Decision, Plugin, PluginScope, tool
 from harnessed.events import (
-    Approval,
+    ApprovalNeededEvent,
     ChildActivity,
     ChildReportState,
-    Inbox,
-    Subagent,
+    InboxAddedEvent,
+    SubagentFinishedEvent,
+    SubagentStartedEvent,
     SubagentStatus,
-    Tool,
+    SubagentUpdatedEvent,
+    ToolCallFinishedEvent,
 )
 from harnessed.models import InputOrigin, ModelChunk, ToolCall, ToolMessage, ToolStatus
 from harnessed.plugins import Subagents
@@ -196,7 +198,7 @@ async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
             yield ModelChunk(text="Notification handled")
 
     def requested(event: SessionAppended):
-        if isinstance(event.event, Subagent.UpdatedEvent):
+        if isinstance(event.event, SubagentUpdatedEvent):
             report = event.event.runtime.report
             if report is not None and report.state is ChildReportState.PENDING:
                 status_requested.set()
@@ -360,7 +362,7 @@ async def test_tools_are_only_registered_by_the_optional_plugin():
 async def test_abort_during_start_admission_records_a_terminal_child():
     admitting = asyncio.Event()
 
-    async def hold_start(event: Subagent.StartedEvent):
+    async def hold_start(event: SubagentStartedEvent):
         admitting.set()
         await asyncio.wait_for(asyncio.Event().wait(), 3)
 
@@ -370,7 +372,7 @@ async def test_abort_during_start_admission_records_a_terminal_child():
         ScriptedModel([[ModelChunk(tool_call=_spawn())], "unused"]),
     )
     async with parent.session() as session:
-        session.scope.on(Subagent.StartedEvent, hold_start)
+        session.scope.on(SubagentStartedEvent, hold_start)
         handle = await session.submit("Start")
         await asyncio.wait_for(admitting.wait(), 2)
         await asyncio.wait_for(session.abort(), 2)
@@ -569,17 +571,17 @@ async def test_background_timeout_or_parent_failure_drains_children(ending, noti
     )
     async with parent.session() as session:
 
-        @session.scope.on(Inbox.AddedEvent)
+        @session.scope.on(InboxAddedEvent)
         def notification_admitted(event):
             if event.message.text.startswith('{"type": "subagent.finished"'):
                 notification_queued.set()
 
-        @session.scope.on(Tool.CallFinishedEvent)
+        @session.scope.on(ToolCallFinishedEvent)
         async def wait_for_early_notification(event):
             if notification_timing == "during_turn" and event.call.name == "spawn":
                 await asyncio.wait_for(notification_queued.wait(), 2)
 
-        @session.scope.on(Subagent.FinishedEvent)
+        @session.scope.on(SubagentFinishedEvent)
         async def defer_late_notification(event):
             if notification_timing == "after_turn":
                 await asyncio.wait_for(parent_finished.wait(), 2)
@@ -639,7 +641,7 @@ async def test_a_session_responder_approves_a_turn_started_by_a_child_notificati
 
         async def approve() -> None:
             async for event in session.subscribe(transient=True):
-                if isinstance(event, Approval.NeededEvent):
+                if isinstance(event, ApprovalNeededEvent):
                     requests.append(event.request_id)
                     needed.set()
                     await session.approvals.allow(event.request_id)

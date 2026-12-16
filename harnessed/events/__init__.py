@@ -2,66 +2,167 @@ from harnessed.models import ToolArgumentsMode
 from harnessed.models.diagnostics import ModelAttemptOutcome, RetryKind, RetryReason
 from harnessed.models.model import UsagePurpose
 
-from .approvals import Approval, ApprovalStatus, PolicySource
+from .approvals import (
+    ApprovalNeededEvent,
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    ApprovalRevokedEvent,
+    ApprovalStatus,
+    PolicySource,
+)
 from .base import RecordedEvent, SessionEvent, TransientEvent
 from .child_status import ChildActivity, ChildReport, ChildReportState, ChildRuntimeState
-from .compaction import Compaction, CompactionOutcome
-from .inbox import Inbox, InboxMode, InboxRemovalReason, InboxTarget
+from .compaction import (
+    CompactionAppliedEvent,
+    CompactionFinishedEvent,
+    CompactionOutcome,
+    CompactionStartedEvent,
+)
+from .inbox import InboxAddedEvent, InboxMode, InboxRemovalReason, InboxRemovedEvent, InboxTarget
 from .kinds import EventKind
-from .messages import Message, MessageLifetime, Plugin, Reasoning, Text
-from .model import Model, ModelRequestOutcome
-from .observations import IncludedObservation, Observation, Spill, SpillExpirationReason
-from .output import Output
-from .session import ControlState, Session, SessionStatus
-from .subagents import Subagent, SubagentStatus
-from .tools import Tool
-from .turn import Step, StepOutcome, Turn, TurnOutcome
+from .messages import (
+    AssistantMessageEvent,
+    MessageAppendedEvent,
+    MessageLifetime,
+    PluginValueChangedEvent,
+    ReasoningDeltaEvent,
+    SystemMessageEvent,
+    TextDeltaEvent,
+    UserMessageEvent,
+)
+from .model import (
+    ModelAttemptFinishedEvent,
+    ModelAttemptStartedEvent,
+    ModelCacheMetricsEvent,
+    ModelRequestedEvent,
+    ModelRequestFailedEvent,
+    ModelRequestOutcome,
+    ModelRetryScheduledEvent,
+    ModelUsageRecordedEvent,
+)
+from .observations import (
+    IncludedObservation,
+    ObservationPolicyAppliedEvent,
+    ObservationRecordedEvent,
+    ObservationsIncludedEvent,
+    SpillCreatedEvent,
+    SpillExpirationReason,
+    SpillExpiredEvent,
+)
+from .output import OutputValidatedEvent, OutputValidationFailedEvent
+from .session import (
+    ControlState,
+    SessionControlChangedEvent,
+    SessionStatus,
+    SessionStatusChangedEvent,
+)
+from .subagents import (
+    SubagentApprovalRequestedEvent,
+    SubagentFinishedEvent,
+    SubagentLinkedEvent,
+    SubagentMessageSentEvent,
+    SubagentStartedEvent,
+    SubagentStatus,
+    SubagentUpdatedEvent,
+)
+from .tools import (
+    ToolArgumentsDeltaEvent,
+    ToolCallFinishedEvent,
+    ToolCallGenerationStartedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    ToolPolicyAppliedEvent,
+    ToolProgressEvent,
+)
+from .turn import (
+    StepEndedEvent,
+    StepOutcome,
+    StepStartedEvent,
+    TurnEndedEvent,
+    TurnOutcome,
+    TurnStartedEvent,
+)
 from .unions import LogEvent
 
 __all__ = [
-    "Approval",
+    "ApprovalNeededEvent",
+    "ApprovalRequestedEvent",
+    "ApprovalResolvedEvent",
+    "ApprovalRevokedEvent",
     "ApprovalStatus",
+    "AssistantMessageEvent",
     "ChildActivity",
     "ChildReport",
     "ChildReportState",
     "ChildRuntimeState",
-    "Compaction",
+    "CompactionAppliedEvent",
+    "CompactionFinishedEvent",
     "CompactionOutcome",
+    "CompactionStartedEvent",
     "ControlState",
     "EventKind",
-    "Inbox",
+    "InboxAddedEvent",
     "InboxMode",
     "InboxRemovalReason",
+    "InboxRemovedEvent",
     "InboxTarget",
     "IncludedObservation",
     "LogEvent",
-    "Message",
+    "MessageAppendedEvent",
     "MessageLifetime",
-    "Model",
+    "ModelAttemptFinishedEvent",
     "ModelAttemptOutcome",
+    "ModelAttemptStartedEvent",
+    "ModelCacheMetricsEvent",
+    "ModelRequestFailedEvent",
     "ModelRequestOutcome",
-    "Observation",
-    "Output",
-    "Plugin",
+    "ModelRequestedEvent",
+    "ModelRetryScheduledEvent",
+    "ModelUsageRecordedEvent",
+    "ObservationPolicyAppliedEvent",
+    "ObservationRecordedEvent",
+    "ObservationsIncludedEvent",
+    "OutputValidatedEvent",
+    "OutputValidationFailedEvent",
+    "PluginValueChangedEvent",
     "PolicySource",
-    "Reasoning",
+    "ReasoningDeltaEvent",
     "RecordedEvent",
     "RetryKind",
     "RetryReason",
-    "Session",
+    "SessionControlChangedEvent",
     "SessionEvent",
     "SessionStatus",
-    "Spill",
+    "SessionStatusChangedEvent",
+    "SpillCreatedEvent",
     "SpillExpirationReason",
-    "Step",
+    "SpillExpiredEvent",
+    "StepEndedEvent",
     "StepOutcome",
-    "Subagent",
+    "StepStartedEvent",
+    "SubagentApprovalRequestedEvent",
+    "SubagentFinishedEvent",
+    "SubagentLinkedEvent",
+    "SubagentMessageSentEvent",
+    "SubagentStartedEvent",
     "SubagentStatus",
-    "Text",
-    "Tool",
+    "SubagentUpdatedEvent",
+    "SystemMessageEvent",
+    "TextDeltaEvent",
+    "ToolArgumentsDeltaEvent",
     "ToolArgumentsMode",
+    "ToolCallFinishedEvent",
+    "ToolCallGenerationStartedEvent",
+    "ToolCallRequestedEvent",
+    "ToolExecutionFinishedEvent",
+    "ToolExecutionStartedEvent",
+    "ToolPolicyAppliedEvent",
+    "ToolProgressEvent",
     "TransientEvent",
-    "Turn",
+    "TurnEndedEvent",
     "TurnOutcome",
+    "TurnStartedEvent",
     "UsagePurpose",
+    "UserMessageEvent",
 ]

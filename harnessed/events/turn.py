@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Annotated, Literal, TypeAlias
+from typing import Annotated, Literal
 
 from pydantic import Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
@@ -92,13 +92,3 @@ class StepEndedEvent(RecordedEvent):
     turn_id: Identifier
     step: StepNumber
     reason: StepOutcome = StepOutcome.COMPLETED
-
-
-class Turn:
-    StartedEvent: TypeAlias = TurnStartedEvent
-    EndedEvent: TypeAlias = TurnEndedEvent
-
-
-class Step:
-    StartedEvent: TypeAlias = StepStartedEvent
-    EndedEvent: TypeAlias = StepEndedEvent

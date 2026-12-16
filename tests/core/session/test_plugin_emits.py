@@ -7,7 +7,12 @@ from examples.plugin_authoring.training import Training
 from examples.plugin_authoring.training.events import EpochCompletedEvent
 from examples.plugin_authoring.training.events import ProgressEvent as TrainingProgressEvent
 from harnessed import Agent, Inject, Plugin, ToolContext, hook, tool
-from harnessed.events import Observation, Spill, TransientEvent
+from harnessed.events import (
+    ObservationPolicyAppliedEvent,
+    SpillCreatedEvent,
+    SpillExpiredEvent,
+    TransientEvent,
+)
 from harnessed.events.stream import TurnResultEvent
 from harnessed.plugins import LatestObservationOnly, Rules, ToolOutputPreview
 from harnessed.plugins.rules import RuleTriggeredEvent
@@ -30,17 +35,14 @@ class Evaluation(Plugin):
         return "Done"
 
 
-async def test_plugin_patterns_and_hooks_distinguish_same_named_events() -> None:
+async def test_patterns_and_hooks_distinguish_same_named_event_classes() -> None:
     observed: list[TrainingProgressEvent] = []
 
     class Observer(Plugin):
-        @hook(Training.ProgressEvent)
-        def progress(self, event: Training.ProgressEvent) -> None:
+        @hook(TrainingProgressEvent)
+        def progress(self, event: TrainingProgressEvent) -> None:
             observed.append(event)
 
-    assert Training.ProgressEvent is TrainingProgressEvent
-    assert Training.EpochCompletedEvent is EpochCompletedEvent
-    assert Evaluation.ProgressEvent is ProgressEvent
     model = ScriptedModel([call(Training.train), call(Evaluation.evaluate), "done"])
     agent = Agent(model=model, plugins=[Training(), Observer()])
     output: list[tuple[str, float | str]] = []
@@ -49,12 +51,12 @@ async def test_plugin_patterns_and_hooks_distinguish_same_named_events() -> None
         async with session.mount(Evaluation()), session.stream("Train and evaluate") as run:
             async for event in run:
                 match event:
-                    case Training.ProgressEvent(percent=percent):
+                    case TrainingProgressEvent(percent=percent):
                         output.append(("train", percent))
                         streamed.append(event)
-                    case Training.EpochCompletedEvent(epoch=epoch):
+                    case EpochCompletedEvent(epoch=epoch):
                         output.append(("epoch", epoch))
-                    case Evaluation.ProgressEvent(percent=percent):
+                    case ProgressEvent(percent=percent):
                         output.append(("evaluate", percent))
                     case TurnResultEvent(result=result):
                         output.append(("result", result.text))
@@ -64,12 +66,10 @@ async def test_plugin_patterns_and_hooks_distinguish_same_named_events() -> None
     assert output == [("train", 50.0), ("epoch", 1), ("evaluate", 50.0), ("result", "done")]
 
 
-def test_sdk_plugins_expose_the_canonical_event_classes() -> None:
-    assert Rules.RuleTriggeredEvent is RuleTriggeredEvent
+def test_sdk_plugins_declare_their_event_classes() -> None:
     assert Rules.emits == (RuleTriggeredEvent,)
-    assert ToolOutputPreview.SpillCreatedEvent is Spill.CreatedEvent
-    assert ToolOutputPreview.SpillExpiredEvent is Spill.ExpiredEvent
-    assert LatestObservationOnly.ObservationPolicyAppliedEvent is Observation.PolicyAppliedEvent
+    assert ToolOutputPreview.emits == (SpillCreatedEvent, SpillExpiredEvent)
+    assert LatestObservationOnly.emits == (ObservationPolicyAppliedEvent,)
 
 
 async def test_subclasses_keep_inherited_event_registrations() -> None:
@@ -80,8 +80,8 @@ async def test_subclasses_keep_inherited_event_registrations() -> None:
     assert Evaluation.emits == (ProgressEvent,)
     agent = Agent(model=ScriptedModel([]), plugins=[ExtendedEvaluation()])
     async with agent.session() as session:
-        await session.emit(ExtendedEvaluation.ProgressEvent(10.0))
-        await session.emit(ExtendedEvaluation.EpochCompletedEvent(1))
+        await session.emit(ProgressEvent(10.0))
+        await session.emit(EpochCompletedEvent(1))
 
 
 async def test_only_emits_registers_event_classes() -> None:
@@ -92,38 +92,27 @@ async def test_only_emits_registers_event_classes() -> None:
         assert session.log.registry.kind("evaluation.progress") is None
 
 
-def test_two_inheritance_paths_share_one_event_class() -> None:
+def test_each_event_class_is_declared_once() -> None:
     class Left(Evaluation):
         emits = (EpochCompletedEvent,)
 
     class Right(Evaluation):
-        pass
+        emits = (ProgressEvent,)
 
     class Combined(Left, Right):
         pass
 
+    assert Right.emits == (ProgressEvent,)
     assert Combined.emits == (ProgressEvent, EpochCompletedEvent)
-    assert Combined.ProgressEvent is ProgressEvent
 
 
-def test_declarations_cannot_overwrite_other_plugin_members() -> None:
-    with pytest.raises(TypeError, match=r"Conflicting\.ProgressEvent"):
+async def test_one_plugin_emits_same_named_classes_with_distinct_tags() -> None:
+    class Both(Plugin):
+        emits = (TrainingProgressEvent, ProgressEvent)
 
-        class Conflicting(Plugin):
-            ProgressEvent = None
-            emits = (TrainingProgressEvent,)
-
-    with pytest.raises(TypeError, match=r"Shadowing\.ProgressEvent"):
-
-        class Shadowing(Training):
-            ProgressEvent = None
-
-
-def test_rejects_duplicate_event_names() -> None:
-    with pytest.raises(TypeError, match=r"Duplicate event name.*ProgressEvent"):
-
-        class Ambiguous(Plugin):
-            emits = (TrainingProgressEvent, ProgressEvent)
+    async with Agent(model=ScriptedModel([]), plugins=[Both()]).session() as session:
+        assert session.log.registry.kind("training.progress") is TrainingProgressEvent
+        assert session.log.registry.kind("evaluation.progress") is ProgressEvent
 
 
 @pytest.mark.parametrize(

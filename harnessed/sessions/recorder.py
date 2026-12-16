@@ -1,8 +1,23 @@
 from collections.abc import Iterable
 from dataclasses import replace
 
-from harnessed.events import Message as MessageEvents
-from harnessed.events import Model, Output, RecordedEvent, Step, StepOutcome, Tool, Turn
+from harnessed.events import (
+    AssistantMessageEvent,
+    ModelRequestedEvent,
+    ModelUsageRecordedEvent,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+    RecordedEvent,
+    StepEndedEvent,
+    StepOutcome,
+    StepStartedEvent,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    TurnEndedEvent,
+    TurnStartedEvent,
+)
 from harnessed.models import ImageReference
 from harnessed.models.assets import AssetRef, MemoryAssets
 from harnessed.models.messages import Content
@@ -53,11 +68,11 @@ class TurnRecorder:
 
     def observe(self, event: RecordedEvent, position: int) -> None:
         match event:
-            case Turn.StartedEvent():
+            case TurnStartedEvent():
                 self._reset(TurnCheckpoint(TurnStart.of(event)))
-            case Turn.EndedEvent():
+            case TurnEndedEvent():
                 self._reset(None)
-            case Model.UsageRecordedEvent(usage=usage) if self._turn is not None:
+            case ModelUsageRecordedEvent(usage=usage) if self._turn is not None:
                 spent = (usage,) if self._turn.usage is None else (self._turn.usage, usage)
                 self._turn = replace(self._turn, usage=sum_usage(spent))
             case _ if self._turn is not None:
@@ -71,7 +86,7 @@ class TurnRecorder:
         self._calls = {call.id: call for call in latest.calls} if latest is not None else {}
 
     def _observe_step(self, event: RecordedEvent, position: int) -> None:
-        if isinstance(event, Step.StartedEvent):
+        if isinstance(event, StepStartedEvent):
             self._close_latest()
             self._latest = StepCheckpoint(event.step, position)
             return
@@ -79,36 +94,36 @@ class TurnRecorder:
         if step is None:
             return
         match event:
-            case Model.RequestedEvent():
+            case ModelRequestedEvent():
                 assert self._turn is not None
                 self._turn = replace(self._turn, model_requests=self._turn.model_requests + 1)
                 self._latest = replace(step, request=RequestCheckpoint.of(event))
-            case MessageEvents.AssistantEvent(message=message):
+            case AssistantMessageEvent(message=message):
                 reply = ReplyCheckpoint(
                     message.id, stop_reason=event.stop_reason, interrupted=event.interrupted
                 )
                 self._latest = replace(step, reply=reply)
                 self._calls = {call.id: CallCheckpoint(call.id) for call in message.tool_calls}
-            case Output.ValidatedEvent():
+            case OutputValidatedEvent():
                 self._latest = replace(step, accepted=(*step.accepted, AcceptedOutput.of(event)))
-            case Output.ValidationFailedEvent():
+            case OutputValidationFailedEvent():
                 assert self._turn is not None
                 self._turn = replace(self._turn, output_failures=event.attempt)
                 self._latest = replace(step, rejected=(*step.rejected, RejectedOutput.of(event)))
-            case Step.EndedEvent(reason=reason):
+            case StepEndedEvent(reason=reason):
                 self._latest = replace(step, outcome=reason)
             case _:
                 self._observe_call(event)
 
     def _observe_call(self, event: RecordedEvent) -> None:
         match event:
-            case Tool.CallRequestedEvent(call=call):
+            case ToolCallRequestedEvent(call=call):
                 self._update(call.id, requested=True)
-            case Tool.ExecutionStartedEvent(call_id=call_id, retryable=retryable):
+            case ToolExecutionStartedEvent(call_id=call_id, retryable=retryable):
                 self._update(call_id, started=True, retryable=retryable, receipt=None)
-            case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
+            case ToolExecutionFinishedEvent(call_id=call_id, result=result):
                 self._update(call_id, receipt=result)
-            case Tool.CallFinishedEvent(call_id=call_id, result=result):
+            case ToolCallFinishedEvent(call_id=call_id, result=result):
                 # The stored tool message holds the result from here on.
                 self._update(call_id, receipt=None, finished=True, break_chain=result.break_chain)
 

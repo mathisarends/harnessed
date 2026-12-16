@@ -6,13 +6,14 @@ from typing import Annotated
 from pydantic import Field, TypeAdapter
 
 from examples.plugin_authoring.training import Training
+from examples.plugin_authoring.training.events import EpochCompletedEvent, ProgressEvent
 from harnessed import Agent
-from harnessed.events import Text
+from harnessed.events import TextDeltaEvent
 from harnessed.events.stream import StreamEvent
 from harnessed.testing import ScriptedModel, call
 
 type TrainingEvent = Annotated[
-    StreamEvent[str] | Training.ProgressEvent | Training.EpochCompletedEvent,
+    StreamEvent[str] | ProgressEvent | EpochCompletedEvent,
     Field(discriminator="type"),
 ]
 
@@ -24,20 +25,20 @@ async def main() -> None:
         model=ScriptedModel([call(Training.train), "Training is complete."]),
         plugins=[Training()],
     )
-    audit: list[Training.EpochCompletedEvent] = []
+    audit: list[EpochCompletedEvent] = []
     async with agent.session() as session, session.stream("Train the model") as run:
         async for event in run:
             match event:
-                case Training.ProgressEvent(percent=percent):
+                case ProgressEvent(percent=percent):
                     print(f"Training {percent}%")
-                case Training.EpochCompletedEvent(epoch=epoch):
+                case EpochCompletedEvent(epoch=epoch):
                     audit.append(event)
                     print("Completed epoch", epoch)
-                case Text.DeltaEvent(text=text):
+                case TextDeltaEvent(text=text):
                     print(text)
     payload = adapter.dump_json(audit[0])
     decoded = adapter.validate_json(payload)
-    assert isinstance(decoded, Training.EpochCompletedEvent)
+    assert isinstance(decoded, EpochCompletedEvent)
     print("Recorded epoch", decoded.epoch)
 
 

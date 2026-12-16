@@ -69,7 +69,7 @@ with the engine. A `ContextStrategy` shapes requests and answers overflows.
 Candidates:
 
 - Recording a summary from a custom context strategy. Only `Context` writes
-  `Compaction.AppliedEvent` records today, through a compaction engine that is
+  `CompactionAppliedEvent` records today, through a compaction engine that is
   not a public building block.
 - Loops that replace the step, for example to call several models in one step.
   Today a loop chooses the steps and the engine runs each one.

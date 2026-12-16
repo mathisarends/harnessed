@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 import pytest
 
 from harnessed import Agent, Limits, Plugin, tool
-from harnessed.events import Turn, TurnOutcome
+from harnessed.events import TurnEndedEvent, TurnOutcome
 from harnessed.models import ModelChunk, ModelRequest, StopReason, ToolCall
 from harnessed.testing import CallbackModel
 from tests._clock import AdvancingClock
@@ -130,7 +130,7 @@ async def test_a_reopened_turn_continues_with_the_rest_of_its_allowance(clock):
     second = Agent(model=model, limits=Limits(timeout_seconds=600), plugins=[Hold()])
     async with second.session(id="case", store=store) as session:
         await _finish(session)
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
         assert ended is not None and ended.reason is TurnOutcome.TIMEOUT
         async with asyncio.timeout(_GUARD_SECONDS):
             following = await session.run("Next")
@@ -146,7 +146,7 @@ async def test_an_exhausted_allowance_ends_the_turn_before_more_work(clock):
     second = Agent(model=model, limits=Limits(timeout_seconds=_ALLOWANCE_SECONDS), plugins=[Hold()])
     async with second.session(id="case", store=store) as session:
         await _finish(session)
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
     assert ended is not None and ended.reason is TurnOutcome.TIMEOUT
     assert model.requests == []
 

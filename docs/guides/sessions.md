@@ -136,7 +136,7 @@ deadline expires, `write` is cancelled and the commit fails with `CommitTimeout`
 from `harnessed.errors`, following the failed-commit path below. Subagent
 sessions share their parent's deadline.
 
-Other recorded events, such as `Tool.ProgressEvent`, are collected and travel with
+Other recorded events, such as `ToolProgressEvent`, are collected and travel with
 the next barrier, `await session.flush()` or close. Text/reasoning deltas and
 tool-argument previews are `TransientEvent` values: they never enter a commit.
 The assembled assistant message, including a captured
@@ -175,9 +175,9 @@ order, so `write` can map domain rows from the same commit:
 ```python
 for event in commit.events:
     match event:
-        case Inbox.AddedEvent(message=message):
+        case InboxAddedEvent(message=message):
             rows.append((message.id, "customer", message.text))
-        case Message.AssistantEvent(message=message):
+        case AssistantMessageEvent(message=message):
             rows.append((message.id, "agent", message.text))
 ```
 
@@ -191,8 +191,8 @@ stored session does not hand over old events again, and importing a
 
 The executable
 [atomic store example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
-maps `Inbox.AddedEvent` to an accepted user message and `Message.AssistantEvent` to
-an assistant message. `Message.UserEvent` also records an admitted input during
+maps `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent` to
+an assistant message. `UserMessageEvent` also records an admitted input during
 execution, so treating both input events as separate domain messages would
 create duplicates. Applications choose their own projections, metadata and
 final/draft-message semantics; an assistant event can be an intermediate tool
@@ -488,7 +488,7 @@ with `SessionClosed`.
 
 When a turn fails with an exception, such as a model provider error or a raising
 plugin observer, its handle raises that error. The failure also discards every
-queued run: each is recorded as `Inbox.RemovedEvent(reason=DISCARDED)`, its handle
+queued run: each is recorded as `InboxRemovedEvent(reason=DISCARDED)`, its handle
 raises the same error, and none of them executes later. Submit them again once
 the cause is fixed. A failed commit is the exception: the session rejects further
 appends and keeps its queue in the last stored checkpoint, see

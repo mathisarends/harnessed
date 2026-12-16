@@ -4,7 +4,7 @@ import pytest
 
 from harnessed import Agent, Context, ContextStrategy, Plugin, tool
 from harnessed.errors import ConfigError, ContextLengthExceeded, PluginConflict
-from harnessed.events import Step, StepOutcome
+from harnessed.events import StepEndedEvent, StepOutcome
 from harnessed.models import Model, ModelChunk, ModelRequest, UserMessage
 from harnessed.testing import CallbackModel, ScriptedModel
 
@@ -75,7 +75,7 @@ async def test_a_strategy_that_recovers_retries_the_turn_with_a_new_step():
         result = await session.run("task")
     assert result.text == "finished"
     assert recovered == [2]
-    ended = [event.reason for event in result.events if isinstance(event, Step.EndedEvent)]
+    ended = [event.reason for event in result.events if isinstance(event, StepEndedEvent)]
     assert ended == [StepOutcome.CONTEXT_LIMIT, StepOutcome.COMPLETED]
     assert [len(request.messages) for request in model.requests] == [2, 1]
 
