@@ -10,9 +10,8 @@ from harnessed.testing import ScriptedModel, assert_tool_called, call, reply
 
 
 class Calculator(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Add two integers.")
     async def add(self, a: int, b: int) -> int:
-        """Add two integers."""
         return a + b
 
 

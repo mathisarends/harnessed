@@ -27,9 +27,8 @@ class WorkspaceState(Plugin):
 
 
 class Reports(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Read the simulated large report.")
     async def read_report(self, path: str) -> str:
-        """Read the simulated large report."""
         return f"Report: {path}\n" + "A long result with useful details.\n" * 1000
 
 

@@ -61,6 +61,12 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - A stored `SessionValue` that no longer matches its declared type reads as
   the default and logs a warning instead of raising `ValueError`. The next
   write replaces it.
+- A tool's description comes only from `@tool(description=...)`. The docstring
+  stays developer documentation and is never sent to the model; a tool declared
+  without `description=` has an empty description. `description` is a `str`
+  that defaults to `""` on `@tool`, `ToolSpec`, `ToolRegistry.tool()` and
+  `ToolRegistry.register()`, and `None` raises `TypeError`. The built-in tools
+  keep their wording.
 
 ### Upgrade from 0.37.0
 
@@ -97,6 +103,7 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Structured output](docs/guides/structured-output.md#output-types-and-conversation-state) | Pass the output type instead of `OutputContract(key, Type)`, also in `restore_outputs`. Keep the type's module and name stable while stored sessions wait for it. |
 | [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
 | [Tool parameters](docs/guides/tools.md) | Close a fixed set of values with `Literal[...]` or a `StrEnum`. For a set that follows plugin state, check the value in the tool and raise `ToolError` with the values it accepts. Stop handling `ToolDisabledReason.NO_CHOICES`. |
+| [Tool descriptions](docs/guides/tools.md) | Move the docstring the model should read into `@tool(description="...")`, also on tools registered with `ToolRegistry.register()`. Replace `description=None` with no argument. |
 
 ## 0.37.0 (2026-12-12)
 

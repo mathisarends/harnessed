@@ -33,10 +33,10 @@ async def test_decorator_captures_immutable_presentation_without_changing_model_
                 icons=(icon,),
                 annotations=annotations,
                 meta=meta,
-            )
+            ),
+            description="Read the requested path.",
         )
         async def inspect(self, path: str) -> str:
-            """Read the requested path."""
             return path
 
         @hook(ExecuteTool)

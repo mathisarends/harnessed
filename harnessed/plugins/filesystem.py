@@ -55,7 +55,12 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
     def instructions(self) -> Instructions:
         return _INSTRUCTIONS
 
-    @tool(action=FilesystemAction.READ, readonly=True, parallel=True)
+    @tool(
+        action=FilesystemAction.READ,
+        readonly=True,
+        parallel=True,
+        description="Read a UTF-8 character range; use offset/limit for large files.",
+    )
     async def read_file(
         self,
         path: str,
@@ -64,7 +69,6 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
             int, Field(ge=1, le=16_000, description="Maximum Unicode characters to read")
         ] = 8000,
     ) -> str:
-        """Read a UTF-8 character range; use offset/limit for large files."""
         text = await self.files.read(Path(path), offset=offset, limit=limit + 1)
         content = text[:limit]
         if len(text) > limit:
@@ -73,50 +77,67 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
             )
         return content
 
-    @tool(action=FilesystemAction.WRITE)
+    @tool(
+        action=FilesystemAction.WRITE,
+        description="Atomically replace a UTF-8 file, creating parent directories if needed.",
+    )
     async def write_file(self, path: str, text: str) -> str:
-        """Atomically replace a UTF-8 file, creating parent directories if needed."""
         await self.files.write(Path(path), text)
         return f"Wrote {path}"
 
-    @tool(action=FilesystemAction.LIST, readonly=True, parallel=True)
+    @tool(
+        action=FilesystemAction.LIST,
+        readonly=True,
+        parallel=True,
+        description="List direct children with file sizes and kinds.",
+    )
     async def list_dir(self, path: str = ".") -> Sequence[FileStat]:
-        """List direct children with file sizes and kinds."""
         return await self.files.list(Path(path))
 
-    @tool(action=FilesystemAction.SEARCH, readonly=True, parallel=True)
+    @tool(
+        action=FilesystemAction.SEARCH,
+        readonly=True,
+        parallel=True,
+        description="Find workspace paths using a glob pattern; results are bounded by limit.",
+    )
     async def glob(
         self,
         pattern: str,
         limit: Annotated[int, Field(ge=1, le=1000)] = 200,
     ) -> PathMatches:
-        """Find workspace paths using a glob pattern; results are bounded by limit."""
         paths = await self.files.glob(pattern, limit=limit + 1)
         return PathMatches(tuple(path.as_posix() for path in paths[:limit]), len(paths) > limit)
 
-    @tool(action=FilesystemAction.SEARCH, readonly=True, parallel=True)
+    @tool(
+        action=FilesystemAction.SEARCH,
+        readonly=True,
+        parallel=True,
+        description=(
+            "Find literal text in bounded UTF-8 previews; narrow patterns for large trees."
+        ),
+    )
     async def grep(
         self,
         query: Annotated[str, Field(min_length=1)],
         pattern: str = "**/*",
         limit: Annotated[int, Field(ge=1, le=500)] = 100,
     ) -> SearchResult:
-        """Find literal text in bounded UTF-8 previews; narrow patterns for large trees."""
         return await self.files.grep(query, pattern=pattern, limit=limit)
 
-    @tool(action=FilesystemAction.EDIT)
+    @tool(
+        action=FilesystemAction.EDIT,
+        description="Replace exactly one matching text fragment; ambiguous edits fail.",
+    )
     async def edit(
         self,
         path: str,
         old: Annotated[str, Field(min_length=1)],
         new: str,
     ) -> str:
-        """Replace exactly one matching text fragment; ambiguous edits fail."""
         await self.files.replace(Path(path), old, new)
         return f"Edited {path}"
 
-    @tool(action=FilesystemAction.DELETE)
+    @tool(action=FilesystemAction.DELETE, description="Delete one workspace file.")
     async def delete_file(self, path: str) -> str:
-        """Delete one workspace file."""
         await self.files.delete(Path(path))
         return f"Deleted {path}"

@@ -69,9 +69,8 @@ class WordCount(Plugin):
     def instructions(self) -> str:
         return "Use word_count instead of counting words yourself."
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Count the words in a text.")
     async def word_count(self, text: str) -> int:
-        """Count the words in a text."""
         return len(text.split())
 ```
 

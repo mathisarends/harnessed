@@ -8,9 +8,8 @@ from harnessed.testing import ScriptedModel
 
 
 class Calculator(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Add two integers.")
     async def add(self, a: int, b: int) -> int:
-        """Add two integers."""
         return a + b
 
 

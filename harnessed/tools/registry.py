@@ -90,7 +90,7 @@ class ToolSpec:
     """A tool method declaration installed for one plugin lifetime."""
 
     name: str | None = None
-    description: str | None = None
+    description: str = ""
     when: ToolCondition | None = None
     timeout_seconds: ToolTimeout = None
     parallel: bool = False
@@ -121,8 +121,8 @@ class ToolSpec:
             raise ValueError("The tool search tool cannot itself be deferred")
         if self.parallel and self.chain is ToolChain.STOP_AFTER:
             raise ValueError("STOP_AFTER tools must run sequentially")
-        if self.description is not None and not isinstance(self.description, str):
-            raise TypeError("Tool description must be a string or None")
+        if not isinstance(self.description, str):
+            raise TypeError("Tool description must be a string")
         if self.params is not None:
             if (
                 not isinstance(self.params, type)
@@ -402,7 +402,7 @@ class ToolRegistry:
         self,
         *,
         name: str | None = None,
-        description: str | None = None,
+        description: str = "",
         presentation: ToolPresentation | None = None,
         when: ToolCondition | None = None,
         timeout_seconds: ToolTimeout = None,
@@ -426,7 +426,7 @@ class ToolRegistry:
         /,
         *,
         name: str | None = None,
-        description: str | None = None,
+        description: str = "",
         presentation: ToolPresentation | None = None,
         when: ToolCondition | None = None,
         timeout_seconds: ToolTimeout = None,
@@ -473,7 +473,7 @@ class ToolRegistry:
         callback: Callable,
         *,
         name: str | None = None,
-        description: str | None = None,
+        description: str = "",
         presentation: ToolPresentation | None = None,
         when: ToolCondition | None = None,
         timeout_seconds: ToolTimeout = None,
@@ -538,9 +538,7 @@ class ToolRegistry:
             effective = arguments.activate(callback, registration, scope=owner)
             definition = ToolDefinition(
                 tool_name,
-                spec.description
-                if spec.description is not None
-                else inspect.getdoc(callback) or "",
+                spec.description,
                 effective.schema,
                 deferred=spec.deferred,
                 kind=spec.kind,

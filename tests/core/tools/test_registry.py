@@ -95,17 +95,8 @@ async def test_decorators_preserve_original_functions_and_annotated_descriptions
         assert schema["description"] == "An integer"
 
 
-@pytest.mark.parametrize(
-    "description, expected",
-    [
-        ("Find one record by its exact key.", "Find one record by its exact key."),
-        (None, "Developer documentation: resolve the configured backend and query its cache."),
-        ("", ""),
-    ],
-)
-async def test_explicit_tool_descriptions_reach_the_model_without_changing_developer_docs(
-    description, expected
-):
+@pytest.mark.parametrize("description", ["Find one record by its exact key.", ""])
+async def test_only_the_explicit_description_reaches_the_model(description):
     class Lookups(Plugin):
         @tool(readonly=True, description=description)
         async def lookup(self, key: Annotated[str, Field(description="Exact record key")]) -> str:
@@ -117,44 +108,37 @@ async def test_explicit_tool_descriptions_reach_the_model_without_changing_devel
     async with Agent(model=model, plugins=[Lookups()]).session() as session:
         result = await session.run("Find the record")
         definition = next(tool for tool in model.requests[0].tools if tool.name == "lookup")
-        assert definition.description == expected
+        assert definition.description == description
         assert definition.parameters["properties"]["key"]["description"] == "Exact record key"
         assert result.tool_calls[0][1].content == "record"
     assert Lookups.lookup.__doc__ == original_doc
 
 
-async def test_registry_description_precedence_and_missing_docstring_fallback():
+async def test_registry_never_reads_a_docstring_as_the_description():
     def documented() -> str:
         """Developer documentation."""
-        return "value"
-
-    def undocumented() -> str:
         return "value"
 
     async with Scope() as scope:
         registry = ToolRegistry(scope)
         registry.register(documented, name="direct", description="Direct prompt.")
         registry.tool(name="decorated", description="Decorator prompt.")(documented)
-        registry.register(documented, name="fallback")
-        registry.register(documented, name="hidden", description="")
-        registry.register(undocumented)
+        registry.register(documented, name="undescribed")
         assert {tool.name: tool.description for tool in registry.definitions} == {
             "direct": "Direct prompt.",
             "decorated": "Decorator prompt.",
-            "fallback": "Developer documentation.",
-            "hidden": "",
-            "undocumented": "",
+            "undescribed": "",
         }
 
 
-@pytest.mark.parametrize("description", [True, 42, [], {}])
+@pytest.mark.parametrize("description", [None, True, 42, [], {}])
 def test_tool_descriptions_reject_non_string_values(description):
     def callback() -> str:
         return "value"
 
-    with pytest.raises(TypeError, match="description must be a string or None"):
+    with pytest.raises(TypeError, match=r"description must be a string$"):
         tool(description=description)(callback)
-    with pytest.raises(TypeError, match="description must be a string or None"):
+    with pytest.raises(TypeError, match=r"description must be a string$"):
         ToolRegistry(Scope()).register(callback, description=description)
 
 

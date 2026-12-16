@@ -106,7 +106,8 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
                 f"<name>.py into {directory}, then call load_extension with that name. "
                 "The file must define exactly one harnessed.Plugin subclass whose "
                 "constructor takes no arguments. "
-                "Its @tool methods are your tools from the next step on, and the "
+                "Its @tool methods are your tools from the next step on, each "
+                "described by its @tool(description=...) text, and the "
                 "text its instructions() method returns is added to your "
                 "instructions. "
                 f"Local Python import roots, in search order: {roots}. After editing the "
@@ -120,9 +121,8 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
                 '"""Count the words in a text."""\n\n'
                 "from harnessed import Plugin, tool\n\n\n"
                 "class WordCount(Plugin):\n"
-                "    @tool(readonly=True)\n"
+                '    @tool(readonly=True, description="Count the words in a text.")\n'
                 "    async def word_count(self, text: str) -> int:\n"
-                '        """Count the words in a text."""\n'
                 "        return len(text.split())"
             ),
         )
@@ -152,23 +152,34 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
                 )
                 await self._forget(record.name)
 
-    @tool(action=ExtensionAction.LOAD)
+    @tool(
+        action=ExtensionAction.LOAD,
+        description=(
+            "Load <name>.py from the extensions directory, replacing a loaded version of it."
+        ),
+    )
     async def load_extension(self, name: ExtensionName) -> str:
-        """Load <name>.py from the extensions directory, replacing a loaded version of it."""
         return await self._load(name)
 
-    @tool(action=ExtensionAction.UNLOAD)
+    @tool(
+        action=ExtensionAction.UNLOAD,
+        description="Remove a loaded extension together with its tools and instructions.",
+    )
     async def unload_extension(self, name: ExtensionName) -> str:
-        """Remove a loaded extension together with its tools and instructions."""
         if name not in self.modules:
             raise ToolError(f"Extension {name!r} is not loaded")
         await self._unmount(name)
         await self._forget(name)
         return f"Unloaded extension {name!r}. Its tools are gone from the next step on."
 
-    @tool(action=ExtensionAction.LIST, readonly=True)
+    @tool(
+        action=ExtensionAction.LIST,
+        readonly=True,
+        description=(
+            "List extensions with their names, source paths, descriptions and loaded versions."
+        ),
+    )
     async def list_extensions(self) -> Sequence[ExtensionStatus]:
-        """List extensions with their names, source paths, descriptions and loaded versions."""
         directory = self.config.directory.absolute()
         files = await run_sync(partial(_extension_files, directory))
         versions = {record.name: record.version for record in self.manifest.get()}

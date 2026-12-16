@@ -17,9 +17,8 @@ class Echo(Plugin):
         super().__init__()
         self.prefix = prefix
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Return the supplied text.")
     async def echo(self, text: str) -> str:
-        """Return the supplied text."""
         return self.prefix + text
 
     @hook(ReviewToolResult)
@@ -30,9 +29,8 @@ class Echo(Plugin):
 
 
 class TemporaryEcho(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Echo text while this plugin is mounted.")
     async def temporary_echo(self, text: str) -> str:
-        """Echo text while this plugin is mounted."""
         return text
 
     @override

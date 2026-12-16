@@ -130,9 +130,11 @@ class Introspection(Plugin):
 
     inspection = needs(SessionInspection)
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description="List retained plugins and their status. Use mount_id with inspect_plugin.",
+    )
     async def list_plugins(self) -> PluginList:
-        """List retained plugins and their status. Use mount_id with inspect_plugin."""
         mounts = self.inspection.snapshot().mounts
         plugins = tuple(
             PluginSummary(mount_id=mount.mount_id, name=mount.name, status=mount.status)
@@ -140,9 +142,13 @@ class Introspection(Plugin):
         )
         return PluginList(plugins=plugins, truncated=len(mounts) > _LIST_LIMIT)
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description=(
+            "Inspect one mount. Follow candidate IDs for missing needs. Observations are optional."
+        ),
+    )
     async def inspect_plugin(self, mount_id: str) -> PluginDetails | UnknownMount:
-        """Inspect one mount. Follow candidate IDs for missing needs. Observations are optional."""
         state = self.inspection.snapshot()
         mount = state.mount(mount_id)
         if mount is None:
@@ -176,16 +182,22 @@ class Introspection(Plugin):
             truncated=truncated,
         )
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description="List visible service keys and providers, including inherited bindings.",
+    )
     async def list_services(self) -> ServiceList:
-        """List visible service keys and providers, including inherited bindings."""
         services = self.inspection.snapshot().services
         bindings = tuple(_binding(item) for item in services[:_LIST_LIMIT])
         return ServiceList(services=bindings, truncated=len(services) > _LIST_LIMIT)
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description=(
+            "Check tool availability without calling it. Candidates are possible owners only."
+        ),
+    )
     async def explain_tool(self, name: str) -> ToolReport:
-        """Check tool availability without calling it. Candidates are possible owners only."""
         try:
             info = self.inspection.explain_tool(name)
         except Exception:

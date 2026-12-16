@@ -1,9 +1,9 @@
 # Tools and hooks
 
-Declare public tools as `@tool` methods on a `Plugin`. Method names, explicit
-descriptions and annotations supply their names, model instructions and strict
-argument schemas. A docstring is the fallback when no description is supplied.
-Python tools use this declaration path, including tools mounted at runtime:
+Declare public tools as `@tool` methods on a `Plugin`. Method names,
+`description=` text and annotations supply their names, model instructions and
+strict argument schemas. Python tools use this declaration path, including tools
+mounted at runtime:
 
 ```python
 from harnessed import Plugin, needs, tool
@@ -22,12 +22,11 @@ class Lookups(Plugin):
 # plugins=[Lookups()] initially, or await session.mount(Lookups()) at runtime.
 ```
 
-`description="..."` is sent to the model without replacing the Python docstring,
-so developer documentation can describe implementation details independently.
-`description=None` (the default) uses `inspect.getdoc` as a fallback; a missing
-docstring produces an empty description. An explicit `description=""` suppresses
-the description rather than falling back. Parameter descriptions stay in
-`Annotated[..., Field(description="...")]` or `parameter_fields` metadata.
+`description="..."` is the only text the model receives about the tool. The
+method's docstring is never sent, so it can document implementation details for
+developers. A tool declared without `description=` has an empty description.
+Parameter descriptions stay in `Annotated[..., Field(description="...")]` or
+`parameter_fields` metadata.
 
 `needs` controls the plugin's lifetime. Removing Database disposes its tools;
 restoring the service restarts the plugin. `Inject` resolves per-call services
@@ -67,9 +66,9 @@ class Documents(Plugin):
             meta={"ui": {"category": "workspace"}},
         ),
         readonly=True,
+        description="Find documents matching the query.",
     )
     async def search(self, query: str) -> str:
-        """Find documents matching the query."""
         return f"Matches for {query}"
 ```
 
@@ -255,9 +254,8 @@ from harnessed.tools import tool_name
 class Screen(Plugin):
     unread = PluginState[bool](lambda: True)
 
-    @tool
+    @tool(description="Record what the current screen shows before acting on it.")
     async def read_screen(self, notes: str) -> str:
-        """Record what the current screen shows before acting on it."""
         self.unread = False
         return "Noted."
 

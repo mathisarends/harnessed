@@ -62,9 +62,8 @@ class RelevantMemories(Plugin):
 class MemoryTools(Plugin):
     memory = needs(Memory)
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Search long-term memory for relevant project information.")
     async def recall(self, query: str) -> list[str]:
-        """Search long-term memory for relevant project information."""
         return await self.memory.search(query, k=5)
 
 
