@@ -353,7 +353,7 @@ async def test_complete_skill_output_is_never_truncated_or_spilled_and_needs_no_
         result = (await session.run("Load the notes skill")).tool_calls[0][1]
         assert result.status == ToolStatus.OK and result.spill is None and result.truncation is None
         assert json.loads(result.text)["instructions"] == instructions
-        assert not session.approvals.records
+        assert not session.log.approvals.records
 
 
 async def test_retained_skill_keeps_the_tool_result_and_next_user_question_last():

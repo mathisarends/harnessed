@@ -21,7 +21,7 @@ from harnessed.events import (
 from harnessed.models import AssistantMessage, ModelRequest, ModelUsage, StopReason
 from harnessed.models.model import sum_usage
 from harnessed.sessions.checkpoint import RequestCheckpoint, StepCheckpoint
-from harnessed.sessions.records import AcceptedOutput, RejectedOutput
+from harnessed.sessions.records import AcceptedOutput, RejectedOutput, TurnStart
 from harnessed.sessions.reopening import CompletedTool, RestoredTurn
 
 
@@ -114,7 +114,7 @@ class Turn:
     steps: tuple[Step, ...]
     reason: TurnOutcome | None = None
     _restored: RestoredTurn | None = field(default=None, kw_only=True, repr=False)
-    _start: TurnStartedEvent | None = field(default=None, kw_only=True, repr=False)
+    _start: TurnStart | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
@@ -125,14 +125,14 @@ class Turn:
         return self.reason is not None
 
     @property
-    def start(self) -> TurnStartedEvent:
-        """The start metadata in the form returned by ActiveTurn.start()."""
+    def start(self) -> TurnStart:
+        """How the turn was started, as ``ActiveTurn.start()`` returns it."""
         if self._start is not None:
             return self._start
-        event = self.events[0]
+        event = self.events[0] if self.events else None
         if not isinstance(event, TurnStartedEvent):
             raise SessionFormatError("A turn must begin with TurnStartedEvent")
-        return event
+        return TurnStart.of(event)
 
     @property
     def latest_user_text(self) -> str:
@@ -171,7 +171,7 @@ class TurnProjection:
 
     def __init__(self, events: Iterable[RecordedEvent] = ()) -> None:
         self._restored: RestoredTurn | None = None
-        self._start: TurnStartedEvent | None = None
+        self._start: TurnStart | None = None
         self._closed: list[Turn] = []
         self._turn: str | None = None
         self._events: list[RecordedEvent] = []
@@ -184,13 +184,10 @@ class TurnProjection:
             self.validate(event)
             self.apply(event)
 
-    def restore(self, saved: RestoredTurn, start: TurnStartedEvent) -> None:
-        """Seed snapshots and validation counters without admitting historical events.
-
-        ``start`` is the turn's start with the output schema registered now.
-        """
+    def restore(self, saved: RestoredTurn) -> None:
+        """Seed snapshots and validation counters without admitting historical events."""
         self._restored = saved
-        self._start = start
+        self._start = saved.checkpoint.start
         turn = saved.checkpoint
         self._turn = turn.start.turn_id
         for number, earlier in enumerate(turn.earlier, start=1):
@@ -263,9 +260,9 @@ class TurnProjection:
         answer = turn.steps[-1].response if turn is not None and self._step is not None else None
         if (
             start is None
-            or start.output_schema is None
+            or start.output_type is None
             or event.turn_id != self._turn
-            or event.schema_id != start.output_schema.id
+            or event.schema_id != start.output_type
             or answer is None
             or event.message_id != answer.id
             or (

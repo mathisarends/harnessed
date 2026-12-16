@@ -151,9 +151,11 @@ exact matching. This replaces only the argument comparison. Include every
 argument that affects the operation's authority in the group. For example, a
 read tool can group page numbers by validated document ID. Use distinct
 `scope=` values for different questions within one tool. To revoke a grant use
-`await session.approvals.revoke(request_id)`. Use `session.approvals.grants`
-to inspect all grants. `grant_for(name, scope=...)` returns the latest matching
-record by name and scope only and cannot predict authorization for new arguments.
+`await session.approvals.revoke(request_id)`. `session.approvals.grants`
+returns all grants as `ApprovalGrant` records with the tool, scope, matching
+identity and the reason and call ID of the answered request.
+`grant_for(name, scope=...)` returns the latest grant by name and scope only and
+cannot predict authorization for new arguments.
 
 An active [UI stream](streaming.md) emits `ApprovalNeededEvent`. Use
 `await session.approvals.allow(request_id)` or `await session.approvals.deny(request_id)`.
@@ -176,7 +178,8 @@ async with session.approvals.responder():
 While the context is open, approval questions that no open stream owns stay
 pending until they are answered or their response timeout expires. Each is
 announced as `ApprovalNeededEvent` on `session.subscribe(transient=True)` and
-listed in `session.approvals.pending`, so a reconnecting client can find it. A
+listed in `session.approvals.pending` as a `PendingApproval` with its call and
+reason, so a reconnecting client can find it. A
 stream keeps answering its own turn. When that stream closes, its pending
 questions are handed over to an open session responder instead of becoming
 unavailable. Closing the last responder makes its held questions unavailable.

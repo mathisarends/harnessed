@@ -470,7 +470,7 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `Loop.run_turn(turn)` | Start the turn, run its steps and record its end. Returning with the turn open raises `RuntimeError` and fails the run |
 | `Loop.step_settings` | The `StepSettings` of this loop's steps, read once per turn; defaults to those of `ReActLoop()` |
 | `turn.id` | The turn's identifier |
-| `await turn.start()` | Record and return the `TurnStartedEvent` with resolved limits. A continued turn keeps its recorded start |
+| `await turn.start()` | Start the turn and return its [`TurnStart`](#state-records). A new turn records `TurnStartedEvent` with the resolved limits. A turn continued after an interruption records nothing and returns its recorded start. Repeated calls return the same value |
 | `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
 | `turn.steps` | The answered steps so far, including those from before an interruption. A model call interrupted before its answer is not listed |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
@@ -572,10 +572,27 @@ Use `await session.mount(plugin)` for a manually managed handle, and close it wi
 
 `session.children` exposes immutable child snapshots. Use `child.runs` for
 all runs and `child.latest` for the latest one. `session.parent` is the
-child's `SubagentLinkedEvent` or `None`. `session.usage` counts local usage.
+child's [`ParentLink`](#state-records) or `None`. `session.usage` counts local usage.
 `session.tree_usage` adds recorded child receipts recursively. These inspection
 properties are also available on `SessionLog`. Running or interrupted children
 may have incomplete recorded usage.
+
+### State records
+
+`session.parent`, `turn.start` and the approval queries return records from
+`harnessed.sessions`. A live and a reopened session return equal records, and
+reading them records nothing. Hooks, streams and `commit.events` still carry
+the events that changed this state.
+
+| Record | Returned by | Fields |
+| --- | --- | --- |
+| `ParentLink` | `session.parent` of a child session | `session_id`, `turn_id` and `call_id` of the delegation, `agent`, `depth`, `depth_limit` |
+| `TurnStart` | `turn.start` of `session.turns`, `await turn.start()` in a loop | `turn_id`, `input_id`, `settings`, `output_type` (the output type's key or `None`), `limits`, `final_step`, `prior_tokens` |
+| `PendingApproval` | `session.approvals.pending` | `request_id`, `call`, `reason`, `scope`, `grant_id`, `identity`, `execution`, `human`, `review` |
+| `ApprovalGrant` | `session.approvals.grants`, `session.approvals.grant_for()` | `request_id`, `tool`, `scope`, `identity`, `call_id`, `reason`, `source`, `review` |
+
+A grant keeps the tool name and the matching identity, not the arguments of the
+call it answered.
 
 `session.inbox.steer(content, during_run=handle.id)` admits guidance only while
 that submitted run is queued or open. The check is atomic with inbox admission;
@@ -608,7 +625,9 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | `approvals.request(call, reason)` | Ask for approval in the live session |
 | `approvals.request_response(call, reason)` | Ask for approval and return the answer with its source and optional rationale |
 | `approvals.allow(id, remember=False)` / `approvals.deny(id)` | Answer a pending approval. Set `remember=True` to grant future calls for the same action and scope |
-| `approvals.revoke(id)` | Revoke a remembered grant. Use `pending`, `grants` and `grant_for()` to inspect approvals |
+| `approvals.revoke(id)` | Revoke a remembered grant |
+| `approvals.pending` | Requests waiting for an answer, as [`PendingApproval`](#state-records) records |
+| `approvals.grants` / `approvals.grant_for(tool, scope=...)` | Remembered grants, or the latest one for a tool name and scope, as [`ApprovalGrant`](#state-records) records |
 | `async with approvals.responder():` | Keep questions of turns without an owning stream pending and announce them as `ApprovalNeededEvent` on `subscribe(transient=True)`; a closing stream hands its questions over |
 | id / prompt | Session ID / effective system prompt |
 | tools | Read-only `SessionTools` mapping of currently visible tool names to definitions; `.names` returns a frozenset |
