@@ -76,17 +76,15 @@ class BrowserObserver(Plugin):
 class BrowserTools(Plugin):
     browser = needs(Browser)
 
-    @tool
+    @tool(description="Click an element by its ref from the current page state.")
     async def click(self, ref: str) -> str:
-        """Click an element by its ref from the current page state."""
         before = self.browser.current_url
         await self.browser.click(ref)
         after = self.browser.current_url
         return f"Clicked {ref}." + (f" Navigated to {after}." if after != before else "")
 
-    @tool
+    @tool(description="Get the full current page state if the page may have changed.")
     async def snapshot(self) -> str:
-        """Get the full current page state if the page may have changed."""
         return (await self.browser.snapshot()).render()
 
 

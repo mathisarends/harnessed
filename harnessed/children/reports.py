@@ -15,12 +15,14 @@ class ChildReports(Plugin):
         super().__init__()
         self.reporter = reporter
 
-    @tool(readonly=True)
+    @tool(
+        readonly=True,
+        description="Answer a pending parent status request, then continue the original task.",
+    )
     async def answer_status(
         self,
         request_id: str,
         message: Annotated[str, Field(min_length=1, max_length=8192)],
     ) -> str:
-        """Answer a pending parent status request, then continue the original task."""
         await self.reporter.answer(request_id, message)
         return "Status delivered. Continue your original task; this is not its final answer."

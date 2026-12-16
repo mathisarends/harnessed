@@ -15,10 +15,8 @@ from harnessed.plugins import ToolSearch
 
 
 class Weather(Plugin):
-    @tool(deferred=True)
-    async def weather_forecast(self, latitude: float, longitude: float) -> str:
-        """Forecast the weather for a location."""
-        ...
+    @tool(deferred=True, description="Forecast the weather for a location.")
+    async def weather_forecast(self, latitude: float, longitude: float) -> str: ...
 
 
 agent = Agent(model=model, plugins=[Weather(), ToolSearch()])

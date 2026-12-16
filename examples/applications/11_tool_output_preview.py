@@ -12,9 +12,8 @@ TEXT = "ä😀 log line\r\n" * 2000
 
 
 class Logs(Plugin):
-    @tool(readonly=True)
+    @tool(readonly=True, description="Read the stored test output.")
     async def test_log(self) -> ToolResult:
-        """Read the stored test output."""
         return ToolResult(TEXT, ToolStatus.ERROR, exit_code=3)
 
 

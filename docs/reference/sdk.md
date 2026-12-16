@@ -411,9 +411,8 @@ class Products:
 class Catalog(Plugin):
     products = needs(Products)
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="List the products in the shared catalog.")
     def list_products(self) -> list[str]:
-        """List the products in the shared catalog."""
         return list(self.products.names)
 
 
@@ -775,7 +774,7 @@ Each name has one import home:
 | API | Purpose |
 | --- | --- |
 | Plugin / @tool | Class-based reusable capability |
-| @tool(description="...") | Explicit model-facing description; None falls back to the docstring |
+| @tool(description="...") | The model-facing description; the docstring is never sent, and omitting it leaves the description empty |
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |
 | Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |

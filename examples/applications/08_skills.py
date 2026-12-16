@@ -25,9 +25,8 @@ class Hue(Plugin):
             )
         ]
 
-    @tool
+    @tool(description="Set the brightness of a light.")
     async def set_light(self, name: str, brightness: int) -> str:
-        """Set the brightness of a light."""
         return f"{name}: {brightness}%"
 
 

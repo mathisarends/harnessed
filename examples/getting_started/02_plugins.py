@@ -13,9 +13,8 @@ class Calculator(Plugin):
     def instructions(self) -> str:
         return "Use add for arithmetic."
 
-    @tool(readonly=True)
+    @tool(readonly=True, description="Add two integers.")
     async def add(self, a: int, b: int) -> int:
-        """Add two integers."""
         return a + b
 
 

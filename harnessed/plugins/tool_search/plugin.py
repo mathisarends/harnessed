@@ -61,15 +61,20 @@ class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
         self.search = search if search is not None else rank_tools
 
     @declare_tool(
-        ToolSpec(name=_SEARCH_TOOL, readonly=True, parallel=True, kind=ToolKind.TOOL_SEARCH)
+        ToolSpec(
+            name=_SEARCH_TOOL,
+            readonly=True,
+            parallel=True,
+            kind=ToolKind.TOOL_SEARCH,
+            description=(
+                "Find tools that are available but not loaded yet.\n\n"
+                "Search when none of your current tools fits the task. The tools found "
+                "can be called from the next step on. If nothing is found, do not search "
+                "again for the same thing."
+            ),
+        )
     )
     async def search_tools(self, queries: SearchQueries) -> ToolResult:
-        """Find tools that are available but not loaded yet.
-
-        Search when none of your current tools fits the task. The tools found can be
-        called from the next step on. If nothing is found, do not search again for the
-        same thing.
-        """
         if not any(query.strip() for query in queries):
             raise ToolError("Provide at least one non-empty search query")
         tools = tuple(self.context.tools.values())
