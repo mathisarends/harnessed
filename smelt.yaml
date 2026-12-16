@@ -262,8 +262,7 @@ ignore:
       - harnessed/integrations/bubblewrap.py
       - harnessed/integrations/opentelemetry.py
       - harnessed/integrations/pricing.py
-      - harnessed/sessions/conversion.py
-    reason: These single-module paths are documented facades; the integrations load optional extras and cannot be re-exported eagerly from a package, and the one-time session conversion sits above the session types it would be exported with.
+    reason: These single-module paths are documented facades; the integrations load optional extras and cannot be re-exported eagerly from a package.
   - rule: layout/file-name-convention
     paths: [.github/workflows/release.yml]
     reason: PyPI trusted publishing is registered for this exact workflow filename.

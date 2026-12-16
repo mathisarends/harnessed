@@ -180,8 +180,7 @@ never change the meaning of an existing one; add a new field instead. Message
 documents must stay readable. Put progress that a lost turn can do without in
 the checkpoint, which may be dropped when it cannot be read. Every commit of a
 session must reopen with the conversation it had, which
-`tests/core/session/test_storage.py` checks. `sessions/conversion.py` is the only
-reader of the 0.37 documents; do not extend it for later formats.
+`tests/core/session/test_storage.py` checks.
 
 Normalize plugin prompt metadata into typed `PromptContribution` values at the
 agent boundary. `PromptComposition` renders these contributions. Tool scheduling

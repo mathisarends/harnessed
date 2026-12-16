@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from dataclasses import replace
 
 import pytest
@@ -9,7 +10,11 @@ from harnessed.errors import SessionFormatError
 from harnessed.models import (
     AssistantMessage,
     ImageReference,
+    ModelChunk,
+    ModelRequest,
+    ModelUsage,
     TextPart,
+    ToolCall,
     ToolMessage,
     ToolStatus,
     UserMessage,
@@ -24,7 +29,7 @@ from harnessed.sessions import (
     StoredMessage,
     StoredSession,
 )
-from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
+from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel, call
 from tests._commits import CommitRecorder
 from tests._crashes import CrashingStore
 
@@ -47,7 +52,7 @@ class Desk(Plugin, provides=True):
         return "noted"
 
 
-def _desk(model: ScriptedModel, *, max_files: int = 128) -> Agent:
+def _desk(model: ScriptedModel | CallbackModel, *, max_files: int = 128) -> Agent:
     compaction = Compaction(
         trigger=lambda _: False,
         keep_last_steps=1,
@@ -297,6 +302,34 @@ async def test_a_store_must_return_the_session_it_was_asked_for():
     with pytest.raises(SessionFormatError, match="another session"):
         async with Agent(model=ScriptedModel([])).session(id="wrong", store=Mixed()):
             pytest.fail("The documents belong to another session")
+
+
+async def test_a_session_stored_as_events_is_rejected_instead_of_opening_empty():
+    store = CommitRecorder()
+    store.messages["case"] = {}
+    store.checkpoints["case"] = {"session_id": "case", "sequence": 4, "state": {}, "version": 3}
+    with pytest.raises(SessionFormatError, match=r"Harnessed 0\.37 or earlier"):
+        async with Agent(model=ScriptedModel([])).session(id="case", store=store):
+            pytest.fail("An old session must not be overwritten by an empty one")
+
+
+async def test_a_reopened_turn_keeps_the_complete_usage_it_has_spent():
+    store, started = CrashingStore(), asyncio.Event()
+    spent = ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
+
+    async def respond(request: ModelRequest) -> AsyncIterator[ModelChunk]:
+        if isinstance(request.messages[-1], ToolMessage):
+            started.set()
+            await asyncio.Event().wait()
+        yield ModelChunk(tool_call=ToolCall("note"), usage=spent)
+
+    async with _desk(CallbackModel(respond)).session(id="case", store=store) as session:
+        await session.submit("Note")
+        await asyncio.wait_for(started.wait(), _WAIT_SECONDS)
+        store.die()
+    store.restart()
+    async with _desk(ScriptedModel([])).session(id="case", store=store) as session:
+        assert session.usage == spent
 
 
 async def test_messages_written_without_their_checkpoint_are_ignored():

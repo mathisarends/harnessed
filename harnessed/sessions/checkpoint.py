@@ -242,6 +242,5 @@ def _reject_journal(fields: dict[str, JSONValue]) -> None:
     """A snapshot from 0.37 would otherwise open as an empty conversation."""
     if "state" in fields and "sequence" in fields:
         raise SessionFormatError(
-            "This session was stored by Harnessed 0.37 or earlier; "
-            "convert it once with harnessed.sessions.conversion.convert_session()"
+            "This session was stored by Harnessed 0.37 or earlier and cannot be reopened"
         )

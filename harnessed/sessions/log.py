@@ -1,8 +1,8 @@
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
-from typing import Self, cast
+from typing import cast
 
 from harnessed.errors import RunUnavailable, SessionFormatError, SessionStateError
 from harnessed.events import Approval as ApprovalEvents
@@ -50,7 +50,7 @@ from harnessed.sessions.projections.turns import Turn, TurnProjection, recorded_
 
 from .budgets import TokenLedger
 from .checkpoint import SessionCheckpoint, StepSpan, TurnSpan
-from .commit import CommitCapture, CommitDelivery, SessionCommit
+from .commit import CommitCapture, CommitDelivery
 from .files import MemoryFiles
 from .history import WorkingHistory
 from .history import derive_messages as derive_messages
@@ -178,27 +178,6 @@ class SessionLog:
             self._commits.close()
             if not self._commits.failed:
                 await self.flush()
-
-    @classmethod
-    def recording(
-        cls, session_id: str, *, state: SessionState, assets: MemoryAssets, files: MemoryFiles
-    ) -> Self:
-        """A detached log that collects what a store would write, for a conversion."""
-        log = cls(session_id, state=state, assets=assets, files=files)
-        log._record(state)
-        return log
-
-    def replay(self, events: Iterable[DurableEvent], *, position: int) -> None:
-        """Project events recorded elsewhere and continue at ``position``."""
-        for event in events:
-            self._sequence = position
-            self._project(event, position, self._approvals.transition(event))
-        self._sequence = position
-
-    def pending_commit(self) -> SessionCommit:
-        """Everything not yet written, as one commit."""
-        capture = self._capture()
-        return SessionCommit(self.id, capture.messages, capture.checkpoint)
 
     def _record(self, state: SessionState | None) -> None:
         self._recorder = SessionRecorder(self._assets, self._files)

@@ -29,7 +29,6 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - `ToolParameter(choices=...)` and `ToolDisabledReason.NO_CHOICES` are removed.
   Tool definitions stay fixed for each activation, so a request no longer reads
   plugin state to narrow a parameter or hide a tool.
-
 - `SessionRecovery`, `SessionSnapshot`, `SnapshotSeed`, `JournalEntry`,
   `JournalRequest`, `JournalExtension` and `session.recovery()` are gone, and
   with them the format versions and their conversion on every read.
@@ -38,21 +37,16 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Upgrade from 0.37.0
 
-Convert stored sessions once, while no worker has them open. Read each old
-snapshot with its journal entries and write the result through the new store:
+Sessions stored by 0.37.0 or earlier cannot be reopened; opening one raises
+`SessionFormatError`. To keep a finished conversation, import the `state` of its
+old snapshot under an ID the new store does not hold. Open turns, queued input
+and approval grants do not carry over:
 
 ```python
-from harnessed.sessions.conversion import convert_session
-
-for session_id in old.session_ids():
-    commit = convert_session(old.snapshot(session_id), old.journal(session_id))
-    await store.write(commit)
+state = SessionState.from_dict(old_snapshot["state"])
+async with agent.session(id=session_id, state=state, store=store) as session:
+    await session.run("Continue where we left off.")
 ```
-
-Convert subagent sessions the same way; they have their own IDs. An interrupted
-turn stays open and waits for `resume()`. Messages that compaction had already
-replaced are not in the old snapshot and are not recovered. Saved `SessionState`
-documents need no conversion.
 
 | Area | Action |
 | --- | --- |
