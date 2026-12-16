@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import ExitStack
 from json import dumps
@@ -15,6 +16,8 @@ from harnessed.models.values import JSONValue, freeze, to_dict
 if TYPE_CHECKING:
     from .log import SessionLog
 
+logger = logging.getLogger(__name__)
+
 
 class PluginValues:
     """Commit plugin values to the session log; the log's history owns the current values."""
@@ -22,10 +25,21 @@ class PluginValues:
     def __init__(self, log: SessionLog) -> None:
         self._log = log
         self._lock = asyncio.Lock()
+        self._unreadable: set[str] = set()
 
     def raw(self, key: str) -> tuple[bool, JSONValue]:
         values = self._log.plugin_values
         return key in values, values.get(key)
+
+    def unreadable(self, key: str) -> None:
+        """Warn once per session that a stored value is read as its default."""
+        if key not in self._unreadable:
+            self._unreadable.add(key)
+            logger.warning(
+                "Stored session value %r does not match its declared type; "
+                "reading the default until the next write",
+                key,
+            )
 
     async def commit(
         self, key: str, value: JSONValue, *, on_committed: Callable[[], None] | None = None
@@ -65,7 +79,9 @@ class SessionValue[T](ServiceView[PluginValues, "BoundSessionValue[T]"]):
     Every instance of a plugin class shares the key, and child sessions start
     without values. Reads return the committed value or the default; writes are
     awaited because they append a ``plugin.value.changed`` event. Keep the key
-    stable: renaming it orphans values in stored sessions.
+    stable: renaming it orphans values in stored sessions. A stored value that
+    no longer matches the declared type reads as the default, with a warning,
+    until the next write replaces it.
     """
 
     @overload
@@ -114,11 +130,15 @@ class BoundSessionValue[T]:
         self._declaration = declaration
 
     def get(self) -> T:
-        """Return the committed value, or the declared default before the first write."""
+        """Return the committed value, or the default if none is stored or it no longer fits."""
         present, raw = self._store.raw(self._declaration.key)
         if not present:
             return self._declaration.default
-        return self._declaration.decode(raw)
+        try:
+            return self._declaration.decode(raw)
+        except ValueError:
+            self._store.unreadable(self._declaration.key)
+            return self._declaration.default
 
     async def set(self, value: T) -> None:
         """Commit a new value; equal values append nothing.

@@ -178,7 +178,9 @@ Sessions store state, never events: messages written once and one replaced
 Reading ignores unknown fields, so give every new stored field a default and
 never change the meaning of an existing one; add a new field instead. Message
 documents must stay readable. Put progress that a lost turn can do without in
-the checkpoint, which may be dropped when it cannot be read. Every commit of a
+the checkpoint, which may be dropped when it cannot be read. Store records
+from `sessions/records.py` instead of event classes, so the event vocabulary can
+change without changing stored documents. Every commit of a
 session must reopen with the conversation it had, which
 `tests/core/session/test_storage.py` checks.
 

@@ -141,7 +141,7 @@ values are barriers and await a commit for each emitted event; declare a custom
 `TransientEvent` for frequent UI-only progress.
 
 Subagent sessions write through their parent's store, each under its own
-`commit.session_id`. A child's `commit.checkpoint.parent.parent_session_id` links
+`commit.session_id`. A child's `commit.checkpoint.parent.session_id` links
 it to its parent, for example to fill a `parent_id` column.
 
 ### When a commit fails
@@ -229,7 +229,9 @@ step when Harnessed adds to them:
 | Documents of another session | Opening fails with `SessionFormatError`. |
 
 The conversation therefore opens even when its checkpoint cannot be read. Only
-the started turn and the settings in the unreadable part are lost. Without any
+the started turn and the settings in the unreadable part are lost. A checkpoint
+holds records of its own rather than session events, so a change to an event
+class does not change the documents a store holds. Without any
 readable checkpoint, the model sees the latest summary and every stored message.
 
 The message rows are a complete archive of the conversation, including messages

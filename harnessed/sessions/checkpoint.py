@@ -8,7 +8,7 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import ControlState, Inbox, Output, StepOutcome, Subagent, Turn
+from harnessed.events import ControlState, StepOutcome
 from harnessed.models import (
     ModelInfo,
     ModelUsage,
@@ -24,6 +24,7 @@ from .documents import STORAGE_CONFIG, StoredDocument, StoredValue, decode
 from .files import TextValue
 from .projections import ChildSession
 from .projections.approvals import Approval
+from .records import AcceptedOutput, ParentLink, QueuedInput, RejectedOutput, TurnStart
 from .state import HistoryEntry
 
 logger = logging.getLogger(__name__)
@@ -127,16 +128,16 @@ class StepCheckpoint:
     outcome: StepOutcome | None = None
     request: RequestCheckpoint | None = None
     reply: ReplyCheckpoint | None = None
-    accepted: tuple[Output.ValidatedEvent, ...] = ()
-    rejected: tuple[Output.ValidationFailedEvent, ...] = ()
+    accepted: tuple[AcceptedOutput, ...] = ()
+    rejected: tuple[RejectedOutput, ...] = ()
     calls: tuple[CallCheckpoint, ...] = ()
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class TurnCheckpoint:
-    """The open turn: its start record, what it has spent and where it stopped."""
+    """The open turn: how it started, what it has spent and where it stopped."""
 
-    start: Turn.StartedEvent
+    start: TurnStart
     usage: ModelUsage | None = None
     model_requests: int = 0
     earlier: tuple[EarlierStep, ...] = ()
@@ -173,10 +174,10 @@ class SessionCheckpoint(StoredValue):
     plugin_values: JSONMapping = field(default_factory=dict)
     control: ControlState = ControlState.ACTIVE
     keep_inbox: bool = False
-    inbox: tuple[Inbox.AddedEvent, ...] = ()
+    inbox: tuple[QueuedInput, ...] = ()
     approvals: tuple[Approval, ...] = ()
     children: tuple[ChildSession, ...] = ()
-    parent: Subagent.LinkedEvent | None = None
+    parent: ParentLink | None = None
     turn: TurnCheckpoint | None = None
     assets: tuple[AssetValue, ...] = ()
     """Images of queued input and unreviewed tool results, which no message holds yet."""

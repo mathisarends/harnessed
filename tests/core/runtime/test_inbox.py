@@ -11,6 +11,7 @@ from harnessed.events import InboxMode, InboxRemovalReason, Message
 from harnessed.models import ModelChunk, system, user
 from harnessed.sessions import SessionCheckpoint
 from harnessed.sessions.projections.inbox import Inbox
+from harnessed.sessions.records import QueuedInput
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit, roundtrip
 
@@ -150,6 +151,6 @@ async def test_public_inbox_removal_discards_only_the_selected_queued_run():
 
 def test_queued_input_stored_without_a_creation_time_gets_a_fixed_one():
     added = InboxEvents.AddedEvent.create(user("old"), InboxMode.FOLLOWUP)
-    stored = SessionCheckpoint("inbox", inbox=(added,)).to_dict()
+    stored = SessionCheckpoint("inbox", inbox=(QueuedInput.of(added),)).to_dict()
     del stored["inbox"][0]["created_at"]
     assert SessionCheckpoint.from_dict(stored).inbox[0].created_at == 0.0

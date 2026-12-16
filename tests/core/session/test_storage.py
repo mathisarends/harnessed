@@ -7,6 +7,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Compaction, Context, Plugin, SessionStatus, tool
 from harnessed.errors import SessionFormatError
+from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import (
     AssistantMessage,
     ImageReference,
@@ -270,6 +271,41 @@ async def test_other_readable_parts_of_a_damaged_checkpoint_are_kept():
     _change(store, lambda document: {**document, "approvals": "everything"})
     async with _desk(ScriptedModel([])).session(id="case", store=store) as session:
         assert session.scope[Desk].count.get() == 1
+
+
+def _tags(value: object) -> set[str]:
+    if isinstance(value, dict):
+        own = {value["type"]} if isinstance(value.get("type"), str) else set()
+        return own.union(*(_tags(item) for item in value.values()))
+    if isinstance(value, list | tuple):
+        return set().union(*(_tags(item) for item in value))
+    return set()
+
+
+async def test_the_checkpoint_stores_records_of_its_own_instead_of_events():
+    store = CommitRecorder()
+    model = ScriptedModel(["first"])
+    async with Agent(model=model).session(id="case", store=store) as session:
+        await session.run("Hello")
+        await session.pause()
+        await session.submit("Later")
+    turns = [commit.checkpoint.turn for commit in store.commits]
+    assert any(turn is not None for turn in turns)
+    assert store.checkpoint("case").inbox
+    stored = {tag for c in store.commits for tag in _tags(c.checkpoint.to_dict())}
+    assert not stored & SESSION_EVENT_TYPES.keys()
+
+
+async def test_queued_input_that_breaks_its_routing_rules_is_dropped_on_reading(caplog):
+    store = CommitRecorder(documents=True)
+    async with Agent(model=ScriptedModel([])).session(id="case", store=store) as session:
+        await session.pause()
+        await session.submit("Later")
+    steer = {"mode": "steer", "limits": {"max_steps": 2}}
+    _change(store, lambda d: {**d, "inbox": [{**d["inbox"][0], **steer}]})
+    async with Agent(model=ScriptedModel([])).session(id="case", store=store) as session:
+        assert session.log.inbox.pending == ()
+    assert "inbox" in caplog.text
 
 
 async def test_a_lost_message_is_reported_instead_of_continuing_with_a_gap():
