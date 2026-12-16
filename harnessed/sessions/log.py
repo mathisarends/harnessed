@@ -34,6 +34,7 @@ from harnessed.models import (
     Message,
     ModelRequest,
     ModelUsage,
+    OutputSchema,
     ToolMessage,
     UserMessage,
 )
@@ -190,8 +191,17 @@ class SessionLog:
             for entry in self._history.take_added():
                 self._recorder.add(entry)
 
-    def restore(self, conversation: StoredConversation) -> None:
-        """Continue a stored session in this fresh log without dispatching hooks."""
+    def restore(
+        self,
+        conversation: StoredConversation,
+        *,
+        output_schema: Callable[[str], OutputSchema],
+    ) -> None:
+        """Continue a stored session in this fresh log without dispatching hooks.
+
+        ``output_schema`` returns the schema of the output type registered under
+        a stored key and raises if the application did not register one.
+        """
         checkpoint = conversation.checkpoint
         self._user_instructions = list(conversation.user_instructions)
         self._history.restore(conversation)
@@ -206,7 +216,7 @@ class SessionLog:
         self._preserved_turns = checkpoint.preserved_turns
         self._control = RunControl(checkpoint.control, checkpoint.keep_inbox)
         for item in checkpoint.inbox:
-            self._inbox.apply(item.event())
+            self._inbox.apply(item.event(_schema(item.output_type, output_schema)))
         for approval in checkpoint.approvals:
             self._approvals.apply(approval)
         saved = conversation.turn
@@ -214,7 +224,7 @@ class SessionLog:
             start = saved.checkpoint.start
             self._known_turns.add(start.turn_id)
             self._turn_input = self._inbox.get(start.input_id or "")
-            self._turns.restore(saved)
+            self._turns.restore(saved, start.event(_schema(start.output_type, output_schema)))
             self._requests.restore(saved.checkpoint)
             self.activity = InterruptedActivity.restore(saved)
         if self._recorder is not None:
@@ -942,3 +952,7 @@ class SessionLog:
             await self.append(
                 ApprovalEvents.ResolvedEvent(approval.request_id, status=ApprovalStatus.INTERRUPTED)
             )
+
+
+def _schema(key: str | None, output_schema: Callable[[str], OutputSchema]) -> OutputSchema | None:
+    return output_schema(key) if key is not None else None

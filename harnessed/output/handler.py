@@ -51,7 +51,7 @@ class OutputHandler:
         if schema is None:
             return request
         # A reopened turn asks for the output type as it is now, not as it was stored.
-        current = self.scope[OutputTypes].resolve(schema).definition
+        current = self.scope[OutputTypes].schema(schema.id)
         if any(tool.name == FINAL_ANSWER for tool in request.tools):
             raise ConfigError("The tool name 'final_answer' is reserved for structured output")
         if not enforce:
@@ -92,7 +92,7 @@ class OutputHandler:
             )
         ):
             return {}, None
-        compiled = self.scope[OutputTypes].resolve(schema)
+        compiled = self.scope[OutputTypes].resolve(schema.id)
         try:
             if ordinary or len(outputs) > 1:
                 raise ValueError("Finish application tools before returning one final answer")

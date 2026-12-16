@@ -59,8 +59,8 @@ async def open_session(
         await log.append(child.link)
         await log.flush()
     if stored is not None:
-        log.restore(stored)
-        _restore_output_schemas(scope[OutputTypes], log)
+        # A missing output type fails here, before any stored work runs.
+        log.restore(stored, output_schema=scope[OutputTypes].schema)
     # Require a model before opening the runtime, without caching its metadata.
     scope[Model]
     runtime = Session(scope, log)
@@ -128,13 +128,3 @@ async def _read_stored(
     if state is not None:
         raise ConfigError(f"Session {session_id!r} is already stored; open it without state=")
     return stored.load(session_id)
-
-
-def _restore_output_schemas(outputs: OutputTypes, log: SessionLog) -> None:
-    schemas = [item.output_schema for item in log.inbox.pending]
-    turn = log.open_turn
-    if turn is not None:
-        schemas.append(turn.start.output_schema)
-    for schema in schemas:
-        if schema is not None:
-            outputs.resolve(schema)
