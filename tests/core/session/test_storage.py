@@ -155,7 +155,7 @@ async def test_import_moves_boundaries_with_the_retained_messages():
             HistoryEntry(8, AssistantMessage("answer"), "old"),
         ),
         turns=(HistoryTurn("old", 10),),
-        steps=(HistoryStep("old", 2, 9),),
+        steps=(HistoryStep("old", 0, 2), HistoryStep("old", 2, 9)),
     )
     store = CommitRecorder()
     agent = Agent(model=ScriptedModel(["second answer"]), instructions="Answer briefly.")

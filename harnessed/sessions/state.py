@@ -233,15 +233,17 @@ def renumbered(state: SessionState) -> SessionState:
     def moved(boundary: int) -> int:
         return bisect_left(positions, boundary)
 
-    steps = [
-        replace(step, start=moved(step.start), boundary=moved(step.boundary))
-        for step in state.steps
-    ]
+    steps: list[HistoryStep] = []
+    for step in state.steps:
+        start = moved(step.start)
+        boundary = moved(step.boundary)
+        if start < boundary:
+            steps.append(HistoryStep(step.turn_id, start, boundary))
     return replace(
         state,
         history=tuple(replace(entry, position=moved(entry.position)) for entry in state.history),
         turns=tuple(replace(turn, boundary=moved(turn.boundary)) for turn in state.turns),
-        steps=tuple(step for step in steps if step.start < step.boundary),
+        steps=tuple(steps),
         compacted_through=moved(state.compacted_through),
     )
 

@@ -14,8 +14,8 @@ class SessionEvent(Emit):
 class DurableEvent(SessionEvent):
     """A record of execution, built-in or application-defined.
 
-    Appending one waits for the session's next commit, which hands it to the
-    store in ``commit.events``. The session itself keeps no events between turns.
+    A configured store receives this event in the next commit's `events`.
+    Reopening a session restores state without replaying these events.
     """
 
 

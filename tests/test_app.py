@@ -6,7 +6,7 @@ import pytest
 
 from harnessed import Agent, Approvals, Instructions, Plugin, PluginScope, SystemPrompt, tool
 from harnessed.errors import PluginConflict
-from harnessed.events import Approval, Compaction, Tool, Turn
+from harnessed.events import Approval, Compaction, Message, Tool, Turn
 from harnessed.events import Plugin as PluginEvents
 from harnessed.models import (
     ApprovalResponse,
@@ -15,6 +15,7 @@ from harnessed.models import (
     ModelChunk,
     ToolCall,
     ToolStatus,
+    UserMessage,
 )
 from harnessed.sessions import SessionValue
 from harnessed.sessions.log import SessionLog
@@ -206,9 +207,11 @@ async def test_feature_instruction_state_survives_compaction_without_creating_me
     await session.append(Turn.StartedEvent("first"))
     await values.commit("user", "old")
     await values.commit("user", "current")
+    assert session.messages == ()
+    await session.append(Message.UserEvent(UserMessage("Describe the task.")))
     await session.append(Turn.EndedEvent("first"))
     await session.append(
-        Compaction.AppliedEvent(len(session), "Earlier work.", before_tokens=0, after_tokens=0)
+        Compaction.AppliedEvent(1, "Earlier work.", before_tokens=6, after_tokens=3)
     )
     text = "\n".join(message.text for message in session.messages)
     assert "current" not in text and "old" not in text
