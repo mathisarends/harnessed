@@ -133,8 +133,8 @@ async def test_isolated_sessions_progress_receipts_and_usage():
                 assert roundtrip(event) == event
         assert snapshot.id in store
     async with child.session(id=snapshot.id, store=store) as restored:
-        assert restored.parent.parent_session_id == parent_id
-        assert restored.parent.parent_call_id == snapshot.call_id
+        assert restored.parent.session_id == parent_id
+        assert restored.parent.call_id == snapshot.call_id
         assert restored.parent.depth == 1
         assert restored.messages[-1].text == "Child answer"
     rendered = str(child_model.requests[0].messages)
@@ -543,7 +543,7 @@ async def test_persistent_parent_and_child_are_replayable_without_running_models
         assert session.children == snapshots
     child_id = snapshots[0].id
     async with restored.session(id=child_id, store=store) as session:
-        assert session.parent.parent_session_id == "parent"
+        assert session.parent.session_id == "parent"
         assert session.messages[-1].text == "Child answer"
 
 
@@ -736,7 +736,7 @@ async def test_parent_grants_do_not_authorize_a_sibling_child():
                     await session.approvals.allow(event.request_id, remember=True)
         assert len(requests) == 2
         assert len(session.approvals.grants) == 2
-        assert len({item.request.scope for item in session.approvals.grants}) == 2
+        assert len({item.scope for item in session.approvals.grants}) == 2
 
 
 async def test_stable_call_identity_returns_recorded_receipt_without_starting_child_twice():

@@ -11,7 +11,7 @@ from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
 from harnessed.models import GenerationSettings
 from harnessed.plugin import Plugin
-from harnessed.sessions import SessionContext
+from harnessed.sessions import SessionContext, TurnStart
 from harnessed.sessions.budgets import BudgetThresholds, TokenLedger
 from harnessed.sessions.control import SessionControl
 from harnessed.sessions.log import SessionLog
@@ -46,7 +46,7 @@ class ActiveTurn:
         self._control = control
         self._steps = steps
         self._context = context
-        self._start: TurnStartedEvent | None = None
+        self._start: TurnStart | None = None
         self._next_step = 1
         self._ended = False
 
@@ -75,15 +75,22 @@ class ActiveTurn:
         turn = self._log.current_turn()
         return turn.usage.total_tokens
 
-    async def start(self) -> TurnStartedEvent:
-        """Start the turn or restore its recorded budget and next step."""
+    async def start(self) -> TurnStart:
+        """Start the turn, or continue the recorded start of an interrupted one.
+
+        A new turn records ``TurnStartedEvent`` with the resolved limits. A
+        continued turn records nothing and restores its budget and next step.
+        Both return the start as ``session.turns[-1].start`` reads it, and a
+        repeated call returns the same value.
+        """
         if self._start is not None:
             return self._start
         previous = self._log.open_turn
         if previous is None:
-            start = self._queued_start()
+            event = self._queued_start()
+            start = TurnStart.of(event)
             self._begin_budget(start)
-            await self._log.append(start)
+            await self._log.append(event)
         else:
             start = previous.start
             spent = start.prior_tokens + self.spent_tokens
@@ -146,7 +153,7 @@ class ActiveTurn:
         await self._log.append(TurnEndedEvent(self.id, outcome))
         self._ended = True
 
-    async def _finish_open_step(self, start: TurnStartedEvent) -> None:
+    async def _finish_open_step(self, start: TurnStart) -> None:
         """Settle the tool calls of a step that was interrupted after the model's answer."""
         steps = self._recorded_steps
         if not steps or steps[-1].closed:
@@ -170,7 +177,7 @@ class ActiveTurn:
             return TurnOutcome.TOKEN_BUDGET
         return await self._scope.dispatch(BeforeNextStep(self._context, step, budget))
 
-    def _begin_budget(self, start: TurnStartedEvent, *, spent: int = 0) -> None:
+    def _begin_budget(self, start: TurnStart, *, spent: int = 0) -> None:
         continuation = self._log.notification_budget(start.input_id)
         if continuation is not None:
             self._log.budget = continuation

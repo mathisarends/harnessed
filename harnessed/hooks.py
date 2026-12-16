@@ -12,12 +12,12 @@ from typing import Self
 from harnessed.approvals.hooks import RequestApproval
 from harnessed.context.compaction import DeferCompaction
 from harnessed.context.compaction_notes import PrepareCompaction
-from harnessed.events import TurnOutcome, TurnStartedEvent, UserMessageEvent
+from harnessed.events import TurnOutcome, UserMessageEvent
 from harnessed.events.turn import FinalStepPolicy
 from harnessed.kernel import Bail, Next, Priority, Waterfall
 from harnessed.models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role
 from harnessed.models.hooks import PriceUsage
-from harnessed.sessions import SessionContext
+from harnessed.sessions import SessionContext, TurnStart
 from harnessed.sessions.hooks import SessionAborting, SessionClosing, SessionOpened
 from harnessed.tools.hooks import Denial, ExecuteTool, ReviewToolResult, ToolPolicy
 
@@ -48,7 +48,7 @@ class StepBudget:
     final_step: FinalStepPolicy = FinalStepPolicy.NONE
 
     @classmethod
-    def for_step(cls, start: TurnStartedEvent, step: int) -> Self | None:
+    def for_step(cls, start: TurnStart, step: int) -> Self | None:
         """Read the recorded allowance, including when a turn resumes."""
         limit = start.limits.max_steps
         if limit is None:

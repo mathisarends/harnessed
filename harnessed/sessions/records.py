@@ -1,8 +1,10 @@
-"""Stored forms of the few events a checkpoint or session state keeps.
+"""Records of the session state that a checkpoint keeps and queries return.
 
 Events are the live vocabulary of streams and hooks and may change with it.
 These records hold only what a session needs to continue, so changing an
-event does not change what stores hold.
+event does not change what stores hold. A live and a reopened session answer
+``session.parent``, ``turn.start`` and the approval queries with the same
+records.
 """
 
 from dataclasses import field, replace
@@ -36,7 +38,6 @@ from harnessed.models import (
 from harnessed.models.values import JSONValue
 
 from .documents import STORAGE_CONFIG
-from .projections.approvals import Approval
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -92,7 +93,12 @@ class QueuedInput:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class TurnStart:
-    """How the open turn was started: its input, settings, output type and ceilings."""
+    """How a turn was started: its input, settings, output type and ceilings.
+
+    ``output_type`` is the key of the structured output type, or ``None``
+    for a text turn. ``prior_tokens`` counts the tokens that the run had
+    spent before this turn, when it continues the budget of earlier work.
+    """
 
     __hash__ = None
 
@@ -168,7 +174,12 @@ class RejectedOutput:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class ParentLink:
-    """Where a child session came from: its parent's session, turn and delegation call."""
+    """Where a child session came from: its parent's session, turn and delegation call.
+
+    ``agent`` names the specialist that runs the child. ``depth`` counts the
+    delegations above it, from one, and ``depth_limit`` is the deepest a
+    delegation below it may reach.
+    """
 
     session_id: Identifier
     turn_id: Identifier
@@ -196,10 +207,10 @@ class ParentLink:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class PendingApproval:
-    """An approval request that waited for its answer.
+    """An approval request that waits for its answer.
 
-    It keeps the call and everything shown to the person who decides, because
-    reopening closes it as interrupted and the call asks again.
+    It keeps the call and everything shown to the person who decides. A
+    reopened session closes it as interrupted, and the call asks again.
     """
 
     __hash__ = None
@@ -215,8 +226,7 @@ class PendingApproval:
     review: ReviewOutcome | None = None
 
     @classmethod
-    def of(cls, approval: Approval) -> Self:
-        request = approval.request
+    def of(cls, request: ApprovalRequestedEvent) -> Self:
         return cls(
             request.request_id,
             request.call,
@@ -229,19 +239,17 @@ class PendingApproval:
             request.review,
         )
 
-    def approval(self) -> Approval:
-        return Approval(
-            ApprovalRequestedEvent(
-                self.request_id,
-                self.call,
-                self.reason,
-                self.scope,
-                self.grant_id,
-                self.identity,
-                execution=self.execution,
-                human=self.human,
-                review=self.review,
-            )
+    def request(self) -> ApprovalRequestedEvent:
+        return ApprovalRequestedEvent(
+            self.request_id,
+            self.call,
+            self.reason,
+            self.scope,
+            self.grant_id,
+            self.identity,
+            execution=self.execution,
+            human=self.human,
+            review=self.review,
         )
 
 
@@ -252,6 +260,7 @@ class ApprovalGrant:
     A grant holds no arguments of the call it answered. It matches later calls
     by scope and by ``identity``, or by ``tool`` when it has no identity, and is
     revoked by ``request_id``. Revoked and one-off decisions are never stored.
+    ``call_id`` and ``reason`` describe the call that was answered.
     """
 
     request_id: Identifier
@@ -264,10 +273,18 @@ class ApprovalGrant:
     review: ReviewOutcome | None = None
 
     @classmethod
-    def of(cls, approval: Approval) -> Self:
-        request, resolution = approval.request, approval.resolution
-        if not approval.is_grant or resolution is None:
-            raise ValueError("Only an active remembered approval is a grant")
+    def of(
+        cls,
+        request: ApprovalRequestedEvent,
+        resolution: ApprovalResolvedEvent | None,
+    ) -> Self:
+        if (
+            resolution is None
+            or resolution.request_id != request.request_id
+            or not resolution.remember
+            or request.grant_id is not None
+        ):
+            raise ValueError("Only a remembered approval is a grant")
         return cls(
             request.request_id,
             request.call.name,
@@ -279,9 +296,9 @@ class ApprovalGrant:
             resolution.review,
         )
 
-    def approval(self) -> Approval:
+    def request(self) -> ApprovalRequestedEvent:
         call = ToolCall(self.tool, id=self.call_id) if self.call_id else ToolCall(self.tool)
-        request = ApprovalRequestedEvent(
+        return ApprovalRequestedEvent(
             self.request_id,
             call,
             self.reason,
@@ -289,11 +306,12 @@ class ApprovalGrant:
             identity=self.identity,
             review=self.review,
         )
-        resolution = ApprovalResolvedEvent(
+
+    def resolution(self) -> ApprovalResolvedEvent:
+        return ApprovalResolvedEvent(
             self.request_id,
             Decision.ALLOW,
             remember=True,
             source=self.source,
             review=self.review,
         )
-        return Approval(request, resolution)

@@ -15,7 +15,6 @@ from harnessed.events import (
     CompactionAppliedEvent,
     RecordedEvent,
     SessionControlChangedEvent,
-    SubagentLinkedEvent,
     TransientEvent,
     TurnEndedEvent,
 )
@@ -43,6 +42,7 @@ from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import (
     ChildSession,
+    ParentLink,
     SessionInspection,
     SessionState,
     TokenBudget,
@@ -249,7 +249,8 @@ class Session:
         return self.log.children
 
     @property
-    def parent(self) -> SubagentLinkedEvent | None:
+    def parent(self) -> ParentLink | None:
+        """Where this child session came from, or ``None`` for a top-level session."""
         return self.log.parent
 
     @property

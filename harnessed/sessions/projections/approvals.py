@@ -10,6 +10,7 @@ from harnessed.events import (
     RecordedEvent,
 )
 from harnessed.models import ApprovalSource, Decision
+from harnessed.sessions.records import ApprovalGrant, PendingApproval
 
 
 @dataclass(frozen=True)
@@ -66,15 +67,13 @@ class ApprovalState:
     def grants(self) -> tuple[Approval, ...]:
         return tuple(record for record in self.records if record.is_grant)
 
-    def grant_for(self, tool: str, *, scope: str) -> Approval | None:
-        return next(
-            (
-                record
-                for record in reversed(self.grants)
-                if record.request.call.name == tool and record.request.scope == scope
-            ),
-            None,
-        )
+    @property
+    def pending_records(self) -> tuple[PendingApproval, ...]:
+        return tuple(PendingApproval.of(record.request) for record in self.pending)
+
+    @property
+    def grant_records(self) -> tuple[ApprovalGrant, ...]:
+        return tuple(ApprovalGrant.of(record.request, record.resolution) for record in self.grants)
 
 
 def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) -> Approval | None:

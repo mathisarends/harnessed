@@ -1,6 +1,6 @@
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from typing import cast
 
@@ -23,7 +23,6 @@ from harnessed.events import (
     RecordedEvent,
     SessionControlChangedEvent,
     SubagentFinishedEvent,
-    SubagentLinkedEvent,
     SubagentStatus,
     ToolCallFinishedEvent,
     ToolExecutionFinishedEvent,
@@ -66,7 +65,7 @@ from .hooks import SessionAppended, SessionPublished
 from .images import SessionImages
 from .observers import LogObservers
 from .recorder import SessionRecorder, images
-from .records import ApprovalGrant, ParentLink, PendingApproval, QueuedInput
+from .records import ParentLink, QueuedInput
 from .repair import InterruptedActivity
 from .state import (
     HistoryEntry,
@@ -124,7 +123,7 @@ class SessionLog:
         self._control = RunControl()
         self._requests = RequestProjection()
         self._turns = TurnProjection()
-        self._children = self._child_projection(
+        self._children = ChildProjection(
             state.children if state else (), state.parent if state else None
         )
         self._turn_boundaries = [(turn.boundary, turn.id) for turn in state.turns] if state else []
@@ -213,7 +212,7 @@ class SessionLog:
         checkpoint = conversation.checkpoint
         self._user_instructions = list(conversation.user_instructions)
         self._history.restore(conversation)
-        self._children = self._child_projection(checkpoint.children, checkpoint.parent)
+        self._children = ChildProjection(checkpoint.children, checkpoint.parent)
         self._turn_boundaries = [
             (turn.boundary, turn.id) for turn in checkpoint.turns if turn.boundary is not None
         ]
@@ -226,15 +225,17 @@ class SessionLog:
         for item in checkpoint.inbox:
             self._inbox.apply(item.event(_schema(item.output_type, output_schema)))
         for grant in checkpoint.grants:
-            self._approvals.apply(grant.approval())
+            self._approvals.apply(Approval(grant.request(), grant.resolution()))
         for pending in checkpoint.pending_approvals:
-            self._approvals.apply(pending.approval())
+            self._approvals.apply(Approval(pending.request()))
         saved = conversation.turn
         if saved is not None:
             start = saved.checkpoint.start
+            # Fail on opening, not when the turn resumes, if its type is missing.
+            _schema(start.output_type, output_schema)
             self._known_turns.add(start.turn_id)
             self._turn_input = self._inbox.get(start.input_id or "")
-            self._turns.restore(saved, start.event(_schema(start.output_type, output_schema)))
+            self._turns.restore(saved)
             self._requests.restore(saved.checkpoint)
             self.turn_time.restore(saved.checkpoint.active_seconds)
             self.activity = InterruptedActivity.restore(saved)
@@ -266,10 +267,10 @@ class SessionLog:
             control=self._control.state,
             keep_inbox=self._control.keep_inbox,
             inbox=tuple(QueuedInput.of(item) for item in self._inbox.pending),
-            pending_approvals=tuple(map(PendingApproval.of, self.approvals.pending)),
-            grants=tuple(map(ApprovalGrant.of, self.approvals.grants)),
+            pending_approvals=self.approvals.pending_records,
+            grants=self.approvals.grant_records,
             children=self.children,
-            parent=self._parent_link(),
+            parent=self.parent,
             turn=recorder.turn.capture(active_seconds=self.turn_time.spent_seconds),
             assets=self._assets.snapshot(images),
         )
@@ -430,7 +431,7 @@ class SessionLog:
             assets=assets,
             files=files,
             children=self.children,
-            parent=self._parent_link(),
+            parent=self.parent,
         )
         return self._idle_state
 
@@ -447,18 +448,9 @@ class SessionLog:
         return self._children.snapshot()
 
     @property
-    def parent(self) -> SubagentLinkedEvent | None:
+    def parent(self) -> ParentLink | None:
+        """Where this child session came from, or ``None`` for a top-level session."""
         return self._children.parent
-
-    @staticmethod
-    def _child_projection(
-        children: Iterable[ChildSession], link: ParentLink | None
-    ) -> ChildProjection:
-        return ChildProjection(children, link.event() if link is not None else None)
-
-    def _parent_link(self) -> ParentLink | None:
-        parent = self._children.parent
-        return ParentLink.of(parent) if parent is not None else None
 
     @property
     def tree_usage(self) -> ModelUsage:

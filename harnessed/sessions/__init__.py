@@ -8,11 +8,13 @@ from .documents import StoredDocument
 from .files import TextValue
 from .inspection import InspectionSnapshot, SessionInspection, ToolDiagnostic
 from .projections import ChildRun, ChildSession
+from .records import ApprovalGrant, ParentLink, PendingApproval, TurnStart
 from .state import HistoryEntry, HistoryStep, HistoryTurn, SessionState
 from .store import SessionStore, StoredSession
 from .values import BoundSessionValue, SessionValue
 
 __all__ = [
+    "ApprovalGrant",
     "ApprovalRequests",
     "AssetValue",
     "BoundSessionValue",
@@ -22,6 +24,8 @@ __all__ = [
     "HistoryStep",
     "HistoryTurn",
     "InspectionSnapshot",
+    "ParentLink",
+    "PendingApproval",
     "SessionCheckpoint",
     "SessionCommit",
     "SessionContext",
@@ -35,4 +39,5 @@ __all__ = [
     "TextValue",
     "TokenBudget",
     "ToolDiagnostic",
+    "TurnStart",
 ]
