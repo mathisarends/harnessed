@@ -10,8 +10,9 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   session, and the application owns the resources its sessions share.
 - [Resume after a crash](docs/guides/sessions.md#resume-after-a-crash). A turn
   interrupted by a crash waits for `session.resume()` and continues at the call
-  it stopped at. Recorded tool results are reused, and only `readonly` tools
-  with an unknown outcome run again.
+  it stopped at. Recorded tool results are reused, and only `readonly` and
+  `idempotent` tools with an unknown outcome run again. The others report
+  `ToolStatus.UNKNOWN`.
 - [Sessions store state instead of events](docs/guides/sessions.md#persist-sessions-with-a-store).
   A commit holds the new messages and one small checkpoint. Stored documents
   carry no version: unknown fields are ignored, new fields get a default, and a
@@ -22,6 +23,18 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - A saved session continues with
   [another model or provider](docs/guides/models.md). The new model receives
   text and tool calls without the previous model's signed reasoning.
+
+### Added
+
+- `@tool(idempotent=True)` declares a write that is safe to repeat. A call that
+  a crash interrupted runs again on `resume()`, through the usual approval
+  checks. `ToolSpec`, `ToolRegistry.tool()`, `ToolRegistry.register()` and
+  `ToolInfo` carry the flag, and `ToolRegistry.retries_safely(name)` answers
+  whether a tool is readonly or idempotent.
+- `ToolStatus.UNKNOWN` marks a tool call that started but whose outcome was not
+  recorded, after `resume()`, `abort()` or a lost checkpoint.
+  `Tool.ExecutionStartedEvent.retryable` and the checkpoint's call record store
+  whether the tool allowed a retry when the call started.
 
 ### Removed
 
@@ -54,12 +67,22 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Changed
 
+- A compaction summary is marked by `HistoryEntry.summary` (also on
+  `StoredMessage`) instead of the message ID prefix `compaction:`. A message
+  whose ID merely looks like a summary's stays an ordinary message, and
+  `SessionState` holds at most one summary, as a system message. Only `system`
+  remains reserved as a message ID; `mount-context:` is no longer reserved.
 - Stored messages have consecutive positions starting at zero. Turn, step and
   compaction boundaries count the messages before them.
 - A checkpoint stores each step as an object with named fields, such as
   `{"start": 0, "boundary": 5}`, so a field added later keeps the turns readable.
 - Opening a session whose store returns two messages at one position raises
   `SessionFormatError` instead of keeping one of them.
+- A tool call whose outcome is unknown after a crash has `ToolStatus.UNKNOWN`
+  instead of `ToolStatus.CANCELLED` or `ToolStatus.ERROR`. A recorded
+  cancellation stays `CANCELLED`, and a call that never started stays `ERROR`
+  when the turn is aborted. A call retries only if its tool allowed it both when
+  the call started and now.
 - A stored `SessionValue` that no longer matches its declared type reads as
   the default and logs a warning instead of raising `ValueError`. The next
   write replaces it.
@@ -91,6 +114,10 @@ async with agent.session(id=session_id, state=state, store=store) as session:
     await session.run("Continue where we left off.")
 ```
 
+A state exported by 0.37.0 marked its summary only by the ID `compaction:<id>`.
+`SessionState.from_dict()` and `from_json()` still read such an entry as the
+summary when it lacks the `summary` field.
+
 | Area | Action |
 | --- | --- |
 | [Composition](docs/reference/sdk.md#slots-and-defaults) | Replace `Harness(model, SystemPrompt(text), loop, *plugins)` with `Agent(model=model, instructions=text, loop=loop, plugins=plugins)`. `Agent` always places `Context()`, `TokenEstimates()`, `Approvals()` and `SkillTools()`. `Agent(plugins=...)` takes plugins only; pass a `Model` or `SystemPrompt` as its own argument. |
@@ -103,7 +130,8 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
 | [Turn inspection](docs/guides/sessions.md#resume-after-a-crash) | After reopening, event buffers and request lookup contain only new activity. For earlier work use `turn.steps`, `step.response` and `turn.completed_tools`. |
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
-| [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
+| [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. Declare `idempotent=True` on writes that are. |
+| [Tool status](docs/guides/sessions.md#resume-after-a-crash) | Handle `ToolStatus.UNKNOWN` in exhaustive matches, and reconcile external state for those calls instead of treating them as cancelled. |
 | [Message positions](docs/guides/sessions.md#persist-sessions-with-a-store) | Use `state.next_position` in place of `state.next_sequence`. Count stored messages when supplying compaction boundaries. The `SessionAppended` hook no longer exposes `seq`. |
 | [Event types](docs/guides/events.md#declare-application-events) | Replace `DurableEvent` with `RecordedEvent` from `harnessed.events` in imports, base classes, hooks and type annotations. Event tags, delivery and storage behavior are unchanged by this rename. |
 | [Plugin events](docs/guides/events.md#declare-application-events) | Declare custom events with `emits = (MyEvent,)` on the plugin class. `Plugin.events` no longer registers them. |

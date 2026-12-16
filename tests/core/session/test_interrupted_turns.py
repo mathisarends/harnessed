@@ -139,7 +139,7 @@ async def test_only_a_readonly_call_with_an_unknown_outcome_runs_again(name, exe
             assert (result.text, result.status) == ("look done", ToolStatus.OK)
         else:
             assert "outcome is unknown" in result.text
-            assert result.status is ToolStatus.CANCELLED
+            assert result.status is ToolStatus.UNKNOWN
 
 
 async def test_a_batch_continues_at_the_call_that_was_running():
