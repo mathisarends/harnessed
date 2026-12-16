@@ -66,7 +66,7 @@ async def test_plugin_patterns_and_hooks_distinguish_same_named_events() -> None
 
 def test_sdk_plugins_expose_the_canonical_event_classes() -> None:
     assert Rules.RuleTriggeredEvent is RuleTriggeredEvent
-    assert Rules.events == Rules.emits == (RuleTriggeredEvent,)
+    assert Rules.emits == (RuleTriggeredEvent,)
     assert ToolOutputPreview.SpillCreatedEvent is Spill.CreatedEvent
     assert ToolOutputPreview.SpillExpiredEvent is Spill.ExpiredEvent
     assert LatestObservationOnly.ObservationPolicyAppliedEvent is Observation.PolicyAppliedEvent
@@ -84,17 +84,12 @@ async def test_subclasses_keep_inherited_event_registrations() -> None:
         await session.emit(ExtendedEvaluation.EpochCompletedEvent(1))
 
 
-async def test_legacy_event_declarations_still_register() -> None:
-    class Legacy(Plugin):
+async def test_only_emits_registers_event_classes() -> None:
+    class Unregistered(Plugin):
         events = (ProgressEvent,)
 
-    async with Agent(model=ScriptedModel([]), plugins=[Legacy()]).session() as session:
-        assert session.log.registry.kind("evaluation.progress") is ProgressEvent
-
-    with pytest.raises(TypeError, match="both emits and events"):
-
-        class MixedChild(Legacy):
-            emits = (EpochCompletedEvent,)
+    async with Agent(model=ScriptedModel([]), plugins=[Unregistered()]).session() as session:
+        assert session.log.registry.kind("evaluation.progress") is None
 
 
 def test_two_inheritance_paths_share_one_event_class() -> None:
@@ -124,17 +119,11 @@ def test_declarations_cannot_overwrite_other_plugin_members() -> None:
             ProgressEvent = None
 
 
-def test_rejects_duplicate_event_names_and_mixed_declarations() -> None:
+def test_rejects_duplicate_event_names() -> None:
     with pytest.raises(TypeError, match=r"Duplicate event name.*ProgressEvent"):
 
         class Ambiguous(Plugin):
             emits = (TrainingProgressEvent, ProgressEvent)
-
-    with pytest.raises(TypeError, match="both emits and events"):
-
-        class Mixed(Plugin):
-            events = (EpochCompletedEvent,)
-            emits = (ProgressEvent,)
 
 
 @pytest.mark.parametrize(

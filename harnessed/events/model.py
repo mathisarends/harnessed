@@ -68,8 +68,8 @@ class ModelRequestFailedEvent(DurableEvent):
 class ModelUsageRecordedEvent(DurableEvent):
     """Record the usage of one model request with the cost it had when recorded.
 
-    ``model`` names the model that served the request; it is ``None`` in events
-    recorded before 0.35.0 and for summarizers that do not report their model.
+    ``model`` names the model that served the request; it is ``None`` for
+    summarizers that do not report their model.
     """
 
     __hash__ = None

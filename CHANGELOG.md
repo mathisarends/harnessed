@@ -52,6 +52,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Changed
 
+- Stored messages have consecutive positions starting at zero. Turn, step and
+  compaction boundaries count the messages before them.
 - A stored `SessionValue` that no longer matches its declared type reads as
   the default and logs a warning instead of raising `ValueError`. The next
   write replaces it.
@@ -81,6 +83,8 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
+| [Message positions](docs/guides/sessions.md#persist-sessions-with-a-store) | Use `state.next_position` in place of `state.next_sequence`. Count stored messages when supplying compaction boundaries. The `SessionAppended` hook no longer exposes `seq`. |
+| [Plugin events](docs/guides/events.md#declare-application-events) | Declare custom events with `emits = (MyEvent,)` on the plugin class. `Plugin.events` no longer registers them. |
 | [Stored events](docs/guides/events.md#discriminated-unions-and-json) | Replace `registry.encode(event)` and `decode(record)` with a Pydantic `TypeAdapter` over the event classes you store, and drop the `version` envelope. |
 | [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `commit.checkpoint.parent.session_id` instead of `parent_session_id`, also on `SessionState.parent`. `session.parent` is still the `Subagent.LinkedEvent`. |
 | [Session values](docs/guides/plugins.md) | A value that no longer matches its schema now reads as the default. Use a new key for a value whose loss matters, such as a spent budget. |

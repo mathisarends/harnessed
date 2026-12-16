@@ -4,7 +4,7 @@ from typing import Any
 
 from harnessed.events.registry import EventClass, EventRegistry
 from harnessed.kernel import PluginHandle, Scope
-from harnessed.plugin import Plugin, plugin_events
+from harnessed.plugin import Plugin
 from harnessed.prompts.delivery import runtime_sections
 from harnessed.tools import ToolRegistry
 
@@ -34,7 +34,7 @@ class PluginMount:
             try:
                 await self._owned.aclose()
             finally:
-                self._registry.release(plugin_events(self._plugin))
+                self._registry.release(type(self._plugin).emits)
 
     async def _open(self) -> PluginHandle:
         if self._started:
@@ -42,7 +42,7 @@ class PluginMount:
         self._started = True
         contribution = self._plugin.prompt_contribution()
         spec = runtime_sections(self._plugin, contribution)
-        events = plugin_events(self._plugin)
+        events = type(self._plugin).emits
         self._registry.register(events)
         try:
             handle = await self._scope.plugin(spec)
@@ -91,7 +91,7 @@ class SessionMounts:
                 raise ValueError(f"A plugin is already mounted as {name!r}")
             handle = await PluginMount(self._scope, self._registry, plugin)
             self._handles[name] = handle
-            self._events[name] = plugin_events(plugin)
+            self._events[name] = type(plugin).emits
             return handle
 
     async def unmount(self, name: str) -> None:

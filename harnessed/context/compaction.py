@@ -707,7 +707,7 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
             and not isinstance(entry.message, SystemMessage)
         )
     )
-    retained = tuple(entry.message for entry in entries if entry.message.id not in messages)
+    retained = tuple(message for message in session.messages if message.id not in messages)
     return (
         _CompactionPlan(
             through,

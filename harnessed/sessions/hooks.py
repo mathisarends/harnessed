@@ -23,7 +23,6 @@ class SessionAppended(Emit):
 
     log: SessionLog
     event: DurableEvent
-    seq: int
 
 
 @dataclass(frozen=True)

@@ -288,8 +288,7 @@ class Training(Plugin):
 class. This also makes `@hook(Training.ProgressEvent)` available before mounting.
 Subclasses inherit their parents' event classes and can declare additional
 ones. A repeated event name or a collision with a plugin member raises
-`TypeError` at class creation. Existing `events = (...,)` declarations still
-register their classes. Use one declaration style per plugin.
+`TypeError` at class creation.
 
 The class pattern identifies an event type. If evaluation also reports
 progress, give `Evaluation.ProgressEvent` its own class and tag, such as

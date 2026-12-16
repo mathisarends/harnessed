@@ -68,6 +68,7 @@ from .state import (
     HistoryTurn,
     SessionState,
     image_refs,
+    renumbered,
     validate_conversation_message_id,
 )
 from .store import SessionStore, StoredConversation
@@ -88,6 +89,8 @@ class SessionLog:
         store: SessionStore | None = None,
         commit_timeout_seconds: float | None = None,
     ) -> None:
+        if state is not None:
+            state = renumbered(state)
         if registry is None:
             registry = (
                 scope[EventRegistry]
@@ -120,7 +123,8 @@ class SessionLog:
         self._known_turns = {turn.id for turn in state.turns} if state else set()
         self._user_instructions = list(state.user_instructions) if state is not None else []
         self._history = WorkingHistory(state)
-        self._sequence = state.next_sequence if state else 0
+        # Counts the events of this process only; stored documents count messages.
+        self._sequence = 0
         self._compacted_through = state.compacted_through if state else 0
         self._preserved_turns = state.preserved_turns if state else ()
         self._uncompacted_turns = state.turns_since_compaction if state else 0
@@ -201,7 +205,6 @@ class SessionLog:
         self._uncompacted_turns = checkpoint.turns_since_compaction
         self._compacted_through = checkpoint.compacted_through
         self._preserved_turns = checkpoint.preserved_turns
-        self._sequence = checkpoint.next_position
         self._control = RunControl(
             (Session.ControlChangedEvent(checkpoint.control, checkpoint.keep_inbox),)
         )
@@ -223,11 +226,12 @@ class SessionLog:
 
     def _reopen(self, events: tuple[DurableEvent, ...], *, requests: int) -> None:
         """Show the open turn to the projections that read a turn through its events."""
-        for offset, event in enumerate(events, start=self._sequence - len(events)):
+        for offset, event in enumerate(events, start=self._sequence):
             self._events.append(event)
             self._last[type(event)] = (offset, event)
             self._turns.apply(event)
             self._requests.apply(event)
+        self._sequence += len(events)
         self._requests.model_request_count = requests
         self._replayed = len(events)
         self._snapshot = None
@@ -240,7 +244,7 @@ class SessionLog:
         images = recorder.unstored_images(item.message.content for item in self._inbox.pending)
         return SessionCheckpoint(
             self.id,
-            next_position=self._sequence,
+            next_position=self._history.next_position,
             turns=self._turn_spans(),
             turns_since_compaction=self._uncompacted_turns,
             compacted_through=self._compacted_through,
@@ -277,10 +281,6 @@ class SessionLog:
         return tuple(
             TurnSpan(turn, boundary, tuple(steps.get(turn, ()))) for turn, boundary in turns
         )
-
-    @property
-    def next_sequence(self) -> int:
-        return self._sequence
 
     @property
     def compacted_through(self) -> int:
@@ -702,10 +702,10 @@ class SessionLog:
             if isinstance(event, TurnEvents.StartedEvent):
                 self._turn_input = self._inbox.get(event.input_id or "")
             if isinstance(event, Compaction.AppliedEvent):
-                self._validate_compaction(event, seq)
+                self._validate_compaction(event)
             self._project(event, seq, approval)
             self.registry.validate(event)
-            item = SessionAppended(self, event, seq)
+            item = SessionAppended(self, event)
             appended = (item,) if rejected_input is None else (rejected_input, item)
             await self._deliver_appended(appended)
             return appended
@@ -725,7 +725,7 @@ class SessionLog:
         self.registry.validate(removed)
         seq = self._sequence
         self._project(removed, seq, None)
-        return SessionAppended(self, removed, seq)
+        return SessionAppended(self, removed)
 
     async def _deliver_appended(self, appended: tuple[SessionAppended, ...]) -> None:
         if self._commits is not None:
@@ -825,8 +825,11 @@ class SessionLog:
             ):
                 raise SessionStateError("The target run has already finished")
 
-    def _validate_compaction(self, event: Compaction.AppliedEvent, seq: int) -> None:
-        if not self._compacted_through < event.through <= seq or not event.summary.strip():
+    def _validate_compaction(self, event: Compaction.AppliedEvent) -> None:
+        through = event.through
+        if not self._compacted_through < through <= self._history.next_position or (
+            not event.summary.strip()
+        ):
             raise ValueError("Compaction must advance a completed context boundary")
         boundaries = {boundary for boundary, _ in self._turn_boundaries}
         boundaries.add(self.imported_history_boundary)
@@ -864,7 +867,7 @@ class SessionLog:
             self._known_turns.add(event.turn_id)
         elif isinstance(event, TurnEvents.EndedEvent):
             self._turn_input = None
-            self._turn_boundaries.append((seq + 1, event.turn_id))
+            self._turn_boundaries.append((self._history.next_position, event.turn_id))
             self._closed_count += 1
             self._uncompacted_turns += 1
         instruction = None
@@ -874,10 +877,10 @@ class SessionLog:
             instruction = original.user_instruction if original is not None else None
             if instruction is not None:
                 self._user_instructions.append(instruction)
-        self._history.apply(event, seq)
+        self._history.apply(event)
         added = self._history.take_added()
         if self._recorder is not None:
-            self._recorder.turn.observe(event, seq)
+            self._recorder.turn.observe(event, self._history.next_position)
             for entry in added:
                 self._recorder.add(entry, instruction=instruction)
         if isinstance(event, Compaction.AppliedEvent):

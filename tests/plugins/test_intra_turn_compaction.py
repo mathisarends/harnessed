@@ -173,7 +173,7 @@ async def test_a_completed_step_cannot_hide_an_unanswered_tool_call():
     with pytest.raises(ValueError, match="unanswered tool calls"):
         await log.append(
             CompactionEvents.AppliedEvent(
-                len(log.events), "summary", before_tokens=0, after_tokens=0
+                log.completed_steps[-1].boundary, "summary", before_tokens=0, after_tokens=0
             )
         )
 
