@@ -154,7 +154,7 @@ def _context(
     visible: list[HistoryEntry] = []
     summary: HistoryEntry | None = None
     for message in stored:
-        if message.message.id.startswith("compaction:"):
+        if message.summary:
             # Each compaction replaces the summary before it.
             summary = _entry(message, expired)
             continue
@@ -178,6 +178,7 @@ def _entry(message: StoredMessage, expired: set[str]) -> HistoryEntry:
         observation=message.observation,
         resources=tuple(ref for ref in message.resources if ref.path not in expired),
         is_input=message.is_input,
+        summary=message.summary,
     )
 
 

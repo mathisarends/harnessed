@@ -54,6 +54,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Changed
 
+- A compaction summary is marked by `HistoryEntry.summary` (also on
+  `StoredMessage`) instead of the message ID prefix `compaction:`. A message
+  whose ID merely looks like a summary's stays an ordinary message, and
+  `SessionState` holds at most one summary, as a system message. Only `system`
+  remains reserved as a message ID; `mount-context:` is no longer reserved.
 - Stored messages have consecutive positions starting at zero. Turn, step and
   compaction boundaries count the messages before them.
 - A checkpoint stores each step as an object with named fields, such as
@@ -82,6 +87,10 @@ state = SessionState.from_dict(old_snapshot["state"])
 async with agent.session(id=session_id, state=state, store=store) as session:
     await session.run("Continue where we left off.")
 ```
+
+A state exported by 0.37.0 marked its summary only by the ID `compaction:<id>`.
+`SessionState.from_dict()` and `from_json()` still read such an entry as the
+summary when it lacks the `summary` field.
 
 | Area | Action |
 | --- | --- |

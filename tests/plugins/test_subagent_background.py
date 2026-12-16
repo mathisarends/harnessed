@@ -151,11 +151,7 @@ async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
 
     async def parent_response(request):
         nonlocal child_id
-        last = next(
-            message
-            for message in reversed(request.messages)
-            if not message.id.startswith("mount-context:")
-        )
+        last = request.messages[-1]
         if last.text == "Start":
             yield ModelChunk(tool_call=_spawn())
         elif isinstance(last, ToolMessage):
@@ -270,11 +266,7 @@ async def test_background_children_are_drained_even_when_parent_is_idle(action):
 
     async def parent_response(request):
         nonlocal child_id
-        last = next(
-            message
-            for message in reversed(request.messages)
-            if not message.id.startswith("mount-context:")
-        )
+        last = request.messages[-1]
         if last.text == "Start":
             yield ModelChunk(tool_call=_spawn())
         elif last.text == "Cancel":

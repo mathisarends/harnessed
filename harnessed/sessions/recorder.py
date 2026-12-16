@@ -170,6 +170,7 @@ class SessionRecorder:
                 observation=entry.observation,
                 resources=entry.resources,
                 is_input=entry.is_input,
+                summary=entry.summary,
                 user_instruction=instruction,
                 assets=self._assets.snapshot(refs),
                 files=self._files.snapshot(keys),
