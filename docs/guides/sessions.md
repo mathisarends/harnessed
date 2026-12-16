@@ -234,7 +234,10 @@ step when Harnessed adds to them:
 The conversation therefore opens even when its checkpoint cannot be read. Only
 the started turn and the settings in the unreadable part are lost. A checkpoint
 holds records of its own rather than session events, so a change to an event
-class does not change the documents a store holds. Without any
+class does not change the documents a store holds. A remembered grant keeps the
+tool or identity and the scope it allows, not the arguments of the call it
+answered. Revoked and one-off decisions are not stored. Unreadable approval
+data is dropped, which removes grants and never adds one. Without any
 readable checkpoint, the model sees the latest summary and every stored message.
 
 The message rows are a complete archive of the conversation, including messages

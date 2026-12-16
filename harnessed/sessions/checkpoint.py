@@ -24,8 +24,15 @@ from harnessed.models.values import JSONMapping, JSONValue
 from .documents import STORAGE_CONFIG, StoredDocument, StoredValue, decode
 from .files import TextValue
 from .projections import ChildSession
-from .projections.approvals import Approval
-from .records import AcceptedOutput, ParentLink, QueuedInput, RejectedOutput, TurnStart
+from .records import (
+    AcceptedOutput,
+    ApprovalGrant,
+    ParentLink,
+    PendingApproval,
+    QueuedInput,
+    RejectedOutput,
+    TurnStart,
+)
 from .state import HistoryEntry
 
 logger = logging.getLogger(__name__)
@@ -165,9 +172,9 @@ class SessionCheckpoint(StoredValue):
     """Everything a session needs to continue besides its messages.
 
     Each commit replaces the previous checkpoint. It holds the current state:
-    which stored messages the model still sees, queued input, approval grants,
-    plugin values, subagents and the open turn. It does not repeat messages, so
-    it stays small while the conversation grows.
+    which stored messages the model still sees, queued input, pending approvals,
+    remembered grants, plugin values, subagents and the open turn. It does not
+    repeat messages, so it stays small while the conversation grows.
 
     Reading is tolerant. Unknown fields are ignored, and a part that cannot be
     read is dropped with a warning, so the conversation still opens.
@@ -191,7 +198,9 @@ class SessionCheckpoint(StoredValue):
     control: ControlState = ControlState.ACTIVE
     keep_inbox: bool = False
     inbox: tuple[QueuedInput, ...] = ()
-    approvals: tuple[Approval, ...] = ()
+    pending_approvals: tuple[PendingApproval, ...] = ()
+    grants: tuple[ApprovalGrant, ...] = ()
+    """Remembered approvals that are still active, without their call arguments."""
     children: tuple[ChildSession, ...] = ()
     parent: ParentLink | None = None
     turn: TurnCheckpoint | None = None
