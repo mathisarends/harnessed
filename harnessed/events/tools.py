@@ -44,6 +44,8 @@ class ToolExecutionStartedEvent(RecordedEvent):
         default=EventKind.TOOL_EXECUTION_STARTED, kw_only=True
     )
     call_id: Identifier
+    retryable: bool = False
+    """Whether the tool, as bound when it started, may run again if its outcome is lost."""
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)

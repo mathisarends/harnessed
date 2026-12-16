@@ -28,6 +28,8 @@ class InterruptedActivity:
     unanswered: dict[str, ToolCall] = field(default_factory=dict)
     requested: set[str] = field(default_factory=set)
     started: set[str] = field(default_factory=set)
+    retryable: set[str] = field(default_factory=set)
+    """Started calls whose tool allowed running them again when they started."""
     receipts: dict[str, ToolResult] = field(default_factory=dict)
     batches: dict[str, str] = field(default_factory=dict)
     broken_batches: set[str] = field(default_factory=set)
@@ -55,6 +57,8 @@ class InterruptedActivity:
                 activity.requested.add(call.id)
             if state.started:
                 activity.started.add(call.id)
+            if state.retryable:
+                activity.retryable.add(call.id)
             if state.receipt is not None:
                 activity._receipt(call.id, state.receipt)
         return activity
@@ -79,7 +83,7 @@ class InterruptedActivity:
                 call_id,
                 ToolResult(
                     "Tool execution interrupted; external outcome is unknown",
-                    ToolStatus.CANCELLED,
+                    ToolStatus.UNKNOWN,
                 ),
             )
             for call_id in sorted(self.started - self.receipts.keys())
@@ -125,9 +129,11 @@ class InterruptedActivity:
                 self.batches.pop(call_id, None)
                 self.requested.discard(call_id)
                 self._forget_execution(call_id)
-            case Tool.ExecutionStartedEvent(call_id=call_id):
+            case Tool.ExecutionStartedEvent(call_id=call_id, retryable=retryable):
                 self._forget_execution(call_id)
                 self.started.add(call_id)
+                if retryable:
+                    self.retryable.add(call_id)
             case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
                 self._receipt(call_id, result)
             case Step.EndedEvent():
@@ -142,6 +148,7 @@ class InterruptedActivity:
     def _forget_execution(self, call_id: str) -> None:
         """A reused call ID or a repeated execution starts without earlier receipts."""
         self.started.discard(call_id)
+        self.retryable.discard(call_id)
         self.receipts.pop(call_id, None)
 
     def _break_batch(self, call_id: str, result: ToolResult) -> None:
@@ -154,14 +161,19 @@ class InterruptedActivity:
                 "Skipped because an earlier tool ended this action chain", ToolStatus.SKIPPED
             )
         receipt = self.receipts.get(call.id)
-        if receipt is not None and receipt.status is not ToolStatus.CANCELLED:
+        if receipt is not None and receipt.status is ToolStatus.CANCELLED:
+            # The tool acknowledged its cancellation before the process stopped.
+            return receipt
+        if receipt is not None and receipt.status is not ToolStatus.UNKNOWN:
             return ToolResult.error(
                 "Tool execution finished, but result review was interrupted. "
                 "The raw result is retained in tool.execution.finished for inspection. "
                 "Do not repeat the action solely to recover its result."
             )
         message = "Tool execution interrupted" if control.paused else "Tool execution aborted"
-        if call.id in self.started:
-            message += "; external outcome is unknown. Inspect external state before retrying."
-        status = ToolStatus.CANCELLED if call.id in self.started else ToolStatus.ERROR
-        return ToolResult(message, status)
+        if call.id not in self.started:
+            return ToolResult(message, ToolStatus.ERROR)
+        return ToolResult(
+            f"{message}; external outcome is unknown. Inspect external state before retrying.",
+            ToolStatus.UNKNOWN,
+        )

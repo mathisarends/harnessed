@@ -481,7 +481,6 @@ class CompactionManager:
         target: int | None,
         policy: CompactionPolicy | None,
     ) -> tuple[Compaction.AppliedEvent | None, ModelRequest]:
-        original = plan.original
         previous = plan.previous
         template = Compaction.AppliedEvent(
             plan.through,
@@ -495,11 +494,8 @@ class CompactionManager:
             reserve_tokens=state.reserve_tokens,
             target_tokens=target,
         )
-        projected = (
-            SystemMessage("Conversation summary:\n", id=f"compaction:{compaction_id}"),
-            *plan.retained,
-        )
-        base = replace(request, messages=_merge_compacted(request, original, projected))
+        summary = SystemMessage("Conversation summary:\n", id=f"compaction:{compaction_id}")
+        base = replace(request, messages=_merge_compacted(request, plan, summary))
         base_tokens = await count_request(counter, base)
         selected = policy.llm if policy is not None and policy.llm is not None else model
         summarizer = policy.summarizer if policy is not None else None
@@ -512,7 +508,9 @@ class CompactionManager:
                 batch_history=plan.includes_imported_history,
                 budget=ledger,
             )
-        context = _compaction_context(request, base, plan, state=state, target=target)
+        context = _compaction_context(
+            request, base, plan, summary_id=summary.id, state=state, target=target
+        )
         budget = _summary_budget(settings, selected, state, base_tokens=base_tokens, target=target)
         ceiling = budget.ceiling
         if ceiling < 1:
@@ -673,8 +671,16 @@ class CompactionManager:
 
 @dataclass(frozen=True)
 class _CompactionPlan:
+    """What one compaction replaces.
+
+    ``summary_ids`` names the summaries the conversation already holds, by the
+    history's own record of them. A request carries messages without that
+    record, so the plan names them for the request.
+    """
+
     through: int
     message_ids: frozenset[str]
+    summary_ids: frozenset[str]
     preserve_inputs: tuple[int, ...]
     original: tuple[Message, ...]
     retained: tuple[Message, ...]
@@ -697,21 +703,20 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
         for entry in entries
         if entry.position < through and _is_protected_input(entry, protected_turns)
     )
-    messages = frozenset(
+    summaries = frozenset(entry.message.id for entry in entries if entry.summary)
+    messages = summaries | frozenset(
         entry.message.id
         for entry in entries
-        if entry.message.id.startswith("compaction:")
-        or (
-            entry.position < through
-            and entry.position not in inputs
-            and not isinstance(entry.message, SystemMessage)
-        )
+        if entry.position < through
+        and entry.position not in inputs
+        and not isinstance(entry.message, SystemMessage)
     )
     retained = tuple(message for message in session.messages if message.id not in messages)
     return (
         _CompactionPlan(
             through,
             messages,
+            summaries,
             inputs,
             session.messages,
             retained,
@@ -725,7 +730,7 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
 
 def _is_protected_input(entry: HistoryEntry, protected_turns: set[str]) -> bool:
     message = entry.message
-    if isinstance(message, SystemMessage) and not message.id.startswith("compaction:"):
+    if isinstance(message, SystemMessage) and not entry.summary:
         return True
     return (
         entry.turn_id in protected_turns
@@ -763,27 +768,28 @@ def _transcript(messages: tuple[Message, ...]) -> str:
 
 
 def _merge_compacted(
-    request: ModelRequest, original: tuple[Message, ...], projected: tuple[Message, ...]
+    request: ModelRequest, plan: _CompactionPlan, summary: SystemMessage
 ) -> tuple[Message, ...]:
-    original_ids = {message.id for message in original}
-    retained_ids = {message.id for message in projected if not message.id.startswith("compaction:")}
+    """The request with ``summary`` in place of the messages and summaries the plan replaces."""
+    original_ids = {message.id for message in plan.original}
+    retained = plan.retained
+    retained_ids = {message.id for message in retained}
     messages = [
         message
         for message in request.messages
-        if not message.id.startswith("compaction:")
+        if message.id not in plan.summary_ids
         and (message.id not in original_ids or message.id in retained_ids)
     ]
-    for index, message in enumerate(projected):
-        if message.id.startswith("compaction:") or message.id in original_ids:
+    for index, message in enumerate(retained):
+        if message.id in original_ids:
             continue
         if any(item.id == message.id for item in messages):
             continue
-        following = {item.id for item in projected[index + 1 :]}
+        following = {item.id for item in retained[index + 1 :]}
         position = next(
             (i for i, item in enumerate(messages) if item.id in following), len(messages)
         )
         messages.insert(position, message)
-    summary = next(message for message in projected if message.id.startswith("compaction:"))
     position = next(
         (index + 1 for index, message in enumerate(messages) if message.id == "system"), 0
     )
@@ -820,21 +826,23 @@ def _compaction_context(
     base: ModelRequest,
     plan: _CompactionPlan,
     *,
+    summary_id: str,
     state: ContextState,
     target: int | None,
 ) -> CompactionContext:
     """Split the request into compacted, retained and system messages for the summarizer."""
+    summaries = plan.summary_ids | {summary_id}
     return CompactionContext(
         tuple(message for message in request.messages if message.id in plan.message_ids),
         tuple(
             message
             for message in base.messages
-            if not isinstance(message, SystemMessage) and not message.id.startswith("compaction:")
+            if not isinstance(message, SystemMessage) and message.id not in summaries
         ),
         tuple(
             message
             for message in request.messages
-            if isinstance(message, SystemMessage) and not message.id.startswith("compaction:")
+            if isinstance(message, SystemMessage) and message.id not in summaries
         ),
         state,
         target,
