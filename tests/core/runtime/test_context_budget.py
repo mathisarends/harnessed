@@ -9,9 +9,9 @@ from harnessed import (
     Compaction,
     Context,
     Decision,
+    Limits,
     Plugin,
     Service,
-    StepLimit,
     tool,
 )
 from harnessed.context import at_ratio, every_turns
@@ -338,7 +338,7 @@ async def test_context_overflow_retry_uses_the_effective_turn_step_limit(default
     summaries = RecordingCompactor()
     async with Application(
         model=model,
-        plugins=[StepLimit(max_steps=default_steps)],
+        limits=Limits(default_steps=default_steps),
         context=Context(
             compaction=Compaction(
                 trigger=lambda state: False, summarizer=summaries, keep_last_steps=1

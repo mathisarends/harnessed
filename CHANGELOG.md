@@ -58,6 +58,20 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   schema. The type registered now decides the schema and validation; a changed
   schema no longer blocks reopening.
 - `SessionState.content_sha256` is gone.
+- `StepLimit` is gone. [`Limits`](docs/reference/sdk.md#turn-limits) is the
+  only policy for turn limits and resolves them in one place. Its `max_steps`
+  stays a ceiling that a run can only lower. The new `default_steps` is a step
+  limit that a run's `max_steps=` replaces, up to `max_steps`. `StepLimit`
+  behaved like `default_steps`, so a run could raise it:
+
+  ```python
+  # StepLimit(max_steps=20) allowed 30 steps here, and so does default_steps.
+  agent = Agent(model=model, limits=Limits(default_steps=20))
+  await agent.run("Review the change", max_steps=30)  # up to 30 steps
+
+  agent = Agent(model=model, limits=Limits(max_steps=20))
+  await agent.run("Review the change", max_steps=30)  # up to 20 steps
+  ```
 - Checkpoints and session states no longer hold session events. The queued
   input, the open turn's start and output checks, a child's parent link,
   pending approval requests and remembered grants are stored as records of
@@ -122,6 +136,7 @@ summary when it lacks the `summary` field.
 | [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
 | [Turn inspection](docs/guides/sessions.md#resume-after-a-crash) | After reopening, event buffers and request lookup contain only new activity. For earlier work use `turn.steps`, `step.response` and `turn.completed_tools`. |
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
+| [Step limits](docs/reference/sdk.md#turn-limits) | Replace `StepLimit(max_steps=n)` with `Agent(limits=Limits(default_steps=n))` to keep a default that a run may raise, or with `Limits(max_steps=n)` for a ceiling. Move `final_step=` along. A per-run `token_budget=` now also reserves the estimated input of each request, as it already did with `Limits`. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. Declare `idempotent=True` on writes that are. |
 | [Tool status](docs/guides/sessions.md#resume-after-a-crash) | Handle `ToolStatus.UNKNOWN` in exhaustive matches, and reconcile external state for those calls instead of treating them as cancelled. |
 | [Message positions](docs/guides/sessions.md#persist-sessions-with-a-store) | Use `state.next_position` in place of `state.next_sequence`. Count stored messages when supplying compaction boundaries. The `SessionAppended` hook no longer exposes `seq`. |

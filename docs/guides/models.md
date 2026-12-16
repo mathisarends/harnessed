@@ -117,7 +117,7 @@ replacement uses the new model's defaults for subsequent requests.
 The adapter snapshots native model defaults at construction, applies its own
 `GenerationSettings`, then applies per-turn settings. The runtime resolves this
 configuration before compaction, budget checks and request logging. The effective
-limit lives only in `ModelRequest.settings.max_tokens`; `StepLimit` configures
+limit lives only in `ModelRequest.settings.max_tokens`; `Limits` configures
 the number of model steps, not generation defaults.
 
 Provider-specific options use `GenerationSettings(provider_options={...})`. This

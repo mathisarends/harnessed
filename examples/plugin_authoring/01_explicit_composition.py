@@ -3,7 +3,7 @@
 import asyncio
 from typing import override
 
-from harnessed import Agent, Plugin, StepLimit, tool
+from harnessed import Agent, Limits, Plugin, tool
 from harnessed.errors import PluginConflict
 from harnessed.testing import ScriptedModel, call
 
@@ -36,7 +36,8 @@ def text_plugins(*, prefix: str = "Library", debug: bool = False) -> list[Plugin
 async def main() -> None:
     agent = Agent(
         model=ScriptedModel([call("label", text="Hello"), "Application: Hello"]),
-        plugins=[*text_plugins(prefix="Application"), StepLimit(max_steps=6)],
+        limits=Limits(max_steps=6),
+        plugins=text_plugins(prefix="Application"),
         instructions="Help with text.",
     )
     print(agent.describe())

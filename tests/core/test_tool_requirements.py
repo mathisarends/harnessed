@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from harnessed import Agent, ContextStrategy, FinalStepPolicy, Plugin, StepLimit, hook, tool
+from harnessed import Agent, ContextStrategy, FinalStepPolicy, Limits, Plugin, hook, tool
 from harnessed.events import Model
 from harnessed.hooks import PrepareRequest
 from harnessed.models import (
@@ -122,7 +122,7 @@ async def test_the_reserved_summary_keeps_definitions_and_overrides_a_forced_cal
         plugins=[
             Lookup(),
             RequireAnyTool(),
-            StepLimit(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE),
+            Limits(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE),
         ],
     ).run("Find it")
 

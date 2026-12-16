@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from pydantic import create_model
 
-from harnessed import Agent, Plugin, StepLimit, tool
+from harnessed import Agent, Limits, Plugin, tool
 from harnessed.errors import (
     CommitTimeout,
     ConfigError,
@@ -82,7 +82,7 @@ async def test_paused_turn_reopens_without_repeating_tools_and_keeps_limits(
         turn_id = turn.id
     with pytest.raises(SessionClosed):
         await handle.result()
-    replacement = Agent(model=model, plugins=[Work(), StepLimit(max_steps=1)])
+    replacement = Agent(model=model, plugins=[Work(), Limits(max_steps=1)])
     async with replacement.session(id="paused", store=recorder) as restored:
         assert restored.status is SessionStatus.PAUSED
         assert restored.model_request_count == 1
