@@ -3,7 +3,7 @@ from typing import Annotated, get_args
 from pydantic import Field
 
 from .approvals import Approval
-from .base import DurableEvent
+from .base import RecordedEvent
 from .compaction import Compaction
 from .inbox import Inbox
 from .messages import Message, Plugin
@@ -61,6 +61,6 @@ type LogEvent = Annotated[
 ]
 
 
-SESSION_EVENT_TYPES: dict[str, type[DurableEvent]] = {
+SESSION_EVENT_TYPES: dict[str, type[RecordedEvent]] = {
     kind.type: kind for kind in get_args(get_args(LogEvent.__value__)[0])
 }

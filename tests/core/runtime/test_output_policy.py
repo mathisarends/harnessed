@@ -35,20 +35,16 @@ class Phased(Plugin):
     async def output(self, event: PrepareOutput, next_: Next[OutputDecision]) -> OutputDecision:
         turn = event.session.log.current_turn()
         if not any(
-            isinstance(item, Tool.CallFinishedEvent)
-            and item.call.name == "done"
-            and item.result.status is ToolStatus.OK
-            for item in turn.events
+            item.call.name == "done" and item.status is ToolStatus.OK
+            for item in turn.completed_tools
         ):
             return OutputDecision.DEFER
         return await next_()
 
     @hook(TurnStopping)
     def continue_work(self, event: TurnStopping) -> bool | None:
-        if not any(
-            isinstance(item, Tool.CallFinishedEvent) and item.call.name == "done"
-            for item in event.session.log.current_turn().events
-        ):
+        turn = event.session.log.current_turn()
+        if not any(item.call.name == "done" for item in turn.completed_tools):
             return True
         return None
 

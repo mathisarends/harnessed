@@ -48,10 +48,11 @@ match `PluginEvents.ValueChangedEvent` alongside the `Plugin` base class.
 
 ## Correlate event lifecycles
 
-The log and UI stream consume the same event vocabulary. A `DurableEvent` is
-recorded in the log and may also be projected onto the stream. A `TransientEvent`
-is live only. Use the reference's *Durable* and *On stream* columns to choose
-notifications.
+A `RecordedEvent` enters the session log during execution. A configured store
+receives it in `commit.events` and decides what to keep. Reopening restores
+session state without replaying these events. A `TransientEvent` reaches live
+listeners only. Either kind can appear on the UI stream. See the *Recorded*
+and *On stream* columns in the [event reference](../reference/events.md).
 
 For application tools, distinguish pending calls, human approval, and execution:
 
@@ -93,7 +94,7 @@ Model request IDs and approval request IDs identify separate activities despite
 sharing the field name `request_id`. Preview indexes are local to one generated
 message and must not be used alone as session-wide tool identities.
 
-Durable completion records describe runtime state. A UI consumer may disconnect,
+Completion events describe runtime state. A UI consumer may disconnect,
 overflow or fail before receiving them, and a failed stream need not emit
 `TurnResultEvent`. Applications own their local activity state and cleanup;
 see [completion and delivery](streaming.md#completion-and-delivery).
@@ -117,7 +118,7 @@ class Telemetry(Plugin):
         print(event.reason, event.delay_seconds)
 ```
 
-`Turn.EndedEvent` is the durable record closing a turn, with its ID and outcome.
+`Turn.EndedEvent` records the turn ID and outcome when the turn ends.
 `TurnResultEvent[T]` is the terminal UI stream notification carrying the
 assembled `RunResult[T]`. Likewise, `Tool.ExecutionFinishedEvent` records execution
 before result review, while `Tool.CallFinishedEvent` commits the final result to
@@ -150,8 +151,8 @@ separately to determine its final outcome.
 
 Transport retries inside the provider SDK remain inside one Harnessed request.
 Observed attempts have transient diagnostics; they do not create additional
-durable `Model.RequestedEvent` snapshots. Runtime context recovery and output
-correction create new requests whose durable retry metadata links them to the
+`Model.RequestedEvent` snapshots. Runtime context recovery and output
+correction create new requests whose retry metadata links them to the
 preceding request. See [model and retry activity](streaming.md#model-and-retry-activity)
 for counters, separate retry kinds and missing provider telemetry.
 
@@ -168,7 +169,7 @@ text/image snapshot; see [observation delivery](context.md).
 
 Compaction start/finish and model attempt/retry notifications are also public
 typed events. Their activity records are transient; successful compaction remains
-a durable `Compaction.AppliedEvent`. See [compaction activity](compaction.md#display-compaction-activity)
+a recorded `Compaction.AppliedEvent`. See [compaction activity](compaction.md#display-compaction-activity)
 and [model retry activity](streaming.md#model-and-retry-activity) for correlation,
 outcomes, unknown provider counters and cancellation semantics.
 
@@ -178,17 +179,17 @@ For an application asking whether a tool is finished, observe
 `Tool.CallFinishedEvent`. It includes the complete `call` and final `result`, also
 when policy denied the call or recovery supplied an interruption error.
 
-| Event | Meaning | Durable log | UI stream |
+| Event | Meaning | Recorded | UI stream |
 | --- | --- | --- | --- |
 | `Tool.CallGenerationStartedEvent` | The model began generating a call preview; no scheduling or execution yet | No | Yes |
 | `Tool.CallRequestedEvent` | A complete call was accepted for scheduling, before policy checks | Yes | Yes |
-| `Tool.ExecutionStartedEvent` | Execution is about to be invoked, after policy permits it | Yes | No |
+| `Tool.ExecutionStartedEvent` | Execution is about to be invoked, after policy permits it | Yes | Yes |
 | `Tool.ExecutionFinishedEvent` | Raw execution output is safely recorded, before result review | Yes | No |
 | `Tool.CallFinishedEvent` | The final reviewed and limited result is committed in model order | Yes | Yes |
 
 `Tool.ArgumentsDeltaEvent` updates the generation preview and `Tool.ProgressEvent`
 reports progress. Neither is a completion signal. UI request and completion
-events are the same immutable objects recorded in the durable log. Structured
+events are the same immutable objects recorded in the session log. Structured
 output control calls remain hidden from the application tool UI.
 
 Successful calls proceed from request through execution to completion. Denied
@@ -203,7 +204,7 @@ for an unfinished execution, including an execution whose call was never saved.
 
 ## Compaction records
 
-`Compaction.AppliedEvent` is a durable commit, also forwarded to the UI stream.
+`Compaction.AppliedEvent` enters the session log and the UI stream.
 Its `id` identifies the applied compaction, `through` selects the history prefix,
 and `before_tokens` / `after_tokens` describe the estimated request size change.
 It is emitted only after a useful summary has been validated and committed.
@@ -213,8 +214,8 @@ usage can still be recorded with `UsagePurpose.COMPACTION`.
 `Compaction.StartedEvent` and `Compaction.FinishedEvent` describe the live attempt
 and share `compaction_id`. On success, `Compaction.AppliedEvent.id` equals that
 identity and the applied record precedes the finish. A failed or discarded
-attempt can finish without an applied record. Start and finish are transient;
-the applied record is durable. See
+attempt can finish without an applied record. Start and finish are transient.
+The session records the applied event. See
 [compaction activity](compaction.md#display-compaction-activity) for outcomes.
 
 ## Declare application events
@@ -240,14 +241,14 @@ async with session.stream("Train the model") as run:
 In `training/events.py`, define ordinary module-level classes. `@event`
 creates a frozen dataclass with a validated `Literal` discriminator and its
 matching default. Give each tag a stable, dot-separated `StrEnum` value.
-`TransientEvent` carries a live notification. `DurableEvent` also enters the
+`TransientEvent` carries a live notification. `RecordedEvent` also enters the
 session log.
 
 ```python
 from enum import StrEnum
 
 from harnessed import event
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 
 
 class TrainingEventKind(StrEnum):
@@ -261,7 +262,7 @@ class ProgressEvent(TransientEvent):
 
 
 @event(TrainingEventKind.EPOCH_COMPLETED)
-class EpochCompletedEvent(DurableEvent):
+class EpochCompletedEvent(RecordedEvent):
     epoch: int
 ```
 
@@ -288,8 +289,7 @@ class Training(Plugin):
 class. This also makes `@hook(Training.ProgressEvent)` available before mounting.
 Subclasses inherit their parents' event classes and can declare additional
 ones. A repeated event name or a collision with a plugin member raises
-`TypeError` at class creation. Existing `events = (...,)` declarations still
-register their classes. Use one declaration style per plugin.
+`TypeError` at class creation.
 
 The class pattern identifies an event type. If evaluation also reports
 progress, give `Evaluation.ProgressEvent` its own class and tag, such as
@@ -299,7 +299,7 @@ distinguish individual producers of the same type.
 
 `await ctx.emit(event)` and `await session.emit(event)` admit execution records
 or publish transient notifications through the event catalog. Custom events also
-reach that turn's UI stream. Serializable records appear in current-turn buffers
+reach that turn's UI stream. Recorded events appear in current-turn buffers
 and returned results; transient notifications are live only. Neither surface
 creates an archive. Applications subscribe or use hooks to save a complete audit.
 Custom audit records are excluded from conversation snapshots.
@@ -312,9 +312,8 @@ version of the class, such as one from a reloaded extension, can declare the
 same tag. Reopening a session or importing a conversation snapshot does not
 require the declarations of earlier events.
 
-Different classes cannot share a tag. Mutable dataclasses, missing Literal tags,
-non-finite or mutable payloads, and subclasses of built-in event kinds are
-rejected. Use scalar values, tuples and immutable nested dataclasses for payloads.
+Different classes cannot share a tag. Mutable dataclasses, missing Literal tags
+and subclasses of built-in event kinds are rejected. Use scalar values, tuples and immutable nested dataclasses for payloads.
 Custom records are application data; they do not change the core turn/control
 state machine or become model messages automatically.
 
@@ -375,7 +374,7 @@ schema = adapter.json_schema()
 ```
 
 `StreamEvent[T]` is the concrete discriminated union of built-in UI notifications,
-including compaction and spill. `LogEvent` contains the built-in durable audit
+including compaction and spill. `LogEvent` contains the built-in recorded
 events. The open return type `StreamItem[T]` includes application extension
 bases; class patterns preserve the structured `TurnResultEvent[T]` result type.
 An explicit application union gives the type checker knowledge of its custom
@@ -393,10 +392,10 @@ without it, only built-in events are read.
 Request IDs and approval payloads are data; answer them through
 `session.approvals.allow(request_id)` or `session.approvals.deny(request_id)`, not through an event handle.
 
-`DurableEvent` and `TransientEvent` describe the role of both built-in and
-application classes. Durable events are records of what happened: they appear
-in `commit.events`, current-turn buffers and returned results, and may also
-appear on the UI stream. Transient events are live notifications only.
+`RecordedEvent` and `TransientEvent` describe the role of both built-in and
+application classes. Recorded events can appear in current-turn buffers,
+returned results and the UI stream. A store receives them in `commit.events`.
+Transient events are live notifications only.
 `SessionEvent` is their common root for generic observers; authors subclass one
 of the two concrete roles.
 

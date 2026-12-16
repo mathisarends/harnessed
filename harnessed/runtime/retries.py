@@ -1,5 +1,6 @@
-from harnessed.events import Model, Output, StepOutcome
+from harnessed.events import Model, StepOutcome
 from harnessed.models import ModelAttemptOutcome, ModelInfo, ModelRequest, RetryKind, RetryReason
+from harnessed.sessions.checkpoint import RequestCheckpoint
 from harnessed.sessions.log import SessionLog
 
 from .options import StepSettings
@@ -19,28 +20,18 @@ class RequestRetries:
         previous = steps[-2] if len(steps) > 1 else None
         if previous is not None and previous.reason == StepOutcome.CONTEXT_LIMIT:
             kind = RetryKind.CONTEXT_RECOVERY
-        elif (
-            previous is not None
-            and request.output_schema is not None
-            and any(isinstance(e, Output.ValidationFailedEvent) for e in previous.events)
-        ):
+        elif previous is not None and request.output_schema is not None and previous.rejected:
             kind = RetryKind.OUTPUT_CORRECTION
         else:
             kind = None
-        prior = (
-            next(
-                (e for e in reversed(previous.events) if isinstance(e, Model.RequestedEvent)), None
-            )
-            if previous is not None
-            else None
-        )
+        prior = previous.attempt if previous is not None and kind is not None else None
         if kind is None or prior is None:
             return Model.RequestedEvent(request, model=model, request_id=request_id)
         return Model.RequestedEvent(
             request,
             model=model,
             request_id=request_id,
-            retry_group_id=prior.retry_group_id if prior.retry_kind == kind else prior.request_id,
+            retry_group_id=prior.retry_group_id if prior.retry_kind == kind else prior.id,
             retry_kind=kind,
             attempt=prior.attempt + 1 if prior.retry_kind == kind else 2,
             max_retries=self._limit(prior, kind),
@@ -58,23 +49,18 @@ class RequestRetries:
                 )
             )
 
-    def _limit(self, request: Model.RequestedEvent, kind: RetryKind) -> int:
+    def _limit(self, request: RequestCheckpoint, kind: RetryKind) -> int:
         if kind == RetryKind.CONTEXT_RECOVERY:
             return 1
         if request.retry_kind == kind and request.max_retries is not None:
             return request.max_retries
-        failures = [
-            event
-            for event in self.log.current_turn().events
-            if isinstance(event, Output.ValidationFailedEvent)
-        ]
         # A new correction group receives only the turn's remaining retry budget.
-        prior_failures = failures[-1].attempt - 1 if failures else 0
+        prior_failures = max(0, self.log.current_turn().output_failures - 1)
         return max(0, self.options.output_retries - prior_failures)
 
     async def finished(
         self,
-        request: Model.RequestedEvent,
+        request: RequestCheckpoint,
         outcome: ModelAttemptOutcome,
         *,
         kind: RetryKind | None = None,
@@ -84,10 +70,10 @@ class RequestRetries:
             return
         await self.log.publish(
             Model.AttemptFinishedEvent(
-                request.request_id,
+                request.id,
                 request.retry_group_id
                 if request.retry_kind == kind and request.retry_group_id
-                else request.request_id,
+                else request.id,
                 retry_kind=kind,
                 attempt=request.attempt if request.retry_kind == kind else 1,
                 max_retries=self._limit(request, kind),
@@ -98,14 +84,14 @@ class RequestRetries:
             )
         )
 
-    async def scheduled(self, request: Model.RequestedEvent, kind: RetryKind) -> None:
+    async def scheduled(self, request: RequestCheckpoint, kind: RetryKind) -> None:
         await self.finished(request, ModelAttemptOutcome.RETRYING, kind=kind)
         await self.log.publish(
             Model.RetryScheduledEvent(
-                request.request_id,
+                request.id,
                 request.retry_group_id
                 if request.retry_kind == kind and request.retry_group_id
-                else request.request_id,
+                else request.id,
                 retry_kind=kind,
                 attempt=request.attempt if request.retry_kind == kind else 1,
                 max_retries=self._limit(request, kind),

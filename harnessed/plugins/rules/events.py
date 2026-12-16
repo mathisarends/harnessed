@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.events import DurableEvent
+from harnessed.events import RecordedEvent
 from harnessed.events.base import Identifier
 from harnessed.models.values import VALUE_CONFIG
 
@@ -21,7 +21,7 @@ class RuleAction(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class RuleTriggeredEvent(DurableEvent):
+class RuleTriggeredEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[RuleEventKind.TRIGGERED] = field(default=RuleEventKind.TRIGGERED, kw_only=True)

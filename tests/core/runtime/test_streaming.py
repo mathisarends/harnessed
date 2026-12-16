@@ -10,12 +10,12 @@ from harnessed.errors import ApprovalUnavailable, OutputUnavailable, SessionClos
 from harnessed.events import (
     Approval,
     ApprovalStatus,
-    DurableEvent,
     Inbox,
     Message,
     Model,
     ModelRequestOutcome,
     Reasoning,
+    RecordedEvent,
     Session,
     Text,
     Tool,
@@ -306,15 +306,15 @@ async def test_stream_has_model_lifecycle_a_durable_approval_and_one_terminal_re
             Tool.ProgressEvent,
             Tool.CallFinishedEvent,
         ]
-        durable = [event for event in events if isinstance(event, DurableEvent)]
-        assert {type(event) for event in durable} == {
+        recorded = [event for event in events if isinstance(event, RecordedEvent)]
+        assert {type(event) for event in recorded} == {
             Model.RequestedEvent,
             Tool.CallRequestedEvent,
             Tool.ExecutionStartedEvent,
             Tool.ProgressEvent,
             Tool.CallFinishedEvent,
         }
-        assert all(any(event is record for record in session_audit.events) for event in durable)
+        assert all(any(event is record for record in session_audit.events) for event in recorded)
         finished = [event for event in events if isinstance(event, Tool.CallFinishedEvent)]
         assert len(finished) == 1 and finished[0].call.name == "publish"
 

@@ -1,11 +1,10 @@
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Self
 
 from harnessed.events import (
     ControlState,
-    DurableEvent,
     Message,
+    RecordedEvent,
     Step,
     StepOutcome,
     Tool,
@@ -14,6 +13,8 @@ from harnessed.events import (
 )
 from harnessed.models import ToolCall, ToolResult, ToolStatus
 from harnessed.sessions.projections.control import RunControl
+
+from .reopening import RestoredTurn
 
 
 @dataclass
@@ -27,17 +28,35 @@ class InterruptedActivity:
     unanswered: dict[str, ToolCall] = field(default_factory=dict)
     requested: set[str] = field(default_factory=set)
     started: set[str] = field(default_factory=set)
-    executed: set[str] = field(default_factory=set)
     receipts: dict[str, ToolResult] = field(default_factory=dict)
-    cancelled: set[str] = field(default_factory=set)
     batches: dict[str, str] = field(default_factory=dict)
     broken_batches: set[str] = field(default_factory=set)
 
     @classmethod
-    def scan(cls, events: Iterable[DurableEvent]) -> Self:
-        activity = cls()
-        for event in events:
-            activity._observe(event)
+    def restore(cls, saved: RestoredTurn) -> Self:
+        turn = saved.checkpoint
+        activity = cls(turn=turn.start.turn_id)
+        step = turn.latest
+        if step is None or step.outcome is not None:
+            return activity
+        activity.step = step.number
+        answer = saved.answers[-1]
+        if step.reply is None or answer is None:
+            return activity
+        activity.answered = not step.reply.interrupted
+        for call, state in zip(answer.tool_calls, step.calls, strict=True):
+            if state.break_chain:
+                activity.broken_batches.add(answer.id)
+            if state.finished:
+                continue
+            activity.batches[call.id] = answer.id
+            activity.unanswered[call.id] = call
+            if state.requested:
+                activity.requested.add(call.id)
+            if state.started:
+                activity.started.add(call.id)
+            if state.receipt is not None:
+                activity._receipt(call.id, state.receipt)
         return activity
 
     @property
@@ -50,7 +69,10 @@ class InterruptedActivity:
         """Whether a finished call already ended the action chain of the open calls."""
         return any(self.batches.get(call_id) in self.broken_batches for call_id in self.unanswered)
 
-    def unconfirmed(self) -> tuple[DurableEvent, ...]:
+    def execution_pending(self, call_id: str) -> bool:
+        return call_id in self.started and call_id not in self.receipts
+
+    def unconfirmed(self) -> tuple[RecordedEvent, ...]:
         """Return a receipt for every execution whose outcome was never recorded."""
         return tuple(
             Tool.ExecutionFinishedEvent(
@@ -60,12 +82,12 @@ class InterruptedActivity:
                     ToolStatus.CANCELLED,
                 ),
             )
-            for call_id in sorted(self.started - self.executed)
+            for call_id in sorted(self.started - self.receipts.keys())
         )
 
-    def repairs(self, control: RunControl) -> tuple[DurableEvent, ...]:
+    def repairs(self, control: RunControl) -> tuple[RecordedEvent, ...]:
         """Return the records that answer every open call and close the open turn."""
-        records: list[DurableEvent] = [*self.unconfirmed()]
+        records: list[RecordedEvent] = [*self.unconfirmed()]
         records.extend(
             Tool.CallFinishedEvent(call, self._interrupted_result(call, control))
             for call in self.unanswered.values()
@@ -81,7 +103,7 @@ class InterruptedActivity:
             records.append(Turn.EndedEvent(self.turn, reason))
         return tuple(records)
 
-    def _observe(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         match event:
             case Turn.StartedEvent(turn_id=turn_id):
                 self.turn = turn_id
@@ -100,25 +122,26 @@ class InterruptedActivity:
             case Tool.CallFinishedEvent(call_id=call_id, result=result):
                 self._break_batch(call_id, result)
                 self.unanswered.pop(call_id, None)
+                self.batches.pop(call_id, None)
+                self.requested.discard(call_id)
+                self._forget_execution(call_id)
             case Tool.ExecutionStartedEvent(call_id=call_id):
                 self._forget_execution(call_id)
                 self.started.add(call_id)
             case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
-                self.executed.add(call_id)
-                self.receipts[call_id] = result
-                self._break_batch(call_id, result)
-                if result.status is ToolStatus.CANCELLED:
-                    self.cancelled.add(call_id)
+                self._receipt(call_id, result)
             case Step.EndedEvent():
                 self.step = None
             case Turn.EndedEvent():
                 self.turn = None
 
+    def _receipt(self, call_id: str, result: ToolResult) -> None:
+        self.receipts[call_id] = result
+        self._break_batch(call_id, result)
+
     def _forget_execution(self, call_id: str) -> None:
         """A reused call ID or a repeated execution starts without earlier receipts."""
         self.started.discard(call_id)
-        self.executed.discard(call_id)
-        self.cancelled.discard(call_id)
         self.receipts.pop(call_id, None)
 
     def _break_batch(self, call_id: str, result: ToolResult) -> None:
@@ -130,7 +153,8 @@ class InterruptedActivity:
             return ToolResult(
                 "Skipped because an earlier tool ended this action chain", ToolStatus.SKIPPED
             )
-        if call.id in self.executed and call.id not in self.cancelled:
+        receipt = self.receipts.get(call.id)
+        if receipt is not None and receipt.status is not ToolStatus.CANCELLED:
             return ToolResult.error(
                 "Tool execution finished, but result review was interrupted. "
                 "The raw result is retained in tool.execution.finished for inspection. "

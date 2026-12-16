@@ -15,7 +15,7 @@ from harnessed.sessions import SessionContext
 from harnessed.sessions.budgets import BudgetThresholds, TokenLedger
 from harnessed.sessions.control import SessionControl
 from harnessed.sessions.log import SessionLog
-from harnessed.sessions.projections.turns import Step, recorded_usage
+from harnessed.sessions.projections.turns import Step
 from harnessed.tracing import span
 
 from .limits import Limits
@@ -73,9 +73,8 @@ class ActiveTurn:
     @property
     def spent_tokens(self) -> int:
         """Input and output tokens billed so far in this turn, compaction included."""
-        events = self._log.current_turn().events
-        usage = recorded_usage(events)
-        return usage.total_tokens
+        turn = self._log.current_turn()
+        return turn.usage.total_tokens
 
     async def start(self) -> Turn.StartedEvent:
         """Start the turn or restore its recorded budget and next step."""

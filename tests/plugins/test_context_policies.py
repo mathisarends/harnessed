@@ -172,7 +172,7 @@ async def test_compaction_preserves_base_prompt_recent_turns_and_replaces_previo
         await session.append(Message.UserEvent(UserMessage(name)))
         await session.append(Turn.EndedEvent(name))
     await session.append(
-        CompactionEvents.AppliedEvent(4, "first summary", before_tokens=0, after_tokens=0)
+        CompactionEvents.AppliedEvent(1, "first summary", before_tokens=0, after_tokens=0)
     )
     assert [m.text for m in session.messages] == [
         "permanent rules",
@@ -180,7 +180,7 @@ async def test_compaction_preserves_base_prompt_recent_turns_and_replaces_previo
         "two",
     ]
     await session.append(
-        CompactionEvents.AppliedEvent(7, "combined summary", before_tokens=0, after_tokens=0)
+        CompactionEvents.AppliedEvent(2, "combined summary", before_tokens=0, after_tokens=0)
     )
     assert [m.text for m in session.messages] == [
         "permanent rules",
@@ -188,11 +188,11 @@ async def test_compaction_preserves_base_prompt_recent_turns_and_replaces_previo
     ]
     with pytest.raises(ValueError, match="advance"):
         await session.append(
-            CompactionEvents.AppliedEvent(7, "duplicate", before_tokens=0, after_tokens=0)
+            CompactionEvents.AppliedEvent(2, "duplicate", before_tokens=0, after_tokens=0)
         )
     with pytest.raises(ValueError, match="completed context boundary"):
         await session.append(
-            CompactionEvents.AppliedEvent(2, "invalid", before_tokens=0, after_tokens=0)
+            CompactionEvents.AppliedEvent(1, "invalid", before_tokens=0, after_tokens=0)
         )
 
 

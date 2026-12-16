@@ -10,7 +10,7 @@ from harnessed.context.tool_output_limit import ToolOutputLimit
 from harnessed.events.registry import EventRegistry
 from harnessed.kernel import Scope
 from harnessed.output.contracts import OutputTypes
-from harnessed.plugin import Plugin, plugin_events
+from harnessed.plugin import Plugin
 from harnessed.prompts.instructions import PromptRenderer
 from harnessed.prompts.values import PromptComposition
 from harnessed.sessions import SessionState, SessionStore
@@ -63,7 +63,9 @@ class AgentDefinition:
             contributions.append(skill_prompt(self._skills))
         renderer = next(plugin for plugin in self.plugins if isinstance(plugin, PromptRenderer))
         self.prompt = PromptComposition(renderer.document, contributions)
-        self._events = EventRegistry(chain.from_iterable(map(plugin_events, self.plugins)))
+        self._events = EventRegistry(
+            chain.from_iterable(type(plugin).emits for plugin in self.plugins)
+        )
 
     @asynccontextmanager
     async def session(self, opening: SessionOpening) -> AsyncGenerator[Session]:

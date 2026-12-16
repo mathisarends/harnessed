@@ -14,9 +14,8 @@ from harnessed.models import (
 )
 from harnessed.sessions.log import SessionLog, derive_messages, derive_requests
 from harnessed.sessions.projections.approvals import ApprovalState
-from harnessed.sessions.projections.control import RunControl
 from harnessed.sessions.projections.inbox import Inbox
-from tests._audit import derive_turns
+from tests._audit import derive_control, derive_turns
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -31,7 +30,7 @@ async def test_incremental_snapshots_equal_full_folds_for_generated_valid_logs(s
         prefix.append(event)
         assert session.inbox == Inbox(prefix)
         assert session.approvals.pending == ApprovalState(prefix).pending
-        assert session.control == RunControl(prefix)
+        assert session.control == derive_control(prefix)
         assert session.turns == derive_turns(session.events)
         assert session.requests == derive_requests(session.events)
         assert session.messages == derive_messages(prefix)

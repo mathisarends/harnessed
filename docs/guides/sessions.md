@@ -89,12 +89,15 @@ conversation, and is otherwise rejected with `ConfigError`.
 | `session_id` | The session the commit belongs to |
 | `messages` | `StoredMessage` values recorded since the previous commit, possibly none |
 | `checkpoint` | The current `SessionCheckpoint`, which replaces the stored one |
-| `events` | The durable events since the previous commit, for the application's own use |
+| `events` | The recorded events since the previous commit, for the application's own use |
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
-and the `turn_id` it belongs to. Positions increase but have gaps. The images and
-spilled tool output that a message is the first to use travel with it, so each is
-stored once.
+and the `turn_id` it belongs to. Positions start at zero and advance once per stored
+message, including summaries. The system prompt and events take no positions.
+`checkpoint.next_position` counts the messages written so far. Compaction
+keeps their positions stable. Importing state into a new session numbers the
+retained messages from zero. Each image or spilled tool output travels with
+the first message that uses it and is stored once.
 
 A write contains the new messages and the checkpoint, not the conversation before
 them. The checkpoint grows by the position of each turn and step until compaction
@@ -103,7 +106,7 @@ result is the only place that uses them.
 
 Harnessed never reads `events` back. Use them to
 [update your own rows](#commit-application-changes-atomically) in the same
-transaction. Custom durable events are handed over there too; the session does
+transaction. Custom recorded events are handed over there too; the session does
 not store them.
 
 ### When commits arrive
@@ -111,7 +114,7 @@ not store them.
 Commits are written inline at durability barriers, and the session waits for
 `write` before it continues: input admission/removal, model request intent, tool
 execution intent and receipts, reviewed tool results, turn completion, controls,
-approval changes, feature-owned instruction state, compaction and custom durable
+approval changes, feature-owned instruction state, compaction and custom recorded
 events. Thus an awaited `run()` has written its final reply, and `pause()` waits
 for the completed step's commit. Model and tool execution happens between commits,
 so keep database transactions inside `write` and outside model calls.
@@ -132,11 +135,11 @@ deadline expires, `write` is cancelled and the commit fails with `CommitTimeout`
 from `harnessed.errors`, following the failed-commit path below. Subagent
 sessions share their parent's deadline.
 
-Other durable events, such as `Tool.ProgressEvent`, are collected and travel with
+Other recorded events, such as `Tool.ProgressEvent`, are collected and travel with
 the next barrier, `await session.flush()` or close. Text/reasoning deltas and
 tool-argument previews are `TransientEvent` values: they never enter a commit.
 The assembled assistant message, including a captured
-interrupted partial reply, is recorded as one durable event. Custom `DurableEvent`
+interrupted partial reply, enters the log as one event. Custom `RecordedEvent`
 values are barriers and await a commit for each emitted event; declare a custom
 `TransientEvent` for frequent UI-only progress.
 
@@ -165,7 +168,7 @@ mechanism, and use the repository's own revision or lock if two workers can race
 
 ### Commit application changes atomically
 
-`commit.events` holds the typed durable events since the previous commit, in
+`commit.events` holds the typed recorded events since the previous commit, in
 order, so `write` can map domain rows from the same commit:
 
 ```python
@@ -646,9 +649,11 @@ with a full buffer are disconnected with `StreamOverflow`; they do not stop the
 producer. Already returned `RunResult.events` remain available to their caller.
 
 `session.events`, `session.turns` and request lookup describe the current turn's
-execution buffer, which is released after terminal delivery. They are not an
-archive of earlier runs. `session.messages` exposes retained working context;
-`session.last(Event)` provides limited recent diagnostics and can be cleared by
-compaction. Use snapshots for continuation and an external audit for historical
+execution buffer, which is released after terminal delivery. After reopening,
+event buffers and request lookup contain only activity since opening. Read
+`turn.steps` for step outcomes, `step.response` for the assistant message and
+`turn.completed_tools` for finished calls and their statuses across a restart.
+`session.messages` exposes retained working context. Compaction can clear
+`session.last(Event)`. Use an external audit for historical
 inspection. [Event extensions](events.md) remain available for typed application
 records; custom audit events do not automatically become conversation state.

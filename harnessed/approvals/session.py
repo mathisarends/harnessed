@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import Approval as ApprovalEvents
-from harnessed.events import ApprovalStatus, Turn
+from harnessed.events import ApprovalStatus
 from harnessed.kernel import Bail, Priority, Scope
 from harnessed.models import (
     ApprovalResponse,
@@ -171,8 +171,7 @@ class LiveResponder:
 
     def open_turn_input(self) -> str | None:
         turn = self.log.open_turn
-        start = turn.events[0] if turn is not None else None
-        return start.input_id if isinstance(start, Turn.StartedEvent) else None
+        return turn.start.input_id if turn is not None else None
 
     def answers(self) -> bool:
         """Whether this responder holds the open turn's requests; placeholder for subclasses."""

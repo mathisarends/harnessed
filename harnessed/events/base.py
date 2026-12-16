@@ -11,8 +11,12 @@ class SessionEvent(Emit):
         return type(self).__name__
 
 
-class DurableEvent(SessionEvent):
-    """A persisted event, built-in or application-defined, replayed with the log."""
+class RecordedEvent(SessionEvent):
+    """An event recorded in the session log during execution.
+
+    A configured store receives it in ``commit.events`` and decides what to keep.
+    Reopening a session restores state without replaying recorded events.
+    """
 
 
 type Identifier = Annotated[str, Field(min_length=1)]

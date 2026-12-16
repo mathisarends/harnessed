@@ -1,19 +1,19 @@
-from harnessed.events import DurableEvent, Message, Model, Tool
+from harnessed.events import Message, Model, RecordedEvent
 from harnessed.models import ModelRequest, ModelUsage
 from harnessed.models.model import sum_usage
+from harnessed.sessions.checkpoint import TurnCheckpoint
 
 
 class RequestProjection:
-    """Track current-turn model requests, open tool executions and session usage.
+    """Track current-turn model requests and session usage.
 
-    Requests are released with their turn; open executions and usage persist.
+    Requests are released with their turn; usage persists.
     """
 
     def __init__(self) -> None:
         self._requests: list[ModelRequest] = []
-        self._by_id: dict[str, ModelRequest] = {}
+        self._by_id: dict[str, ModelRequest | None] = {}
         self._finished: set[str] = set()
-        self._open_executions: set[str] = set()
         self._snapshot: tuple[ModelRequest, ...] | None = None
         self.model_request_count = 0
         self._usage: ModelUsage | None = None
@@ -37,15 +37,18 @@ class RequestProjection:
     def unfinished(self) -> tuple[str, ...]:
         return tuple(request_id for request_id in self._by_id if request_id not in self._finished)
 
-    def execution_pending(self, call_id: str) -> bool:
-        return call_id in self._open_executions
+    def restore(self, turn: TurnCheckpoint) -> None:
+        self.model_request_count = turn.model_requests
+        self._usage = turn.usage
+        step = turn.latest
+        if step is not None and step.request is not None:
+            # The request ID survives. The original prompt and tool definitions do not.
+            self._by_id[step.request.id] = None
+            if step.reply is not None or step.outcome is not None:
+                self._finished.add(step.request.id)
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         match event:
-            case Tool.ExecutionStartedEvent():
-                self._open_executions.add(event.call_id)
-            case Tool.ExecutionFinishedEvent():
-                self._open_executions.discard(event.call_id)
             case Model.RequestedEvent():
                 self.model_request_count += 1
                 self._requests.append(event.request)

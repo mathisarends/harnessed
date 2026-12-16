@@ -395,7 +395,8 @@ keep `Scope`, `session.scope` and function-plugin composition. This is an API
 boundary for ordinary plugin code, not a sandbox for arbitrary Python execution.
 
 `scope.dispatch()` delivers kernel hooks. Session `emit()` validates declared
-session events and either records durable events or publishes transient events.
+session events. It appends `RecordedEvent` instances to the session log and
+publishes `TransientEvent` instances to live listeners.
 Declare session event types in `Plugin.emits` and publish them through the injected
 `SessionLog` or `SessionContext`. A library's `BrowserEvents` service is a separate
 explicit contract and its implementation determines its relationship to these

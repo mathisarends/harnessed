@@ -7,7 +7,7 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.models.values import VALUE_CONFIG, unique
 
-from .base import DurableEvent, Identifier, TransientEvent
+from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 type _UniqueIdentifiers = Annotated[tuple[Identifier, ...], AfterValidator(unique)]
@@ -22,11 +22,13 @@ class CompactionOutcome(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class CompactionAppliedEvent(DurableEvent):
+class CompactionAppliedEvent(RecordedEvent):
     """Replace a prefix ending at imported history, a closed turn or a completed step.
 
-    preserve_turns pins full turns; retained_turns is temporary sliding retention.
-    preserve_inputs holds event offsets of task/context inputs kept verbatim.
+    ``through`` counts the messages in the prefix to summarize. Positions
+    start at zero. preserve_turns pins full turns.
+    retained_turns is temporary sliding retention. preserve_inputs holds the
+    positions of task and context inputs kept verbatim.
     Occupancy ratios measure the whole input request, excluding output reserve.
     accepted_note_keys identifies the plugin notes included in the summary.
     This is an applied history change, not a notification for every attempted

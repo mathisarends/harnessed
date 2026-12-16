@@ -264,7 +264,7 @@ same summary text is retained when the session is reopened.
 
 ## Display compaction activity
 
-`Compaction.StartedEvent`, durable `Compaction.AppliedEvent`, and
+`Compaction.StartedEvent`, `Compaction.AppliedEvent`, and
 `Compaction.FinishedEvent` are exported by `harnessed.events`. Start/finish share
 `compaction_id`; a committed record uses the same `id`. Finished outcomes are
 `APPLIED`, `DISCARDED`, `FAILED` and `CANCELLED`. Errors and cancellation propagate.

@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 from pydantic import PlainSerializer, PlainValidator, TypeAdapter, ValidationInfo, WithJsonSchema
 
 from harnessed.errors import OutputUnavailable
-from harnessed.events import Compaction, DurableEvent, EventKind, Output, Tool, Turn, TurnOutcome
+from harnessed.events import Compaction, EventKind, Output, RecordedEvent, Tool, Turn, TurnOutcome
 from harnessed.events import Message as MessageEvents
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import Message, ModelUsage, OutputSchema, StopReason, ToolCall, ToolResult
@@ -36,27 +36,27 @@ class EventCatalog(Protocol):
 
 
 @cache
-def _event_adapter(kind: type[DurableEvent]) -> TypeAdapter[DurableEvent]:
+def _event_adapter(kind: type[RecordedEvent]) -> TypeAdapter[RecordedEvent]:
     return TypeAdapter(kind)
 
 
-def _result_event(value: Any, info: ValidationInfo) -> DurableEvent:
+def _result_event(value: Any, info: ValidationInfo) -> RecordedEvent:
     """Read a result event back; application events need their catalog as context."""
-    if isinstance(value, DurableEvent):
+    if isinstance(value, RecordedEvent):
         return value
     tag = value.get("type") if isinstance(value, dict) else None
     if not isinstance(tag, str):
         raise ValueError("Result events require tagged data")
     catalog = info.context.get("events") if isinstance(info.context, dict) else None
     kind = catalog.kind(tag) if isinstance(catalog, EventCatalog) else SESSION_EVENT_TYPES.get(tag)
-    if kind is None or not issubclass(kind, DurableEvent):
+    if kind is None or not issubclass(kind, RecordedEvent):
         raise ValueError(f"Unknown result event type: {tag}")
     payload = json.dumps(value, allow_nan=False)
     return _event_adapter(kind).validate_json(payload, strict=True)
 
 
 type ResultEvent = Annotated[
-    DurableEvent,
+    RecordedEvent,
     PlainValidator(_result_event),
     PlainSerializer(to_dict, when_used="json"),
     WithJsonSchema(
@@ -125,7 +125,7 @@ class RunResult[T]:
 
 
 def _result_from_events(
-    events: tuple[DurableEvent, ...], *, output: Any = None, state: SessionState | None = None
+    events: tuple[RecordedEvent, ...], *, output: Any = None, state: SessionState | None = None
 ) -> RunResult[Any]:
     """Build a turn-scoped result, giving explicit termination precedence."""
     final = next((e for e in reversed(events) if isinstance(e, MessageEvents.AssistantEvent)), None)
@@ -170,7 +170,7 @@ class RunResults:
 
     def build(
         self,
-        events: tuple[DurableEvent, ...],
+        events: tuple[RecordedEvent, ...],
         *,
         schema: OutputSchema | None = None,
         state: SessionState | None = None,

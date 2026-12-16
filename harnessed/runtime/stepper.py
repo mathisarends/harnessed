@@ -1,15 +1,15 @@
 import asyncio
+from dataclasses import replace
 from uuid import uuid4
 
 from harnessed.context import ContextStrategy, TokenCounter
 from harnessed.context.budget import ContextBudget
-from harnessed.errors import ContextLengthExceeded, OutputValidationError
+from harnessed.errors import ContextLengthExceeded, OutputValidationError, SessionStateError
 from harnessed.events import (
     Inbox,
     InboxRemovalReason,
     ModelRequestOutcome,
     Observation,
-    Output,
     Step,
     StepOutcome,
     Turn,
@@ -33,14 +33,15 @@ from harnessed.models import (
     Model,
     ModelAttemptOutcome,
     ModelRequest,
+    OutputSchema,
     RetryKind,
     Role,
-    ToolRequirement,
     UserMessage,
 )
 from harnessed.models.model import resolve_request_settings
 from harnessed.output.handler import OutputHandler
 from harnessed.prompts import SystemPromptStore
+from harnessed.sessions.checkpoint import RequestCheckpoint
 from harnessed.sessions.context import PendingObservations, SessionContext
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.projections.turns import Step as RecordedStep
@@ -99,10 +100,11 @@ class StepRunner:
             await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         request = admitted.request
-        record = self._retries.request(request, uuid4().hex, model.info)
+        event = self._retries.request(request, uuid4().hex, model.info)
+        record = RequestCheckpoint.of(event)
         try:
             try:
-                response = await self._request(record, model)
+                response = await self._request(event, model)
             finally:
                 admitted.reservation.release()
         except ContextLengthExceeded as exceeded:
@@ -122,7 +124,7 @@ class StepRunner:
         await self._finish_step(
             record,
             response,
-            request,
+            request.output_schema,
             turn=turn,
             step=step,
             budget=budget,
@@ -138,22 +140,24 @@ class StepRunner:
         self, start: Turn.StartedEvent, step: RecordedStep, *, budget: StepBudget | None
     ) -> None:
         """Finish a step whose model answer was recorded before the session closed."""
-        record = next(
-            event for event in step.events if isinstance(event, ModelEvents.RequestedEvent)
-        )
-        answer = next(
-            event for event in step.events if isinstance(event, MessageEvents.AssistantEvent)
-        )
-        request = record.request
+        record = step.attempt
+        answer = step.response
+        if record is None or answer is None:
+            raise SessionStateError("Resuming a step requires its request and reply")
+        schema = start.output_schema
+        if schema is None or record.output_mode is None:
+            schema = None
+        else:
+            schema = replace(schema, mode=record.output_mode)
         await self._finish_step(
             record,
-            answer.message,
-            request,
+            answer,
+            schema,
             turn=start.turn_id,
             step=step.number,
             budget=budget,
-            final=request.tool_requirement == ToolRequirement.no_tool(),
-            interrupted=InterruptedActivity.scan(step.events),
+            final=record.final,
+            interrupted=self.log.activity,
         )
 
     def _step_input(self, start: Turn.StartedEvent, step: int) -> tuple[Inbox.AddedEvent, ...]:
@@ -268,7 +272,7 @@ class StepRunner:
 
     async def _recover_context(
         self,
-        record: ModelEvents.RequestedEvent,
+        record: RequestCheckpoint,
         request: ModelRequest,
         exceeded: ContextLengthExceeded,
         *,
@@ -284,10 +288,7 @@ class StepRunner:
             strategy is None
             or last
             or any(item.reason == StepOutcome.CONTEXT_LIMIT for item in current.steps)
-            or any(
-                isinstance(event, MessageEvents.AssistantEvent)
-                for event in current.steps[-1].events
-            )
+            or current.steps[-1].response is not None
         ):
             await self._retries.finished(record, ModelAttemptOutcome.EXHAUSTED)
             raise exceeded
@@ -308,9 +309,9 @@ class StepRunner:
 
     async def _finish_step(
         self,
-        record: ModelEvents.RequestedEvent,
+        record: RequestCheckpoint,
         response: AssistantMessage,
-        request: ModelRequest,
+        schema: OutputSchema | None,
         *,
         turn: str,
         step: int,
@@ -322,7 +323,7 @@ class StepRunner:
         try:
             verdict = self.outputs.recorded(response) if interrupted is not None else None
             if verdict is None:
-                verdict = await self.outputs.validate(response, request.output_schema)
+                verdict = await self.outputs.validate(response, schema)
             results, failure = verdict
             await self.tools.run(
                 response.tool_calls,
@@ -334,10 +335,7 @@ class StepRunner:
             await self._retries.finished(record, _failure_outcome(error))
             raise
         await self.log.append(Step.EndedEvent(turn, step))
-        invalid = any(
-            isinstance(event, Output.ValidationFailedEvent) and event.message_id == response.id
-            for event in self.log.current_turn().steps[-1].events
-        )
+        invalid = bool(self.log.current_turn().steps[-1].rejected)
         if invalid and failure is None and self._may_correct_output(budget):
             if record.retry_kind == RetryKind.CONTEXT_RECOVERY:
                 await self._retries.finished(record, ModelAttemptOutcome.SUCCEEDED)

@@ -21,7 +21,7 @@ from typing import (
 
 from pydantic import BaseModel, ConfigDict
 
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 from harnessed.kernel import (
     Key,
     PluginScope,
@@ -100,8 +100,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
     """
 
     config: ConfigT
-    emits: ClassVar[tuple[type[DurableEvent | TransientEvent], ...]] = ()
-    events: tuple[type[DurableEvent | TransientEvent], ...] = ()
+    emits: ClassVar[tuple[type[RecordedEvent | TransientEvent], ...]] = ()
     _configuration_type: ClassVar[type[BaseModel] | None] = None
 
     @overload
@@ -243,30 +242,26 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         bases = [base for base in cls.__bases__ if issubclass(base, Plugin)]
         if "emits" not in vars(cls) and not any(base.emits for base in bases):
             return
-        if "events" in vars(cls) or any(not base.emits and base.events for base in bases):
-            raise TypeError(f"{cls.__name__} cannot declare both emits and events")
         declared = cls.emits if "emits" in vars(cls) else ()
         if not isinstance(declared, tuple):
             raise TypeError(f"{cls.__name__}.emits must be a tuple of event classes")
         # A diamond can inherit the same class twice. It is declared once.
-        inherited: dict[type[DurableEvent | TransientEvent], None] = {}
+        inherited: dict[type[RecordedEvent | TransientEvent], None] = {}
         for base in bases:
             inherited.update(dict.fromkeys(base.emits))
         kinds = (*inherited, *declared)
         cls._validate_event_names(kinds)
         cls.emits = kinds
-        # Code that still reads the older ``events`` attribute sees the same classes.
-        cls.events = kinds
         for kind in declared:
             setattr(cls, kind.__name__, kind)
 
     @classmethod
-    def _validate_event_names(cls, kinds: tuple[type[DurableEvent | TransientEvent], ...]) -> None:
+    def _validate_event_names(cls, kinds: tuple[type[RecordedEvent | TransientEvent], ...]) -> None:
         names: set[str] = set()
         for kind in kinds:
-            if not isinstance(kind, type) or not issubclass(kind, DurableEvent | TransientEvent):
+            if not isinstance(kind, type) or not issubclass(kind, RecordedEvent | TransientEvent):
                 raise TypeError(
-                    f"{cls.__name__}.emits requires DurableEvent or TransientEvent classes"
+                    f"{cls.__name__}.emits requires RecordedEvent or TransientEvent classes"
                 )
             name = kind.__name__
             if name in names:
@@ -384,13 +379,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     async def _teardown(self, scope: Scope) -> None:
         await self.teardown(scope.plugin_scope)
-
-
-def plugin_events(value: Plugin) -> tuple[type[DurableEvent | TransientEvent], ...]:
-    """Keep reading legacy instance declarations for plugins without a class catalog."""
-    if type(value).emits:
-        return type(value).emits
-    return value.events
 
 
 class Service[T](Plugin):

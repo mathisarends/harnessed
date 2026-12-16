@@ -7,7 +7,7 @@ from harnessed import Agent, Compaction, Context, Plugin
 from harnessed.context import every_turns
 from harnessed.context.compaction import CompactionRequest, Summary
 from harnessed.events import Compaction as CompactionEvents
-from harnessed.events import DurableEvent, Message, Reasoning, Text, Tool
+from harnessed.events import Message, Reasoning, RecordedEvent, Text, Tool
 from harnessed.models import ModelChunk, ModelRequest, ToolCallDelta, UserMessage
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.values import PluginValues
@@ -22,7 +22,7 @@ class Brief:
 
 
 @dataclass(frozen=True)
-class IndexedEvent(DurableEvent):
+class IndexedEvent(RecordedEvent):
     files: int
     type: Literal["project.indexed"] = field(default="project.indexed", kw_only=True)
 
@@ -83,7 +83,7 @@ async def test_commits_hand_over_each_event_once_even_after_compaction_and_reope
             compaction=Compaction(trigger=every_turns(1), keep_last_steps=1, summarizer=Brief())
         ),
     )
-    observed: list[DurableEvent] = []
+    observed: list[RecordedEvent] = []
 
     def observe(event: SessionAppended) -> None:
         observed.append(event.event)
@@ -104,7 +104,7 @@ async def test_commits_hand_over_each_event_once_even_after_compaction_and_reope
         assert len(store.commits) == before
         await restored.run("third input")
         new = [message for commit in store.commits[before:] for message in commit.messages]
-        assert all(message.position >= next_position for message in new)
+        assert [m.position for m in new] == list(range(next_position, next_position + len(new)))
         assert "third input" in [message.message.text for message in new]
         assert not {first_input, "second input"} & {message.message.text for message in new}
 
@@ -121,7 +121,7 @@ async def test_pending_changes_keep_their_order_and_empty_flush_does_not_deliver
         commit = store.commits[-1]
         assert len(store.commits) == before + 1
         assert all(isinstance(event, Message.AppendedEvent) for event in commit.events)
-        assert [message.position for message in commit.messages] == [1, 2]
+        assert [message.position for message in commit.messages] == [0, 1]
         assert [message.message.text for message in commit.messages] == ["first", "second"]
         await session.flush()
         assert len(store.commits) == before + 1
@@ -129,7 +129,7 @@ async def test_pending_changes_keep_their_order_and_empty_flush_does_not_deliver
 
 async def test_custom_events_are_handed_over_but_not_stored_by_the_session():
     class Indexer(Plugin):
-        events = (IndexedEvent,)
+        emits = (IndexedEvent,)
 
     store = CommitRecorder()
     async with Agent(model=ScriptedModel([]), plugins=[Indexer()]).session(store=store) as session:

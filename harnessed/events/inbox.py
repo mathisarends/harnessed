@@ -9,7 +9,7 @@ from pydantic.dataclasses import dataclass
 from harnessed.models import GenerationSettings, InputOrigin, OutputSchema, UserMessage
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, Identifier
+from .base import Identifier, RecordedEvent
 from .kinds import EventKind
 from .turn import TurnLimits
 
@@ -39,7 +39,7 @@ _INBOX_ROUTES: dict[InboxMode, InboxTarget] = {
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class InboxAddedEvent(DurableEvent):
+class InboxAddedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.INBOX_ADDED] = field(default=EventKind.INBOX_ADDED, kw_only=True)
@@ -88,7 +88,7 @@ class InboxAddedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class InboxRemovedEvent(DurableEvent):
+class InboxRemovedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.INBOX_REMOVED] = field(default=EventKind.INBOX_REMOVED, kw_only=True)

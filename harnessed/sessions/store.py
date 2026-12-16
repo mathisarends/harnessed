@@ -6,6 +6,7 @@ commit contains, how stored documents are decoded and how a session reopens
 from them. Harnessed itself never stores anything.
 """
 
+import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol, runtime_checkable
@@ -19,7 +20,10 @@ from .checkpoint import SessionCheckpoint, StoredMessage, TurnSpan
 from .commit import SessionCommit
 from .documents import StoredDocument
 from .files import TextValue
+from .reopening import RestoredTurn
 from .state import HistoryEntry
+
+logger = logging.getLogger(__name__)
 
 _LOST_RESULT = (
     "This tool call was interrupted and its outcome is unknown. "
@@ -36,6 +40,7 @@ class StoredConversation:
     context: tuple[HistoryEntry, ...]
     added: tuple[StoredMessage, ...] = ()
     """Answers to tool calls of a turn that could not be restored; not stored yet."""
+    turn: RestoredTurn | None = None
 
     @property
     def assets(self) -> tuple[AssetValue, ...]:
@@ -77,11 +82,24 @@ class StoredSession:
         if stored and checkpoint.next_position <= stored[-1].position:
             # The position itself was unreadable; never reuse one that is taken.
             checkpoint = replace(checkpoint, next_position=stored[-1].position + 1)
-        missing = set(checkpoint.retained) - {message.position for message in stored}
-        if missing:
+        # Count the suffix without allocating a range from an untrusted checkpoint.
+        boundary = checkpoint.compacted_through
+        visible = sum(message.position >= boundary for message in stored)
+        if (
+            visible != checkpoint.next_position - boundary
+            or not set(checkpoint.retained) <= decoded.keys()
+        ):
             raise SessionFormatError(f"The store lost messages of session {session_id!r}")
         if checkpoint.turn is not None:
-            return StoredConversation(checkpoint, stored, _context(checkpoint, stored))
+            try:
+                turn = RestoredTurn.load(checkpoint.turn, stored)
+            except SessionFormatError as error:
+                logger.warning("Dropped unreadable turn of session %r: %s", session_id, error)
+                checkpoint = replace(checkpoint, turn=None)
+            else:
+                return StoredConversation(
+                    checkpoint, stored, _context(checkpoint, stored), turn=turn
+                )
         return _settle(checkpoint, stored)
 
 

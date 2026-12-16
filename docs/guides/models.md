@@ -376,7 +376,7 @@ resources on success, failure and cancellation, propagate exceptions, and keep
 fails or is cancelled. The hook applies once per agent-loop model invocation,
 including runtime retries; provider-internal retries remain inside that stream.
 Standalone `Model.request()` / `Model.stream()` calls and compaction summarizer
-requests do not dispatch it. This is a control hook, not a durable or UI event.
+requests do not dispatch it. This is a control hook, not a recorded or UI event.
 
 ## Streaming tool calls
 

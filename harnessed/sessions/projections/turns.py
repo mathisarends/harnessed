@@ -1,15 +1,18 @@
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import DurableEvent, Message, Model, Output, StepOutcome, TurnOutcome
+from harnessed.events import Message, Model, Output, RecordedEvent, StepOutcome, Tool, TurnOutcome
 from harnessed.events import Step as StepEvents
 from harnessed.events import Turn as TurnEvents
-from harnessed.models import ModelRequest, ModelUsage
+from harnessed.models import AssistantMessage, ModelRequest, ModelUsage, StopReason
 from harnessed.models.model import sum_usage
+from harnessed.sessions.checkpoint import RequestCheckpoint, StepCheckpoint
+from harnessed.sessions.records import AcceptedOutput, RejectedOutput
+from harnessed.sessions.reopening import CompletedTool, RestoredTurn
 
 
-def recorded_usage(events: Iterable[DurableEvent]) -> ModelUsage:
+def recorded_usage(events: Iterable[RecordedEvent]) -> ModelUsage:
     """Sum all model usage records in the supplied events, including compaction."""
     return sum_usage(event.usage for event in events if isinstance(event, Model.UsageRecordedEvent))
 
@@ -19,14 +22,45 @@ class Step:
     __hash__ = None
     turn_id: str
     number: int
-    events: tuple[DurableEvent, ...]
+    events: tuple[RecordedEvent, ...]
     reason: StepOutcome | None = None
+    _saved: StepCheckpoint | None = field(default=None, kw_only=True, repr=False)
+    response: AssistantMessage | None = field(default=None, kw_only=True)
+    stop_reason: StopReason | None = field(default=None, kw_only=True)
+    answered: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
-        # Earlier steps of a reopened turn keep their messages, not their request.
-        if sum(isinstance(event, Model.RequestedEvent) for event in self.events) > 1:
-            raise ValueError("A step contains at most one model request")
+        self._read_events()
+
+    @property
+    def attempt(self) -> RequestCheckpoint | None:
+        if self._saved is not None:
+            return self._saved.request
+        return next(
+            (RequestCheckpoint.of(e) for e in self.events if isinstance(e, Model.RequestedEvent)),
+            None,
+        )
+
+    @property
+    def accepted(self) -> tuple[AcceptedOutput, ...]:
+        previous = self._saved.accepted if self._saved is not None else ()
+        return (
+            *previous,
+            *(AcceptedOutput.of(e) for e in self.events if isinstance(e, Output.ValidatedEvent)),
+        )
+
+    @property
+    def rejected(self) -> tuple[RejectedOutput, ...]:
+        previous = self._saved.rejected if self._saved is not None else ()
+        return (
+            *previous,
+            *(
+                RejectedOutput.of(e)
+                for e in self.events
+                if isinstance(e, Output.ValidationFailedEvent)
+            ),
+        )
 
     @property
     def request(self) -> ModelRequest | None:
@@ -42,19 +76,31 @@ class Step:
     @property
     def unanswered(self) -> bool:
         """Whether an interruption closed this step before the model answered."""
-        return self.reason is StepOutcome.INTERRUPTED and not any(
-            isinstance(event, Message.AssistantEvent) and not event.interrupted
-            for event in self.events
-        )
+        return self.reason is StepOutcome.INTERRUPTED and not self.answered
+
+    def _read_events(self) -> None:
+        if sum(isinstance(e, Model.RequestedEvent) for e in self.events) > 1:
+            raise ValueError("A step contains at most one model request")
+        if self._saved is not None and self._saved.reply is not None:
+            object.__setattr__(self, "answered", not self._saved.reply.interrupted)
+            object.__setattr__(self, "stop_reason", self._saved.reply.stop_reason)
+            return
+        for event in reversed(self.events):
+            if isinstance(event, Message.AssistantEvent):
+                object.__setattr__(self, "response", event.message)
+                object.__setattr__(self, "stop_reason", event.stop_reason)
+                object.__setattr__(self, "answered", not event.interrupted)
+                return
 
 
 @dataclass(frozen=True)
 class Turn:
     __hash__ = None
     id: str
-    events: tuple[DurableEvent, ...]
+    events: tuple[RecordedEvent, ...]
     steps: tuple[Step, ...]
     reason: TurnOutcome | None = None
+    _restored: RestoredTurn | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
@@ -66,28 +112,86 @@ class Turn:
 
     @property
     def start(self) -> TurnEvents.StartedEvent:
-        """The event that opened this turn."""
+        """The start metadata in the form returned by ActiveTurn.start()."""
+        if self._restored is not None:
+            return self._restored.checkpoint.start.event()
         event = self.events[0]
         if not isinstance(event, TurnEvents.StartedEvent):
             raise SessionFormatError("A turn must begin with TurnEvents.StartedEvent")
         return event
 
+    @property
+    def latest_user_text(self) -> str:
+        for event in reversed(self.events):
+            if isinstance(event, Message.UserEvent):
+                return event.message.text
+        return self._restored.latest_user_text if self._restored is not None else ""
+
+    @property
+    def usage(self) -> ModelUsage:
+        prior = self._restored.checkpoint.usage if self._restored is not None else None
+        live = (e.usage for e in self.events if isinstance(e, Model.UsageRecordedEvent))
+        return sum_usage(live if prior is None else (prior, *live))
+
+    @property
+    def output_failures(self) -> int:
+        for event in reversed(self.events):
+            if isinstance(event, Output.ValidationFailedEvent):
+                return event.attempt
+        return self._restored.checkpoint.output_failures if self._restored is not None else 0
+
+    @property
+    def completed_tools(self) -> tuple[CompletedTool, ...]:
+        """Calls and final statuses, including those completed before reopening."""
+        previous = self._restored.completed_tools if self._restored is not None else ()
+        live = (
+            CompletedTool(e.call, e.result.status)
+            for e in self.events
+            if isinstance(e, Tool.CallFinishedEvent)
+        )
+        return (*previous, *live)
+
 
 class TurnProjection:
     """Incremental builder; immutable snapshots never reference its mutable buffers."""
 
-    def __init__(self, events: Iterable[DurableEvent] = ()) -> None:
+    def __init__(self, events: Iterable[RecordedEvent] = ()) -> None:
+        self._restored: RestoredTurn | None = None
         self._closed: list[Turn] = []
         self._turn: str | None = None
-        self._events: list[DurableEvent] = []
+        self._events: list[RecordedEvent] = []
         self._steps: list[Step] = []
-        self._step: list[DurableEvent] | None = None
+        self._step: list[RecordedEvent] | None = None
         self._requests = 0
         self._open_snapshot: Turn | None = None
         self._snapshot: tuple[Turn, ...] | None = None
         for event in events:
             self.validate(event)
             self.apply(event)
+
+    def restore(self, saved: RestoredTurn) -> None:
+        """Seed snapshots and validation counters without admitting historical events."""
+        self._restored = saved
+        turn = saved.checkpoint
+        self._turn = turn.start.turn_id
+        for number, earlier in enumerate(turn.earlier, start=1):
+            self._steps.append(
+                Step(
+                    self._turn,
+                    number,
+                    (),
+                    earlier.outcome,
+                    answered=earlier.answered,
+                    response=saved.answers[number - 1],
+                )
+            )
+        latest = turn.latest
+        if latest is not None:
+            self._requests = int(latest.request is not None)
+            self._step = []
+            if latest.outcome is not None:
+                self._steps.append(self._current_step(latest.outcome))
+                self._step = None
 
     def release_closed(self) -> None:
         self._closed.clear()
@@ -97,7 +201,7 @@ class TurnProjection:
     def closed_count(self) -> int:
         return len(self._closed)
 
-    def validate(self, event: DurableEvent) -> None:
+    def validate(self, event: RecordedEvent) -> None:
         if isinstance(event, Output.ValidatedEvent | Output.ValidationFailedEvent):
             self._validate_output_verdict(event)
         match event:
@@ -135,26 +239,24 @@ class TurnProjection:
     def _validate_output_verdict(
         self, event: Output.ValidatedEvent | Output.ValidationFailedEvent
     ) -> None:
-        start = self._events[0] if self._events else None
-        answer = next(
-            (e for e in reversed(self._step or ()) if isinstance(e, Message.AssistantEvent)),
-            None,
-        )
+        turn = self.open_turn
+        start = turn.start if turn is not None else None
+        answer = turn.steps[-1].response if turn is not None and self._step is not None else None
         if (
-            not isinstance(start, TurnEvents.StartedEvent)
+            start is None
             or start.output_schema is None
             or event.turn_id != self._turn
             or event.schema_id != start.output_schema.id
             or answer is None
-            or event.message_id != answer.message.id
+            or event.message_id != answer.id
             or (
                 event.call_id is not None
-                and not any(call.id == event.call_id for call in answer.message.tool_calls)
+                and not any(call.id == event.call_id for call in answer.tool_calls)
             )
         ):
             raise ValueError("An output verdict must match the current structured answer")
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         if isinstance(event, TurnEvents.StartedEvent):
             self._turn = event.turn_id
             self._events = []
@@ -172,14 +274,20 @@ class TurnProjection:
             if isinstance(event, Model.RequestedEvent):
                 self._requests += 1
         if isinstance(event, StepEvents.EndedEvent):
-            assert self._step is not None
-            self._steps.append(Step(self._turn, event.step, tuple(self._step), event.reason))
+            self._steps.append(self._current_step(event.reason))
             self._step = None
         if isinstance(event, TurnEvents.EndedEvent):
             self._closed.append(
-                Turn(self._turn, tuple(self._events), tuple(self._steps), event.reason)
+                Turn(
+                    self._turn,
+                    tuple(self._events),
+                    tuple(self._steps),
+                    event.reason,
+                    _restored=self._restored,
+                )
             )
             self._turn = None
+            self._restored = None
             self._events = []
             self._steps = []
 
@@ -190,8 +298,10 @@ class TurnProjection:
         if self._open_snapshot is None:
             steps = tuple(self._steps)
             if self._step is not None:
-                steps = (*steps, Step(self._turn, len(steps) + 1, tuple(self._step)))
-            self._open_snapshot = Turn(self._turn, tuple(self._events), steps)
+                steps = (*steps, self._current_step())
+            self._open_snapshot = Turn(
+                self._turn, tuple(self._events), steps, _restored=self._restored
+            )
         return self._open_snapshot
 
     @property
@@ -202,3 +312,22 @@ class TurnProjection:
                 (*self._closed, current) if current is not None else tuple(self._closed)
             )
         return self._snapshot
+
+    def _current_step(self, reason: StepOutcome | None = None) -> Step:
+        assert self._turn is not None and self._step is not None
+        number = len(self._steps) + 1
+        saved = self._restored
+        if (
+            saved is not None
+            and saved.checkpoint.latest is not None
+            and number == saved.checkpoint.latest.number
+        ):
+            return Step(
+                self._turn,
+                number,
+                tuple(self._step),
+                reason,
+                _saved=saved.checkpoint.latest,
+                response=saved.answers[-1],
+            )
+        return Step(self._turn, number, tuple(self._step), reason)

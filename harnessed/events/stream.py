@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from .base import DurableEvent, TransientEvent
+from .base import RecordedEvent, TransientEvent
 from .compaction import Compaction
 from .completion import TurnResultEvent as TurnResultEvent
 from .live import LiveEvent
@@ -34,4 +34,4 @@ type StreamEvent[T] = Annotated[
 ]
 
 
-type StreamItem[T] = StreamEvent[T] | DurableEvent | TransientEvent[T]
+type StreamItem[T] = StreamEvent[T] | RecordedEvent | TransientEvent[T]

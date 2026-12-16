@@ -13,7 +13,6 @@ from typing import Any, Protocol, Self, runtime_checkable
 from pydantic import Field, JsonValue, SecretBytes
 
 from harnessed.events import Message, Output, TurnOutcome
-from harnessed.events import Turn as TurnEvents
 from harnessed.kernel import HookInstrumentation, PluginScope
 from harnessed.models import (
     AssistantMessage,
@@ -708,9 +707,7 @@ class _Span:
                 self._set(f"harnessed.usage.{key}", value)
 
     def _turn(self, turn: Turn) -> None:
-        end = turn.events[-1]
-        usage = end.usage if isinstance(end, TurnEvents.EndedEvent) else recorded_usage(turn.events)
-        self._aggregate_usage(usage)
+        self._aggregate_usage(turn.usage)
         if turn.reason is not None:
             self._set("harnessed.outcome", turn.reason.value)
         if not self.config.capture_content:

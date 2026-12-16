@@ -279,7 +279,8 @@ Ordinary compaction removes old snapshots with their steps. Installing
 `LatestObservationOnly()` explicitly retains only the newest recorded snapshot
 per source. This can change the request prefix; retaining prior observations
 lets later steps reuse an unchanged prefix. Neither policy guarantees provider
-cache hits. Durable audit records retain the original observations.
+cache hits. Applications can retain the original observations by saving
+`Observation.RecordedEvent` from `commit.events`.
 
 After request hooks and compaction, `Observation.IncludedEvent` identifies the
 complete observations included in a `Model.RequestedEvent` with the same

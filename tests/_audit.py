@@ -6,7 +6,8 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from harnessed import Session
-from harnessed.events import DurableEvent, Model
+from harnessed.events import Model, RecordedEvent
+from harnessed.events import Session as SessionEvents
 from harnessed.events import Step as StepEvents
 from harnessed.events import Turn as TurnEvents
 from harnessed.events.registry import EventRegistry
@@ -25,14 +26,14 @@ class Audit:
     """Test-owned capture; the runtime deliberately does not archive old turns."""
 
     def __init__(self, session: Session) -> None:
-        self._events: list[DurableEvent] = list(session.events)
+        self._events: list[RecordedEvent] = list(session.events)
         session.scope.on(SessionAppended, self._record)
 
     def _record(self, event: SessionAppended) -> None:
         self._events.append(event.event)
 
     @property
-    def events(self) -> tuple[DurableEvent, ...]:
+    def events(self) -> tuple[RecordedEvent, ...]:
         return tuple(self._events)
 
     @property
@@ -47,7 +48,7 @@ class Audit:
 class AuditProjection:
     """Read exported audit records without creating or restoring a runtime."""
 
-    def __init__(self, events: Iterable[DurableEvent]) -> None:
+    def __init__(self, events: Iterable[RecordedEvent]) -> None:
         self.events = tuple(events)
         registry = EventRegistry({type(event) for event in self.events})
         for event in self.events:
@@ -55,7 +56,7 @@ class AuditProjection:
         self.approvals = ApprovalState(self.events)
         self.turns = derive_turns(self.events)
         self.inbox = Inbox(self.events)
-        self.control = RunControl(self.events)
+        self.control = derive_control(self.events)
         self.messages = derive_messages(self.events)
         self.requests = derive_requests(self.events)
         self.usage: ModelUsage = sum_usage(
@@ -63,7 +64,15 @@ class AuditProjection:
         )
 
 
-def derive_turns(events: Iterable[DurableEvent]) -> tuple[Turn, ...]:
+def derive_control(events: Iterable[RecordedEvent]) -> RunControl:
+    control = RunControl()
+    for event in events:
+        if isinstance(event, SessionEvents.ControlChangedEvent):
+            control = RunControl(event.state, event.keep_inbox)
+    return control
+
+
+def derive_turns(events: Iterable[RecordedEvent]) -> tuple[Turn, ...]:
     events = tuple(events)
     turns, steps = [], []
     turn_start = step_start = None
@@ -105,7 +114,7 @@ def _adapter(kind: type) -> TypeAdapter[Any]:
     return TypeAdapter(kind)
 
 
-def roundtrip[E: DurableEvent](event: E) -> E:
+def roundtrip[E: RecordedEvent](event: E) -> E:
     """Return ``event`` as an application reads it back after storing it as JSON."""
     payload = json.dumps(to_dict(event), allow_nan=False)
     return _adapter(type(event)).validate_json(payload, strict=True)
