@@ -89,10 +89,31 @@ the same presentation from their remote catalog, including FastMCP tags.
 
 Declare `readonly=True` only for tools without side effects: a readonly call that a
 [crash interrupted](sessions.md#resume-after-a-crash) runs again. Every other call
-that may have taken effect is reported to the model instead.
+that may have taken effect is reported to the model instead, with
+`ToolStatus.UNKNOWN`.
+
+A write that is safe to repeat declares `idempotent=True`. It keeps the
+approvals of a write, but a call that a crash interrupted runs again on
+`resume()`, with the same call ID and arguments and through the usual approval
+checks:
+
+```python
+@tool(idempotent=True, description="Set the display name of a customer.")
+async def set_customer_name(self, customer_id: str, name: str) -> None:
+    await self.crm.update(customer_id, name=name)
+```
+
+Only declare it when repeating the call, including its downstream effects, is
+safe. A write that sends a notification on every call qualifies only if it
+deduplicates the notification, for example by an idempotency key derived from
+the arguments. Harnessed records at the start of each execution whether its tool
+allowed a retry, and retries only if that tool and the one bound now both allow
+it. A tool replaced under the same name therefore never makes an earlier call
+retryable.
 
 Annotations describe behavior; they never grant permissions. Only `readonly=True`
-and the application's approval policy control local authorization. Use `metadata=`
+and the application's approval policy control local authorization. Remote
+annotations such as an MCP server's hints never set `readonly` or `idempotent`. Use `metadata=`
 for typed Python application values, and `presentation.meta` for JSON integration data.
 Synchronous tools continue to run in worker threads; async tools run on the event loop.
 
@@ -619,7 +640,7 @@ values immutable. Metadata stays process-local: it is neither sent to the model
 nor automatically persisted. Write an application event if audit storage is needed.
 
 `ToolPolicy`, `ExecuteTool` and `ReviewToolResult` expose `tool: ToolInfo | None`.
-The snapshot includes `definition`, `metadata`, `readonly`, `parallel` and `chain`
+The snapshot includes `definition`, `metadata`, `readonly`, `idempotent`, `parallel` and `chain`
 from the registration captured during planning. It never follows a replacement
 registration by name. Calls without a registered tool have `tool=None`; synthetic
 structured-answer results do not pass through these hooks. Import `ToolInfo`,

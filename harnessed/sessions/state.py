@@ -1,4 +1,5 @@
 import hashlib
+import json
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping
 from dataclasses import field, replace
@@ -21,14 +22,19 @@ from harnessed.models.messages import SpillRef
 from harnessed.models.values import JSONMapping, JSONValue
 from harnessed.sessions.projections import ChildSession
 
-from .documents import STORAGE_CONFIG, StoredValue, decode
+from .documents import STORAGE_CONFIG, StoredDocument, StoredValue, decode
 from .files import TextValue
 from .records import ParentLink
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryEntry:
-    """One message of the conversation; ``position`` counts the messages before it."""
+    """One message of the conversation; ``position`` counts the messages before it.
+
+    ``summary`` marks the system message that compaction wrote in place of the
+    messages it summarized. It leads the conversation the model sees. A message
+    ID never decides this, so an application may choose any ID for its messages.
+    """
 
     position: Annotated[int, Field(ge=0)]
     message: Message
@@ -37,6 +43,7 @@ class HistoryEntry:
     observation: IncludedObservation | None = None
     resources: tuple[SpillRef, ...] = ()
     is_input: bool = False
+    summary: bool = False
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -65,9 +72,13 @@ def image_refs(entries: tuple[HistoryEntry, ...]) -> set[AssetRef]:
 
 
 def validate_conversation_message_id(message_id: str) -> None:
-    """Keep configuration-only message IDs out of persisted conversation history."""
-    if message_id == "system" or message_id.startswith("mount-context:"):
-        raise ValueError(f"Message ID {message_id!r} is reserved for agent configuration")
+    """Keep the system prompt's ID out of the conversation.
+
+    Requests carry the system prompt as ``SystemMessage(id="system")``, and
+    messages are matched by ID, so no conversation message may reuse it.
+    """
+    if message_id == "system":
+        raise ValueError(f"Message ID {message_id!r} is reserved for the system prompt")
 
 
 def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
@@ -118,6 +129,7 @@ class SessionState(StoredValue):
     def __post_init__(self) -> None:
         self._check_links()
         self._check_history_order()
+        self._check_summary()
         _check_tool_pairs(self.history)
         self._check_resources()
 
@@ -135,7 +147,7 @@ class SessionState(StoredValue):
     @classmethod
     def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:
         """Validate a document returned by ``to_dict`` or decoded from ``to_json``."""
-        return decode(cls, payload, name="conversation state")
+        return decode(cls, _flag_legacy_summaries(payload), name="conversation state")
 
     @classmethod
     def from_messages(
@@ -171,7 +183,7 @@ class SessionState(StoredValue):
 
         Fields this version does not know are ignored.
         """
-        return decode(cls, payload, name="conversation state")
+        return decode(cls, _flag_legacy_summaries(payload), name="conversation state")
 
     def _check_links(self) -> None:
         runs = [run for child in self.children for run in child.runs]
@@ -200,6 +212,13 @@ class SessionState(StoredValue):
             previous = step.boundary
         if not set(self.preserved_turns) <= turn_ids:
             raise ValueError("Pinned turns must be present in the snapshot")
+
+    def _check_summary(self) -> None:
+        summaries = [entry for entry in self.history if entry.summary]
+        if len(summaries) > 1:
+            raise ValueError("A conversation has at most one current summary")
+        if any(not isinstance(entry.message, SystemMessage) for entry in summaries):
+            raise ValueError("A summary must be a system message")
 
     def _check_resources(self) -> None:
         refs = image_refs(self.history)
@@ -246,6 +265,48 @@ def renumbered(state: SessionState) -> SessionState:
         steps=tuple(steps),
         compacted_through=moved(state.compacted_through),
     )
+
+
+def _flag_legacy_summaries[T: StoredDocument](document: T) -> T | dict[str, JSONValue]:
+    """Mark the summary of a state that Harnessed 0.37 exported.
+
+    0.37 marked a summary only by the ID ``compaction:<id>`` of a system message.
+    Its states lack the ``summary`` flag that every newer state writes, so only
+    an entry without the flag is read this way, and an ID never changes the
+    meaning of an entry that has it.
+    """
+    if isinstance(document, str) and "compaction:" not in document:
+        return document
+    if isinstance(document, bytes) and b"compaction:" not in document:
+        return document
+    fields = document if isinstance(document, Mapping) else _object(document)
+    history = fields.get("history") if fields is not None else None
+    if fields is None or not isinstance(history, list):
+        return document
+    flagged = [_legacy_entry(entry) for entry in history]
+    if flagged == history:
+        return document
+    return {**fields, "history": flagged}
+
+
+def _object(document: str | bytes) -> Mapping[str, JSONValue] | None:
+    try:
+        value = json.loads(document)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _legacy_entry(entry: JSONValue) -> JSONValue:
+    if not isinstance(entry, dict) or "summary" in entry:
+        return entry
+    message = entry.get("message")
+    legacy = (
+        isinstance(message, dict)
+        and message.get("role") == "system"
+        and str(message.get("id", "")).startswith("compaction:")
+    )
+    return {**entry, "summary": True} if legacy else entry
 
 
 def _validation_reason(error: ValidationError | ValueError | TypeError) -> str:

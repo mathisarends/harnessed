@@ -92,7 +92,8 @@ conversation, and is otherwise rejected with `ConfigError`.
 | `events` | The recorded events since the previous commit, for the application's own use |
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
-and the `turn_id` it belongs to. Positions start at zero and advance once per stored
+and the `turn_id` it belongs to. `summary` marks a summary that compaction
+wrote; the latest one leads the conversation after reopening. Positions start at zero and advance once per stored
 message, including summaries. The system prompt and events take no positions.
 `checkpoint.next_position` counts the messages written so far. Compaction
 keeps their positions stable. Importing state into a new session numbers the
@@ -291,14 +292,19 @@ interrupted turn instead, call `abort()`.
 | Tool call with a recorded result | Reused. A result that was not reviewed yet passes through `ReviewToolResult`. |
 | Tool call that never started | Runs now. |
 | Tool call waiting for approval | Asks again. |
-| Started tool call, `@tool(readonly=True)` | Runs again. |
-| Started tool call, any other tool | Does not run again. The model receives a tool result saying that the outcome is unknown. |
+| Started tool call, `@tool(readonly=True)` or `@tool(idempotent=True)` | Runs again, through the usual approval checks. |
+| Started tool call, any other tool | Does not run again. Its result has `ToolStatus.UNKNOWN` and tells the model that the outcome is unknown. |
+| Tool call whose cancellation or result was recorded | Keeps that result. |
 | Running subagent | Marked `interrupted`. The model can start a follow-up run. |
 
 Harnessed cannot know whether an action took effect when the process died before
-its result was stored. For actions that must not happen twice, let the external
-system detect duplicates, for example through an idempotency key derived from
-the tool's arguments.
+its result was stored. `ToolStatus.UNKNOWN` marks exactly these calls, in the
+tool message and in `turn.completed_tools`, so an application can reconcile
+external state without reading the text. A turn that is aborted instead of
+resumed and a turn whose checkpoint was lost report them the same way. For
+actions that must not happen twice, let the external system detect duplicates,
+for example through an idempotency key derived from the tool's arguments; that
+is also what makes a tool safe to declare `idempotent`.
 
 Each commit also stores the active time the open turn has spent. Time between
 the last commit and the crash is not counted, so a resumed turn can run slightly
@@ -502,9 +508,10 @@ requests without starting work. `observe(observation)` buffers the latest pendin
 the next step records it. Unrecorded observations are not exported. Use these
 operations from hooks as described in [context](context.md).
 
-When assigning IDs to user messages, reserve `system` and the `mount-context:`
-prefix for agent configuration. Submitting, steering, appending or observing a
-message with one of those IDs raises `ValueError` before admission.
+Applications may choose any message ID except `system`, which the system prompt
+uses. Submitting, steering, appending or observing a message with that ID raises
+`ValueError` before admission. An ID never changes what a message is: a message
+with an ID such as `compaction:2` stays an ordinary message.
 
 ## Read results and usage
 

@@ -22,6 +22,7 @@ from harnessed.tools import (
     PreparedToolCall,
     ToolChain,
     ToolContexts,
+    ToolInfo,
     ToolRegistry,
     ToolScheduler,
     ToolScheduling,
@@ -74,8 +75,9 @@ class ToolExecutor:
         """Answer every call in model order.
 
         ``interrupted`` describes what the calls of a reopened step already did:
-        answered calls are left alone, recorded results are reused and only
-        readonly calls without a known outcome run again.
+        answered calls are left alone and recorded results are reused. A call
+        without a known outcome runs again only if its tool allowed retries when
+        it started and still does; otherwise it reports ``ToolStatus.UNKNOWN``.
         """
         if interrupted is not None:
             calls = tuple(call for call in calls if call.id in interrupted.unanswered)
@@ -118,7 +120,9 @@ class ToolExecutor:
         result: ToolResult | None = None
         reviewable = False
         try:
-            await self.log.append(Tool.ExecutionStartedEvent(call.id))
+            await self.log.append(
+                Tool.ExecutionStartedEvent(call.id, retryable=_retryable(plan.tool))
+            )
             validate_reviews()
             returned = await self.scope.dispatch(
                 ExecuteTool(call, self.context, tool=plan.tool, envelope=plan.envelope),
@@ -175,11 +179,12 @@ class ToolExecutor:
             receipt = interrupted.receipts.get(call_id)
             if receipt is None:
                 continue
-            if receipt.status is not ToolStatus.CANCELLED:
+            if receipt.status is not ToolStatus.UNKNOWN:
                 # The receipt is unreviewed, so it still passes through ReviewToolResult.
                 earlier[call_id] = EarlierExecution(receipt, reviewable=True)
-            elif not registry.is_readonly(call.name):
-                unknown = ToolResult(_UNKNOWN_OUTCOME, ToolStatus.CANCELLED)
+            elif call_id not in interrupted.retryable or not registry.retries_safely(call.name):
+                # A tool replaced under the same name never makes an unsafe call retryable.
+                unknown = ToolResult(_UNKNOWN_OUTCOME, ToolStatus.UNKNOWN)
                 earlier[call_id] = EarlierExecution(unknown, reviewable=False)
         return ToolBatch(interrupted.chain_broken, earlier)
 
@@ -344,3 +349,7 @@ _UNKNOWN_OUTCOME = (
     "The session was interrupted while this tool ran. Its outcome is unknown and it may have "
     "taken effect. Check the current state before repeating the action."
 )
+
+
+def _retryable(tool: ToolInfo | None) -> bool:
+    return tool is not None and (tool.readonly or tool.idempotent)

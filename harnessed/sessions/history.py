@@ -121,9 +121,7 @@ class WorkingHistory:
         """The latest summary, then conversation messages in position order."""
 
         def position(item: HistoryEntry) -> int:
-            if item.message.id.startswith("compaction:"):
-                return -1
-            return item.position
+            return -1 if item.summary else item.position
 
         return tuple(sorted(self._items.values(), key=position))
 
@@ -144,10 +142,8 @@ class WorkingHistory:
         retained: list[HistoryEntry] = []
         for entry in items:
             message = entry.message
-            if (
-                entry.position >= batch
-                or (isinstance(message, SystemMessage) and not message.id.startswith("compaction:"))
-                or message.id.startswith("mount-context:")
+            if entry.position >= batch or (
+                isinstance(message, SystemMessage) and not entry.summary
             ):
                 continue
             if isinstance(message, AssistantMessage):
@@ -155,7 +151,11 @@ class WorkingHistory:
                 message = replace(message, provider_state=None, reasoning="")
             elif isinstance(message, ToolMessage):
                 message = replace(message, revealed_tools=())
-            retained.append(HistoryEntry(len(retained), message, resources=entry.resources))
+            retained.append(
+                HistoryEntry(
+                    len(retained), message, resources=entry.resources, summary=entry.summary
+                )
+            )
         return tuple(retained)
 
     def snapshot(self) -> tuple[Message, ...]:
@@ -176,10 +176,7 @@ class WorkingHistory:
                 or entry.turn_id is not None
                 or entry.is_input
                 or entry.observation is not None
-                or (
-                    isinstance(entry.message, SystemMessage)
-                    and not entry.message.id.startswith("compaction:")
-                )
+                or (isinstance(entry.message, SystemMessage) and not entry.summary)
             ):
                 return position
         return len(self._items)
@@ -299,7 +296,7 @@ class WorkingHistory:
                 or item.turn_id in preserved
                 or item.position in applied.preserve_inputs
             )
-            and not item.message.id.startswith("compaction:")
+            and not item.summary
         ]
         resources = tuple(dict.fromkeys(ref for item in conversation for ref in item.resources))
         position = self._allocate()
@@ -310,6 +307,7 @@ class WorkingHistory:
                 id=f"compaction:{applied.id or position}",
             ),
             resources=resources,
+            summary=True,
         )
         self._added.append(summary)
         return (*kept, summary)
@@ -338,6 +336,10 @@ class WorkingHistory:
             seen[source] = seen.get(source, 0) + 1
             if seen[source] > self.max_observations:
                 del self._items[pos]
+
+
+_SYSTEM_OFFSET = -1
+"""Where an event-derived conversation keeps the system prompt, before every position."""
 
 
 _BOUNDARY_EVENTS = (
@@ -460,19 +462,24 @@ def _compact_entries(
     entries: list[tuple[int, Message]],
     originals: list[tuple[int, Message]],
     turns: dict[int, str | None],
+    summaries: set[int],
 ) -> list[tuple[int, Message]]:
-    """Replace summarized history with its summary, keeping preserved turns and inputs."""
+    """Replace summarized history with its summary, keeping preserved turns and inputs.
+
+    The system prompt sits at ``_SYSTEM_OFFSET`` and earlier summaries at the
+    offsets in ``summaries``; message IDs decide neither.
+    """
     preserved = (*event.preserve_turns, *event.retained_turns)
     entries = [
         (offset, message)
         for offset, message in entries
         if (
             offset >= event.through
-            or message.id == "system"
+            or offset == _SYSTEM_OFFSET
             or turns.get(offset) in preserved
             or offset in event.preserve_inputs
         )
-        and not message.id.startswith("compaction:")
+        and offset not in summaries
     ]
     retained_offsets = {offset for offset, _ in entries}
     entries.extend(
@@ -482,8 +489,8 @@ def _compact_entries(
         and (turns.get(offset) in preserved or offset in event.preserve_inputs)
         and offset not in retained_offsets
     )
-    entries.sort(key=lambda item: -1 if item[1].id == "system" else item[0])
-    index = 1 if entries and entries[0][1].id == "system" else 0
+    entries.sort(key=lambda item: item[0])
+    index = 1 if entries and entries[0][0] == _SYSTEM_OFFSET else 0
     entries.insert(
         index,
         (
@@ -503,6 +510,11 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
     visible_observations = _visible_observations(events)
     positions = _positions(events)
     turns = dict(positions.values())
+    summaries = {
+        positions[index][0]
+        for index, event in enumerate(events)
+        if isinstance(event, Compaction.AppliedEvent)
+    }
     entries: list[tuple[int, Message]] = []
     originals: list[tuple[int, Message]] = []
 
@@ -514,9 +526,9 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
     for index, event in enumerate(events):
         match event:
             case MessageEvents.SystemEvent(content=content):
-                entries = [(offset, m) for offset, m in entries if m.id != "system"]
+                entries = [(offset, m) for offset, m in entries if offset != _SYSTEM_OFFSET]
                 if content:
-                    entries.insert(0, (-1, SystemMessage(content, id="system")))
+                    entries.insert(0, (_SYSTEM_OFFSET, SystemMessage(content, id="system")))
             case (
                 MessageEvents.UserEvent(message=message)
                 | MessageEvents.AssistantEvent(message=message)
@@ -543,6 +555,11 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
             case Compaction.AppliedEvent():
                 position, _ = positions[index]
                 entries = _compact_entries(
-                    event, position, entries=entries, originals=originals, turns=turns
+                    event,
+                    position,
+                    entries=entries,
+                    originals=originals,
+                    turns=turns,
+                    summaries=summaries,
                 )
     return tuple(entries)

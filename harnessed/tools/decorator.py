@@ -30,6 +30,7 @@ def tool[F: Callable[..., Any]](
     parallel: bool = False,
     resources: ResourceSpec = (),
     readonly: bool = False,
+    idempotent: bool = False,
     action: StrEnum | None = None,
     output_limit: OutputLimitSetting = OutputLimit.INHERIT,
     override: bool = False,
@@ -54,6 +55,7 @@ def tool(
     parallel: bool = False,
     resources: ResourceSpec = (),
     readonly: bool = False,
+    idempotent: bool = False,
     action: StrEnum | None = None,
     output_limit: OutputLimitSetting = OutputLimit.INHERIT,
     override: bool = False,
@@ -72,6 +74,10 @@ def tool(
     ``when`` is a synchronous predicate evaluated once per activation, after
     setup; a false result keeps the tool out of model requests and rejects calls.
 
+    ``idempotent`` promises that repeating the same call, with its downstream
+    effects, is safe. A call of such a tool whose outcome a crash lost runs
+    again on ``resume()``; it still needs the approvals of a write.
+
     ``envelope`` adds call-level Pydantic models whose fields the model supplies
     alongside the tool's arguments; the method never receives them. ``deferred``
     keeps the tool's schema from the model until a tool search reveals it.
@@ -87,6 +93,7 @@ def tool(
         parallel=parallel,
         resources=resources,
         readonly=readonly,
+        idempotent=idempotent,
         action=action,
         override=override,
         output_limit=output_limit,
