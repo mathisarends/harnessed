@@ -231,7 +231,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "Skill",
         "SkillSource",
         "SkillTools",
-        "StepLimit",
         "StepSettings",
         "SystemPrompt",
         "TokenEstimates",

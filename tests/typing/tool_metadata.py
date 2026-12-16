@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from typing import assert_type
 
-from harnessed import Decision, FinalStepPolicy, Plugin, StepLimit, tool
+from harnessed import Decision, FinalStepPolicy, Limits, Plugin, tool
 from harnessed.hooks import (
     Denial,
     ExecuteTool,
@@ -30,7 +30,7 @@ class AuditTag:
 
 
 assert_type(ToolMetadata((AuditTag("workspace"),)).get(AuditTag), AuditTag | None)
-StepLimit(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)
+Limits(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)
 
 
 class Tools(Plugin):
