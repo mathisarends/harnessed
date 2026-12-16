@@ -195,5 +195,5 @@ class RunResults:
             if proof.id in self.values:
                 value = self.values.pop(proof.id)
             else:
-                value, _ = self.outputs.resolve(schema).parse(dict(proof.data))
+                value, _ = self.outputs.resolve(schema.id).parse(dict(proof.data))
         return _result_from_events(events, output=value, state=state)

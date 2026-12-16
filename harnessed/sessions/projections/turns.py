@@ -101,6 +101,7 @@ class Turn:
     steps: tuple[Step, ...]
     reason: TurnOutcome | None = None
     _restored: RestoredTurn | None = field(default=None, kw_only=True, repr=False)
+    _start: TurnEvents.StartedEvent | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
@@ -113,8 +114,8 @@ class Turn:
     @property
     def start(self) -> TurnEvents.StartedEvent:
         """The start metadata in the form returned by ActiveTurn.start()."""
-        if self._restored is not None:
-            return self._restored.checkpoint.start.event()
+        if self._start is not None:
+            return self._start
         event = self.events[0]
         if not isinstance(event, TurnEvents.StartedEvent):
             raise SessionFormatError("A turn must begin with TurnEvents.StartedEvent")
@@ -157,6 +158,7 @@ class TurnProjection:
 
     def __init__(self, events: Iterable[RecordedEvent] = ()) -> None:
         self._restored: RestoredTurn | None = None
+        self._start: TurnEvents.StartedEvent | None = None
         self._closed: list[Turn] = []
         self._turn: str | None = None
         self._events: list[RecordedEvent] = []
@@ -169,9 +171,13 @@ class TurnProjection:
             self.validate(event)
             self.apply(event)
 
-    def restore(self, saved: RestoredTurn) -> None:
-        """Seed snapshots and validation counters without admitting historical events."""
+    def restore(self, saved: RestoredTurn, start: TurnEvents.StartedEvent) -> None:
+        """Seed snapshots and validation counters without admitting historical events.
+
+        ``start`` is the turn's start with the output schema registered now.
+        """
         self._restored = saved
+        self._start = start
         turn = saved.checkpoint
         self._turn = turn.start.turn_id
         for number, earlier in enumerate(turn.earlier, start=1):
@@ -284,10 +290,12 @@ class TurnProjection:
                     tuple(self._steps),
                     event.reason,
                     _restored=self._restored,
+                    _start=self._start,
                 )
             )
             self._turn = None
             self._restored = None
+            self._start = None
             self._events = []
             self._steps = []
 
@@ -300,7 +308,11 @@ class TurnProjection:
             if self._step is not None:
                 steps = (*steps, self._current_step())
             self._open_snapshot = Turn(
-                self._turn, tuple(self._events), steps, _restored=self._restored
+                self._turn,
+                tuple(self._events),
+                steps,
+                _restored=self._restored,
+                _start=self._start,
             )
         return self._open_snapshot
 

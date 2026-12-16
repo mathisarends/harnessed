@@ -61,8 +61,9 @@ each turn. Conversation snapshots contain no pending outputs.
 
 A stored session that reopens with queued or open structured work needs its type
 again through `restore_outputs`, as [resuming after a crash](sessions.md#resume-after-a-crash)
-shows. The work names the type by module and qualified name, so a class that was
-moved or renamed is not found. The type as it is now decides validation.
+shows. The checkpoint stores only the type's key, its module and qualified name,
+and no JSON schema. A class that was moved or renamed is therefore not found. The
+type as it is now decides the schema sent to the model and the validation.
 
 Run the offline [structured-output example](examples.md#structured-output) to see
 an invalid answer corrected through the tool fallback without provider credentials.

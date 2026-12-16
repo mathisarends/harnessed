@@ -1,6 +1,5 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 
 import pytest
 from pydantic import BaseModel, field_validator
@@ -213,13 +212,12 @@ async def test_live_results_do_not_execute_non_idempotent_validators_twice():
     assert proof.data["value"] == 1
 
 
-async def test_the_registered_type_decides_a_stored_schema_which_never_imports_code():
+async def test_a_stored_key_finds_the_registered_type_and_never_imports_code():
     outputs = OutputTypes()
     original = outputs.register(Triage).definition
-    stored = replace(original, json_schema={"type": "object"})
-    assert outputs.resolve(stored).definition == original
+    assert outputs.schema(original.id) == original
     with pytest.raises(ConfigError, match="restore_outputs"):
-        OutputTypes().resolve(original)
+        OutputTypes().resolve(original.id)
 
 
 async def test_output_token_limit_does_not_retry_when_accept_is_configured():
@@ -272,7 +270,7 @@ def test_equal_json_schemas_do_not_substitute_python_validators():
     other = restored.register(Different).definition
     assert original.json_schema == other.json_schema
     with pytest.raises(ConfigError, match="restore_outputs"):
-        restored.resolve(original)
+        restored.resolve(original.id)
 
 
 def test_two_output_types_with_the_same_name_cannot_both_be_registered():
@@ -295,4 +293,4 @@ def test_generic_output_contracts_have_distinct_stable_identities():
     assert strings.id != numbers.id
     reopened = OutputTypes()
     reopened.register(list[str])
-    assert reopened.resolve(strings).definition == strings
+    assert reopened.schema(strings.id) == strings
