@@ -146,7 +146,7 @@ async def test_tool_policy_ask_uses_the_same_durable_approval_path(tmp_path):
             plugins=[tools, Service(Approver, CallbackApprover(answer))],
         ).session() as agent:
             await agent.run("task")
-            assert agent.log.approvals.grant_for("work", scope="tool-policy") is not None
+            assert agent.approvals.grant_for("work", scope="tool-policy") is not None
     assert len(asked) == 2
 
 

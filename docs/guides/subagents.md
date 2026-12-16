@@ -260,8 +260,9 @@ completion or cancellation. Notifications follow the parent's normal inbox contr
 No child outlives the owning parent scope.
 
 The parent records `Subagent.StartedEvent` and `Subagent.FinishedEvent`. The child
-records `Subagent.LinkedEvent` before starting work; inspect it through
-`child_session.parent`. `session.children` returns immutable `ChildSession`
+records `Subagent.LinkedEvent` before starting work. `child_session.parent`
+returns the link as a `ParentLink` with the parent's `session_id`, `turn_id` and
+`call_id`. `session.children` returns immutable `ChildSession`
 snapshots with IDs, originating turn/call IDs, status, answer, recorded usage and
 `runtime` (`ChildRuntimeState`). `Subagent.UpdatedEvent` records this bounded runtime
 projection; `Subagent.MessageSentEvent` records acknowledged guidance.

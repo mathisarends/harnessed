@@ -11,7 +11,7 @@ from harnessed.approvals.stream import StreamApprovals
 from harnessed.context import ContextMeter, ContextStrategy
 from harnessed.context.compaction import CompactionManager
 from harnessed.errors import SessionClosed, SessionStateError
-from harnessed.events import Compaction, RecordedEvent, Subagent, TransientEvent
+from harnessed.events import Compaction, RecordedEvent, TransientEvent
 from harnessed.events import Session as SessionEvents
 from harnessed.events import Turn as TurnEvents
 from harnessed.events.stream import StreamItem
@@ -38,6 +38,7 @@ from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import (
     ChildSession,
+    ParentLink,
     SessionInspection,
     SessionState,
     TokenBudget,
@@ -244,7 +245,8 @@ class Session:
         return self.log.children
 
     @property
-    def parent(self) -> Subagent.LinkedEvent | None:
+    def parent(self) -> ParentLink | None:
+        """Where this child session came from, or ``None`` for a top-level session."""
         return self.log.parent
 
     @property

@@ -35,6 +35,7 @@ from harnessed.models import (
 )
 from harnessed.models.model import sum_usage
 from harnessed.models.values import to_dict
+from harnessed.sessions import ParentLink
 from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.tools import ToolError
@@ -76,7 +77,7 @@ class ChildParent:
         return self.log.children
 
     @property
-    def link(self) -> Subagent.LinkedEvent | None:
+    def link(self) -> ParentLink | None:
         """The parent's own delegation link when it is itself a child session."""
         return self.log.parent
 

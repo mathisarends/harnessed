@@ -20,11 +20,10 @@ from harnessed.models import (
     ReviewOutcome,
     ToolCall,
 )
-from harnessed.sessions import SessionContext
+from harnessed.sessions import ApprovalGrant, PendingApproval, SessionContext
 from harnessed.sessions.control import SessionControl
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.log import SessionLog
-from harnessed.sessions.projections.approvals import Approval
 from harnessed.tools import suspend_tool_execution
 from harnessed.tools.freshness import ReviewValidity, review_scope, validate_reviews
 from harnessed.tracing import span
@@ -292,19 +291,29 @@ class SessionApprovals:
         self._live = live
 
     @property
-    def records(self) -> tuple[Approval, ...]:
-        return self.log.approvals.records
+    def pending(self) -> tuple[PendingApproval, ...]:
+        """Requests waiting for an answer, oldest first."""
+        return self.log.approvals.pending_records
 
     @property
-    def pending(self) -> tuple[Approval, ...]:
-        return self.log.approvals.pending
+    def grants(self) -> tuple[ApprovalGrant, ...]:
+        """Remembered permissions that are not revoked, oldest first."""
+        return self.log.approvals.grant_records
 
-    @property
-    def grants(self) -> tuple[Approval, ...]:
-        return self.log.approvals.grants
+    def grant_for(self, tool: str, *, scope: str) -> ApprovalGrant | None:
+        """The latest grant for this tool name and scope.
 
-    def grant_for(self, tool: str, *, scope: str) -> Approval | None:
-        return self.log.approvals.grant_for(tool, scope=scope)
+        It matches by name only and cannot predict whether new arguments are
+        authorized.
+        """
+        return next(
+            (
+                grant
+                for grant in reversed(self.grants)
+                if grant.tool == tool and grant.scope == scope
+            ),
+            None,
+        )
 
     @asynccontextmanager
     async def responder(self) -> AsyncGenerator[None]:

@@ -129,8 +129,10 @@ agent = Agent(model=model, loop=SingleStep())
 ```
 
 `turn.start()` records the start of the queued turn, or keeps the recorded start
-of a turn that continues after an interruption. `turn.step()` runs one model
-step with its tools, hooks, approvals and output validation, and returns the
+of a turn that continues after an interruption. It returns the start as a
+`TurnStart`, with the turn's input ID, settings, output type key and limits.
+`turn.step()` runs one model step with its tools, hooks, approvals and output
+validation, and returns the
 recorded step. It returns `None` when a policy ends the turn or a `PreStep` hook rejects its input. `turn.may_stop()` is `False` while steered input waits
 or a plugin's `TurnStopping` hook continues the turn. `turn.end(outcome)`
 records the end. A loop that returns without ending its turn fails the run.

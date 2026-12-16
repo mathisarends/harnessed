@@ -252,7 +252,7 @@ async def test_restored_grant_matches_the_original_target_and_arguments_only():
         await session.approvals.request(ToolCall("report", {"id": 1, "format": "text"}), "Report")
     async with agent.session(id="reports", store=store) as restored:
         (grant,) = restored.approvals.grants
-        assert grant.resolution.review.reason == "Confirm the report"
+        assert grant.review is not None and grant.review.reason == "Confirm the report"
         same = await restored.approvals.request(
             ToolCall("report", {"format": "text", "id": 1}), "Report"
         )

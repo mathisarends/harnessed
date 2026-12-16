@@ -299,7 +299,7 @@ async def test_invalid_request_timeout_does_not_record_a_question(timeout_second
             await session.approvals.request(
                 ToolCall("work"), "permission", timeout_seconds=timeout_seconds
             )
-        assert session.approvals.records == ()
+        assert session.log.approvals.records == ()
 
 
 async def test_shorter_request_timeout_cancels_the_responder_and_preserves_the_default():

@@ -10,6 +10,7 @@ from harnessed.events import (
     SubagentStatus,
 )
 from harnessed.models import ModelUsage
+from harnessed.sessions.records import ParentLink
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ class ChildSession(ChildRun):
 
 class ChildProjection:
     def __init__(
-        self, children: Iterable[ChildSession] = (), parent: Subagent.LinkedEvent | None = None
+        self, children: Iterable[ChildSession] = (), parent: ParentLink | None = None
     ) -> None:
         self.children = {child.id: child for child in children}
         runs = [run for child in self.children.values() for run in child.runs]
@@ -154,7 +155,7 @@ class ChildProjection:
                 child = self.children[event.child_session_id]
                 self._update(child, replace(child.latest, runtime=event.runtime))
             case Subagent.LinkedEvent():
-                self.parent = event
+                self.parent = ParentLink.of(event)
 
     def snapshot(self) -> tuple[ChildSession, ...]:
         return tuple(self.children.values())

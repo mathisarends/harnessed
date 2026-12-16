@@ -39,8 +39,10 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.models.model import resolve_request_settings
+from harnessed.output.contracts import OutputTypes
 from harnessed.output.handler import OutputHandler
 from harnessed.prompts import SystemPromptStore
+from harnessed.sessions import TurnStart
 from harnessed.sessions.checkpoint import RequestCheckpoint
 from harnessed.sessions.context import PendingObservations, SessionContext
 from harnessed.sessions.log import SessionLog
@@ -77,7 +79,7 @@ class StepRunner:
         self.observations = observations
         self._retries = RequestRetries(log, options)
 
-    async def run(self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None) -> bool:
+    async def run(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
         if not await self._start_step(start, step, budget=budget):
             return False
         turn = start.turn_id
@@ -137,14 +139,14 @@ class StepRunner:
         return True
 
     async def resume(
-        self, start: Turn.StartedEvent, step: RecordedStep, *, budget: StepBudget | None
+        self, start: TurnStart, step: RecordedStep, *, budget: StepBudget | None
     ) -> None:
         """Finish a step whose model answer was recorded before the session closed."""
         record = step.attempt
         answer = step.response
         if record is None or answer is None:
             raise SessionStateError("Resuming a step requires its request and reply")
-        schema = start.output_schema
+        schema = self._output_schema(start)
         if schema is None or record.output_mode is None:
             schema = None
         else:
@@ -160,7 +162,13 @@ class StepRunner:
             interrupted=self.log.activity,
         )
 
-    def _step_input(self, start: Turn.StartedEvent, step: int) -> tuple[Inbox.AddedEvent, ...]:
+    def _output_schema(self, start: TurnStart) -> OutputSchema | None:
+        """The schema of the turn's output type as the application registers it now."""
+        if start.output_type is None:
+            return None
+        return self.scope[OutputTypes].schema(start.output_type)
+
+    def _step_input(self, start: TurnStart, step: int) -> tuple[Inbox.AddedEvent, ...]:
         """The queued input of a step, including turn input an interrupted step never recorded."""
         inbox = self.log.inbox
         earlier = self.log.current_turn().steps
@@ -169,9 +177,7 @@ class StepRunner:
         )
         return inbox.for_step(1 if unrecorded else step)
 
-    async def _start_step(
-        self, start: Turn.StartedEvent, step: int, *, budget: StepBudget | None
-    ) -> bool:
+    async def _start_step(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
         """Apply PreStep to pending input and record the accepted step input."""
         turn = start.turn_id
         pending = self._step_input(start, step)
@@ -259,7 +265,7 @@ class StepRunner:
         return request
 
     async def _prepare_output(self, request: ModelRequest, model: Model) -> ModelRequest:
-        schema = self.log.current_turn().start.output_schema
+        schema = self._output_schema(self.log.current_turn().start)
         output_decision = await self.scope.dispatch(
             PrepareOutput(self.context, request, schema),
             default=lambda: OutputDecision.ENFORCE,

@@ -69,6 +69,14 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   that defaults to `""` on `@tool`, `ToolSpec`, `ToolRegistry.tool()` and
   `ToolRegistry.register()`, and `None` raises `TypeError`. The built-in tools
   keep their wording.
+- [State queries](docs/reference/sdk.md#state-records) return records from
+  `harnessed.sessions` instead of events, with the same values in a live and a
+  reopened session. `session.parent` returns a `ParentLink`, `turn.start` and
+  `await turn.start()` return a `TurnStart`, `session.approvals.pending` returns
+  `PendingApproval` records, and `session.approvals.grants` and `grant_for()`
+  return `ApprovalGrant` records. `session.approvals.records` is removed, and
+  `StepBudget.for_step()` takes a `TurnStart`. Hooks, streams and
+  `commit.events` still carry the events.
 
 ### Upgrade from 0.37.0
 
@@ -100,7 +108,9 @@ async with agent.session(id=session_id, state=state, store=store) as session:
 | [Event types](docs/guides/events.md#declare-application-events) | Replace `DurableEvent` with `RecordedEvent` from `harnessed.events` in imports, base classes, hooks and type annotations. Event tags, delivery and storage behavior are unchanged by this rename. |
 | [Plugin events](docs/guides/events.md#declare-application-events) | Declare custom events with `emits = (MyEvent,)` on the plugin class. `Plugin.events` no longer registers them. |
 | [Stored events](docs/guides/events.md#discriminated-unions-and-json) | Replace `registry.encode(event)` and `decode(record)` with a Pydantic `TypeAdapter` over the event classes you store, and drop the `version` envelope. |
-| [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `commit.checkpoint.parent.session_id` instead of `parent_session_id`, also on `SessionState.parent`. `session.parent` is still the `Subagent.LinkedEvent`. |
+| [Child sessions](docs/guides/sessions.md#persist-sessions-with-a-store) | Read `session_id`, `turn_id` and `call_id` instead of `parent_session_id`, `parent_turn_id` and `parent_call_id` on `session.parent`, `commit.checkpoint.parent` and `SessionState.parent`. Match `Subagent.LinkedEvent` only in hooks and streams. |
+| [Turn starts](docs/reference/sdk.md#state-records) | Read `output_type`, the output type's key, instead of `output_schema` on `turn.start` and on the value of `await turn.start()`. |
+| [Approval queries](docs/reference/sdk.md#state-records) | Read the fields of `session.approvals.pending` and `grants` directly instead of through `request` and `resolution`, for example `grant.scope` and `grant.tool`. Replace `session.approvals.records` with `session.last(Approval.ResolvedEvent)` or an approval hook. |
 | [Session values](docs/guides/plugins.md) | A value that no longer matches its schema now reads as the default. Use a new key for a value whose loss matters, such as a spent budget. |
 | [Structured output](docs/guides/structured-output.md#output-types-and-conversation-state) | Pass the output type instead of `OutputContract(key, Type)`, also in `restore_outputs`. Keep the type's module and name stable while stored sessions wait for it. |
 | [Models](docs/guides/models.md#choose-a-model) | Configure a language model in place of a `typesafe:` model or a PydanticAI `DecisionModel`. Drop the `typesafe` extra and remove `HandOffError` handlers. |
