@@ -21,7 +21,7 @@ async def test_answer_and_run_report_the_failed_resolution_commit():
     failure = OSError("Could not save the approval")
 
     async def save(commit):
-        if any(isinstance(entry.record, Approval.ResolvedEvent) for entry in commit.journal):
+        if any(isinstance(event, Approval.ResolvedEvent) for event in commit.events):
             raise failure
 
     async with _agent().session(store=Writes(save)) as session, session.stream("Publish") as run:

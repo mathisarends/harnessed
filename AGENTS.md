@@ -173,12 +173,15 @@ call private Scope lifecycle checks or inspect private registration state.
 Stateful turn and step orchestration belongs to typed runtime components, not
 free functions receiving a Session as a pseudo-`self` argument.
 
-Session document readers support the released format window in
-`docs/guides/sessions.md`. Keep one canonical write format per document. For a
-breaking storage change, append one adjacent step to the owning document's
-upcaster chain, bump its version literal and retain a fixture from the released
-writer. Verify the checkpoint reopens through the normal SDK path. Keep
-unreleased formats and application-defined payloads outside those chains.
+Sessions store state, never events: messages written once and one replaced
+`SessionCheckpoint`. Stored documents carry no version and have no upcasters.
+Reading ignores unknown fields, so give every new stored field a default and
+never change the meaning of an existing one; add a new field instead. Message
+documents must stay readable. Put progress that a lost turn can do without in
+the checkpoint, which may be dropped when it cannot be read. Every commit of a
+session must reopen with the conversation it had, which
+`tests/core/session/test_storage.py` checks. `sessions/conversion.py` is the only
+reader of the 0.37 documents; do not extend it for later formats.
 
 Normalize plugin prompt metadata into typed `PromptContribution` values at the
 agent boundary. `PromptComposition` renders these contributions. Tool scheduling

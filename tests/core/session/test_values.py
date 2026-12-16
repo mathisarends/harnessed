@@ -161,7 +161,7 @@ async def test_value_observer_can_commit_another_value():
         async with asyncio.timeout(deadline_seconds):
             await plugin.original.set(42)
         assert plugin.mirrored.get() == 42
-    async with agent.session(state=store.latest("mirrored")) as session:
+    async with agent.session(id="mirrored", store=store) as session:
         assert session.scope[Mirror].mirrored.get() == 42
 
 

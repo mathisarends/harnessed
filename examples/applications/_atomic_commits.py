@@ -1,6 +1,6 @@
 from examples.applications._atomic_repository import (
     ConversationRepository,
-    JournalRow,
+    DocumentRow,
     MessageRow,
     Speaker,
 )
@@ -11,10 +11,8 @@ from harnessed.sessions import SessionCommit, SessionStore, StoredSession
 class ConversationStore(SessionStore):
     """Translate SDK commits to application records in one repository transaction.
 
-    The journal entries, a new snapshot and the domain message rows mapped from
-    the entries are written together. Message rows are upserted by their stable
-    IDs and entries are keyed by sequence, so a commit redelivered after a
-    failed transaction does not duplicate them.
+    The session documents and the domain message rows mapped from the commit's
+    events are written together, so both always describe the same conversation.
     """
 
     def __init__(self, repository: ConversationRepository) -> None:
@@ -24,22 +22,22 @@ class ConversationStore(SessionStore):
         stored = await self._repository.fetch(session_id)
         if stored is None:
             return None
-        return StoredSession(stored.snapshot, stored.journal)
+        return StoredSession(stored.documents, stored.checkpoint)
 
     async def write(self, commit: SessionCommit) -> None:
         rows: list[MessageRow] = []
-        for entry in commit.journal:
-            event = entry.record
+        for event in commit.events:
             if isinstance(event, Inbox.AddedEvent):
                 rows.append(MessageRow(event.message.id, Speaker.CUSTOMER, event.message.text))
             elif isinstance(event, Message.AssistantEvent):
                 rows.append(MessageRow(event.message.id, Speaker.AGENT, event.message.text))
-        journal = tuple(
-            JournalRow(entry.sequence, entry.to_json().encode("utf-8")) for entry in commit.journal
-        )
-        snapshot = (
-            commit.snapshot.to_json().encode("utf-8") if commit.snapshot is not None else None
+        documents = tuple(
+            DocumentRow(message.position, message.to_json().encode("utf-8"))
+            for message in commit.messages
         )
         await self._repository.commit(
-            commit.session_id, snapshot=snapshot, journal=journal, messages=tuple(rows)
+            commit.session_id,
+            checkpoint=commit.checkpoint.to_json().encode("utf-8"),
+            documents=documents,
+            messages=tuple(rows),
         )

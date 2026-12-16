@@ -21,7 +21,7 @@ from harnessed.runtime.loop import Loop
 from harnessed.runtime.options import RunOptions
 from harnessed.runtime.react_loop import ReActLoop
 from harnessed.runtime.session import Session
-from harnessed.sessions import SessionRecovery, SessionState, SessionStore
+from harnessed.sessions import SessionState, SessionStore
 from harnessed.skills.tools import SkillTools
 
 
@@ -106,7 +106,7 @@ class Agent:
     async def session(
         self,
         *,
-        state: SessionState | SessionRecovery | None = None,
+        state: SessionState | None = None,
         id: str | None = None,
         store: SessionStore | None = None,
         commit_timeout_seconds: float | None = None,
@@ -122,10 +122,8 @@ class Agent:
         ``commit_timeout_seconds`` bounds each write; an expired one fails the
         commit with ``CommitTimeout``. Child sessions share the deadline.
 
-        ``state`` continues an in-memory value instead: a terminal
-        ``SessionState``, or a ``SessionRecovery`` whose journal may contain an
-        open turn. Interrupted activity is repaired on open. With a store, only
-        a ``SessionState`` for a session the store does not hold is accepted.
+        ``state`` starts from a conversation value, such as ``session.state()`` of
+        another session. With a store, the session must not be stored yet.
         """
         opening = SessionOpening(
             state=state,

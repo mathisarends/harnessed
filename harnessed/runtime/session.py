@@ -40,7 +40,6 @@ from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import (
     ChildSession,
     SessionInspection,
-    SessionRecovery,
     SessionState,
     TokenBudget,
 )
@@ -113,7 +112,7 @@ class Session:
         self._close_task: asyncio.Task[None] | None = None
         self.id = session.id
         scope.provide(TraceSession, TraceSession(self.id))
-        self._boundary_state = session.snapshot_state
+        self._boundary_state = session.state()
         # The built-in context strategy summarizes with it; the session itself never does.
         scope.provide(CompactionManager, CompactionManager(scope, session))
         scope.provide(ContextMeter, ContextMeter(scope, session))
@@ -257,27 +256,17 @@ class Session:
         return self.log.last(kind)
 
     def state(self) -> SessionState:
-        """Export an idle conversation without retaining its runtime or doing I/O."""
+        """Export the conversation as a value, at any time and without doing I/O.
+
+        While a turn is open, the value ends before the first tool batch that
+        still lacks a result. Queued input, approvals and the open turn's
+        progress stay behind; a ``SessionStore`` keeps those.
+        """
         self.control.check_open()
-        if (
-            self.log.open_turn is not None
-            or self.log.has_wakeup
-            or self.status is SessionStatus.PAUSED
-        ):
-            raise SessionStateError("Export requires an idle session with no queued input")
         return self.log.state()
 
     async def emit(self, event: DurableEvent | TransientEvent) -> None:
         await self._context.emit(event)
-
-    def recovery(self) -> SessionRecovery:
-        """Capture the session as its snapshot and the open turn's journal.
-
-        Unlike ``state()``, this also works while paused or running: an open
-        turn is captured as journal entries and repaired when reopened.
-        """
-        self.control.check_open()
-        return self.log.recovery()
 
     async def flush(self) -> None:
         """Write pending changes to the session store; does nothing without one."""

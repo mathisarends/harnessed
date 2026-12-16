@@ -15,7 +15,7 @@ async def test_input_and_checkpoint_roll_back_together_before_model_execution():
         repository = ConversationRepository(connection)
         store = ConversationStore(repository)
         connection.executescript(
-            """CREATE TRIGGER reject_checkpoint BEFORE INSERT ON journal
+            """CREATE TRIGGER reject_checkpoint BEFORE INSERT ON conversations
             BEGIN SELECT RAISE(ABORT, 'checkpoint unavailable'); END;"""
         )
         model = ScriptedModel(["must not run"])
@@ -33,10 +33,10 @@ async def test_reply_and_checkpoint_roll_back_without_reporting_success(mode):
         repository = ConversationRepository(connection)
         store = ConversationStore(repository)
         connection.executescript(
-            """CREATE TRIGGER reject_reply BEFORE INSERT ON journal
+            """CREATE TRIGGER reject_reply BEFORE INSERT ON conversations
             WHEN EXISTS (
                 SELECT 1 FROM messages
-                WHERE conversation = NEW.conversation AND speaker = 'agent'
+                WHERE conversation = NEW.key AND speaker = 'agent'
             )
             BEGIN SELECT RAISE(ABORT, 'reply unavailable'); END;"""
         )
@@ -57,7 +57,7 @@ async def test_reply_and_checkpoint_roll_back_without_reporting_success(mode):
         ]
         stored = await store.read("failed")
         assert stored is not None
-        history = stored.recovery().state.history
+        history = stored.load("failed").context
         assert "done" not in [entry.message.text for entry in history]
         assert len(model.requests) == 1
 
@@ -71,7 +71,7 @@ async def test_a_failed_transaction_continues_from_the_last_stored_checkpoint():
         async with agent.session(id="retry", store=store) as session:
             await session.run(UserMessage("Hello", id="customer-message"))
             connection.executescript(
-                """CREATE TRIGGER reject_update BEFORE INSERT ON journal
+                """CREATE TRIGGER reject_update BEFORE INSERT ON conversations
                 BEGIN SELECT RAISE(ABORT, 'storage unavailable'); END;"""
             )
             with pytest.raises(sqlite3.IntegrityError, match="storage unavailable"):

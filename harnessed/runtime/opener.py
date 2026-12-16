@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from harnessed.children import ChildSessionRequest
 from harnessed.children.reports import ChildReports
-from harnessed.errors import ConfigError, SessionFormatError
+from harnessed.errors import ConfigError
 from harnessed.events import Turn
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginSpec, Scope
@@ -11,9 +11,10 @@ from harnessed.models import Model
 from harnessed.models.assets import AssetStore, MemoryAssets
 from harnessed.output.contracts import OutputTypes
 from harnessed.plugin import Service
-from harnessed.sessions import SessionContext, SessionRecovery, SessionState, SessionStore
+from harnessed.sessions import SessionContext, SessionState, SessionStore
 from harnessed.sessions.files import MemoryFiles, SessionFiles
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.store import StoredConversation
 from harnessed.sessions.values import PluginValues
 from harnessed.tools import ToolRegistry
 from harnessed.tracing import bind_tracer
@@ -24,7 +25,7 @@ from .session import Session
 
 async def open_session(
     scope: Scope,
-    state: SessionState | SessionRecovery | None,
+    state: SessionState | None,
     *,
     pending: tuple[PluginSpec, ...],
     plugin_validation: PluginValidation,
@@ -35,36 +36,21 @@ async def open_session(
     """Open fresh runtime resources around an application-owned conversation value."""
     _check_options(state, id, store=store, commit_timeout_seconds=commit_timeout_seconds)
     child = scope.get(ChildSessionRequest)
+    stored: StoredConversation | None = None
     if store is not None and id is not None and (child is None or child.resume):
-        state = await _read_stored(store, id, state)
+        stored = await _read_stored(store, id, state)
     if child is not None and child.resume:
-        previous = state.state if isinstance(state, SessionRecovery) else state
+        previous = stored.checkpoint if stored is not None else state
         if previous is None or previous.parent != child.link:
             raise ConfigError("The original child conversation is unavailable for this parent")
-    if isinstance(state, SessionRecovery):
-        if id is not None and id != state.session_id:
-            raise ConfigError("id must match the recovery value's session_id")
-        recovery: SessionRecovery | None = state
-        selected: SessionState | None = state.state
-        session_id = state.session_id
-    else:
-        recovery = None
-        selected = state
-        session_id = uuid4().hex if id is None else id
     log = SessionLog(
-        session_id,
+        uuid4().hex if id is None else id,
         scope=scope,
-        state=selected,
+        state=state,
         store=store,
         commit_timeout_seconds=commit_timeout_seconds,
-        assets=(
-            MemoryAssets((*recovery.state.assets, *recovery.assets))
-            if recovery is not None
-            else None
-        ),
-        files=(
-            MemoryFiles((*recovery.state.files, *recovery.files)) if recovery is not None else None
-        ),
+        assets=MemoryAssets(stored.assets) if stored is not None else None,
+        files=MemoryFiles(stored.files) if stored is not None else None,
     )
     scope.provide(AssetStore, log.assets)
     scope.provide(SessionFiles, log.files)
@@ -73,8 +59,8 @@ async def open_session(
     if child is not None and not child.resume:
         await log.append(child.link)
         await log.flush()
-    if recovery is not None:
-        await log.restore(recovery)
+    if stored is not None:
+        log.restore(stored)
         _restore_output_schemas(scope[OutputTypes], log)
     # Require a model before opening the runtime, without caching its metadata.
     scope[Model]
@@ -99,7 +85,7 @@ async def open_session(
     await scope.settle()
     validate_plugins(scope, plugin_validation)
     scope[ToolRegistry].validate_references()
-    if selected is not None:
+    if stored is not None or state is not None:
         # Every plugin is active here, so all of them observe the records.
         await _settle_interrupted(log, child)
     with bind_tracer(scope):
@@ -123,31 +109,26 @@ def _check_options(
     store: SessionStore | None,
     commit_timeout_seconds: float | None,
 ) -> None:
-    if state is not None and not isinstance(state, SessionState | SessionRecovery):
-        raise ConfigError("state must be a SessionState, a SessionRecovery or None")
+    if state is not None and not isinstance(state, SessionState):
+        raise ConfigError("state must be a SessionState or None")
     if id is not None and (not isinstance(id, str) or not id.strip()):
         raise ConfigError("Conversation IDs must be non-empty strings")
     if store is not None and not isinstance(store, SessionStore):
         raise ConfigError("store must implement SessionStore: async read() and write()")
-    if store is not None and isinstance(state, SessionRecovery):
-        raise ConfigError("A store reopens sessions by id; pass id= instead of a SessionRecovery")
     if commit_timeout_seconds is not None and not commit_timeout_seconds > 0:
         raise ConfigError("commit_timeout_seconds must be positive or None")
 
 
 async def _read_stored(
-    store: SessionStore, session_id: str, state: SessionState | SessionRecovery | None
-) -> SessionState | SessionRecovery | None:
-    """Reopen what the store holds for ``session_id``; a new session keeps ``state``."""
+    store: SessionStore, session_id: str, state: SessionState | None
+) -> StoredConversation | None:
+    """Decode what the store holds for ``session_id``; a new session starts from ``state``."""
     stored = await store.read(session_id)
     if stored is None:
-        return state
+        return None
     if state is not None:
         raise ConfigError(f"Session {session_id!r} is already stored; open it without state=")
-    recovery = stored.recovery()
-    if recovery.session_id != session_id:
-        raise SessionFormatError(f"The store returned another session for {session_id!r}")
-    return recovery
+    return stored.load(session_id)
 
 
 def _restore_output_schemas(outputs: OutputTypes, log: SessionLog) -> None:

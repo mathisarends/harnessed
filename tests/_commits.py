@@ -1,11 +1,14 @@
+import json
 from collections.abc import Awaitable, Callable
 
+from harnessed.events import DurableEvent
 from harnessed.sessions import (
-    JournalEntry,
+    HistoryEntry,
+    SessionCheckpoint,
     SessionCommit,
-    SessionRecovery,
-    SessionSnapshot,
     SessionStore,
+    StoredDocument,
+    StoredMessage,
     StoredSession,
 )
 
@@ -13,76 +16,67 @@ from harnessed.sessions import (
 class CommitRecorder(SessionStore):
     """An application-owned session store that keeps every delivered commit.
 
-    It stores each session like a database would: the latest snapshot and every
-    journal entry keyed by its sequence. With ``documents=True`` both are kept as
-    JSON documents and validated again on read, like JSONB columns.
+    It stores each session like a database would: one row per message, keyed by
+    its position, and the latest checkpoint. Documents are JSON text, or JSON
+    objects with ``documents=True``, like text and JSONB columns.
     """
 
     def __init__(self, *, documents: bool = False) -> None:
         self.commits: list[SessionCommit] = []
         self.before: Callable[[SessionCommit], None] | None = None
+        self.messages: dict[str, dict[int, StoredDocument]] = {}
+        self.checkpoints: dict[str, StoredDocument] = {}
         self._documents = documents
-        self._boundaries: dict[str, SessionSnapshot | dict[str, object]] = {}
-        self._journals: dict[str, dict[int, JournalEntry | dict[str, object]]] = {}
 
     async def write(self, commit: SessionCommit) -> None:
         if self.before is not None:
             self.before(commit)
+        rows = self.messages.setdefault(commit.session_id, {})
+        for message in commit.messages:
+            assert message.position not in rows, "A stored message must never be written again"
+            rows[message.position] = message.to_dict() if self._documents else message.to_json()
+        checkpoint = commit.checkpoint
+        self.checkpoints[commit.session_id] = (
+            checkpoint.to_dict() if self._documents else checkpoint.to_json()
+        )
         self.commits.append(commit)
-        if commit.snapshot is not None:
-            snapshot = commit.snapshot
-            self._boundaries[commit.session_id] = (
-                snapshot.to_dict() if self._documents else snapshot
-            )
-        journal = self._journals.setdefault(commit.session_id, {})
-        for entry in commit.journal:
-            journal[entry.sequence] = entry.to_dict() if self._documents else entry
-
-    def put(self, checkpoint: SessionRecovery) -> None:
-        """Store a checkpoint as if its snapshot and journal had been written."""
-        session_id = checkpoint.session_id
-        snapshot = checkpoint.snapshot
-        self._boundaries[session_id] = snapshot.to_dict() if self._documents else snapshot
-        self._journals[session_id] = {
-            entry.sequence: entry.to_dict() if self._documents else entry
-            for entry in checkpoint.journal
-        }
 
     async def read(self, session_id: str) -> StoredSession | None:
-        if session_id not in self._boundaries:
-            return None
-        journal = self._journals.get(session_id, {})
-        entries = [journal[key] for key in sorted(journal)]
+        return self.stored(session_id) if session_id in self.checkpoints else None
+
+    def put(self, session_id: str, stored: StoredSession) -> None:
+        """Store documents captured earlier, as if the session had stopped there."""
+        rows = map(StoredMessage.from_json, map(_text, stored.messages))
+        self.messages[session_id] = {row.position: row.to_json() for row in rows}
+        self.checkpoints[session_id] = stored.checkpoint
+
+    def stored(self, session_id: str) -> StoredSession:
+        rows = self.messages[session_id]
         return StoredSession(
-            _document(self._boundaries[session_id]), [_document(entry) for entry in entries]
+            [rows[position] for position in sorted(rows)], self.checkpoints[session_id]
         )
+
+    def checkpoint(self, session_id: str) -> SessionCheckpoint:
+        return self.stored(session_id).load(session_id).checkpoint
+
+    def history(self, session_id: str) -> tuple[HistoryEntry, ...]:
+        """The conversation the model would see after reopening."""
+        return self.stored(session_id).load(session_id).context
+
+    def events(self, session_id: str | None = None) -> list[DurableEvent]:
+        """Every event handed over with a commit, in order."""
+        return [
+            event
+            for commit in self.commits
+            if session_id is None or commit.session_id == session_id
+            for event in commit.events
+        ]
 
     def __contains__(self, session_id: str) -> bool:
-        return session_id in self._boundaries
-
-    def latest(self, session_id: str) -> SessionRecovery:
-        snapshot = self._boundaries[session_id]
-        entries = [self._journals[session_id][key] for key in sorted(self._journals[session_id])]
-        if isinstance(snapshot, dict):
-            return SessionRecovery.from_journal(
-                SessionSnapshot.from_dict(snapshot),
-                [JournalEntry.from_dict(entry) for entry in entries if isinstance(entry, dict)],
-            )
-        return SessionRecovery.from_journal(
-            snapshot, [entry for entry in entries if isinstance(entry, JournalEntry)]
-        )
+        return session_id in self.checkpoints
 
     def session_ids(self) -> list[str]:
-        return list(self._boundaries)
-
-    def entries(self, session_id: str | None = None) -> list[JournalEntry]:
-        """Delivered entries in journal order, without redelivered duplicates."""
-        seen: dict[tuple[str, int], JournalEntry] = {}
-        for commit in self.commits:
-            if session_id is None or commit.session_id == session_id:
-                for entry in commit.journal:
-                    seen[commit.session_id, entry.sequence] = entry
-        return list(seen.values())
+        return list(self.checkpoints)
 
 
 class Writes(SessionStore):
@@ -98,5 +92,5 @@ class Writes(SessionStore):
         await self._write(commit)
 
 
-def _document(value: SessionSnapshot | JournalEntry | dict[str, object]) -> dict[str, object]:
-    return value if isinstance(value, dict) else value.to_dict()
+def _text(document: StoredDocument) -> str | bytes:
+    return document if isinstance(document, str | bytes) else json.dumps(dict(document))

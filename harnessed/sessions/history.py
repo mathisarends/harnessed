@@ -25,6 +25,7 @@ from harnessed.models.messages import SpillRef
 from harnessed.models.values import JSONValue
 
 from .state import HistoryEntry, HistoryStep, SessionState
+from .store import StoredConversation
 
 
 class WorkingHistory:
@@ -42,6 +43,70 @@ class WorkingHistory:
         self._step_start = 0
         self.completed_steps = list(state.steps) if state is not None else []
         self.max_observations = state.observation_limit if state is not None else None
+        self._expired: dict[str, set[int]] = {}
+        self._added = list(self._items.values())
+
+    def restore(self, conversation: StoredConversation) -> None:
+        """Continue a stored conversation; its messages are not new ones."""
+        checkpoint = conversation.checkpoint
+        self._items = {entry.position: entry for entry in conversation.context}
+        self._added.clear()
+        self._snapshot = None
+        self.plugin_values = dict(checkpoint.plugin_values)
+        self.completed_steps = [
+            HistoryStep(turn.id, step.start, step.boundary)
+            for turn in checkpoint.turns
+            for step in turn.steps
+        ]
+        self.max_observations = checkpoint.observation_limit
+        self._expired = {
+            path: {
+                message.position
+                for message in conversation.stored
+                if any(ref.path == path for ref in message.resources)
+            }
+            for path in checkpoint.expired_files
+        }
+        if checkpoint.turn is not None:
+            self._turn = checkpoint.turn.start.turn_id
+            latest = checkpoint.turn.latest
+            self._step_start = latest.start if latest is not None else 0
+
+    @property
+    def expired(self) -> tuple[str, ...]:
+        """Files that a stored message still names although they are gone."""
+        return tuple(sorted(self._expired))
+
+    def retained_before(self, boundary: int) -> tuple[int, ...]:
+        """Positions compaction kept although they lie before its boundary."""
+        kept = [
+            position
+            for position, entry in self._items.items()
+            if position < boundary and entry.message.id != "system"
+        ]
+        kept.sort()
+        return tuple(kept)
+
+    def settled(self) -> tuple[HistoryEntry, ...]:
+        """Session messages up to the first tool batch that still lacks a result."""
+        entries = [
+            entry
+            for entry in self.items()
+            if entry.message.id != "system" and entry.lifetime is MessageLifetime.SESSION
+        ]
+        unanswered: dict[str, int] = {}
+        for index, entry in enumerate(entries):
+            if isinstance(entry.message, AssistantMessage):
+                unanswered.update((call.id, index) for call in entry.message.tool_calls)
+            elif isinstance(entry.message, ToolMessage):
+                unanswered.pop(entry.message.tool_call_id, None)
+        return tuple(entries[: min(unanswered.values(), default=len(entries))])
+
+    def take_added(self) -> tuple[HistoryEntry, ...]:
+        """Conversation messages recorded since the last call, in order."""
+        added = tuple(entry for entry in self._added if entry.message.id != "system")
+        self._added.clear()
+        return added
 
     def apply(self, event: DurableEvent, seq: int) -> None:
         self._snapshot = None
@@ -162,6 +227,11 @@ class WorkingHistory:
                 self._turn = None
             case Compaction.AppliedEvent():
                 self._items = {item.position: item for item in self._compacted(event, seq)}
+                self._expired = {
+                    path: kept
+                    for path, positions in self._expired.items()
+                    if (kept := positions & self._items.keys())
+                }
                 self.completed_steps = [
                     step for step in self.completed_steps if step.boundary > event.through
                 ]
@@ -214,6 +284,9 @@ class WorkingHistory:
                 self.max_observations = event.max_observations
                 self._limit_observations()
             case Spill.ExpiredEvent():
+                self._expired[event.ref.path] = {
+                    pos for pos, item in self._items.items() if event.ref in item.resources
+                }
                 self._items = {
                     pos: replace(
                         item,
@@ -238,20 +311,24 @@ class WorkingHistory:
             and not item.message.id.startswith("compaction:")
         ]
         resources = tuple(dict.fromkeys(ref for item in self.items() for ref in item.resources))
-        kept.append(
-            HistoryEntry(
-                seq,
-                SystemMessage(
-                    f"Conversation summary:\n{applied.summary}",
-                    id=f"compaction:{applied.id or seq}",
-                ),
-                resources=resources,
-            )
+        summary = HistoryEntry(
+            seq,
+            SystemMessage(
+                f"Conversation summary:\n{applied.summary}",
+                id=f"compaction:{applied.id or seq}",
+            ),
+            resources=resources,
         )
-        return tuple(kept)
+        self._added.append(summary)
+        return (*kept, summary)
 
     def _put(self, seq: int, message: Message, **metadata: Unpack[_EntryMetadata]) -> None:
-        self._items[seq] = HistoryEntry(seq, message, self._turn, **metadata)
+        entry = HistoryEntry(seq, message, self._turn, **metadata)
+        for ref in entry.resources:
+            # The same output was produced again, so its text is available again.
+            self._expired.pop(ref.path, None)
+        self._items[seq] = entry
+        self._added.append(entry)
 
     def _limit_observations(self) -> None:
         if self.max_observations is None:

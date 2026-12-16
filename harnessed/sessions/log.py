@@ -1,8 +1,8 @@
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import replace
-from typing import cast
+from typing import Self, cast
 
 from harnessed.errors import RunUnavailable, SessionFormatError, SessionStateError
 from harnessed.events import Approval as ApprovalEvents
@@ -14,13 +14,10 @@ from harnessed.events import (
     InboxMode,
     InboxRemovalReason,
     IncludedObservation,
-    LogEvent,
     Model,
     ModelRequestOutcome,
     Observation,
     Session,
-    Step,
-    StepOutcome,
     Subagent,
     SubagentStatus,
     Tool,
@@ -31,11 +28,9 @@ from harnessed.events import Inbox as InboxEvents
 from harnessed.events import Message as MessageEvents
 from harnessed.events import Turn as TurnEvents
 from harnessed.events.registry import EventRegistry
-from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.kernel import Scope
 from harnessed.models import (
     AssistantMessage,
-    ImageReference,
     Message,
     ModelRequest,
     ModelUsage,
@@ -54,26 +49,17 @@ from harnessed.sessions.projections.requests import RequestProjection
 from harnessed.sessions.projections.turns import Turn, TurnProjection, recorded_usage
 
 from .budgets import TokenLedger
-from .commit import CommitCapture, CommitDelivery
+from .checkpoint import SessionCheckpoint, StepSpan, TurnSpan
+from .commit import CommitCapture, CommitDelivery, SessionCommit
 from .files import MemoryFiles
 from .history import WorkingHistory
 from .history import derive_messages as derive_messages
 from .history import derive_requests as derive_requests
 from .hooks import SessionAppended, SessionPublished
 from .images import SessionImages
-from .journal import (
-    JournalEntry,
-    JournalExtension,
-    JournalRecord,
-    MessageReferences,
-    Resources,
-    SessionSnapshot,
-    SnapshotSeed,
-    StoredResources,
-    attach_resources,
-)
 from .observers import LogObservers
-from .recovery import SessionRecovery
+from .recorder import SessionRecorder, images
+from .reopening import OpenTurn
 from .repair import InterruptedActivity
 from .state import (
     HistoryEntry,
@@ -83,7 +69,7 @@ from .state import (
     image_refs,
     validate_conversation_message_id,
 )
-from .store import SessionStore
+from .store import SessionStore, StoredConversation
 
 
 class SessionLog:
@@ -144,12 +130,13 @@ class SessionLog:
             if store is not None
             else None
         )
-        self._restoring = False
+        # Only a session with a store keeps track of what it has not written yet.
+        self._recorder: SessionRecorder | None = None
+        if store is not None:
+            self._record(state)
+        self._replayed = 0
         self._idle_state: SessionState | None = None
-        # The rest point an open turn started from, and the messages its
-        # recorded requests may name by ID. Both exist only while a turn is open.
-        self._turn_snapshot: SessionSnapshot | None = None
-        self._references = MessageReferences()
+        self._turn_input: InboxEvents.AddedEvent | None = None
 
     @property
     def persistent(self) -> bool:
@@ -192,130 +179,146 @@ class SessionLog:
             if not self._commits.failed:
                 await self.flush()
 
-    @property
-    def snapshot_state(self) -> SessionState:
-        """The conversation state of the current snapshot; see ``snapshot()``."""
-        if self._turn_snapshot is not None:
-            return self._turn_snapshot.state
-        return self.state()
+    @classmethod
+    def recording(
+        cls, session_id: str, *, state: SessionState, assets: MemoryAssets, files: MemoryFiles
+    ) -> Self:
+        """A detached log that collects what a store would write, for a conversion."""
+        log = cls(session_id, state=state, assets=assets, files=files)
+        log._record(state)
+        return log
 
-    async def restore(self, recovery: SessionRecovery) -> None:
-        """Load a stored snapshot and replay its journal without dispatching hooks.
+    def replay(self, events: Iterable[DurableEvent], *, position: int) -> None:
+        """Project events recorded elsewhere and continue at ``position``."""
+        for event in events:
+            self._sequence = position
+            self._project(event, position, self._approvals.transition(event))
+        self._sequence = position
 
-        Replayed events go through the same projection as live ones, so queued
-        input, controls and an open turn end up exactly as they were recorded.
-        """
-        snapshot = recovery.snapshot
-        if self._events or self.open_turn is not None or snapshot.sequence < self._sequence:
-            raise SessionFormatError("Snapshot precedes its conversation state")
-        self._restoring = True
-        try:
-            for event in snapshot.seed:
-                await self._append(event)
-            self._events.clear()
-            self._snapshot = None
-            self._sequence = snapshot.sequence
-            self._control = RunControl((snapshot.control,))
-            for event in recovery.events:
-                restored = (
-                    event.to_event(registry=self.registry)
-                    if isinstance(event, JournalExtension)
-                    else event
-                )
-                await self._append(restored)
-            files = {value.key: value.text for value in self._files.snapshot()}
-            for ref in self.resources:
-                if hashlib.sha256(files[ref.path].encode("utf-8")).hexdigest() != ref.sha256:
-                    raise SessionFormatError("Stored text resource integrity check failed")
-            self._retain_resources()
-        except (ValueError, KeyError) as error:
-            raise SessionFormatError("Invalid session recovery") from error
-        finally:
-            self._restoring = False
+    def pending_commit(self) -> SessionCommit:
+        """Everything not yet written, as one commit."""
+        capture = self._capture()
+        return SessionCommit(self.id, capture.messages, capture.checkpoint)
 
-    def snapshot(self) -> SessionSnapshot:
-        """The rest point that the session's journal continues from.
+    def _record(self, state: SessionState | None) -> None:
+        self._recorder = SessionRecorder(self._assets, self._files)
+        if state is not None:
+            self._recorder.imported_instructions = state.user_instructions
+            for entry in self._history.take_added():
+                self._recorder.add(entry)
 
-        While a turn is open this is the snapshot the turn started from; it does
-        not change until the turn ends. Otherwise it is the session right now.
-        """
-        if self._turn_snapshot is not None:
-            return self._turn_snapshot
-        return self._rest_snapshot()
-
-    def recovery(self) -> SessionRecovery:
-        """Capture the session as its current snapshot and the open turn's journal."""
-        snapshot = self.snapshot()
-        turn = self.open_turn
-        if turn is None:
-            return SessionRecovery(snapshot)
-        references = MessageReferences(snapshot.state.history)
-        entries = [
-            JournalEntry(snapshot.sequence + index, self._record(event, references))
-            for index, event in enumerate(turn.events)
+    def restore(self, conversation: StoredConversation) -> None:
+        """Continue a stored session in this fresh log without dispatching hooks."""
+        checkpoint = conversation.checkpoint
+        self._user_instructions = list(conversation.user_instructions)
+        self._history.restore(conversation)
+        self._children = ChildProjection(checkpoint.children, checkpoint.parent)
+        self._turn_boundaries = [
+            (turn.boundary, turn.id) for turn in checkpoint.turns if turn.boundary is not None
         ]
-        added = StoredResources.of(snapshot).missing(self._held_resources())
-        return SessionRecovery(snapshot, attach_resources(entries, added))
+        self._known_turns = {turn.id for turn in checkpoint.turns}
+        self._closed_count = len(self._turn_boundaries)
+        self._uncompacted_turns = checkpoint.turns_since_compaction
+        self._compacted_through = checkpoint.compacted_through
+        self._preserved_turns = checkpoint.preserved_turns
+        self._sequence = checkpoint.next_position
+        self._control = RunControl(
+            (Session.ControlChangedEvent(checkpoint.control, checkpoint.keep_inbox),)
+        )
+        for item in checkpoint.inbox:
+            self._inbox.apply(item)
+        for approval in checkpoint.approvals:
+            self._approvals.apply(approval)
+        if checkpoint.turn is not None:
+            self._known_turns.add(checkpoint.turn.start.turn_id)
+            self._turn_input = self._inbox.get(checkpoint.turn.start.input_id or "")
+            turn = OpenTurn(checkpoint.turn, conversation.stored, conversation.context)
+            self._reopen(tuple(turn.events()), requests=checkpoint.turn.model_requests)
+        if self._recorder is not None:
+            self._recorder.restore(checkpoint, conversation.stored)
+            for message in conversation.added:
+                self._recorder.add(message)
+        self._check_files()
+        self._retain_resources()
 
-    def _rest_snapshot(self) -> SessionSnapshot:
-        state = self.state()
-        in_state = StoredResources(Resources(state.assets, state.files))
-        held = in_state.missing(self._held_resources())
-        return SessionSnapshot(
-            session_id=self.id,
-            sequence=self._sequence,
-            state=state,
-            control=Session.ControlChangedEvent(self._control.state, self._control.keep_inbox),
-            seed=self._seed(),
-            assets=held.assets,
-            files=held.files,
+    def _reopen(self, events: tuple[DurableEvent, ...], *, requests: int) -> None:
+        """Show the open turn to the projections that read a turn through its events."""
+        for offset, event in enumerate(events, start=self._sequence - len(events)):
+            self._events.append(event)
+            self._last[type(event)] = (offset, event)
+            self._turns.apply(event)
+            self._requests.apply(event)
+        self._requests.model_request_count = requests
+        self._replayed = len(events)
+        self._snapshot = None
+
+    def checkpoint(self) -> SessionCheckpoint:
+        """The session's current state besides its messages."""
+        recorder = self._recorder
+        if recorder is None:
+            raise SessionStateError("Only a session with a store has a checkpoint")
+        images = recorder.unstored_images(item.message.content for item in self._inbox.pending)
+        return SessionCheckpoint(
+            self.id,
+            next_position=self._sequence,
+            turns=self._turn_spans(),
+            turns_since_compaction=self._uncompacted_turns,
+            compacted_through=self._compacted_through,
+            retained=self._history.retained_before(self._compacted_through),
+            preserved_turns=self._preserved_turns,
+            observation_limit=self._history.max_observations,
+            expired_files=self._history.expired,
+            user_instructions=recorder.imported_instructions,
+            plugin_values=self.plugin_values,
+            control=self._control.state,
+            keep_inbox=self._control.keep_inbox,
+            inbox=self._inbox.pending,
+            approvals=tuple(a for a in self.approvals.records if a.is_grant or a.pending),
+            children=self.children,
+            parent=self.parent,
+            turn=recorder.turn.capture(),
+            assets=self._assets.snapshot(images),
         )
 
-    def _held_resources(self) -> Resources:
-        return Resources(self._assets.snapshot(), self._files.snapshot())
+    def _check_files(self) -> None:
+        files = {value.key: value.text for value in self._files.snapshot()}
+        for ref in self.resources:
+            text = files.get(ref.path)
+            if text is None or hashlib.sha256(text.encode("utf-8")).hexdigest() != ref.sha256:
+                raise SessionFormatError("Stored text resource integrity check failed")
 
-    def _capture(self) -> CommitCapture:
-        return CommitCapture(self.snapshot(), self._held_resources())
-
-    def _record(self, event: DurableEvent, references: MessageReferences) -> JournalRecord:
-        """The storage form of an event; requests name known messages by ID."""
-        # The log admits only catalog-validated built-ins or declared extensions.
-        if event.type not in SESSION_EVENT_TYPES:
-            return JournalExtension.from_event(event, registry=self.registry)
-        if isinstance(event, Model.RequestedEvent):
-            return references.refer(event)
-        return cast(LogEvent, event)
-
-    async def _deliver(self) -> None:
-        async with self._lock:
-            if self._commits is not None:
-                await self._commits.deliver(self._capture)
-
-    def _seed(self) -> tuple[SnapshotSeed, ...]:
-        """The projected facts that a snapshot carries beyond its conversation state.
-
-        These are the queued inputs and every approval that later journal
-        entries may still refer to: grants in force and requests still pending.
-        """
-        events: list[SnapshotSeed] = list(self._inbox.pending)
-        for approval in self.approvals.records:
-            if approval.is_grant or approval.pending:
-                events.append(approval.request)
-                if approval.resolution is not None:
-                    events.append(approval.resolution)
-        return tuple(events)
+    def _turn_spans(self) -> tuple[TurnSpan, ...]:
+        steps: dict[str, list[StepSpan]] = {}
+        for step in self._history.completed_steps:
+            steps.setdefault(step.turn_id, []).append(StepSpan(step.start, step.boundary))
+        turns = [(turn, boundary) for boundary, turn in self._turn_boundaries]
+        if self.open_turn is not None:
+            turns.append((self.open_turn.id, None))
+        return tuple(
+            TurnSpan(turn, boundary, tuple(steps.get(turn, ()))) for turn, boundary in turns
+        )
 
     @property
     def next_sequence(self) -> int:
         return self._sequence
 
     @property
-    def event_offset(self) -> int:
-        return self._sequence - len(self._events)
-
-    @property
     def compacted_through(self) -> int:
         return self._compacted_through
+
+    def _capture(self) -> CommitCapture:
+        assert self._recorder is not None
+        return CommitCapture(self._recorder.pending, self.checkpoint())
+
+    async def _deliver(self) -> None:
+        async with self._lock:
+            await self._hand_over()
+
+    async def _hand_over(self) -> None:
+        if self._commits is None or self._recorder is None:
+            return
+        if await self._commits.deliver(self._capture):
+            self._recorder.written()
 
     @property
     def preserved_turns(self) -> tuple[str, ...]:
@@ -377,8 +380,9 @@ class SessionLog:
 
     @property
     def events(self) -> tuple[DurableEvent, ...]:
+        """The open turn's events; a reopened session lists only those since it opened."""
         if self._snapshot is None:
-            self._snapshot = tuple(self._events)
+            self._snapshot = tuple(self._events[self._replayed :])
         return self._snapshot
 
     @property
@@ -407,9 +411,9 @@ class SessionLog:
         )
 
     def state(self) -> SessionState:
-        if self.open_turn is not None:
-            raise SessionStateError("Export requires a terminal turn boundary")
-        entries = tuple(entry for entry in self._history.items() if entry.message.id != "system")
+        """The conversation so far, without queued input or unfinished tool calls."""
+        turn = self.open_turn
+        entries = self._history.settled()
         keys = {ref.path for entry in entries for ref in entry.resources}
         assets = self._assets.snapshot(image_refs(entries))
         files = self._files.snapshot(keys)
@@ -417,15 +421,21 @@ class SessionLog:
         cached = self._idle_state
         if cached is not None and cached.files == files and cached.assets == assets:
             return cached
+        turns = [HistoryTurn(turn_id, boundary) for boundary, turn_id in self._turn_boundaries]
+        if turn is not None:
+            recorded = [entry.position for entry in entries if entry.turn_id == turn.id]
+            if recorded:
+                turns.append(HistoryTurn(turn.id, max(recorded) + 1))
+        known = {item.id for item in turns}
         self._idle_state = SessionState(
             history=entries,
             user_instructions=tuple(self._user_instructions),
             plugin_values=self.plugin_values,
-            turns=tuple(HistoryTurn(turn, boundary) for boundary, turn in self._turn_boundaries),
-            steps=tuple(self._history.completed_steps),
+            turns=tuple(turns),
+            steps=tuple(step for step in self._history.completed_steps if step.turn_id in known),
             turns_since_compaction=self._uncompacted_turns,
             compacted_through=self._compacted_through,
-            preserved_turns=self._preserved_turns,
+            preserved_turns=tuple(item for item in self._preserved_turns if item in known),
             observation_limit=self._history.max_observations,
             assets=assets,
             files=files,
@@ -474,6 +484,7 @@ class SessionLog:
     def _release_turn(self) -> None:
         """Release execution buffers after publishing the terminal result."""
         self._events.clear()
+        self._replayed = 0
         self._snapshot = None
         self._turns.release_closed()
         self._requests.release_turn()
@@ -483,10 +494,9 @@ class SessionLog:
     def _retain_resources(self) -> None:
         entries = self._history.items()
         refs = image_refs(entries)
-        for event in self._inbox.pending:
-            content = event.message.content
-            if not isinstance(content, str):
-                refs.update(part.asset for part in content if isinstance(part, ImageReference))
+        refs |= images(event.message.content for event in self._inbox.pending)
+        if self._recorder is not None:
+            refs |= images(self._recorder.turn.content())
         self._assets.retain(refs)
         paths = {ref.path for entry in entries for ref in entry.resources}
         self._files.retain(paths)
@@ -663,8 +673,7 @@ class SessionLog:
     ) -> tuple[SessionAppended, ...]:
         async with self._lock:
             self.registry.validate(event)
-            if not self._restoring:
-                self.check_persistence()
+            self.check_persistence()
             if isinstance(
                 event,
                 InboxEvents.AddedEvent
@@ -701,8 +710,7 @@ class SessionLog:
                 rejected_input = self._reject_turn_input(turn.start.input_id, event.reason)
             seq = self._sequence
             if isinstance(event, TurnEvents.StartedEvent):
-                self._turn_snapshot = self._rest_snapshot()
-                self._references = MessageReferences(self._turn_snapshot.state.history)
+                self._turn_input = self._inbox.get(event.input_id or "")
             if isinstance(event, Compaction.AppliedEvent):
                 self._validate_compaction(event, seq)
             self._project(event, seq, approval)
@@ -715,19 +723,13 @@ class SessionLog:
     def _reject_turn_input(
         self, input_id: str | None, outcome: TurnOutcome
     ) -> SessionAppended | None:
-        # Replay follows the stored journal. Only a live rejection can create a new record.
-        if self._restoring or input_id is None:
+        if input_id is None:
             return None
         if outcome not in (TurnOutcome.REJECTED, TurnOutcome.TIMEOUT):
             return None
         pending = self._inbox.get(input_id)
-        snapshot = self._turn_snapshot
-        # The start snapshot identifies the original admission if its ID was reused later.
-        if (
-            pending is None
-            or snapshot is None
-            or not any(item is pending for item in snapshot.seed)
-        ):
+        # A later input can reuse the ID of the one that started this turn.
+        if pending is None or pending is not self._turn_input:
             return None
         removed = InboxEvents.RemovedEvent(input_id, InboxRemovalReason.REJECTED)
         self.registry.validate(removed)
@@ -739,16 +741,13 @@ class SessionLog:
         if self._commits is not None:
             barrier = False
             for item in appended:
-                # Replay still encodes requests to advance message references.
-                record = self._record(item.event, self._references)
-                if not self._restoring and self._commits.record(JournalEntry(item.seq, record)):
+                if self._commits.record(item.event):
                     barrier = True
             if barrier:
                 # A rejected input and its turn end share one commit.
-                await self._commits.deliver(self._capture)
-        if not self._restoring:
-            for item in appended:
-                self._observers.notify(item.event)
+                await self._hand_over()
+        for item in appended:
+            self._observers.notify(item.event)
 
     async def publish(self, event: TransientEvent) -> None:
         """Deliver a live event without persistence or projection changes."""
@@ -842,11 +841,6 @@ class SessionLog:
         boundaries = {boundary for boundary, _ in self._turn_boundaries}
         boundaries.add(self.imported_history_boundary)
         boundaries.update(step.boundary for step in self._history.completed_steps)
-        boundaries.update(
-            self.event_offset + index + 1
-            for index, item in enumerate(self._events)
-            if isinstance(item, Step.EndedEvent) and item.reason is StepOutcome.COMPLETED
-        )
         if event.through not in boundaries:
             raise ValueError("Compaction must end after imported history, a step or a turn")
         if not {*event.preserve_turns, *event.retained_turns} <= self._known_turns:
@@ -863,7 +857,7 @@ class SessionLog:
             raise ValueError("Compaction must not split unanswered tool calls")
 
     def _project(self, event: DurableEvent, seq: int, approval: Approval | None) -> None:
-        # Control and queued inputs live in the snapshot seed and the journal.
+        # The conversation state holds neither controls nor queued input.
         if not isinstance(
             event, Session.ControlChangedEvent | InboxEvents.AddedEvent | InboxEvents.RemovedEvent
         ):
@@ -879,18 +873,23 @@ class SessionLog:
         if isinstance(event, TurnEvents.StartedEvent):
             self._known_turns.add(event.turn_id)
         elif isinstance(event, TurnEvents.EndedEvent):
-            # The closed turn belongs to the conversation; the next snapshot is a rest point.
-            self._turn_snapshot = None
-            self._references = MessageReferences()
+            self._turn_input = None
             self._turn_boundaries.append((seq + 1, event.turn_id))
             self._closed_count += 1
             self._uncompacted_turns += 1
+        instruction = None
         if isinstance(event, MessageEvents.UserEvent):
             self._notification_budgets.pop(event.message.id, None)
             original = self._inbox.get(event.message.id)
-            if original is not None and original.user_instruction is not None:
-                self._user_instructions.append(original.user_instruction)
+            instruction = original.user_instruction if original is not None else None
+            if instruction is not None:
+                self._user_instructions.append(instruction)
         self._history.apply(event, seq)
+        added = self._history.take_added()
+        if self._recorder is not None:
+            self._recorder.turn.observe(event, seq)
+            for entry in added:
+                self._recorder.add(entry, instruction=instruction)
         if isinstance(event, Compaction.AppliedEvent):
             self._apply_compaction(event)
         self._requests.apply(event)
@@ -916,8 +915,7 @@ class SessionLog:
             for kind, record in self._last.items()
             if kind in (Compaction.AppliedEvent, Session.ControlChangedEvent)
         }
-        if not self._restoring:
-            self._retain_resources()
+        self._retain_resources()
 
     async def _repair_interrupted(
         self, *, children: bool, discard_inbox: bool, outcome: TurnOutcome | None

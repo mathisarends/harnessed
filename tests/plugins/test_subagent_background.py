@@ -77,15 +77,14 @@ async def test_spawn_returns_before_child_and_completion_wakes_idle_coordinator(
         state = SessionState.from_json(session.state().to_json())
         assert state.children == session.children
         await session.flush()
-        stored = store.latest("parent")
-        assert stored.state.children[0].status is SubagentStatus.RUNNING
+        assert store.checkpoint("parent").children[0].status is SubagentStatus.RUNNING
         release.set()
         await asyncio.wait_for(notified.wait(), 2)
         await asyncio.wait_for(session.wait_until_idle(), 2)
         assert session.children[0].status is SubagentStatus.COMPLETED
         assert session.children[0].runtime.steps_completed == 1
     restored_agent = Agent(model=ScriptedModel([]))
-    async with restored_agent.session(id="parent", state=store.latest("parent")) as restored:
+    async with restored_agent.session(id="parent", store=store) as restored:
         assert restored.children[0].text == "Child result"
     async with Agent(model=ScriptedModel([])).session(state=state) as copied:
         assert copied.children[0].status is SubagentStatus.INTERRUPTED
@@ -244,8 +243,8 @@ async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
         assert session.children[0].status is SubagentStatus.RUNNING
         assert session.children[0].runtime.report.text == "Login checked; inspecting refresh races."
         await session.flush()
-        stored = store.latest(session.id)
-        assert stored.state.children[0].runtime.report == session.children[0].runtime.report
+        stored = store.checkpoint(session.id)
+        assert stored.children[0].runtime.report == session.children[0].runtime.report
         continue_work.set()
         # Observe completion without starting another parent turn ourselves.
         async with asyncio.timeout(coordination_timeout):

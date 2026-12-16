@@ -27,7 +27,7 @@ async def main() -> None:
         async with agent.session(id="support:4711", store=store) as session:
             await session.run("Continue.")
         assert len(await repository.messages("support:4711")) == 4
-        print("Messages, journal entries and snapshots committed together.")
+        print("Domain messages and the session committed together.")
 
 
 if __name__ == "__main__":

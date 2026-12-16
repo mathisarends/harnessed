@@ -14,16 +14,8 @@ duration while preserving the parents of visible children. See
 Applications own persistence through a `SessionStore` and explicit
 `SessionState` values; see the [session guide](../guides/sessions.md). Candidates:
 
-- Store a tool result once. A tool result currently appears in its
-  `Tool.CallFinishedEvent` entry and again in the next request, unless that
-  request references it by ID.
-- Reference a contiguous range of the snapshot history from a model request
-  instead of listing each message ID.
-- Add a typed `commit.messages` projection, so handlers need not map
-  `Inbox.AddedEvent` and `Message.AssistantEvent` themselves.
-- Application-supplied blob storage for large resources; current snapshots
-  and journal entries include their image and spill bytes. Each resource is written once, with
-  the snapshot or with the journal entry that first stored it.
+- Application-supplied blob storage for large resources. Images and spilled tool
+  output are stored with the first message that uses them.
 
 ## MCP
 

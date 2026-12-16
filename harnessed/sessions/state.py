@@ -3,9 +3,9 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import field
 from functools import cached_property
-from typing import Annotated, Literal, Self
+from typing import Annotated, Self
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import Field, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
@@ -19,17 +19,14 @@ from harnessed.models import (
 )
 from harnessed.models.assets import AssetRef, AssetValue
 from harnessed.models.messages import SpillRef
-from harnessed.models.values import VALUE_CONFIG, JSONMapping, JSONValue
+from harnessed.models.values import JSONMapping, JSONValue
 from harnessed.sessions.projections import ChildSession
 
+from .documents import STORAGE_CONFIG, StoredValue, decode
 from .files import TextValue
-from .formats import STATE
-from .upcasting import integer_version
-
-_CONFIG = ConfigDict(**VALUE_CONFIG, ser_json_bytes="base64", val_json_bytes="base64")
 
 
-@dataclass(frozen=True, config=_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryEntry:
     position: Annotated[int, Field(ge=0)]
     message: Message
@@ -40,13 +37,13 @@ class HistoryEntry:
     is_input: bool = False
 
 
-@dataclass(frozen=True, config=_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryTurn:
     id: str
     boundary: Annotated[int, Field(ge=1)]
 
 
-@dataclass(frozen=True, config=_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryStep:
     """A completed model/tool batch retained independently of execution buffers."""
 
@@ -92,8 +89,8 @@ def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
         raise ValueError("A snapshot cannot contain unanswered tool calls")
 
 
-@dataclass(frozen=True, config=_CONFIG)
-class SessionState:
+@dataclass(frozen=True, config=STORAGE_CONFIG)
+class SessionState(StoredValue):
     """An immutable, self-contained conversation at a terminal turn boundary.
 
     Configuration, permissions, queued work and live resources belong to the
@@ -102,7 +99,6 @@ class SessionState:
 
     __hash__ = None
 
-    version: Annotated[Literal[6], integer_version] = 6
     history: tuple[HistoryEntry, ...] = ()
     user_instructions: tuple[str, ...] = field(default=(), kw_only=True)
     plugin_values: JSONMapping = field(default_factory=dict)
@@ -140,18 +136,10 @@ class SessionState:
         canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
-    def to_json(self) -> str:
-        """Serialize in memory; this method performs no filesystem or network I/O."""
-        return _STATE.dump_json(self).decode("utf-8")
-
-    def to_dict(self) -> dict[str, JSONValue]:
-        """Return the canonical JSON document as Python values, e.g. for a JSONB column."""
-        return json.loads(self.to_json())
-
     @classmethod
     def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:
         """Validate a document returned by ``to_dict`` or decoded from ``to_json``."""
-        return cls.from_json(STATE.encode_input(payload))
+        return decode(cls, payload, name="conversation state")
 
     @classmethod
     def from_messages(
@@ -183,8 +171,11 @@ class SessionState:
 
     @classmethod
     def from_json(cls, payload: str | bytes) -> Self:
-        """Validate the current canonical format, including resource integrity."""
-        return STATE.decode(cls, payload)
+        """Validate a document returned by ``to_json``, including resource integrity.
+
+        Fields this version does not know are ignored.
+        """
+        return decode(cls, payload, name="conversation state")
 
     def _check_links(self) -> None:
         runs = [run for child in self.children for run in child.runs]
@@ -240,6 +231,3 @@ def _validation_reason(error: ValidationError | ValueError | TypeError) -> str:
             str(detail["msg"]).removeprefix("Value error, ") for detail in error.errors()
         )
     return str(error)
-
-
-_STATE = TypeAdapter(SessionState)

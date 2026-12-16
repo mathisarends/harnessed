@@ -7,14 +7,11 @@ memory, and the application decides where their state goes by passing a
 `SessionStore`: two methods, `read` and `write`, against its own database or
 files. Harnessed decides when to write, what to write and how to reopen.
 
-A persisted session has two parts. The **snapshot** (`SessionSnapshot`) is the
-session at its last rest point: the closed conversation, its controls and queued
-inputs. The **journal** is the append-only sequence of `JournalEntry` values
-recorded since then: inputs, model requests, tool calls and their results, one
-entry per durable event. A store writes each entry once and replaces the
-snapshot only when a new one arrives. Reopening loads the snapshot and replays
-the journal, the same way a database recovers from its last checkpoint and its
-write-ahead log.
+A persisted session has two parts. Its **messages** are written once each and
+never change. Its **checkpoint** (`SessionCheckpoint`) is one small document that
+every write replaces: which messages the model still sees, queued input, approval
+grants, plugin values, subagents and how far the open turn got. Harnessed stores
+state, not events, so reopening does not replay a history.
 
 ## Persist sessions with a store
 
@@ -29,27 +26,26 @@ class PostgresSessions(SessionStore):
 
     async def read(self, session_id: str) -> StoredSession | None:
         async with self._pool.acquire() as db:
-            snapshot = await db.fetchval("SELECT snapshot FROM sessions WHERE id = $1", session_id)
-            if snapshot is None:
+            checkpoint = await db.fetchval("SELECT body FROM sessions WHERE id = $1", session_id)
+            if checkpoint is None:
                 return None
             rows = await db.fetch(
-                "SELECT body FROM journal WHERE session = $1 ORDER BY sequence", session_id
+                "SELECT body FROM messages WHERE session = $1 ORDER BY position", session_id
             )
-            return StoredSession(snapshot, [row["body"] for row in rows])
+            return StoredSession([row["body"] for row in rows], checkpoint)
 
     async def write(self, commit: SessionCommit) -> None:
         async with self._pool.acquire() as db, db.transaction():
             await db.executemany(
-                "INSERT INTO journal VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-                [(commit.session_id, entry.sequence, entry.to_json()) for entry in commit.journal],
+                "INSERT INTO messages (session, position, body) VALUES ($1, $2, $3)",
+                [(commit.session_id, m.position, m.to_json()) for m in commit.messages],
             )
-            if commit.snapshot is not None:
-                await db.execute(
-                    "INSERT INTO sessions VALUES ($1, $2) "
-                    "ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot",
-                    commit.session_id,
-                    commit.snapshot.to_json(),
-                )
+            await db.execute(
+                "INSERT INTO sessions (id, body) VALUES ($1, $2) "
+                "ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+                commit.session_id,
+                commit.checkpoint.to_json(),
+            )
 
 
 sessions = PostgresSessions(pool)
@@ -65,70 +61,50 @@ async with agent.session(id="voyager", store=sessions) as session:
 ```
 
 A session opened with `id=` and `store=` reads that ID once. When the store holds
-it, the session reopens from the stored snapshot and journal, including a paused
-or interrupted turn; otherwise it starts fresh under that ID. Without `id=` the
-session gets a fresh ID and nothing is read. Key your rows by
-`commit.session_id`. Harnessed never opens, closes or retries an
-application-owned repository, pool or transaction.
+it, the session continues there, including a paused or interrupted turn;
+otherwise it starts fresh under that ID. Without `id=` the session gets a fresh
+ID and nothing is read. Key your rows by `commit.session_id`. Harnessed never
+opens, closes or retries an application-owned repository, pool or transaction.
 
-`read` returns a `StoredSession(snapshot, journal)` of documents: each is a
+`read` returns a `StoredSession(messages, checkpoint)` of documents: each is a
 JSON-compatible dict, a JSON string or JSON bytes, exactly as `to_dict()` or
-`to_json()` produced it. List the journal in sequence order. Entries recorded
-before the snapshot are skipped, so a store may keep them as an audit trail or
-delete them once a newer snapshot is stored. A journal with a gap after the
-snapshot, a document of another session or an invalid document fails the open
-with `SessionFormatError`.
+`to_json()` produced it. Return every message of the session.
 
-`write` receives each `SessionCommit`. Insert every journal entry keyed by
-session and sequence, ignoring one that is already stored, and replace the
-snapshot when the commit carries one, in one transaction. The
-[journal example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_journal_commits.py)
-uses SQLite tables and the
-[file example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/16_session_commits.py)
-a snapshot file plus an append-only JSONL journal per session.
+`write` receives each `SessionCommit`. Insert its messages keyed by session and
+position, and replace the checkpoint, in one transaction. The
+[SQLite store](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_sqlite_sessions.py)
+is a complete implementation to copy. Run
+`uv run python -m examples.applications.16_session_commits` to see it reopen a
+conversation.
 
 Without a store, nothing is written and `flush()` does nothing. `state=` then
-continues an in-memory value: a terminal `SessionState`, or the
-`SessionRecovery` that `session.recovery()` captures on demand, also while a
-turn is running or paused. A recovery value reopens under its own `session_id`;
-passing a different `id=` raises `ConfigError`. With a store, sessions reopen by
-ID: `state=` accepts only a `SessionState` for an ID the store does not hold, for
-example to import a conversation, and is otherwise rejected with `ConfigError`.
+continues a `SessionState` in memory. With a store, sessions reopen by ID:
+`state=` is accepted for an ID the store does not hold, for example to import a
+conversation, and is otherwise rejected with `ConfigError`.
 
 ### What a commit contains
-
-Each `SessionCommit` carries the journal entries recorded since the previous
-commit and, when the session reached a new rest point, its new snapshot:
 
 | Member | Meaning |
 | --- | --- |
 | `session_id` | The session the commit belongs to |
-| `journal` | New `JournalEntry` values, at least one, with contiguous sequences |
-| `snapshot` | The new `SessionSnapshot`, or `None` while it is unchanged |
-| `next_sequence` | The sequence the next entry will receive |
+| `messages` | `StoredMessage` values recorded since the previous commit, possibly none |
+| `checkpoint` | The current `SessionCheckpoint`, which replaces the stored one |
+| `events` | The durable events since the previous commit, for the application's own use |
 
-A commit carries a snapshot when the conversation state differs from the
-previous written snapshot: with the session's first commit, at turn end, after
-idle compaction and after idle changes such as `append_message()`. Commits inside
-a turn and idle input admission carry only journal entries.
+A `StoredMessage` holds the typed `message`, its `position` in the conversation
+and the `turn_id` it belongs to. Positions increase but have gaps. The images and
+spilled tool output that a message is the first to use travel with it, so each is
+stored once.
 
-A snapshot's `sequence` is the position of the first entry that follows it. Its
-`state` holds the history, retained images and spill text; `seed` holds the
-queued inputs, approval grants and pending approval requests; `control` holds
-the session controls. While a turn runs, the snapshot stays the one taken when
-the turn started, so a store writes it at most once per turn. Each entry's
-`record` is a built-in durable event, a `JournalExtension` for an application
-event, or a `JournalRequest` for a model request. An entry carries the images
-and spill text first stored with it, so every resource is written once, either
-with a snapshot or with one entry.
+A write contains the new messages and the checkpoint, not the conversation before
+them. The checkpoint grows by the position of each turn and step until compaction
+drops them. It holds image bytes only while queued input or an unreviewed tool
+result is the only place that uses them.
 
-A model request lists every message it sends, so the journal stores it as a
-`JournalRequest`: a message equal to one in the turn's snapshot state, or to
-one in an earlier request of the same turn, is stored as its ID. A message that
-a `PrepareRequest` hook or compaction changed is stored in full, so replay
-rebuilds exactly the request the model received. `recovery.events` always
-holds the complete `Model.RequestedEvent`. A store therefore writes an amount of
-data per turn that depends on that turn, not on the conversation before it.
+Harnessed never reads `events` back. Use them to
+[update your own rows](#commit-application-changes-atomically) in the same
+transaction. Custom durable events are handed over there too; the session does
+not store them.
 
 ### When commits arrive
 
@@ -141,8 +117,7 @@ for the completed step's commit. Model and tool execution happens between commit
 so keep database transactions inside `write` and outside model calls.
 
 `write` runs inside log admission: the session holds its admission lock until it
-returns. It may read the session, for example `session.recovery()`, `messages`
-or `events`, but it must not write to or flush its own session. A call such as
+returns. It may read the session, for example `session.state()` or `messages`, but it must not write to or flush its own session. A call such as
 `flush()`, `emit()`, `append_message()` or `steer()` from `write` raises
 `SessionStateError`, which fails the commit like any other store error. Harnessed
 cannot detect tasks that `write` spawns: such a task waits until `write` returns,
@@ -155,21 +130,19 @@ runs the accepted input even though the caller receives no handle. Pass
 `commit_timeout_seconds=` to `agent.session()` to bound each write. When the
 deadline expires, `write` is cancelled and the commit fails with `CommitTimeout`
 from `harnessed.errors`, following the failed-commit path below. Subagent
-sessions share their parent's deadline. Choose a deadline that leaves room for
-storing large snapshots.
+sessions share their parent's deadline.
 
 Other durable events, such as `Tool.ProgressEvent`, are collected and travel with
 the next barrier, `await session.flush()` or close. Text/reasoning deltas and
-tool-argument previews are `TransientEvent` values: they never enter a snapshot
-or a journal entry. The assembled assistant message, including a captured
+tool-argument previews are `TransientEvent` values: they never enter a commit.
+The assembled assistant message, including a captured
 interrupted partial reply, is recorded as one durable event. Custom `DurableEvent`
 values are barriers and await a commit for each emitted event; declare a custom
 `TransientEvent` for frequent UI-only progress.
 
 Subagent sessions write through their parent's store, each under its own
-`commit.session_id`. A session's first commit always carries its snapshot, and a
-child's `commit.snapshot.state.parent.parent_session_id` links it to its parent,
-for example to fill a `parent_id` column when the snapshot row is first written.
+`commit.session_id`. A child's `commit.checkpoint.parent.parent_session_id` links
+it to its parent, for example to fill a `parent_id` column.
 
 ### When a commit fails
 
@@ -192,34 +165,25 @@ mechanism, and use the repository's own revision or lock if two workers can race
 
 ### Commit application changes atomically
 
-`entry.record` is typed, so `write` can map domain rows from the same commit:
+`commit.events` holds the typed durable events since the previous commit, in
+order, so `write` can map domain rows from the same commit:
 
 ```python
-for entry in commit.journal:
-    position = entry.sequence  # Conversation-local, zero-based event position.
-    record = entry.record  # Built-in event, JournalExtension or JournalRequest.
+for event in commit.events:
+    match event:
+        case Inbox.AddedEvent(message=message):
+            rows.append((message.id, "customer", message.text))
+        case Message.AssistantEvent(message=message):
+            rows.append((message.id, "agent", message.text))
 ```
 
-`journal` contains all new durable events since the previous commit, in order.
-Sequences are contiguous and end before `commit.next_sequence`. They include
-events that compaction removes from working history. Reopening does not write
-old entries again; recovery repairs can record new ones. Importing a terminal
-`SessionState` does not synthesize historical entries.
-
-To keep domain messages and recovery state consistent, write the mapped rows
-with the journal and snapshot in one application-owned transaction:
-
-```text
-BEGIN
-  Insert or upsert mapped message/domain rows
-  Insert the journal entries
-  Upsert the snapshot, if the commit carries one
-COMMIT
-```
-
-Return only after commit. If the transaction raises, all writes roll back and
-the session stops as described above. Separate writes before `session.run()` are
-not automatically enrolled.
+Write the mapped rows with the messages and the checkpoint in one
+application-owned transaction, and return only after it committed. If the
+transaction raises, all writes roll back and the session stops as described
+above. Separate writes before `session.run()` are not automatically enrolled.
+Events include those that compaction removes from the working context. Opening a
+stored session does not hand over old events again, and importing a
+`SessionState` creates none.
 
 The executable
 [atomic store example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
@@ -234,59 +198,45 @@ uses a real SQLite transaction for this offline example, with no SDK imports.
 Run `uv run python -m examples.applications.18_atomic_commits`. No database driver,
 Unit-of-Work abstraction or web-framework integration is added to Harnessed.
 
-The domain rows are a projection of the journal; the journal and the snapshot
-remain the recovery state.
-
 ### Stored documents
 
-Snapshots and journal entries are frozen, Pydantic-validated dataclasses. A
-store only needs their encodings:
+Messages and checkpoints are frozen, Pydantic-validated dataclasses. A store only
+needs their encodings:
 
 ```python
-document = commit.snapshot.to_dict()  # JSON-compatible dict for a JSONB column.
-text = entry.to_json()  # Or a canonical JSON string for a text column.
+document = commit.checkpoint.to_dict()  # JSON-compatible dict for a JSONB column.
+text = message.to_json()  # Or a canonical JSON string for a text column.
 ```
 
-`SessionSnapshot`, `JournalEntry`, `SessionRecovery` and `SessionState` each
-have `to_dict()`, `from_dict()`, `to_json()` and `from_json()`. They perform no
-I/O and need no plugin catalog. Missing required fields, unsupported versions and
-invalid built-in events raise `SessionFormatError`. Store `snapshot.version`
-beside the document if your schema needs to select rows by format. Serialization
-is synchronous; offload large snapshots in async stores.
-The [typed document example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/17_typed_documents.py)
+`StoredMessage`, `SessionCheckpoint` and `SessionState` each have `to_dict()`,
+`from_dict()`, `to_json()` and `from_json()`. They perform no I/O and need no
+plugin catalog. Serialization is synchronous; offload messages with large images
+in async stores. The
+[typed document example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/17_typed_documents.py)
 keeps JSONB-style documents in a
 [repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_conversation_repository.py)
-free of SDK imports and fills plain columns from the typed commit.
+free of SDK imports.
 
-`SessionRecovery` is what a session reopens from, captured by
-`session.recovery()` and decoded by `StoredSession.recovery()`:
+The documents carry no version number, and your application needs no migration
+step when Harnessed adds to them:
 
-| Member | Meaning |
+| Stored document | On reading |
 | --- | --- |
-| `snapshot` | The `SessionSnapshot` the session reopens from |
-| `journal` | The `JournalEntry` values after the snapshot, with at most one open turn |
-| `session_id` | The snapshot's session ID |
-| `state` | The snapshot's terminal `SessionState` |
-| `events` | The journal's records as events, with model requests resolved |
-| `assets` / `files` | Resources held by the snapshot and the journal |
-| `version` | Current recovery format, `Literal[9]` |
+| Has fields this version does not know | They are ignored. |
+| Lacks fields this version added | They get their default. |
+| Checkpoint with an unreadable part | That part is dropped with a logged warning. An open turn is closed and its unanswered tool calls report an unknown outcome. |
+| Message that is invalid or missing from the visible conversation | Opening fails with `SessionFormatError`. |
+| Documents of another session | Opening fails with `SessionFormatError`. |
 
-For example, `recovery.state.history[i].message` is the SDK's typed message
-union. Narrow with `isinstance(message, UserMessage)` from `harnessed.models`.
-The snapshot state may be compacted and excludes an open turn; it is not a
-complete application message archive. Your domain messages remain
-application-owned.
+The conversation therefore opens even when its checkpoint cannot be read. Only
+the started turn and the settings in the unreadable part are lost. Without any
+readable checkpoint, the model sees the latest summary and every stored message.
 
-Snapshots embed the bytes of retained images and spilled text. Keep large
-attachments in application storage when the document size matters.
-
-Custom durable events become `JournalExtension(tag=..., data=...)` values.
-Their recursively immutable JSON payload is the explicit application-defined
-boundary. Documents preserve extensions without registering or importing plugins.
-When reopening, Harnessed validates each extension against the agent's explicitly
-registered event class before starting execution. Unknown tags and invalid
-application payloads fail restoration. Built-in events retain their concrete
-Python types throughout storage and restoration.
+The message rows are a complete archive of the conversation, including messages
+that compaction replaced for the model. `message.message` is the SDK's typed
+message union. Narrow with `isinstance(value, UserMessage)` from
+`harnessed.models`. Keep large attachments in application storage when the
+document size matters.
 
 ## Persist a deliberate pause
 
@@ -350,29 +300,7 @@ pending structured work with
 Restoration matches validator identity and schema; stored JSON never imports
 Python code.
 
-To create an independent branch, open the recovery value's terminal
-`recovery.state` under a new ID.
-
-### Document formats
-
-| Document | Readable versions | Written version |
-| --- | --- | --- |
-| `SessionRecovery` | 5–9 | 9 |
-| `SessionSnapshot` | 1–3 | 3 |
-| `JournalEntry` | 1–4 | 4 |
-| `SessionState` | 4–6 | 6 |
-| Standalone audit-event envelope | 9–12 | 12 |
-
-Use `from_json()` or `from_dict()` for session documents. The SDK converts
-supported formats in memory and validates the result, including nested
-documents. Reading leaves storage untouched. A `StoredSession` can combine
-a snapshot and journal entries from different supported formats. Decode
-standalone audit envelopes with the session's event registry.
-
-To store a recovery as one document, use `recovery.to_json()`. For a split
-store, write `recovery.snapshot.to_dict()` and each journal entry's
-`to_dict()` under `recovery.session_id` in one transaction. Preserve the
-sequence numbers and check the stored revision before committing.
+To create an independent branch, open `session.state()` under a new ID.
 
 ## Continue from application-owned state
 
@@ -409,16 +337,14 @@ await repository.save(conversation_id, next_state.to_json())
 
 `result.state` belongs to that result's terminal turn boundary. Awaiting an old
 handle after a later turn finishes still returns the old turn's snapshot.
-`session.state()` captures the current idle conversation and rejects an open
-turn, paused session, queued input or closing/closed session. A snapshot can be
-taken immediately after an awaited single run. Snapshot creation does not call
-a model, trigger compaction or write to a storage backend.
+`session.state()` captures the conversation at any time while the session is
+open. During a turn it ends before the first tool call that still lacks a result,
+so the value is always complete enough to continue from. Capturing it does not
+call a model, trigger compaction or write to a storage backend.
 
-Terminal stop, abort, rejection and limit outcomes can also produce state after
-local cleanup closes outstanding tool calls. Exporting a paused execution or
-pending approval is not supported. A discarded queued run has no executed turn;
-its result carries the most recent terminal conversation state when another turn
-is active. Queued work is never imported by a conversation snapshot.
+A state never contains the open turn's remaining work, queued input or pending
+approvals; reopen from a store to continue those. A discarded queued run has no
+executed turn; its result carries the conversation state at that moment.
 
 ## Start from a message history
 
@@ -483,7 +409,7 @@ not imported. Approval grants and plugin counters belong to the live session;
 new sessions evaluate their current approval policy again.
 
 A conversation snapshot must contain complete tool pairs and valid resources.
-The reader rejects unknown fields and unsupported [document formats](#document-formats).
+The reader ignores fields it does not know, see [stored documents](#stored-documents).
 
 ## Independent continuations
 
@@ -544,7 +470,7 @@ plugin observer, its handle raises that error. The failure also discards every
 queued run: each is recorded as `Inbox.RemovedEvent(reason=DISCARDED)`, its handle
 raises the same error, and none of them executes later. Submit them again once
 the cause is fixed. A failed commit is the exception: the session rejects further
-appends and keeps its queue in the last stored snapshot and journal, see
+appends and keeps its queue in the last stored checkpoint, see
 [when a commit fails](#when-a-commit-fails).
 
 `await handle.cancel()` explicitly targets this run. A queued run is discarded;

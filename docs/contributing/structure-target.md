@@ -7,7 +7,7 @@
 | `kernel.plugin` / `scope` | Scoped binding visibility, activation replacement and owned cleanup |
 | `models` | Provider-independent request, message, usage and diagnostic contracts |
 | `events` | Domain event values and their enums, independent of runtime orchestration |
-| `sessions` | Session log, snapshots, journal, stores and the live control and inbox services |
+| `sessions` | Session log, stored messages and checkpoints, stores and the live control and inbox services |
 | `sessions.projections` | Read models of approvals, child sessions, control state, inbox, requests and turns |
 | `tools` | Declarative recipe references and activation-bound prepared calls |
 | `prompts` | Explicit instruction coverage, placement, rendering and runtime context delivery |

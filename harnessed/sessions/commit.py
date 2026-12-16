@@ -1,30 +1,28 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from itertools import pairwise
-from typing import Annotated, NamedTuple
-
-from pydantic import Field
-from pydantic.dataclasses import dataclass
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from harnessed.errors import CommitTimeout, SessionStateError
-from harnessed.events import Approval, Compaction, Inbox, Plugin, Session, Tool, Turn
-
-from .journal import (
-    STORAGE_CONFIG,
-    JournalEntry,
-    JournalExtension,
-    JournalRequest,
-    Resources,
-    SessionSnapshot,
-    StoredResources,
-    attach_resources,
+from harnessed.events import (
+    Approval,
+    Compaction,
+    DurableEvent,
+    Inbox,
+    Model,
+    Plugin,
+    Session,
+    Tool,
+    Turn,
 )
-from .state import SessionState
+from harnessed.events.unions import SESSION_EVENT_TYPES
+
+from .checkpoint import SessionCheckpoint, StoredMessage
 
 _BARRIERS = (
     Inbox.AddedEvent
     | Inbox.RemovedEvent
-    | JournalRequest
+    | Model.RequestedEvent
     | Tool.ExecutionStartedEvent
     | Tool.ExecutionFinishedEvent
     | Tool.CallFinishedEvent
@@ -35,48 +33,28 @@ _BARRIERS = (
     | Approval.RevokedEvent
     | Plugin.ValueChangedEvent
     | Compaction.AppliedEvent
-    | JournalExtension
 )
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True)
 class SessionCommit:
-    """The journal entries a session wrote since its previous commit.
+    """What a store writes in one transaction to keep a session reopenable.
 
-    Append ``journal`` to the session's stored entries. When ``snapshot`` is not
-    None, the session reached a new rest point: replace the stored snapshot in
-    the same transaction. Entries before the stored snapshot are no longer
-    needed to reopen the session; keep them as an audit trail or delete them.
+    Append ``messages``, keyed by ``(session_id, position)``, and replace the
+    stored checkpoint with ``checkpoint``. Together they are everything needed
+    to reopen the session.
 
-    Sequences are stable and contiguous, so a store can key entries by
-    ``(session_id, sequence)`` and ignore a redelivered entry it already holds.
+    ``events`` are the durable events since the previous commit, in order. They
+    let an application update its own rows or audit log in the same
+    transaction. Harnessed never reads them back.
     """
 
     __hash__ = None
 
-    session_id: Annotated[str, Field(min_length=1)]
-    journal: tuple[JournalEntry, ...]
-    snapshot: SessionSnapshot | None = None
-
-    def __post_init__(self) -> None:
-        if not self.journal:
-            raise ValueError("A commit carries at least one journal entry")
-        if any(
-            following.sequence != previous.sequence + 1
-            for previous, following in pairwise(self.journal)
-        ):
-            raise ValueError("Journal entries must have contiguous ascending sequences")
-        snapshot = self.snapshot
-        if snapshot is not None:
-            if snapshot.session_id != self.session_id:
-                raise ValueError("A commit's snapshot must belong to its session")
-            if snapshot.sequence > self.next_sequence:
-                raise ValueError("A commit's snapshot cannot lie beyond its journal")
-
-    @property
-    def next_sequence(self) -> int:
-        """The first journal position after this commit."""
-        return self.journal[-1].sequence + 1
+    session_id: str
+    messages: tuple[StoredMessage, ...]
+    checkpoint: SessionCheckpoint
+    events: tuple[DurableEvent, ...] = ()
 
 
 type CommitHandler = Callable[[SessionCommit], Awaitable[None]]
@@ -84,27 +62,22 @@ type CommitHandler = Callable[[SessionCommit], Awaitable[None]]
 
 
 class CommitCapture(NamedTuple):
-    """What a session hands to a delivery: its current snapshot and every resource it holds."""
+    """The messages a session has not stored yet and its current checkpoint."""
 
-    snapshot: SessionSnapshot
-    resources: Resources
+    messages: tuple[StoredMessage, ...]
+    checkpoint: SessionCheckpoint
 
 
 class CommitDelivery:
-    """Deliver new journal entries to an application handler at barriers.
+    """Deliver a session's changes to an application handler at barriers.
 
     Input admission, model request and tool execution intent, tool results,
     turn completion, controls, approvals, plugin values, compaction and custom
     durable events are barriers: their append returns only after the handler
-    returned. Other entries ride along with the next barrier or explicit flush.
+    returned. Other changes ride along with the next barrier or explicit flush.
     A failing handler raises to the appending caller and rejects every later
     admission with the same error: the application's last stored commit stays
     the truth, and the conversation continues by reopening from it.
-
-    A commit carries a new snapshot when the conversation state differs from
-    the last delivered snapshot's state. Resources travel once: with the
-    snapshot that holds them, or on the last entry of the first commit after
-    the session stored them.
 
     The handler runs while the log holds its admission lock, so it must not
     write to or flush its own log. ``timeout_seconds`` bounds each delivery;
@@ -114,12 +87,10 @@ class CommitDelivery:
     def __init__(self, handler: CommitHandler, *, timeout_seconds: float | None = None) -> None:
         self.handler = handler
         self.timeout_seconds = timeout_seconds
-        self._pending: list[JournalEntry] = []
+        self._pending: list[DurableEvent] = []
         self._closing = False
         self._failure: BaseException | None = None
         self._delivering: asyncio.Task[object] | None = None
-        self._state: SessionState | None = None
-        self._stored = StoredResources()
 
     @property
     def failed(self) -> bool:
@@ -140,28 +111,31 @@ class CommitDelivery:
         if task is not None and task is self._delivering:
             raise SessionStateError("A session store cannot write to or flush its own session")
 
-    def record(self, entry: JournalEntry) -> bool:
-        """Queue an entry and report whether it must be delivered before admission returns."""
-        self._pending.append(entry)
+    def record(self, event: DurableEvent) -> bool:
+        """Queue an event and report whether it must be delivered before admission returns."""
+        self._pending.append(event)
         # Kernel-owned teardown can still remove named facts after the runtime closes.
-        return self._closing or isinstance(entry.record, _BARRIERS)
+        return (
+            self._closing or isinstance(event, _BARRIERS) or event.type not in SESSION_EVENT_TYPES
+        )
 
-    async def deliver(self, capture: Callable[[], CommitCapture]) -> None:
-        """Hand pending entries to the application while the owning log holds its lock."""
+    async def deliver(self, capture: Callable[[], CommitCapture]) -> bool:
+        """Hand pending changes to the application while the owning log holds its lock.
+
+        Return whether there was anything to write.
+        """
         if not self._pending:
-            return
+            return False
         current = capture()
-        snapshot = current.snapshot if self._is_new(current.snapshot.state) else None
-        stored = StoredResources.of(snapshot) if snapshot is not None else self._stored
-        added = stored.missing(current.resources)
-        journal = attach_resources(self._pending, added)
-        commit = SessionCommit(current.snapshot.session_id, journal, snapshot=snapshot)
+        commit = SessionCommit(
+            current.checkpoint.session_id,
+            current.messages,
+            current.checkpoint,
+            events=tuple(self._pending),
+        )
         await self._hand_over(commit)
-        if snapshot is not None:
-            self._state = snapshot.state
-        stored.add(added)
-        self._stored = stored
         self._pending.clear()
+        return True
 
     def close(self) -> None:
         """Deliver every later change immediately."""
@@ -184,13 +158,3 @@ class CommitDelivery:
             raise
         finally:
             self._delivering = None
-
-    def _is_new(self, state: SessionState) -> bool:
-        """Whether the state differs from the last delivered snapshot's state."""
-        previous = self._state
-        if previous is state:
-            return False
-        if previous is None or previous != state:
-            return True
-        # Python equality also equates true, 1 and 1.0 in nested JSON data.
-        return previous.content_sha256 != state.content_sha256

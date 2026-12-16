@@ -3,22 +3,17 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Literal
 
-import pytest
-from pydantic import BaseModel, TypeAdapter, ValidationError
-
 from harnessed import Agent, Compaction, Context, Plugin
 from harnessed.context import every_turns
 from harnessed.context.compaction import CompactionRequest, Summary
 from harnessed.events import Compaction as CompactionEvents
 from harnessed.events import DurableEvent, Message, Reasoning, Text, Tool
 from harnessed.models import ModelChunk, ModelRequest, ToolCallDelta, UserMessage
-from harnessed.sessions import JournalEntry, JournalExtension, SessionCommit
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.values import PluginValues
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._commits import CommitRecorder
 from tests._coordination import release_on_exit
-from tests._recovery import snapshot
 
 
 class Brief:
@@ -69,20 +64,17 @@ async def test_token_deltas_are_live_without_entering_commits():
             await asyncio.sleep(0.05)
             assert len(store.commits) == before_tokens[0]
             assert not any(
-                isinstance(
-                    entry.record, Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent
-                )
-                for commit in store.commits
-                for entry in commit.journal
+                isinstance(event, Text.DeltaEvent | Reasoning.DeltaEvent | Tool.ArgumentsDeltaEvent)
+                for event in store.events()
             )
-            assert "x" * 1000 not in store.latest("stream").to_json()
+            assert "x" * 1000 not in store.checkpoint("stream").to_json()
         result = await asyncio.wait_for(handle.result(), timeout=5)
         assert result.text == "x" * 1000
-        assert store.latest("stream").state.history[-1].message.text == result.text
+        assert store.history("stream")[-1].message.text == result.text
         assert len(store.commits) < 10
 
 
-async def test_commits_cover_each_live_event_once_even_after_compaction_and_reopening():
+async def test_commits_hand_over_each_event_once_even_after_compaction_and_reopening():
     store = CommitRecorder()
     model = ScriptedModel(["first reply", "kept", "second reply", "third reply"])
     agent = Agent(
@@ -91,10 +83,10 @@ async def test_commits_cover_each_live_event_once_even_after_compaction_and_reop
             compaction=Compaction(trigger=every_turns(1), keep_last_steps=1, summarizer=Brief())
         ),
     )
-    observed: list[tuple[int, DurableEvent]] = []
+    observed: list[DurableEvent] = []
 
     def observe(event: SessionAppended) -> None:
-        observed.append((event.seq, event.event))
+        observed.append(event.event)
 
     first_input = "first input " * 500
     async with agent.session(id="archive", store=store) as session:
@@ -102,27 +94,19 @@ async def test_commits_cover_each_live_event_once_even_after_compaction_and_reop
         await session.run(first_input)
         await session.run("kept")
         await session.run("second input")
-        assert any(isinstance(event, CompactionEvents.AppliedEvent) for _, event in observed)
+        assert any(isinstance(event, CompactionEvents.AppliedEvent) for event in observed)
         assert first_input not in [entry.message.text for entry in session.state().history]
-        entries = [entry for commit in store.commits for entry in commit.journal]
-        assert [entry.sequence for entry in entries] == [seq for seq, _ in observed]
-        assert [entry.record.type for entry in entries] == [
-            "journal.request" if event.type == "model.requested" else event.type
-            for _, event in observed
-        ]
+        assert store.events() == observed
 
     before = len(store.commits)
-    next_sequence = store.commits[-1].next_sequence
+    next_position = store.commits[-1].checkpoint.next_position
     async with agent.session(id="archive", store=store) as restored:
         assert len(store.commits) == before
         await restored.run("third input")
-        new = [entry for commit in store.commits[before:] for entry in commit.journal]
-        assert new and new[0].sequence == next_sequence
-        assert not any(
-            isinstance(entry.record, Message.UserEvent)
-            and entry.record.message.text in {first_input, "second input"}
-            for entry in new
-        )
+        new = [message for commit in store.commits[before:] for message in commit.messages]
+        assert all(message.position >= next_position for message in new)
+        assert "third input" in [message.message.text for message in new]
+        assert not {first_input, "second input"} & {message.message.text for message in new}
 
 
 async def test_pending_changes_keep_their_order_and_empty_flush_does_not_deliver():
@@ -136,18 +120,14 @@ async def test_pending_changes_keep_their_order_and_empty_flush_does_not_deliver
         await session.flush()
         commit = store.commits[-1]
         assert len(store.commits) == before + 1
-        assert [entry.sequence for entry in commit.journal] == [1, 2]
-        assert all(isinstance(entry.record, Message.AppendedEvent) for entry in commit.journal)
-        assert commit.snapshot is not None
-        assert [entry.message.text for entry in commit.snapshot.state.history][-2:] == [
-            "first",
-            "second",
-        ]
+        assert all(isinstance(event, Message.AppendedEvent) for event in commit.events)
+        assert [message.position for message in commit.messages] == [1, 2]
+        assert [message.message.text for message in commit.messages] == ["first", "second"]
         await session.flush()
         assert len(store.commits) == before + 1
 
 
-async def test_idle_custom_events_are_available_as_changes_without_a_store_catalog():
+async def test_custom_events_are_handed_over_but_not_stored_by_the_session():
     class Indexer(Plugin):
         events = (IndexedEvent,)
 
@@ -155,33 +135,6 @@ async def test_idle_custom_events_are_available_as_changes_without_a_store_catal
     async with Agent(model=ScriptedModel([]), plugins=[Indexer()]).session(store=store) as session:
         await session.emit(IndexedEvent(42))
         commit = store.commits[-1]
-        assert not store.latest(session.id).events
-        (entry,) = commit.journal
-        assert isinstance(entry.record, JournalExtension)
-        assert entry.record.tag == "project.indexed" and entry.record.data == {"files": 42}
-        adapter = TypeAdapter(SessionCommit)
-        assert adapter.validate_json(adapter.dump_json(commit)) == commit
-
-
-@pytest.mark.parametrize("sequences", [(0, 0), (1, 0), (0, 2)])
-def test_commit_rejects_duplicate_reversed_or_gapped_entries(sequences):
-    event = Message.AppendedEvent(UserMessage("fact"))
-    with pytest.raises(ValidationError, match="contiguous"):
-        SessionCommit("session", tuple(JournalEntry(sequence, event) for sequence in sequences))
-
-
-def test_commit_validates_its_boundary_and_nested_backend_schema():
-    class BackendEnvelope(BaseModel):
-        commit: SessionCommit
-
-    entry = JournalEntry(0, Message.AppendedEvent(UserMessage("fact")))
-    with pytest.raises(ValidationError, match="at least one"):
-        SessionCommit("session", ())
-    with pytest.raises(ValidationError, match="beyond its journal"):
-        SessionCommit("session", (entry,), snapshot=snapshot(sequence=2))
-    with pytest.raises(ValidationError, match="its session"):
-        SessionCommit("other", (entry,), snapshot=snapshot(sequence=1))
-    value = SessionCommit("session", (entry,), snapshot=snapshot(sequence=1))
-    envelope = BackendEnvelope(commit=value)
-    assert BackendEnvelope.model_validate_json(envelope.model_dump_json()).commit == value
-    assert "JournalEntry" in BackendEnvelope.model_json_schema()["$defs"]
+        assert commit.events == (IndexedEvent(42),)
+        assert commit.messages == ()
+        assert "project.indexed" not in commit.checkpoint.to_json()
