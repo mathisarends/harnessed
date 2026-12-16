@@ -140,6 +140,8 @@ class ToolInfo:
     parallel: bool
     chain: ToolChain
     presentation: ToolPresentation = ToolPresentation()
+    idempotent: bool = field(default=False, kw_only=True)
+    """Whether repeating the same call is safe, so it may run again after a crash."""
     action: StrEnum | None = field(default=None, kw_only=True)
     envelope: tuple[type[BaseModel], ...] = field(default=(), kw_only=True)
     callback: Callable[..., object] | None = field(

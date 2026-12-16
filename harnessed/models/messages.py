@@ -34,6 +34,8 @@ class ToolStatus(StrEnum):
     CANCELLED = "cancelled"
     TIMEOUT = "timeout"
     SKIPPED = "skipped"
+    UNKNOWN = "unknown"
+    """The tool started, but the process stopped before its outcome was recorded."""
 
 
 class DenialSource(StrEnum):

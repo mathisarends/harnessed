@@ -338,8 +338,9 @@ class Session:
 
         A reopened session that still has work waits for this call. Recorded
         tool results are reused and calls that never started run now. A call
-        with an unknown outcome runs again only if its tool is readonly;
-        otherwise the model learns that the outcome is unknown.
+        with an unknown outcome runs again only if its tool was readonly or
+        idempotent when it started and still is; otherwise its result has
+        ``ToolStatus.UNKNOWN``.
         """
         await self.control.resume()
 

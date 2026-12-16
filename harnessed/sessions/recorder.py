@@ -99,8 +99,8 @@ class TurnRecorder:
         match event:
             case Tool.CallRequestedEvent(call=call):
                 self._update(call.id, requested=True)
-            case Tool.ExecutionStartedEvent(call_id=call_id):
-                self._update(call_id, started=True, receipt=None)
+            case Tool.ExecutionStartedEvent(call_id=call_id, retryable=retryable):
+                self._update(call_id, started=True, retryable=retryable, receipt=None)
             case Tool.ExecutionFinishedEvent(call_id=call_id, result=result):
                 self._update(call_id, receipt=result)
             case Tool.CallFinishedEvent(call_id=call_id, result=result):
