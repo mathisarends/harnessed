@@ -12,8 +12,7 @@ from typing import Self
 from harnessed.approvals.hooks import RequestApproval
 from harnessed.context.compaction import DeferCompaction
 from harnessed.context.compaction_notes import PrepareCompaction
-from harnessed.events import Message as MessageEvents
-from harnessed.events import TurnOutcome
+from harnessed.events import TurnOutcome, UserMessageEvent
 from harnessed.events.turn import FinalStepPolicy
 from harnessed.kernel import Bail, Next, Priority, Waterfall
 from harnessed.models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role
@@ -100,7 +99,7 @@ class PreStep(Waterfall[StepDecision]):
         for message in reversed(self.messages):
             if message.role == Role.USER:
                 return message.text
-        event = self.session.log.last(MessageEvents.UserEvent)
+        event = self.session.log.last(UserMessageEvent)
         if event is not None:
             return event.message.text
         turn = self.session.log.open_turn

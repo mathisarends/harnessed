@@ -1,6 +1,6 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
@@ -113,10 +113,3 @@ class ApprovalNeededEvent(TransientEvent):
     reason: str
     human: bool = field(default=False, kw_only=True)
     review: ReviewOutcome | None = field(default=None, kw_only=True)
-
-
-class Approval:
-    RequestedEvent: TypeAlias = ApprovalRequestedEvent
-    ResolvedEvent: TypeAlias = ApprovalResolvedEvent
-    RevokedEvent: TypeAlias = ApprovalRevokedEvent
-    NeededEvent: TypeAlias = ApprovalNeededEvent

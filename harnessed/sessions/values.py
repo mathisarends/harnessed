@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, overload, override
 
 from pydantic import TypeAdapter, ValidationError
 
-from harnessed.events import Plugin
+from harnessed.events import PluginValueChangedEvent
 from harnessed.kernel import ServiceView
 from harnessed.models.values import JSONValue, freeze, to_dict
 
@@ -45,7 +45,7 @@ class PluginValues:
         self, key: str, value: JSONValue, *, on_committed: Callable[[], None] | None = None
     ) -> None:
         """Append an encoded change unless the committed value is already equal."""
-        event = Plugin.ValueChangedEvent(key, value)
+        event = PluginValueChangedEvent(key, value)
         present, current = self.raw(key)
         if present and current == event.value:
             # Equal Python containers can still encode different JSON scalar types.

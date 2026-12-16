@@ -2,16 +2,21 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Self
 
-from harnessed.events import Approval as ApprovalEvents
-from harnessed.events import ApprovalStatus, RecordedEvent
+from harnessed.events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    ApprovalRevokedEvent,
+    ApprovalStatus,
+    RecordedEvent,
+)
 from harnessed.models import ApprovalSource, Decision
 from harnessed.sessions.records import ApprovalGrant, PendingApproval
 
 
 @dataclass(frozen=True)
 class Approval:
-    request: ApprovalEvents.RequestedEvent
-    resolution: ApprovalEvents.ResolvedEvent | None = None
+    request: ApprovalRequestedEvent
+    resolution: ApprovalResolvedEvent | None = None
     revoked: bool = False
 
     @property
@@ -73,7 +78,7 @@ class ApprovalState:
 
 def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) -> Approval | None:
     match event:
-        case ApprovalEvents.RequestedEvent():
+        case ApprovalRequestedEvent():
             if event.request_id in records:
                 raise ValueError("Duplicate approval request_id")
             if event.grant_id is not None:
@@ -89,7 +94,7 @@ def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) 
                         "Cached approval must reference an active grant for its tool and scope"
                     )
             return Approval(event)
-        case ApprovalEvents.ResolvedEvent():
+        case ApprovalResolvedEvent():
             record = records.get(event.request_id)
             if record is None or not record.pending:
                 raise ValueError("Approval resolution requires a pending request")
@@ -100,7 +105,7 @@ def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) 
                 if not grant.is_grant or not event.remember:
                     raise ValueError("Cached approval grant is no longer active")
             return replace(record, resolution=event)
-        case ApprovalEvents.RevokedEvent():
+        case ApprovalRevokedEvent():
             record = records.get(event.request_id)
             if record is None or not record.is_grant:
                 raise ValueError("Approval revocation requires an active remembered grant")

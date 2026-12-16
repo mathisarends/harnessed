@@ -14,7 +14,7 @@ from harnessed import (
     tool,
 )
 from harnessed.context import every_turns
-from harnessed.events import Turn
+from harnessed.events import TurnStartedEvent
 from harnessed.models import (
     GenerationSettings,
     ModelChunk,
@@ -78,7 +78,7 @@ def test_invalid_limits_and_thresholds_fail_during_configuration():
 async def test_a_turn_takes_the_run_step_limit_within_the_ceiling(limits, requested, expected):
     async with Agent(model=ScriptedModel(["done"]), limits=limits).session() as session:
         result = await session.run("go", max_steps=requested)
-    start = next(event for event in result.events if isinstance(event, Turn.StartedEvent))
+    start = next(event for event in result.events if isinstance(event, TurnStartedEvent))
     assert start.limits.max_steps == expected
 
 
@@ -91,7 +91,7 @@ async def test_limits_are_ceilings_with_a_fresh_budget_for_each_turn():
         first = await session.run("First", max_steps=9, token_budget=20_000)
         assert first.stop_reason is StopReason.MAX_STEPS
         assert session.token_budget == TokenBudget(10_000, 500, 0)
-        start = next(e for e in first.events if isinstance(e, Turn.StartedEvent))
+        start = next(e for e in first.events if isinstance(e, TurnStartedEvent))
         assert start.limits.max_steps == 2 and start.limits.token_budget == 10_000
         second = await session.run("Second", max_steps=1, token_budget=3_000)
         assert second.stop_reason is StopReason.MAX_STEPS
@@ -329,7 +329,7 @@ async def test_background_result_resumes_the_original_allowance_after_an_idle_pe
         await session.wait_until_idle()
         assert 0 < caps[-1] < 17_900
         assert session.token_budget == TokenBudget(20_000, 2_200, 0)
-        wakeup = session.last(Turn.StartedEvent)
+        wakeup = session.last(TurnStartedEvent)
         assert wakeup.limits.token_budget == 20_000 and wakeup.prior_tokens == 2_100
 
 

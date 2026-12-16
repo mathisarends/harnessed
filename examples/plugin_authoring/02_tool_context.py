@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Inject, Plugin, ToolContext, needs, tool
-from harnessed.events import Tool
+from harnessed.events import ToolCallFinishedEvent, ToolProgressEvent
 from harnessed.filesystem import FilesystemBackend
 from harnessed.plugins import LocalWorkspace
 from harnessed.testing import ScriptedModel, call
@@ -38,9 +38,9 @@ async def main():
             async with session.stream("Count the lines in notes.txt.") as run_stream:
                 async for event in run_stream:
                     match event:
-                        case Tool.ProgressEvent(text=text):
+                        case ToolProgressEvent(text=text):
                             print(f"Progress: {text}")
-                        case Tool.CallFinishedEvent(result=result):
+                        case ToolCallFinishedEvent(result=result):
                             print(f"Result ({result.status}): {result.content}")
             result = await run_stream.result()
             print(result.text)

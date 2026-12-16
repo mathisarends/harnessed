@@ -159,7 +159,7 @@ Configuration providers and session factories run once per mount activation, and
 their effects belong to the mount. The text leaves the system prompt on unmount
 or dependency suspension, and a restart evaluates it again. Setup, provider, file
 or factory failures roll back the mount's registrations and resources. At the
-start of each step, the runtime records a `Message.SystemEvent` if the effective
+start of each step, the runtime records a `SystemMessageEvent` if the effective
 system text has changed since it was last recorded.
 
 A mount is not restored when reopening a session; the next step then records the
@@ -280,10 +280,10 @@ Ordinary compaction removes old snapshots with their steps. Installing
 per source. This can change the request prefix; retaining prior observations
 lets later steps reuse an unchanged prefix. Neither policy guarantees provider
 cache hits. Applications can retain the original observations by saving
-`Observation.RecordedEvent` from `commit.events`.
+`ObservationRecordedEvent` from `commit.events`.
 
-After request hooks and compaction, `Observation.IncludedEvent` identifies the
-complete observations included in a `Model.RequestedEvent` with the same
+After request hooks and compaction, `ObservationsIncludedEvent` identifies the
+complete observations included in a `ModelRequestedEvent` with the same
 `request_id`. Each receipt contains `source`, `refs`, `turn_id`, `step` and
 `message_id`. Use it to acknowledge hints or correlate coordinate actions with
 the screenshot delivered in that request.

@@ -6,13 +6,18 @@ import pytest
 
 from harnessed import Agent, Plugin, hook, tool
 from harnessed.events import (
-    Message,
-    Model,
+    AssistantMessageEvent,
+    ModelAttemptFinishedEvent,
     ModelAttemptOutcome,
+    ModelAttemptStartedEvent,
+    ModelRequestedEvent,
+    ModelRequestFailedEvent,
     ModelRequestOutcome,
-    Text,
-    Tool,
-    Turn,
+    ModelUsageRecordedEvent,
+    TextDeltaEvent,
+    ToolCallFinishedEvent,
+    ToolExecutionStartedEvent,
+    TurnEndedEvent,
     TurnOutcome,
 )
 from harnessed.hooks import Next, PrepareRequest, StreamModel
@@ -92,7 +97,7 @@ async def test_stream_hooks_compose_around_default_with_resolved_input() -> None
         result = await session.run(
             UserMessage((inline(b"pixels"),)), settings=GenerationSettings(temperature=0)
         )
-        record = session.last(Model.RequestedEvent)
+        record = session.last(ModelRequestedEvent)
         assert record is not None
         assert len(seen) == 2 and seen[0] is seen[1]
         event = seen[0]
@@ -105,7 +110,7 @@ async def test_stream_hooks_compose_around_default_with_resolved_input() -> None
         assert event.request.messages[-1].text == "request contribution"
         assert event.request.settings == GenerationSettings(max_tokens=100, temperature=0)
         assert result.text == "answer" and result.usage == ModelUsage(7, 2)
-        message = session.last(Message.AssistantEvent)
+        message = session.last(AssistantMessageEvent)
         assert message is not None and message.message.reasoning == "considered"
     assert order == [
         "outer.hook",
@@ -156,22 +161,20 @@ async def test_replacement_stream_keeps_tools_usage_and_provider_diagnostics() -
         assert len(remote.requests) == len(seen) == 2
         assert all(event.model is fallback for event in seen)
         assert len({event.request_id for event in seen}) == 2
-        assert [event.text for event in notifications if isinstance(event, Text.DeltaEvent)] == [
+        assert [event.text for event in notifications if isinstance(event, TextDeltaEvent)] == [
             "remote answer"
         ]
-        started = [event for event in audit.events if isinstance(event, Tool.ExecutionStartedEvent)]
-        finished = [event for event in audit.events if isinstance(event, Tool.CallFinishedEvent)]
+        started = [event for event in audit.events if isinstance(event, ToolExecutionStartedEvent)]
+        finished = [event for event in audit.events if isinstance(event, ToolCallFinishedEvent)]
         assert len(started) == len(finished) == 1
         assert finished[0].result.content == "remote tool"
         assert started[0].call_id == finished[0].call.id
-        usage = [event for event in audit.events if isinstance(event, Model.UsageRecordedEvent)]
+        usage = [event for event in audit.events if isinstance(event, ModelUsageRecordedEvent)]
         assert [event.usage for event in usage] == [ModelUsage(4, 1), ModelUsage(8, 2)]
         assert [event.request_id for event in usage] == [event.request_id for event in seen]
-        attempts = [
-            event for event in notifications if isinstance(event, Model.AttemptStartedEvent)
-        ]
+        attempts = [event for event in notifications if isinstance(event, ModelAttemptStartedEvent)]
         finishes = [
-            event for event in notifications if isinstance(event, Model.AttemptFinishedEvent)
+            event for event in notifications if isinstance(event, ModelAttemptFinishedEvent)
         ]
         assert [event.request_id for event in attempts] == [event.request_id for event in seen]
         assert [event.outcome for event in finishes] == [
@@ -181,9 +184,9 @@ async def test_replacement_stream_keeps_tools_usage_and_provider_diagnostics() -
         assert all(
             event.model == fallback.info
             for event in audit.events
-            if isinstance(event, Model.RequestedEvent)
+            if isinstance(event, ModelRequestedEvent)
         )
-        assert session.last(Turn.EndedEvent).reason is TurnOutcome.COMPLETED
+        assert session.last(TurnEndedEvent).reason is TurnOutcome.COMPLETED
 
 
 @pytest.mark.parametrize("stage", ["dispatch", "enter"])
@@ -214,19 +217,19 @@ async def test_hook_failure_before_stream_entry_closes_request(stage: str) -> No
         audit = Audit(session)
         with pytest.raises(ValueError, match="stream hook failed"):
             await session.run("fail")
-        record = session.last(Model.RequestedEvent)
+        record = session.last(ModelRequestedEvent)
         assert record is not None and not model.requests
         terminals = [
             event
             for event in audit.events
-            if isinstance(event, Message.AssistantEvent | Model.RequestFailedEvent)
+            if isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
         ]
         assert len(terminals) == 1
-        assert isinstance(terminals[0], Model.RequestFailedEvent)
+        assert isinstance(terminals[0], ModelRequestFailedEvent)
         assert terminals[0].outcome is ModelRequestOutcome.FAILED
         assert terminals[0].request_id == record.request_id
         assert session.status is SessionStatus.IDLE
-        assert session.last(Turn.EndedEvent).reason is TurnOutcome.ABORTED
+        assert session.last(TurnEndedEvent).reason is TurnOutcome.ABORTED
         assert cleanup == ([] if stage == "dispatch" else ["released"])
         # The failed hook is reversible and does not consume the model's response.
         await handle.aclose()
@@ -274,12 +277,12 @@ async def test_abort_before_stream_entry_releases_hook_resources(stage: str) -> 
         terminals = [
             event
             for event in audit.events
-            if isinstance(event, Message.AssistantEvent | Model.RequestFailedEvent)
+            if isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
         ]
         assert len(terminals) == 1
-        assert isinstance(terminals[0], Model.RequestFailedEvent)
+        assert isinstance(terminals[0], ModelRequestFailedEvent)
         assert terminals[0].outcome is ModelRequestOutcome.CANCELLED
-        assert terminals[0].request_id == session.last(Model.RequestedEvent).request_id
+        assert terminals[0].request_id == session.last(ModelRequestedEvent).request_id
         assert session.status is SessionStatus.IDLE
 
 
@@ -326,29 +329,29 @@ async def test_wrapped_stream_releases_resources_and_retains_partial_usage(
             with pytest.raises(ValueError, match="transport failed"):
                 await session.run("work")
         assert cleanup == ["transport", "wrapper"]
-        record = session.last(Model.RequestedEvent)
+        record = session.last(ModelRequestedEvent)
         assert record is not None
         terminals = [
             event
             for event in audit.events
-            if isinstance(event, Message.AssistantEvent | Model.RequestFailedEvent)
+            if isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
         ]
         assert len(terminals) == 1 and terminals[0].request_id == record.request_id
         terminal = terminals[0]
         expected_usage = ModelUsage(5, 1) if partial else ModelUsage(0)
-        assert session.last(Turn.EndedEvent).usage == expected_usage
+        assert session.last(TurnEndedEvent).usage == expected_usage
         if partial:
-            assert isinstance(terminal, Message.AssistantEvent)
+            assert isinstance(terminal, AssistantMessageEvent)
             assert terminal.interrupted and terminal.message.text == "visible"
-            usage = [event for event in audit.events if isinstance(event, Model.UsageRecordedEvent)]
+            usage = [event for event in audit.events if isinstance(event, ModelUsageRecordedEvent)]
             assert len(usage) == 1 and usage[0].usage == ModelUsage(5, 1)
             assert usage[0].request_id == record.request_id
         else:
-            assert isinstance(terminal, Model.RequestFailedEvent)
+            assert isinstance(terminal, ModelRequestFailedEvent)
             assert terminal.outcome is (
                 ModelRequestOutcome.CANCELLED if cancel else ModelRequestOutcome.FAILED
             )
-            assert not any(isinstance(event, Model.UsageRecordedEvent) for event in audit.events)
+            assert not any(isinstance(event, ModelUsageRecordedEvent) for event in audit.events)
         assert session.status is SessionStatus.IDLE
 
 
@@ -377,9 +380,9 @@ async def test_stream_wrapper_exit_failure_preserves_completed_prefix() -> None:
         with pytest.raises(ValueError, match="connection close failed"):
             await session.run("work")
         assert cleanup == ["closed"]
-        messages = [event for event in audit.events if isinstance(event, Message.AssistantEvent)]
+        messages = [event for event in audit.events if isinstance(event, AssistantMessageEvent)]
         assert len(messages) == 1 and messages[0].interrupted
         assert messages[0].message.text == "answer"
-        assert session.last(Model.UsageRecordedEvent).usage == ModelUsage(3, 2)
-        assert not any(isinstance(event, Model.RequestFailedEvent) for event in audit.events)
-        assert session.last(Turn.EndedEvent).reason is TurnOutcome.ABORTED
+        assert session.last(ModelUsageRecordedEvent).usage == ModelUsage(3, 2)
+        assert not any(isinstance(event, ModelRequestFailedEvent) for event in audit.events)
+        assert session.last(TurnEndedEvent).reason is TurnOutcome.ABORTED

@@ -1,25 +1,32 @@
-from typing import Literal, assert_type
+from typing import assert_type
 
 from pydantic import BaseModel
 
-from examples.plugin_authoring.training import Training
-from examples.plugin_authoring.training.events import ProgressEvent, TrainingEventKind
+from examples.plugin_authoring.training.events import ProgressEvent
 from harnessed import Agent as AppAgent
 from harnessed import Limits, Plugin, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
-    Compaction,
+    AssistantMessageEvent,
+    CompactionAppliedEvent,
+    CompactionFinishedEvent,
     CompactionOutcome,
     IncludedObservation,
-    Message,
-    Model,
+    ModelAttemptFinishedEvent,
     ModelAttemptOutcome,
+    ModelAttemptStartedEvent,
+    ModelRequestFailedEvent,
     ModelRequestOutcome,
-    Observation,
+    ModelRetryScheduledEvent,
+    ObservationsIncludedEvent,
     RetryKind,
-    Text,
-    Tool,
-    Turn,
+    SpillCreatedEvent,
+    TextDeltaEvent,
+    ToolArgumentsDeltaEvent,
+    ToolCallGenerationStartedEvent,
+    ToolExecutionFinishedEvent,
+    ToolExecutionStartedEvent,
+    TurnEndedEvent,
     TurnOutcome,
 )
 from harnessed.events.stream import StreamItem, TurnResultEvent
@@ -45,7 +52,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.output.result import RunResult
-from harnessed.plugins import BudgetHints, Introspection, Rules, ToolOutputPreview
+from harnessed.plugins import BudgetHints, Introspection, ToolOutputPreview
 from harnessed.plugins.introspection import (
     PluginDetails,
     PluginList,
@@ -53,6 +60,7 @@ from harnessed.plugins.introspection import (
     ToolReport,
     UnknownMount,
 )
+from harnessed.plugins.rules import RuleTriggeredEvent
 from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.runtime.session import Session
@@ -64,45 +72,45 @@ from harnessed.tools import SessionTools, ToolAvailability, ToolExplanation
 class EventObserver(Plugin):
     log = needs(SessionLog)
 
-    @hook(Training.ProgressEvent)
-    def on_progress(self, event: Training.ProgressEvent) -> None:
+    @hook(ProgressEvent)
+    def on_progress(self, event: ProgressEvent) -> None:
         assert_type(event, ProgressEvent)
-        assert_type(event.type, Literal[TrainingEventKind.PROGRESS])
+        assert_type(event.type, str)
         assert_type(event.percent, float)
 
-    @hook(Compaction.AppliedEvent)
-    def on_compaction(self, event: Compaction.AppliedEvent) -> None:
+    @hook(CompactionAppliedEvent)
+    def on_compaction(self, event: CompactionAppliedEvent) -> None:
         assert_type(event.freed_tokens, int)
 
-    @hook(Model.RetryScheduledEvent)
-    def on_retry(self, event: Model.RetryScheduledEvent) -> None:
+    @hook(ModelRetryScheduledEvent)
+    def on_retry(self, event: ModelRetryScheduledEvent) -> None:
         assert_type(event.delay_seconds, float | None)
 
-    @hook(Message.AssistantEvent)
-    async def on_assistant(self, event: Message.AssistantEvent) -> None:
+    @hook(AssistantMessageEvent)
+    async def on_assistant(self, event: AssistantMessageEvent) -> None:
         assert_type(event.message, AssistantMessage)
         assert_type(event.interrupted, bool)
         assert_type(event.request_id, str)
         assert_type(self.log.request(event.request_id), ModelRequest | None)
 
-    @hook(Model.RequestFailedEvent)
-    async def on_model_failure(self, event: Model.RequestFailedEvent) -> None:
+    @hook(ModelRequestFailedEvent)
+    async def on_model_failure(self, event: ModelRequestFailedEvent) -> None:
         assert_type(event.outcome, ModelRequestOutcome)
 
-    @hook(Observation.IncludedEvent)
-    async def on_included(self, event: Observation.IncludedEvent) -> None:
+    @hook(ObservationsIncludedEvent)
+    async def on_included(self, event: ObservationsIncludedEvent) -> None:
         assert_type(event.observations, tuple[IncludedObservation, ...])
         assert_type(event.observations[0].turn_id, str)
         assert_type(event.observations[0].step, int)
         assert_type(event.observations[0].message_id, str)
         assert_type(event.observations[0].refs, tuple[str, ...])
 
-    @hook(Tool.ExecutionFinishedEvent)
-    async def on_tool_finished(self, event: Tool.ExecutionFinishedEvent) -> None:
+    @hook(ToolExecutionFinishedEvent)
+    async def on_tool_finished(self, event: ToolExecutionFinishedEvent) -> None:
         assert_type(event.call_id, str)
 
-    @hook(Turn.EndedEvent)
-    async def on_turn(self, event: Turn.EndedEvent) -> None:
+    @hook(TurnEndedEvent)
+    async def on_turn(self, event: TurnEndedEvent) -> None:
         assert_type(event.reason, TurnOutcome)
 
 
@@ -202,14 +210,14 @@ async def unstructured_stream(session: Session) -> None:
         async for event in stream:
             assert_type(event, StreamItem[None])
             match event:
-                case Text.DeltaEvent(text=text):
+                case TextDeltaEvent(text=text):
                     assert_type(text, str)
-                case Training.ProgressEvent(percent=percent):
+                case ProgressEvent(percent=percent):
                     assert_type(percent, float)
-                    assert_type(Training.ProgressEvent(percent=percent), ProgressEvent)
-                case Rules.RuleTriggeredEvent(rule=rule):
+                    assert_type(ProgressEvent(percent=percent), ProgressEvent)
+                case RuleTriggeredEvent(rule=rule):
                     assert_type(rule, str)
-                case ToolOutputPreview.SpillCreatedEvent(tokens=tokens):
+                case SpillCreatedEvent(tokens=tokens):
                     assert_type(tokens, int)
 
 
@@ -243,21 +251,21 @@ async def typed_stream(session: Session) -> None:
                 assert_type(event, TurnResultEvent[Triage])
                 assert_type(event.result, RunResult[Triage])
                 assert_type(event.result.output.severity, int)
-            elif isinstance(event, Tool.CallGenerationStartedEvent):
+            elif isinstance(event, ToolCallGenerationStartedEvent):
                 assert_type(event.call, ToolCallStart)
-            elif isinstance(event, Tool.ExecutionStartedEvent):
+            elif isinstance(event, ToolExecutionStartedEvent):
                 assert_type(event.call_id, str)
-            elif isinstance(event, Tool.ArgumentsDeltaEvent):
+            elif isinstance(event, ToolArgumentsDeltaEvent):
                 assert_type(event.delta, ToolCallDelta)
                 assert_type(event.delta.mode, ToolArgumentsMode)
-            elif isinstance(event, Compaction.FinishedEvent):
+            elif isinstance(event, CompactionFinishedEvent):
                 assert_type(event.compaction_id, str)
                 assert_type(event.outcome, CompactionOutcome)
-            elif isinstance(event, Model.AttemptStartedEvent):
+            elif isinstance(event, ModelAttemptStartedEvent):
                 assert_type(event.attempt, int | None)
                 assert_type(event.retry_count, int | None)
                 assert_type(event.retry_kind, RetryKind)
-            elif isinstance(event, Model.AttemptFinishedEvent):
+            elif isinstance(event, ModelAttemptFinishedEvent):
                 assert_type(event.outcome, ModelAttemptOutcome)
 
     async with session.stream("Triage", output=Triage) as stream:

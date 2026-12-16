@@ -2,9 +2,22 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import Message, Model, Output, RecordedEvent, StepOutcome, Tool, TurnOutcome
-from harnessed.events import Step as StepEvents
-from harnessed.events import Turn as TurnEvents
+from harnessed.events import (
+    AssistantMessageEvent,
+    ModelRequestedEvent,
+    ModelUsageRecordedEvent,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+    RecordedEvent,
+    StepEndedEvent,
+    StepOutcome,
+    StepStartedEvent,
+    ToolCallFinishedEvent,
+    TurnEndedEvent,
+    TurnOutcome,
+    TurnStartedEvent,
+    UserMessageEvent,
+)
 from harnessed.models import AssistantMessage, ModelRequest, ModelUsage, StopReason
 from harnessed.models.model import sum_usage
 from harnessed.sessions.checkpoint import RequestCheckpoint, StepCheckpoint
@@ -14,7 +27,7 @@ from harnessed.sessions.reopening import CompletedTool, RestoredTurn
 
 def recorded_usage(events: Iterable[RecordedEvent]) -> ModelUsage:
     """Sum all model usage records in the supplied events, including compaction."""
-    return sum_usage(event.usage for event in events if isinstance(event, Model.UsageRecordedEvent))
+    return sum_usage(event.usage for event in events if isinstance(event, ModelUsageRecordedEvent))
 
 
 @dataclass(frozen=True)
@@ -38,7 +51,7 @@ class Step:
         if self._saved is not None:
             return self._saved.request
         return next(
-            (RequestCheckpoint.of(e) for e in self.events if isinstance(e, Model.RequestedEvent)),
+            (RequestCheckpoint.of(e) for e in self.events if isinstance(e, ModelRequestedEvent)),
             None,
         )
 
@@ -47,7 +60,7 @@ class Step:
         previous = self._saved.accepted if self._saved is not None else ()
         return (
             *previous,
-            *(AcceptedOutput.of(e) for e in self.events if isinstance(e, Output.ValidatedEvent)),
+            *(AcceptedOutput.of(e) for e in self.events if isinstance(e, OutputValidatedEvent)),
         )
 
     @property
@@ -58,14 +71,14 @@ class Step:
             *(
                 RejectedOutput.of(e)
                 for e in self.events
-                if isinstance(e, Output.ValidationFailedEvent)
+                if isinstance(e, OutputValidationFailedEvent)
             ),
         )
 
     @property
     def request(self) -> ModelRequest | None:
         return next(
-            (event.request for event in self.events if isinstance(event, Model.RequestedEvent)),
+            (event.request for event in self.events if isinstance(event, ModelRequestedEvent)),
             None,
         )
 
@@ -79,14 +92,14 @@ class Step:
         return self.reason is StepOutcome.INTERRUPTED and not self.answered
 
     def _read_events(self) -> None:
-        if sum(isinstance(e, Model.RequestedEvent) for e in self.events) > 1:
+        if sum(isinstance(e, ModelRequestedEvent) for e in self.events) > 1:
             raise ValueError("A step contains at most one model request")
         if self._saved is not None and self._saved.reply is not None:
             object.__setattr__(self, "answered", not self._saved.reply.interrupted)
             object.__setattr__(self, "stop_reason", self._saved.reply.stop_reason)
             return
         for event in reversed(self.events):
-            if isinstance(event, Message.AssistantEvent):
+            if isinstance(event, AssistantMessageEvent):
                 object.__setattr__(self, "response", event.message)
                 object.__setattr__(self, "stop_reason", event.stop_reason)
                 object.__setattr__(self, "answered", not event.interrupted)
@@ -117,27 +130,27 @@ class Turn:
         if self._start is not None:
             return self._start
         event = self.events[0] if self.events else None
-        if not isinstance(event, TurnEvents.StartedEvent):
-            raise SessionFormatError("A turn must begin with TurnEvents.StartedEvent")
+        if not isinstance(event, TurnStartedEvent):
+            raise SessionFormatError("A turn must begin with TurnStartedEvent")
         return TurnStart.of(event)
 
     @property
     def latest_user_text(self) -> str:
         for event in reversed(self.events):
-            if isinstance(event, Message.UserEvent):
+            if isinstance(event, UserMessageEvent):
                 return event.message.text
         return self._restored.latest_user_text if self._restored is not None else ""
 
     @property
     def usage(self) -> ModelUsage:
         prior = self._restored.checkpoint.usage if self._restored is not None else None
-        live = (e.usage for e in self.events if isinstance(e, Model.UsageRecordedEvent))
+        live = (e.usage for e in self.events if isinstance(e, ModelUsageRecordedEvent))
         return sum_usage(live if prior is None else (prior, *live))
 
     @property
     def output_failures(self) -> int:
         for event in reversed(self.events):
-            if isinstance(event, Output.ValidationFailedEvent):
+            if isinstance(event, OutputValidationFailedEvent):
                 return event.attempt
         return self._restored.checkpoint.output_failures if self._restored is not None else 0
 
@@ -148,7 +161,7 @@ class Turn:
         live = (
             CompletedTool(e.call, e.result.status)
             for e in self.events
-            if isinstance(e, Tool.CallFinishedEvent)
+            if isinstance(e, ToolCallFinishedEvent)
         )
         return (*previous, *live)
 
@@ -205,34 +218,34 @@ class TurnProjection:
         return len(self._closed)
 
     def validate(self, event: RecordedEvent) -> None:
-        if isinstance(event, Output.ValidatedEvent | Output.ValidationFailedEvent):
+        if isinstance(event, OutputValidatedEvent | OutputValidationFailedEvent):
             self._validate_output_verdict(event)
         match event:
-            case StepEvents.StartedEvent() | StepEvents.EndedEvent():
+            case StepStartedEvent() | StepEndedEvent():
                 self._validate_step(event)
-            case TurnEvents.StartedEvent():
+            case TurnStartedEvent():
                 if self._turn is not None:
                     raise ValueError("A turn cannot start inside an open turn")
-            case TurnEvents.EndedEvent():
+            case TurnEndedEvent():
                 if self._turn is None or event.turn_id != self._turn or self._step is not None:
                     raise ValueError(
-                        "Turn.EndedEvent must close the current turn after its last step"
+                        "TurnEndedEvent must close the current turn after its last step"
                     )
-            case Model.RequestedEvent() if self._step is not None and self._requests:
+            case ModelRequestedEvent() if self._step is not None and self._requests:
                 raise ValueError("A completed step must contain exactly one model request")
 
-    def _validate_step(self, event: StepEvents.StartedEvent | StepEvents.EndedEvent) -> None:
-        if isinstance(event, StepEvents.StartedEvent):
+    def _validate_step(self, event: StepStartedEvent | StepEndedEvent) -> None:
+        if isinstance(event, StepStartedEvent):
             if self._turn is None or event.turn_id != self._turn or self._step is not None:
                 raise ValueError("A step must start inside its turn, after the previous step")
             if type(event.step) is not int or event.step != len(self._steps) + 1:
                 raise ValueError("Steps must be numbered consecutively from one within each turn")
-        elif isinstance(event, StepEvents.EndedEvent):
+        elif isinstance(event, StepEndedEvent):
             if self._step is None or (event.turn_id, event.step) != (
                 self._turn,
                 len(self._steps) + 1,
             ):
-                raise ValueError("Step.EndedEvent must close the current step")
+                raise ValueError("StepEndedEvent must close the current step")
             if (
                 event.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT)
                 and self._requests != 1
@@ -240,7 +253,7 @@ class TurnProjection:
                 raise ValueError("A completed step must contain exactly one model request")
 
     def _validate_output_verdict(
-        self, event: Output.ValidatedEvent | Output.ValidationFailedEvent
+        self, event: OutputValidatedEvent | OutputValidationFailedEvent
     ) -> None:
         turn = self.open_turn
         start = turn.start if turn is not None else None
@@ -260,7 +273,7 @@ class TurnProjection:
             raise ValueError("An output verdict must match the current structured answer")
 
     def apply(self, event: RecordedEvent) -> None:
-        if isinstance(event, TurnEvents.StartedEvent):
+        if isinstance(event, TurnStartedEvent):
             self._turn = event.turn_id
             self._events = []
             self._steps = []
@@ -269,17 +282,17 @@ class TurnProjection:
         self._snapshot = None
         self._open_snapshot = None
         self._events.append(event)
-        if isinstance(event, StepEvents.StartedEvent):
+        if isinstance(event, StepStartedEvent):
             self._step = []
             self._requests = 0
         if self._step is not None:
             self._step.append(event)
-            if isinstance(event, Model.RequestedEvent):
+            if isinstance(event, ModelRequestedEvent):
                 self._requests += 1
-        if isinstance(event, StepEvents.EndedEvent):
+        if isinstance(event, StepEndedEvent):
             self._steps.append(self._current_step(event.reason))
             self._step = None
-        if isinstance(event, TurnEvents.EndedEvent):
+        if isinstance(event, TurnEndedEvent):
             self._closed.append(
                 Turn(
                     self._turn,

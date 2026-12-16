@@ -12,7 +12,7 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ContextBudgetExceeded
-from harnessed.events import Message, Observation
+from harnessed.events import AssistantMessageEvent, ObservationsIncludedEvent
 from harnessed.hooks import Next, PrepareRequest, PreStep, StepDecision
 from harnessed.models import (
     AssistantMessage,
@@ -61,7 +61,7 @@ async def test_current_state_keeps_inputs_and_only_fresh_observations() -> None:
         result = await session.run("Find a train")
         await remove()
         receipts = [
-            e.observations for e in result.events if isinstance(e, Observation.IncludedEvent)
+            e.observations for e in result.events if isinstance(e, ObservationsIncludedEvent)
         ]
         assert [item.source for item in receipts[0]] == ["hint", "browser"]
         assert [item.refs for item in receipts[1]] == [("frame-2",)]
@@ -158,7 +158,7 @@ async def test_output_correction_sees_its_rejected_answer_after_request_hooks(
         second = await session.run("Count again", output=Count)
 
     assert (first.output, second.output) == (Count(count=2), Count(count=1))
-    _, rejected, _ = (e.message for e in first.events if isinstance(e, Message.AssistantEvent))
+    _, rejected, _ = (e.message for e in first.events if isinstance(e, AssistantMessageEvent))
     correction = model.requests[2].messages
     assert correction[1] == rejected
     assert [m.text for m in correction] == ["Count the trains", rejected.text, feedback, "page 3"]
@@ -174,7 +174,7 @@ async def test_an_identical_snapshot_in_another_turn_only_acknowledges_the_new_c
         await session.run("Inspect")
         session.observe(page, source="browser", refs=("second",))
         result = await session.run("Inspect again")
-    receipt = next(e for e in result.events if isinstance(e, Observation.IncludedEvent))
+    receipt = next(e for e in result.events if isinstance(e, ObservationsIncludedEvent))
     assert [item.refs for item in receipt.observations] == [("second",)]
     assert [m.text for m in model.requests[-1].messages] == ["Inspect again", "same page"]
 

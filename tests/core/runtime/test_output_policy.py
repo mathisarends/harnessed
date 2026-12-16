@@ -6,7 +6,15 @@ from pydantic import BaseModel, Field
 
 from harnessed import Agent, FinalStepPolicy, Limits, Plugin, PluginScope, ReActLoop, hook, tool
 from harnessed.errors import OutputUnavailable, OutputValidationError
-from harnessed.events import ControlState, Output, Session, Text, Tool, Turn
+from harnessed.events import (
+    ControlState,
+    OutputValidatedEvent,
+    OutputValidationFailedEvent,
+    SessionControlChangedEvent,
+    TextDeltaEvent,
+    ToolCallFinishedEvent,
+    TurnStartedEvent,
+)
 from harnessed.hooks import Next, OutputDecision, PrepareOutput, TurnStopping
 from harnessed.models import (
     ModelChunk,
@@ -65,14 +73,14 @@ async def test_progress_streams_before_native_output_and_correction(native: bool
         result = events[-1].result
         assert result.output == Answer(count=2)
         assert any(
-            isinstance(event, Text.DeltaEvent) and event.text == "Working" for event in events
+            isinstance(event, TextDeltaEvent) and event.text == "Working" for event in events
         )
-        start = next(event for event in result.events if isinstance(event, Turn.StartedEvent))
+        start = next(event for event in result.events if isinstance(event, TurnStartedEvent))
         assert start.output_schema is not None
     assert all(request.output_schema is None for request in model.requests[:2])
     assert all("final_answer" not in {tool.name for tool in r.tools} for r in model.requests[:2])
     assert all(request.output_schema is not None for request in model.requests[2:])
-    failures = [event for event in result.events if isinstance(event, Output.ValidationFailedEvent)]
+    failures = [event for event in result.events if isinstance(event, OutputValidationFailedEvent)]
     assert len(failures) == 1 and failures[0].attempt == 1
 
 
@@ -141,7 +149,7 @@ async def test_step_limits_remain_incomplete_without_validated_output(
         plugins=[Phased(), Limits(max_steps=2, final_step=policy)],
     ).run("Count", output=Answer, max_steps=2)
     assert not result.completed
-    assert not any(isinstance(event, Output.ValidatedEvent) for event in result.events)
+    assert not any(isinstance(event, OutputValidatedEvent) for event in result.events)
     with pytest.raises(OutputUnavailable):
         result.require_output()
     assert model.requests[-1].output_schema is None
@@ -157,7 +165,7 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
         await asyncio.wait_for(release.wait(), 5)
         yield ModelChunk(tool_call=call("done").message.tool_calls[0])
 
-    def changed(event: Session.ControlChangedEvent) -> None:
+    def changed(event: SessionControlChangedEvent) -> None:
         if event.state is ControlState.PAUSING:
             pausing.set()
 
@@ -165,14 +173,14 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
     async with Agent(model=CallbackModel(respond), plugins=[Phased()]).session(
         id="phased", store=store
     ) as session:
-        session.scope.on(Session.ControlChangedEvent, changed)
+        session.scope.on(SessionControlChangedEvent, changed)
         await session.submit("Count", output=Answer, max_steps=3)
         await asyncio.wait_for(entered.wait(), 5)
         pause = asyncio.create_task(session.pause())
         with release_on_exit(release):
             await asyncio.wait_for(pausing.wait(), 5)
         await asyncio.wait_for(pause, 5)
-        assert session.last(Tool.CallFinishedEvent).call.name == "done"
+        assert session.last(ToolCallFinishedEvent).call.name == "done"
 
     model = ScriptedModel([answer(False, 4)])
     async with Agent(model=model, plugins=[Phased()]).session(
@@ -180,5 +188,5 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
     ) as session:
         await session.resume()
         await asyncio.wait_for(session.wait_until_idle(), 5)
-        assert session.last(Output.ValidatedEvent).data == {"count": 4}
+        assert session.last(OutputValidatedEvent).data == {"count": 4}
     assert len(model.requests) == 1 and model.requests[0].output_schema is not None

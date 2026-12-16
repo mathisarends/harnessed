@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Context, Plugin, needs, tool
-from harnessed.events import Tool
+from harnessed.events import ToolCallFinishedEvent
 from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Role, ToolResult, ToolStatus
 from harnessed.plugins import Filesystem, LocalWorkspace
@@ -49,7 +49,7 @@ async def main():
         async with agent.session() as session:
             result = await session.run("Inspect the large log and read it in small ranges.")
             for event in result.events:
-                if not isinstance(event, Tool.CallFinishedEvent):
+                if not isinstance(event, ToolCallFinishedEvent):
                     continue
                 output = event.result
                 if output.truncation is not None:

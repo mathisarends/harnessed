@@ -1,5 +1,5 @@
 from dataclasses import field
-from typing import Literal, TypeAlias
+from typing import Literal
 from uuid import uuid4
 
 from pydantic.dataclasses import dataclass
@@ -40,8 +40,3 @@ class OutputValidationFailedEvent(RecordedEvent):
     attempt: StepNumber
     message: str
     call_id: str | None = None
-
-
-class Output:
-    ValidatedEvent: TypeAlias = OutputValidatedEvent
-    ValidationFailedEvent: TypeAlias = OutputValidationFailedEvent

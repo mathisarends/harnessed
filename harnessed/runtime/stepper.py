@@ -6,17 +6,23 @@ from harnessed.context import ContextStrategy, TokenCounter
 from harnessed.context.budget import ContextBudget
 from harnessed.errors import ContextLengthExceeded, OutputValidationError, SessionStateError
 from harnessed.events import (
-    Inbox,
+    InboxAddedEvent,
     InboxRemovalReason,
+    InboxRemovedEvent,
+    MessageAppendedEvent,
+    ModelRequestedEvent,
+    ModelRequestFailedEvent,
     ModelRequestOutcome,
-    Observation,
-    Step,
+    ObservationRecordedEvent,
+    ObservationsIncludedEvent,
+    StepEndedEvent,
     StepOutcome,
-    Turn,
+    StepStartedEvent,
+    SystemMessageEvent,
+    TurnEndedEvent,
     TurnOutcome,
+    UserMessageEvent,
 )
-from harnessed.events import Message as MessageEvents
-from harnessed.events import Model as ModelEvents
 from harnessed.hooks import (
     OutputDecision,
     PrepareOutput,
@@ -98,8 +104,8 @@ class StepRunner:
             token_summary=token_summary,
         )
         if admitted is None:
-            await self.log.append(Step.EndedEvent(turn, step, StepOutcome.ABORTED))
-            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            await self.log.append(StepEndedEvent(turn, step, StepOutcome.ABORTED))
+            await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         request = admitted.request
         event = self._retries.request(request, uuid4().hex, model.info)
@@ -134,7 +140,7 @@ class StepRunner:
         )
         if admitted.token_summary:
             self.log.budget.conclude()
-            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         return True
 
@@ -168,7 +174,7 @@ class StepRunner:
             return None
         return self.scope[OutputTypes].schema(start.output_type)
 
-    def _step_input(self, start: TurnStart, step: int) -> tuple[Inbox.AddedEvent, ...]:
+    def _step_input(self, start: TurnStart, step: int) -> tuple[InboxAddedEvent, ...]:
         """The queued input of a step, including turn input an interrupted step never recorded."""
         inbox = self.log.inbox
         earlier = self.log.current_turn().steps
@@ -189,24 +195,24 @@ class StepRunner:
         if not decision.accepted:
             for item in pending:
                 await self.log.append(
-                    Inbox.RemovedEvent(item.message.id, InboxRemovalReason.REJECTED)
+                    InboxRemovedEvent(item.message.id, InboxRemovalReason.REJECTED)
                 )
-            await self.log.append(Turn.EndedEvent(turn, TurnOutcome.REJECTED))
+            await self.log.append(TurnEndedEvent(turn, TurnOutcome.REJECTED))
             return False
-        await self.log.append(Step.StartedEvent(turn, step))
+        await self.log.append(StepStartedEvent(turn, step))
         prompt = await self.scope[SystemPromptStore].render()
-        previous_event = self.log.last(MessageEvents.SystemEvent)
+        previous_event = self.log.last(SystemMessageEvent)
         previous = previous_event.content if previous_event is not None else None
         if prompt != previous:
-            await self.log.append(MessageEvents.SystemEvent(prompt))
+            await self.log.append(SystemMessageEvent(prompt))
         await self._record_input(pending, decision.messages)
         observations = self.observations.drain()
         for source, message, refs in observations:
-            await self.log.append(Observation.RecordedEvent(message, source, turn, step, refs))
+            await self.log.append(ObservationRecordedEvent(message, source, turn, step, refs))
         return True
 
     async def _record_input(
-        self, pending: tuple[Inbox.AddedEvent, ...], accepted: tuple[Message, ...]
+        self, pending: tuple[InboxAddedEvent, ...], accepted: tuple[Message, ...]
     ) -> None:
         accepted_ids = {message.id for message in accepted}
         if len(accepted_ids) != len(accepted) or any(
@@ -215,15 +221,15 @@ class StepRunner:
             raise ValueError("PreStep must return unique user or system messages")
         for message in accepted:
             event = (
-                MessageEvents.UserEvent(message)
+                UserMessageEvent(message)
                 if isinstance(message, UserMessage)
-                else MessageEvents.AppendedEvent(message)
+                else MessageAppendedEvent(message)
             )
             await self.log.append(event)
         # A removal is committed at once, so its replacement must already be recorded.
         for item in pending:
             if item.message.id not in accepted_ids:
-                await self.log.append(Inbox.RemovedEvent(item.message.id))
+                await self.log.append(InboxRemovedEvent(item.message.id))
 
     async def _prepare_request(
         self,
@@ -308,7 +314,7 @@ class StepRunner:
             raise exceeded
         # A retry is a new model step. Completed tools and visible partial replies
         # are never replayed by retrying an in-progress step.
-        await self.log.append(Step.EndedEvent(turn, step, StepOutcome.CONTEXT_LIMIT))
+        await self.log.append(StepEndedEvent(turn, step, StepOutcome.CONTEXT_LIMIT))
         if record.retry_kind == RetryKind.OUTPUT_CORRECTION:
             await self._retries.finished(record, ModelAttemptOutcome.FAILED)
         await self._retries.scheduled(record, RetryKind.CONTEXT_RECOVERY)
@@ -340,7 +346,7 @@ class StepRunner:
         except BaseException as error:
             await self._retries.finished(record, _failure_outcome(error))
             raise
-        await self.log.append(Step.EndedEvent(turn, step))
+        await self.log.append(StepEndedEvent(turn, step))
         invalid = bool(self.log.current_turn().steps[-1].rejected)
         if invalid and failure is None and self._may_correct_output(budget):
             if record.retry_kind == RetryKind.CONTEXT_RECOVERY:
@@ -362,13 +368,13 @@ class StepRunner:
         tokens = self.context.token_budget
         return tokens is None or (tokens.spent < tokens.limit and not self.log.budget.summary_due)
 
-    async def _request(self, record: ModelEvents.RequestedEvent, model: Model) -> AssistantMessage:
+    async def _request(self, record: ModelRequestedEvent, model: Model) -> AssistantMessage:
         request = record.request
         request_id = record.request_id
         try:
             included = self.log.included_observations(request)
             await self.log.append(record)
-            await self.log.append(Observation.IncludedEvent(request_id, included))
+            await self.log.append(ObservationsIncludedEvent(request_id, included))
             await self._retries.started(record)
             return await self._responder.respond(request, model=model, request_id=request_id)
         except BaseException as error:
@@ -382,9 +388,7 @@ class StepRunner:
                         outcome = ModelRequestOutcome.CONTEXT_EXCEEDED
                     case _:
                         outcome = ModelRequestOutcome.FAILED
-                await self.log.append(
-                    ModelEvents.RequestFailedEvent(request_id, outcome, str(error))
-                )
+                await self.log.append(ModelRequestFailedEvent(request_id, outcome, str(error)))
             raise
 
 

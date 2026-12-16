@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from harnessed import Agent, Plugin, hook
-from harnessed.events import Model, Turn
+from harnessed.events import ModelUsageRecordedEvent, TurnEndedEvent
 from harnessed.hooks import Next, PriceUsage
 from harnessed.models import ModelChunk, ModelInfo, ModelUsage
 from harnessed.models.model import sum_usage
@@ -14,7 +14,7 @@ from tests._audit import Audit, AuditProjection, roundtrip
 def test_cache_hit_rate_and_optional_totals_use_canonical_counters():
     usage = ModelUsage(100, 10, cache_read_tokens=80, cache_write_tokens=5, reasoning_tokens=4)
     assert usage.cache_hit_rate == 0.8
-    assert roundtrip(Model.UsageRecordedEvent(usage)).usage == usage
+    assert roundtrip(ModelUsageRecordedEvent(usage)).usage == usage
     combined = sum_usage([usage, ModelUsage(20, 2)])
     assert combined.total_tokens == 132 and combined.cache_read_tokens is None
 
@@ -32,11 +32,11 @@ async def test_final_usage_is_recorded_once_and_session_totals_survive_replay():
         first = await session.run("Go")
         assert first.usage == final
         await session.run("Again")
-        ends = [event for event in session_audit.events if isinstance(event, Turn.EndedEvent)]
+        ends = [event for event in session_audit.events if isinstance(event, TurnEndedEvent)]
         assert [event.usage for event in ends] == [final, ModelUsage(20, 3)]
         assert roundtrip(ends[0]).usage == final
         recorded = [
-            event for event in session_audit.events if isinstance(event, Model.UsageRecordedEvent)
+            event for event in session_audit.events if isinstance(event, ModelUsageRecordedEvent)
         ]
         assert len(recorded) == 2
         assert session.usage.input_tokens == 30 and session.usage.output_tokens == 8
@@ -71,6 +71,6 @@ async def test_usage_is_priced_by_hooks_and_recorded_with_its_model():
     async with Agent(model=model, plugins=[FlatRate()]).session() as session:
         session_audit = Audit(session)
         result = await session.run("Go")
-    [recorded] = [e for e in session_audit.events if isinstance(e, Model.UsageRecordedEvent)]
+    [recorded] = [e for e in session_audit.events if isinstance(e, ModelUsageRecordedEvent)]
     assert recorded.model == info
     assert recorded.usage.cost == result.usage.cost == session.usage.cost == 0.01

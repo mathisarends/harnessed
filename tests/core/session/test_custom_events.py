@@ -71,7 +71,7 @@ async def test_a_mount_block_releases_its_events_when_it_ends():
     async with Agent(model=ScriptedModel([])).session() as session:
         audit = Audit(session)
         async with session.mount(Indexer()):
-            await session.emit(Indexer.ProjectIndexed(3))
+            await session.emit(ProjectIndexed(3))
         with pytest.raises(TypeError, match="registered"):
             await session.emit(ProjectIndexed(4))
         async with session.mount(Reindexer()):
@@ -141,7 +141,7 @@ def test_mutable_untagged_and_builtin_subclass_events_are_not_extension_points()
         type: str = "project.untagged"
 
     @dataclass(frozen=True)
-    class Unsafe(events.Tool.CallRequestedEvent, events.RecordedEvent):
+    class Unsafe(events.ToolCallRequestedEvent, events.RecordedEvent):
         type: Literal["project.unsafe"] = field(default="project.unsafe", kw_only=True)
 
     @dataclass(frozen=True)
@@ -149,7 +149,7 @@ def test_mutable_untagged_and_builtin_subclass_events_are_not_extension_points()
         type: Literal["project.root"] = field(default="project.root", kw_only=True)
 
     @dataclass(frozen=True)
-    class UnsafeLive(events.Text.DeltaEvent):
+    class UnsafeLive(events.TextDeltaEvent):
         type: Literal["project.unsafe.live"] = field(default="project.unsafe.live", kw_only=True)
 
     for kind in (Mutable, Untagged, Unsafe, RootOnly, UnsafeLive):

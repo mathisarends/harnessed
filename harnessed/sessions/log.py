@@ -5,28 +5,33 @@ from dataclasses import replace
 from typing import cast
 
 from harnessed.errors import RunUnavailable, SessionFormatError, SessionStateError
-from harnessed.events import Approval as ApprovalEvents
 from harnessed.events import (
+    ApprovalResolvedEvent,
     ApprovalStatus,
-    Compaction,
+    AssistantMessageEvent,
+    CompactionAppliedEvent,
     ControlState,
+    InboxAddedEvent,
     InboxMode,
     InboxRemovalReason,
+    InboxRemovedEvent,
     IncludedObservation,
-    Model,
+    MessageAppendedEvent,
+    ModelRequestFailedEvent,
     ModelRequestOutcome,
-    Observation,
+    ObservationRecordedEvent,
     RecordedEvent,
-    Session,
-    Subagent,
+    SessionControlChangedEvent,
+    SubagentFinishedEvent,
     SubagentStatus,
-    Tool,
+    ToolCallFinishedEvent,
+    ToolExecutionFinishedEvent,
     TransientEvent,
+    TurnEndedEvent,
     TurnOutcome,
+    TurnStartedEvent,
+    UserMessageEvent,
 )
-from harnessed.events import Inbox as InboxEvents
-from harnessed.events import Message as MessageEvents
-from harnessed.events import Turn as TurnEvents
 from harnessed.events.registry import EventRegistry
 from harnessed.kernel import Scope
 from harnessed.models import (
@@ -141,7 +146,7 @@ class SessionLog:
             self._record(state)
         self.activity = InterruptedActivity()
         self._idle_state: SessionState | None = None
-        self._turn_input: InboxEvents.AddedEvent | None = None
+        self._turn_input: InboxAddedEvent | None = None
 
     @property
     def persistent(self) -> bool:
@@ -589,7 +594,7 @@ class SessionLog:
         on_committed: Callable[[], None] | None = None,
         during_run: str | None = None,
         expected_turn: str | None = None,
-        expected_input: InboxEvents.AddedEvent | None = None,
+        expected_input: InboxAddedEvent | None = None,
     ) -> None:
         """Admit an event and commit it before notifying observers.
 
@@ -602,11 +607,11 @@ class SessionLog:
         cancelled = False
         terminal = self._commits is not None or isinstance(
             event,
-            Tool.ExecutionFinishedEvent
-            | Tool.CallFinishedEvent
-            | MessageEvents.AssistantEvent
-            | Model.RequestFailedEvent
-            | Subagent.FinishedEvent,
+            ToolExecutionFinishedEvent
+            | ToolCallFinishedEvent
+            | AssistantMessageEvent
+            | ModelRequestFailedEvent
+            | SubagentFinishedEvent,
         )
         if terminal:
             # An invocation/review already finished. Drain its checkpoint even if
@@ -644,7 +649,7 @@ class SessionLog:
                     await self.scope.dispatch(item)
                     await self.scope.dispatch(item.event)
         finally:
-            if isinstance(event, TurnEvents.EndedEvent):
+            if isinstance(event, TurnEndedEvent):
                 self._release_turn()
 
     async def _append(
@@ -653,23 +658,23 @@ class SessionLog:
         *,
         during_run: str | None = None,
         expected_turn: str | None = None,
-        expected_input: InboxEvents.AddedEvent | None = None,
+        expected_input: InboxAddedEvent | None = None,
     ) -> tuple[SessionAppended, ...]:
         async with self._lock:
             self.registry.validate(event)
             self.check_persistence()
             if isinstance(
                 event,
-                InboxEvents.AddedEvent
-                | MessageEvents.AppendedEvent
-                | MessageEvents.UserEvent
-                | Observation.RecordedEvent,
+                InboxAddedEvent
+                | MessageAppendedEvent
+                | UserMessageEvent
+                | ObservationRecordedEvent,
             ):
                 validate_conversation_message_id(event.message.id)
             # Additive input must not claim an acknowledged run's queued message.
             # Check under the admission lock, before retaining images or recording state.
             if (
-                isinstance(event, MessageEvents.AppendedEvent)
+                isinstance(event, MessageAppendedEvent)
                 and isinstance(event.message, UserMessage)
                 and self._inbox.queued(event.message.id)
             ):
@@ -688,14 +693,14 @@ class SessionLog:
             self._turns.validate(event)
             self._children.validate(event)
             rejected_input = None
-            if isinstance(event, TurnEvents.EndedEvent):
+            if isinstance(event, TurnEndedEvent):
                 turn = self.current_turn()
                 event = replace(event, usage=turn.usage)
                 rejected_input = self._reject_turn_input(turn.start.input_id, event.reason)
             seq = self._sequence
-            if isinstance(event, TurnEvents.StartedEvent):
+            if isinstance(event, TurnStartedEvent):
                 self._turn_input = self._inbox.get(event.input_id or "")
-            if isinstance(event, Compaction.AppliedEvent):
+            if isinstance(event, CompactionAppliedEvent):
                 self._validate_compaction(event)
             self._project(event, seq, approval)
             self.registry.validate(event)
@@ -715,7 +720,7 @@ class SessionLog:
         # A later input can reuse the ID of the one that started this turn.
         if pending is None or pending is not self._turn_input:
             return None
-        removed = InboxEvents.RemovedEvent(input_id, InboxRemovalReason.REJECTED)
+        removed = InboxRemovedEvent(input_id, InboxRemovalReason.REJECTED)
         self.registry.validate(removed)
         seq = self._sequence
         self._project(removed, seq, None)
@@ -782,7 +787,7 @@ class SessionLog:
         async with self._repair_lock:
             waiting = self.open_turn is not None or self.has_wakeup
             if control.state is ControlState.PAUSING or (waiting and not control.paused):
-                await self.append(Session.ControlChangedEvent(ControlState.PAUSED))
+                await self.append(SessionControlChangedEvent(ControlState.PAUSED))
             await self._close_waits(children=True)
             activity = self.activity
             records = (
@@ -797,7 +802,7 @@ class SessionLog:
         *,
         during_run: str | None,
         expected_turn: str | None,
-        expected_input: InboxEvents.AddedEvent | None,
+        expected_input: InboxAddedEvent | None,
     ) -> None:
         if expected_turn is not None:
             turn = self.open_turn
@@ -809,7 +814,7 @@ class SessionLog:
         ):
             raise RunUnavailable("The target input is no longer queued")
         if during_run is not None:
-            if not isinstance(event, InboxEvents.AddedEvent) or event.mode is not InboxMode.STEER:
+            if not isinstance(event, InboxAddedEvent) or event.mode is not InboxMode.STEER:
                 raise ValueError("A run precondition requires steering input")
             turn = self.open_turn
             pending = self._inbox.get(during_run)
@@ -819,7 +824,7 @@ class SessionLog:
             ):
                 raise SessionStateError("The target run has already finished")
 
-    def _validate_compaction(self, event: Compaction.AppliedEvent) -> None:
+    def _validate_compaction(self, event: CompactionAppliedEvent) -> None:
         through = event.through
         if not self._compacted_through < through <= self._history.next_position or (
             not event.summary.strip()
@@ -845,9 +850,7 @@ class SessionLog:
 
     def _project(self, event: RecordedEvent, seq: int, approval: Approval | None) -> None:
         # The conversation state holds neither controls nor queued input.
-        if not isinstance(
-            event, Session.ControlChangedEvent | InboxEvents.AddedEvent | InboxEvents.RemovedEvent
-        ):
+        if not isinstance(event, SessionControlChangedEvent | InboxAddedEvent | InboxRemovedEvent):
             self._idle_state = None
         self._sequence += 1
         self._events.append(event)
@@ -856,17 +859,17 @@ class SessionLog:
         self._turns.apply(event)
         self.activity.apply(event)
         self._children.apply(event)
-        if isinstance(event, InboxEvents.RemovedEvent):
+        if isinstance(event, InboxRemovedEvent):
             self._notification_budgets.pop(event.message_id, None)
-        if isinstance(event, TurnEvents.StartedEvent):
+        if isinstance(event, TurnStartedEvent):
             self._known_turns.add(event.turn_id)
-        elif isinstance(event, TurnEvents.EndedEvent):
+        elif isinstance(event, TurnEndedEvent):
             self._turn_input = None
             self._turn_boundaries.append((self._history.next_position, event.turn_id))
             self._closed_count += 1
             self._uncompacted_turns += 1
         instruction = None
-        if isinstance(event, MessageEvents.UserEvent):
+        if isinstance(event, UserMessageEvent):
             self._notification_budgets.pop(event.message.id, None)
             original = self._inbox.get(event.message.id)
             instruction = original.user_instruction if original is not None else None
@@ -878,16 +881,16 @@ class SessionLog:
             self._recorder.turn.observe(event, self._history.next_position)
             for entry in added:
                 self._recorder.add(entry, instruction=instruction)
-        if isinstance(event, Compaction.AppliedEvent):
+        if isinstance(event, CompactionAppliedEvent):
             self._apply_compaction(event)
         self._requests.apply(event)
         self._inbox.apply(event)
         if approval is not None:
             self._approvals.apply(approval)
-        if isinstance(event, Session.ControlChangedEvent):
+        if isinstance(event, SessionControlChangedEvent):
             self._control = RunControl(event.state, event.keep_inbox)
 
-    def _apply_compaction(self, event: Compaction.AppliedEvent) -> None:
+    def _apply_compaction(self, event: CompactionAppliedEvent) -> None:
         self._compacted_through = event.through
         self._preserved_turns = event.preserve_turns
         self._uncompacted_turns = 0
@@ -901,7 +904,7 @@ class SessionLog:
         self._last = {
             kind: record
             for kind, record in self._last.items()
-            if kind in (Compaction.AppliedEvent, Session.ControlChangedEvent)
+            if kind in (CompactionAppliedEvent, SessionControlChangedEvent)
         }
         self._retain_resources()
 
@@ -911,25 +914,23 @@ class SessionLog:
         control = self.control
         await self._close_waits(children=children)
         for record in self.activity.repairs(control):
-            if isinstance(record, TurnEvents.EndedEvent) and outcome is not None:
+            if isinstance(record, TurnEndedEvent) and outcome is not None:
                 record = replace(record, reason=outcome)
             await self.append(record)
         if control.state == ControlState.PAUSING:
-            await self.append(Session.ControlChangedEvent(ControlState.PAUSED))
+            await self.append(SessionControlChangedEvent(ControlState.PAUSED))
         if discard_inbox or (control.stopped and not control.keep_inbox):
             for item in self.inbox.pending:
-                await self.append(
-                    InboxEvents.RemovedEvent(item.message.id, InboxRemovalReason.DISCARDED)
-                )
+                await self.append(InboxRemovedEvent(item.message.id, InboxRemovalReason.DISCARDED))
         if control.stopped:
-            await self.append(Session.ControlChangedEvent(ControlState.ACTIVE))
+            await self.append(SessionControlChangedEvent(ControlState.ACTIVE))
 
     async def _close_waits(self, *, children: bool) -> None:
         """Close the children, model requests and approvals that nobody waits for anymore."""
         for child in self.children:
             if children and child.latest.status is SubagentStatus.RUNNING:
                 await self.append(
-                    Subagent.FinishedEvent(
+                    SubagentFinishedEvent(
                         child.id,
                         SubagentStatus.INTERRUPTED,
                         "Delegation interrupted; inspect the child log before retrying",
@@ -938,7 +939,7 @@ class SessionLog:
                 )
         for request_id in self._requests.unfinished():
             await self.append(
-                Model.RequestFailedEvent(
+                ModelRequestFailedEvent(
                     request_id,
                     ModelRequestOutcome.CANCELLED,
                     "Request interrupted before completion",
@@ -946,7 +947,7 @@ class SessionLog:
             )
         for approval in self.approvals.pending:
             await self.append(
-                ApprovalEvents.ResolvedEvent(approval.request_id, status=ApprovalStatus.INTERRUPTED)
+                ApprovalResolvedEvent(approval.request_id, status=ApprovalStatus.INTERRUPTED)
             )
 
 

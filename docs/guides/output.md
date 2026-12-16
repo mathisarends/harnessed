@@ -43,7 +43,7 @@ session to continue reading them; a fresh empty session cannot read their keys.
 ## Retention and failures
 
 File count and UTF-8 byte quotas are hard bounds. The oldest file is evicted when
-space is needed. Each expiration appends a `Spill.ExpiredEvent` from
+space is needed. Each expiration appends a `SpillExpiredEvent` from
 `harnessed.events`. The source log and original `ToolResult` remain unchanged.
 Reading an expired reference returns a tool error asking for smaller source
 ranges. Replaying a result cannot restore expired content.

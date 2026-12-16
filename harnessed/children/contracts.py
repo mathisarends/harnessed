@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
 from harnessed.approvals.responders import Approver
-from harnessed.events import Subagent
+from harnessed.events import SubagentLinkedEvent
 from harnessed.sessions import SessionState, SessionStore
 from harnessed.sessions.budgets import TokenLedger
 
@@ -63,7 +63,7 @@ class ChildSessionRequest:
     """
 
     session_id: str
-    link: Subagent.LinkedEvent
+    link: SubagentLinkedEvent
     approver: Approver
     reporter: ChildStatusReporter | None = None
     store: SessionStore | None = None

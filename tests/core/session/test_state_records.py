@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from pydantic import BaseModel
 
 from harnessed import ActiveTurn, Agent, Approvals, Plugin, ReActLoop, needs, tool
-from harnessed.events import Approval, RecordedEvent
+from harnessed.events import ApprovalRequestedEvent, RecordedEvent
 from harnessed.models import (
     ApprovalResponse,
     Decision,
@@ -61,7 +61,7 @@ class Witness(Plugin, needs=(SessionLog,)):
 
 
 class Remember:
-    async def ask(self, request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def ask(self, request: ApprovalRequestedEvent) -> ApprovalResponse:
         return ApprovalResponse(Decision.ALLOW, remember=True)
 
 
@@ -164,7 +164,7 @@ async def test_a_remembered_grant_reads_the_same_before_and_after_reopening():
 async def test_a_waiting_approval_reads_as_a_pending_record():
     asked = asyncio.Event()
 
-    async def wait_forever(request: Approval.RequestedEvent) -> ApprovalResponse:
+    async def wait_forever(request: ApprovalRequestedEvent) -> ApprovalResponse:
         asked.set()
         await asyncio.Event().wait()
         raise AssertionError("unreachable")

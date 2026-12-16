@@ -5,7 +5,7 @@ from dataclasses import replace
 from pydantic import BaseModel
 
 from harnessed.children import ChildSessionRequest
-from harnessed.events import Turn, TurnOutcome
+from harnessed.events import TurnEndedEvent, TurnOutcome, TurnStartedEvent
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
 from harnessed.kernel import Scope
@@ -78,7 +78,7 @@ class ActiveTurn:
     async def start(self) -> TurnStart:
         """Start the turn, or continue the recorded start of an interrupted one.
 
-        A new turn records ``Turn.StartedEvent`` with the resolved limits. A
+        A new turn records ``TurnStartedEvent`` with the resolved limits. A
         continued turn records nothing and restores its budget and next step.
         Both return the start as ``session.turns[-1].start`` reads it, and a
         repeated call returns the same value.
@@ -150,7 +150,7 @@ class ActiveTurn:
 
     async def end(self, outcome: TurnOutcome = TurnOutcome.COMPLETED) -> None:
         """Record the outcome and remove the turn's queued input if it was rejected."""
-        await self._log.append(Turn.EndedEvent(self.id, outcome))
+        await self._log.append(TurnEndedEvent(self.id, outcome))
         self._ended = True
 
     async def _finish_open_step(self, start: TurnStart) -> None:
@@ -193,7 +193,7 @@ class ActiveTurn:
             estimate_input=Limits in self._scope or thresholds is not None,
         )
 
-    def _queued_start(self) -> Turn.StartedEvent:
+    def _queued_start(self) -> TurnStartedEvent:
         candidates = self._log.inbox.next_turn or self._log.inbox.next_step
         first = candidates[0] if candidates else None
         limits = first.limits if first is not None else TurnLimits()
@@ -208,7 +208,7 @@ class ActiveTurn:
         prior = continuation.snapshot if continuation is not None else None
         if prior is not None:
             limits = replace(limits, token_budget=prior.limit)
-        return Turn.StartedEvent(
+        return TurnStartedEvent(
             self.id,
             input_id,
             first.settings if first is not None else GenerationSettings(),

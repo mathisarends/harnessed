@@ -2,7 +2,12 @@ from typing import assert_type
 
 from harnessed import Agent, Session
 from harnessed.children import ChildRuntime, ChildSessionFactory, ChildSessionRequest
-from harnessed.events import ChildActivity, ChildReport, ChildRuntimeState, SubagentStatus
+from harnessed.events import (
+    ChildActivity,
+    ChildReport,
+    ChildRuntimeState,
+    SubagentStatus,
+)
 from harnessed.models import ModelUsage
 from harnessed.plugins import Subagents
 from harnessed.sessions import ChildSession, ParentLink

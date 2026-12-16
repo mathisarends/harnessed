@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from harnessed import Agent, Plugin, ReActLoop, hook, tool
-from harnessed.events import Tool
+from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent
 from harnessed.hooks import ReviewToolResult, ToolPolicy
 from harnessed.models import Decision, ModelChunk, ToolCall, ToolResult, ToolStatus
 from harnessed.testing import ScriptedModel
@@ -54,7 +54,7 @@ async def test_static_boundary_preserves_prior_work_and_skips_the_suffix_even_on
     assert results[2].break_chain and results[3].status is ToolStatus.SKIPPED
     assert results[2].is_error is failure
     assert [call.id for call, _ in result.tool_calls] == [call.id for call in calls]
-    receipts = [e.call_id for e in result.events if isinstance(e, Tool.ExecutionFinishedEvent)]
+    receipts = [e.call_id for e in result.events if isinstance(e, ToolExecutionFinishedEvent)]
     assert set(receipts[:2]) == {call.id for call in calls[:2]} and receipts[2] == calls[2].id
     assert all(roundtrip(event) == event for event in result.events)
 
@@ -82,7 +82,7 @@ async def test_dynamic_break_survives_result_replacement_and_output_limiting(rev
     first, second = [value for _, value in result.tool_calls]
     assert first.break_chain and first.truncation is not None
     assert second.status is ToolStatus.SKIPPED
-    receipt = next(e for e in result.events if isinstance(e, Tool.ExecutionFinishedEvent))
+    receipt = next(e for e in result.events if isinstance(e, ToolExecutionFinishedEvent))
     assert receipt.result.break_chain is (not review_break)
 
 
@@ -115,7 +115,7 @@ async def test_dynamic_parallel_break_drains_started_calls_and_prevents_further_
     async with Agent(
         model=model, plugins=[Tools()], loop=ReActLoop(max_parallel_tools=2)
     ).session() as s:
-        s.scope.on(Tool.ExecutionFinishedEvent, lambda event: break_recorded.set())
+        s.scope.on(ToolExecutionFinishedEvent, lambda event: break_recorded.set())
         task = asyncio.create_task(s.run("go"))
         with release_on_exit(release_second):
             await asyncio.wait_for(break_recorded.wait(), 3)
@@ -129,7 +129,7 @@ async def test_dynamic_parallel_break_drains_started_calls_and_prevents_further_
         ToolStatus.SKIPPED,
         ToolStatus.SKIPPED,
     ]
-    assert [e.call.id for e in result.events if isinstance(e, Tool.CallFinishedEvent)] == [
+    assert [e.call.id for e in result.events if isinstance(e, ToolCallFinishedEvent)] == [
         call.id for call in calls
     ]
 

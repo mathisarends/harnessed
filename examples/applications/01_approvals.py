@@ -6,7 +6,7 @@ from time import perf_counter
 
 from harnessed import Agent, Approvals, Decision, Plugin, hook, tool
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import Approval, ApprovalStatus, Tool
+from harnessed.events import ApprovalResolvedEvent, ApprovalStatus, ToolCallFinishedEvent
 from harnessed.hooks import RequestApproval, ToolPolicy
 from harnessed.models import ApprovalResponse, ModelChunk, ToolCall, ToolStatus
 from harnessed.testing import ScriptedModel, call
@@ -32,7 +32,7 @@ async def without_ui():
     ).session() as session:
         result = await session.run("Publish the artifact.")
         returned = next(
-            event for event in result.events if isinstance(event, Tool.CallFinishedEvent)
+            event for event in result.events if isinstance(event, ToolCallFinishedEvent)
         )
         assert returned.result.status == ToolStatus.UNAVAILABLE
         assert not session.approvals.pending
@@ -124,7 +124,7 @@ async def response_timeout():
         except ApprovalUnavailable as error:
             print(f"SDK: {error}")
         assert stopped.is_set() and (not session.approvals.pending)
-        resolution = session.last(Approval.ResolvedEvent)
+        resolution = session.last(ApprovalResolvedEvent)
         assert resolution is not None and resolution.status is ApprovalStatus.UNAVAILABLE
 
 

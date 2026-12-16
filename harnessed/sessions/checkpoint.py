@@ -8,7 +8,7 @@ from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import ControlState, Model, StepOutcome
+from harnessed.events import ControlState, ModelRequestedEvent, StepOutcome
 from harnessed.models import (
     ModelInfo,
     ModelUsage,
@@ -106,7 +106,7 @@ class RequestCheckpoint:
     max_retries: int | None = None
 
     @classmethod
-    def of(cls, event: Model.RequestedEvent) -> Self:
+    def of(cls, event: ModelRequestedEvent) -> Self:
         schema = event.request.output_schema
         return cls(
             event.request_id,

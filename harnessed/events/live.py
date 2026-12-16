@@ -1,27 +1,27 @@
 from dataclasses import fields
 from typing import get_args, get_origin
 
-from .approvals import Approval
-from .compaction import Compaction
+from .approvals import ApprovalNeededEvent
+from .compaction import CompactionFinishedEvent, CompactionStartedEvent
 from .completion import TurnResultEvent
-from .messages import Reasoning, Text
-from .model import Model
-from .session import Session
-from .tools import Tool
+from .messages import ReasoningDeltaEvent, TextDeltaEvent
+from .model import ModelAttemptFinishedEvent, ModelAttemptStartedEvent, ModelRetryScheduledEvent
+from .session import SessionStatusChangedEvent
+from .tools import ToolArgumentsDeltaEvent, ToolCallGenerationStartedEvent
 
 type LiveEvent[T] = (
-    Text.DeltaEvent
-    | Reasoning.DeltaEvent
-    | Tool.CallGenerationStartedEvent
-    | Tool.ArgumentsDeltaEvent
-    | Approval.NeededEvent
-    | Session.StatusChangedEvent
+    TextDeltaEvent
+    | ReasoningDeltaEvent
+    | ToolCallGenerationStartedEvent
+    | ToolArgumentsDeltaEvent
+    | ApprovalNeededEvent
+    | SessionStatusChangedEvent
     | TurnResultEvent[T]
-    | Compaction.StartedEvent
-    | Compaction.FinishedEvent
-    | Model.AttemptStartedEvent
-    | Model.AttemptFinishedEvent
-    | Model.RetryScheduledEvent
+    | CompactionStartedEvent
+    | CompactionFinishedEvent
+    | ModelAttemptStartedEvent
+    | ModelAttemptFinishedEvent
+    | ModelRetryScheduledEvent
 )
 
 

@@ -225,11 +225,11 @@ in their shared backend or give children separate workspaces.
 The parent applies its normal policy to `delegate` and the other control tools. Trusting a start tool permits
 delegation; the child's own tool policies still run. Every child approval request,
 including explicit tool-local approvers, is routed through the parent responder.
-During an owning parent turn, `session.stream()` delivers `Approval.NeededEvent`, with the specialist
+During an owning parent turn, `session.stream()` delivers `ApprovalNeededEvent`, with the specialist
 and child ID in the reason. Answer it through the parent session's
 `session.approvals.allow(request_id)` or `session.approvals.deny(request_id)`.
 
-`Subagent.ApprovalRequestedEvent` links the forwarded call ID to the original child
+`SubagentApprovalRequestedEvent` links the forwarded call ID to the original child
 request ID. Both logs retain their own approval records. Remembered grants
 remain at the parent, scoped to the child session, original tool and original
 scope. They do not authorize siblings; revoking the parent grant takes effect on
@@ -239,7 +239,7 @@ and the guarded action does not execute. Spawned children can request approval
 after the originating parent stream has ended; configure a session-wide parent
 approver for that case. A finished stream is not an approval responder for later work.
 
-Child `Tool.ProgressEvent` messages are forwarded as parent tool progress tagged
+Child `ToolProgressEvent` messages are forwarded as parent tool progress tagged
 with the specialist and child ID. Child text and reasoning deltas stay in the
 child session. Parent streams also expose recorded lifecycle and approval-link
 events; their `TurnResultEvent` still describes the parent turn.
@@ -259,13 +259,13 @@ Spawned tasks are not awaited by a coordinator boundary; they remain owned until
 completion or cancellation. Notifications follow the parent's normal inbox controls.
 No child outlives the owning parent scope.
 
-The parent records `Subagent.StartedEvent` and `Subagent.FinishedEvent`. The child
-records `Subagent.LinkedEvent` before starting work. `child_session.parent`
+The parent records `SubagentStartedEvent` and `SubagentFinishedEvent`. The child
+records `SubagentLinkedEvent` before starting work. `child_session.parent`
 returns the link as a `ParentLink` with the parent's `session_id`, `turn_id` and
 `call_id`. `session.children` returns immutable `ChildSession`
 snapshots with IDs, originating turn/call IDs, status, answer, recorded usage and
-`runtime` (`ChildRuntimeState`). `Subagent.UpdatedEvent` records this bounded runtime
-projection; `Subagent.MessageSentEvent` records acknowledged guidance.
+`runtime` (`ChildRuntimeState`). `SubagentUpdatedEvent` records this bounded runtime
+projection; `SubagentMessageSentEvent` records acknowledged guidance.
 Snapshots are also available from `SessionLog.children` after replay.
 
 Child sessions write their commits through the parent session's store;

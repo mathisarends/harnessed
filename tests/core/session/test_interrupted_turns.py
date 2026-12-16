@@ -8,15 +8,16 @@ from pydantic import BaseModel
 from harnessed import Agent, Approvals, Decision, Plugin, ReActLoop, hook, tool
 from harnessed.errors import OutputValidationError, SessionStateError
 from harnessed.events import (
-    Approval,
-    Message,
-    Model,
-    Output,
-    Session,
+    ApprovalNeededEvent,
+    AssistantMessageEvent,
+    ModelRequestedEvent,
+    OutputValidationFailedEvent,
+    SessionControlChangedEvent,
     SessionStatus,
-    Tool,
-    Turn,
+    ToolCallFinishedEvent,
+    TurnEndedEvent,
     TurnOutcome,
+    TurnStartedEvent,
 )
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import (
@@ -113,16 +114,16 @@ async def test_reopening_waits_for_resume_and_calls_no_model():
         assert turn.events == session.events
         assert turn.steps[-1].events == session.events
         assert turn.steps[-1].response == session.messages[-1]
-        assert session.last(Turn.StartedEvent) is None
-        assert session.last(Model.RequestedEvent) is None
-        assert session.last(Message.AssistantEvent) is None
+        assert session.last(TurnStartedEvent) is None
+        assert session.last(ModelRequestedEvent) is None
+        assert session.last(AssistantMessageEvent) is None
         assert session.log.requests == ()
         assert session.model_request_count == len(model.requests) == 1
         with pytest.raises(SessionStateError, match=r"call resume\(\)"):
             await session.run("next")
         await finish(session)
         assert session.messages[-1].text == "finished"
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
         assert ended is not None and ended.reason is TurnOutcome.COMPLETED
 
 
@@ -182,7 +183,7 @@ async def test_an_open_approval_is_asked_again_before_the_call_runs():
         session.stream("go") as events,
     ):
         async for event in events:
-            if isinstance(event, Approval.NeededEvent):
+            if isinstance(event, ApprovalNeededEvent):
                 store.die()
                 break
     store.restart()
@@ -193,7 +194,7 @@ async def test_an_open_approval_is_asked_again_before_the_call_runs():
         async def allow() -> None:
             async with aclosing(session.subscribe(transient=True)) as events:
                 async for event in events:
-                    if isinstance(event, Approval.NeededEvent):
+                    if isinstance(event, ApprovalNeededEvent):
                         asked.append(event.call.id)
                         await session.approvals.allow(event.request_id)
                         return
@@ -253,10 +254,10 @@ async def test_a_chain_that_already_ended_skips_the_remaining_calls():
     model = ScriptedModel([batch("finish", "send"), "finished"])
     async with agent(model, runs).session(id="s", store=store) as session:
 
-        def stop(event: Tool.CallFinishedEvent) -> None:
+        def stop(event: ToolCallFinishedEvent) -> None:
             store.die()
 
-        session.scope.on(Tool.CallFinishedEvent, stop)
+        session.scope.on(ToolCallFinishedEvent, stop)
         await session.run("go")
     store.restart()
     model = ScriptedModel(["finished"])
@@ -287,7 +288,7 @@ async def test_resume_is_harmless_when_nothing_was_interrupted():
             assert session.status is SessionStatus.IDLE
             await session.resume()
             await session.run(text)
-    changes = [e for e in store.events("s") if isinstance(e, Session.ControlChangedEvent)]
+    changes = [e for e in store.events("s") if isinstance(e, SessionControlChangedEvent)]
     assert changes == [] and len(model.requests) == 2
 
 
@@ -303,10 +304,10 @@ async def test_a_recorded_output_verdict_is_not_counted_twice(valid):
     first = ScriptedModel([[ModelChunk(tool_call=good if valid else bad)], "unused", "unused"])
     async with Agent(model=first).session(id="s", store=store) as session:
 
-        def stop(event: Tool.CallFinishedEvent) -> None:
+        def stop(event: ToolCallFinishedEvent) -> None:
             store.die()
 
-        session.scope.on(Tool.CallFinishedEvent, stop)
+        session.scope.on(ToolCallFinishedEvent, stop)
         await session.submit("report", output=Report)
         await asyncio.wait_for(store.died.wait(), WAIT_SECONDS)
     store.restart()
@@ -314,7 +315,7 @@ async def test_a_recorded_output_verdict_is_not_counted_twice(valid):
     opening = Agent(model=second).session(id="s", store=store, restore_outputs=[Report])
     async with opening as session:
         await finish(session)
-        ended = session.last(Turn.EndedEvent)
+        ended = session.last(TurnEndedEvent)
         assert ended is not None and ended.reason is TurnOutcome.COMPLETED
         assert set(answers(session)) == ({"good"} if valid else {"good", "bad"})
     assert len(second.requests) == (0 if valid else 1)
@@ -326,12 +327,12 @@ async def test_an_interrupted_correction_keeps_the_turn_retry_limit():
     good = [ModelChunk(tool_call=ToolCall("final_answer", {"summary": "done"}))]
     first = ScriptedModel([bad, good])
 
-    def interrupt_retry(event: Model.RequestedEvent) -> None:
+    def interrupt_retry(event: ModelRequestedEvent) -> None:
         if event.attempt == 2:
             store.die()
 
     async with Agent(model=first).session(id="s", store=store) as session:
-        session.scope.on(Model.RequestedEvent, interrupt_retry)
+        session.scope.on(ModelRequestedEvent, interrupt_retry)
         await session.run("report", output=Report)
     store.restart()
     second = ScriptedModel([bad, good])
@@ -340,7 +341,7 @@ async def test_an_interrupted_correction_keeps_the_turn_retry_limit():
         with pytest.raises(OutputValidationError, match="retry limit"):
             await finish(session)
         assert len(second.requests) == 1
-        failure = session.last(Output.ValidationFailedEvent)
+        failure = session.last(OutputValidationFailedEvent)
         assert failure is not None and failure.attempt == 2
 
 

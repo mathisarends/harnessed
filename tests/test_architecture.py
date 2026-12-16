@@ -133,7 +133,7 @@ def test_sdk_import_keeps_optional_dependencies_unloaded():
 import sys
 import harnessed
 
-assert harnessed.events.Turn.EndedEvent.__module__ == 'harnessed.events.turn'
+assert harnessed.events.TurnEndedEvent.__module__ == 'harnessed.events.turn'
 for package in ('httpx', 'httpx2', 'opentelemetry', 'pydantic_ai', 'mcp', 'fastmcp', 'yaml'):
     assert package not in sys.modules, package
 """
