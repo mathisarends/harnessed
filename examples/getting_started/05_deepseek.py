@@ -4,7 +4,7 @@ import asyncio
 import os
 from pathlib import Path
 
-from harnessed import Agent, Approvals, Instructions, StepLimit, SystemPrompt
+from harnessed import Agent, Approvals, Instructions, Limits, SystemPrompt
 from harnessed.events import ApprovalNeededEvent, TextDeltaEvent, ToolCallRequestedEvent
 from harnessed.models import Decision
 from harnessed.plugins import Filesystem, LocalWorkspace
@@ -16,7 +16,8 @@ async def main():
     agent = Agent(
         approvals=Approvals(default=Decision.ASK),
         model=f"deepseek:{os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')}",
-        plugins=[LocalWorkspace(root=workspace), filesystem, StepLimit(max_steps=8)],
+        limits=Limits(max_steps=8),
+        plugins=[LocalWorkspace(root=workspace), filesystem],
         instructions=SystemPrompt(
             Instructions(text="Help the user understand this Python project. Answer in English."),
             Instructions.from_file(path=workspace / "AGENTS.md", missing_ok=True),

@@ -8,9 +8,9 @@ from harnessed import (
     Agent,
     Compaction,
     Context,
+    Limits,
     Plugin,
     ServerSideCompaction,
-    StepLimit,
     hook,
     tool,
 )
@@ -595,7 +595,7 @@ async def test_context_retry_is_bounded_and_requires_a_safe_smaller_request(case
         if case == "no-policy"
         else Compaction(trigger=lambda state: False, summarizer=brief, keep_last_steps=1)
     )
-    plugins = [StepLimit(max_steps=1)] if case == "step-limit" else []
+    plugins = [Limits(max_steps=1)] if case == "step-limit" else []
     async with Agent(
         model=model, context=Context(compaction=compaction), plugins=plugins
     ).session() as session:

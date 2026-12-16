@@ -6,11 +6,11 @@ from harnessed import Agent as Application
 from harnessed import (
     Approvals,
     Inject,
+    Limits,
     Plugin,
     PluginScope,
     Service,
     Session,
-    StepLimit,
     ToolContext,
     hook,
     needs,
@@ -395,7 +395,7 @@ async def test_same_harness_rejects_two_live_writers_and_max_steps_bounds_the_lo
     harness = Application(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[bundle, StepLimit(max_steps=2)],
+        plugins=[bundle, Limits(max_steps=2)],
     )
     async with harness.session() as agent:
         agent_audit = Audit(agent)

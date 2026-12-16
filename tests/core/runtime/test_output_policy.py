@@ -4,7 +4,7 @@ import json
 import pytest
 from pydantic import BaseModel, Field
 
-from harnessed import Agent, FinalStepPolicy, Plugin, PluginScope, ReActLoop, StepLimit, hook, tool
+from harnessed import Agent, FinalStepPolicy, Limits, Plugin, PluginScope, ReActLoop, hook, tool
 from harnessed.errors import OutputUnavailable, OutputValidationError
 from harnessed.events import (
     ControlState,
@@ -146,7 +146,7 @@ async def test_step_limits_remain_incomplete_without_validated_output(
     model = ScriptedModel(["Still working", "Summary"])
     result = await Agent(
         model=model,
-        plugins=[Phased(), StepLimit(max_steps=2, final_step=policy)],
+        plugins=[Phased(), Limits(max_steps=2, final_step=policy)],
     ).run("Count", output=Answer, max_steps=2)
     assert not result.completed
     assert not any(isinstance(event, OutputValidatedEvent) for event in result.events)

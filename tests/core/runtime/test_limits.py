@@ -52,10 +52,34 @@ def test_invalid_limits_and_thresholds_fail_during_configuration():
         Limits(max_steps=-2)
     with pytest.raises(ValueError):
         Limits(timeout_seconds=0)
+    with pytest.raises(ValueError, match="default_steps cannot exceed max_steps"):
+        Limits(default_steps=30, max_steps=20)
     with pytest.raises(ValueError, match="warn_at"):
         BudgetHints(warn_at=0.95, summarize_at=0.9)
     with pytest.raises(ValueError):
         BudgetHints(summarize_at=1)
+
+
+@pytest.mark.parametrize(
+    ("limits", "requested", "expected"),
+    [
+        (None, None, None),
+        (None, 30, 30),
+        (Limits(max_steps=20), None, 20),
+        (Limits(max_steps=20), 10, 10),
+        (Limits(max_steps=20), 30, 20),
+        (Limits(default_steps=20), None, 20),
+        (Limits(default_steps=20), 10, 10),
+        (Limits(default_steps=20), 30, 30),
+        (Limits(default_steps=20, max_steps=25), None, 20),
+        (Limits(default_steps=20, max_steps=25), 30, 25),
+    ],
+)
+async def test_a_turn_takes_the_run_step_limit_within_the_ceiling(limits, requested, expected):
+    async with Agent(model=ScriptedModel(["done"]), limits=limits).session() as session:
+        result = await session.run("go", max_steps=requested)
+    start = next(event for event in result.events if isinstance(event, TurnStartedEvent))
+    assert start.limits.max_steps == expected
 
 
 async def test_limits_are_ceilings_with_a_fresh_budget_for_each_turn():

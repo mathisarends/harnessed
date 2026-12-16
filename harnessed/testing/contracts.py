@@ -18,8 +18,8 @@ from harnessed.models import ModelChunk, ModelRequest, StopReason, ToolCall, Too
 from harnessed.output.result import RunResult
 from harnessed.plugin import Plugin
 from harnessed.runtime.handles import RunHandle
+from harnessed.runtime.limits import Limits
 from harnessed.runtime.loop import Loop
-from harnessed.runtime.step_limit import StepLimit
 from harnessed.sessions import SessionCommit, SessionStore, StoredMessage, StoredSession
 from harnessed.tools import tool
 
@@ -44,7 +44,7 @@ class LoopContract(ABC):
     async def test_independent_turns(self) -> None:
         # Supply enough replies for both budgets even when a loop revises plain text.
         model = ScriptedModel(["answer"] * 5)
-        agent = Agent(model=model, loop=self.create_loop(), plugins=[StepLimit(max_steps=3)])
+        agent = Agent(model=model, loop=self.create_loop(), limits=Limits(max_steps=3))
         async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
             first = await session.submit("First question", max_steps=2)
             first_result = await first.result()
@@ -119,7 +119,7 @@ class LoopContract(ABC):
         model = _BlockedModel()
         store = _MemoryStore()
         agent = Agent(
-            model=model, loop=self.create_loop(), plugins=[_Tools(), StepLimit(max_steps=2)]
+            model=model, loop=self.create_loop(), limits=Limits(max_steps=2), plugins=[_Tools()]
         )
         async with asyncio.timeout(_DEADLINE_SECONDS):
             async with agent.session(id=_SESSION_ID, store=store) as session:

@@ -590,7 +590,9 @@ The 100,000 tokens cover input and output for the coordinator and all its
 work and automatic context compaction. The 50 steps and 600 seconds apply to
 the coordinator's turn. The timeout includes time spent waiting for tools or
 delegations and returns `StopReason.TIMEOUT` after interruption cleanup.
-An independent run can tighten the ceilings with `max_steps=` and `token_budget=`.
+A run can tighten the ceilings with `max_steps=` and `token_budget=`, but not
+raise them. For a step limit that a run may raise, set `default_steps` instead
+of `max_steps`; see [turn limits](../reference/sdk.md#turn-limits).
 
 `BudgetHints` is optional. With the settings above, each ordinary request after
 80% consumption receives a reminder with the approximate remaining tokens.
@@ -646,7 +648,7 @@ class StepBudgetHints(Plugin):
         return request
 ```
 
-`Limits` and `StepLimit` accept `final_step=FinalStepPolicy.SUMMARIZE`.
+`Limits` accepts `final_step=FinalStepPolicy.SUMMARIZE`.
 This reserves the last step for a text summary with `StopReason.MAX_STEPS`
 and `completed=False`. The token allowance still applies. See the
 [SDK reference](../reference/sdk.md#turn-limits).

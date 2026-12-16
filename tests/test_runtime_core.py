@@ -8,11 +8,11 @@ from harnessed import (
     Approvals,
     Context,
     Decision,
+    Limits,
     Plugin,
     ReActLoop,
     Service,
     SkillTools,
-    StepLimit,
     TokenEstimates,
     tool,
 )
@@ -54,7 +54,7 @@ def test_agent_arguments_expand_into_the_listed_plugins():
     with pytest.raises(ConfigError, match="must be a Loop"):
         Agent(loop=Approvals())  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValidationError):
-        StepLimit(max_steps=True)
+        Limits(max_steps=True)
     with pytest.raises(ValidationError):
         Context(max_tool_output_chars=255)
 

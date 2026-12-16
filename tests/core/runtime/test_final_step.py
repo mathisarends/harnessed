@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 from pydantic import BaseModel
 
-from harnessed import Agent, FinalStepPolicy, Plugin, StepLimit, hook, tool
+from harnessed import Agent, FinalStepPolicy, Limits, Plugin, hook, tool
 from harnessed.errors import OutputUnavailable
 from harnessed.events import (
     ModelRequestedEvent,
@@ -71,7 +71,7 @@ async def test_final_step_reserves_one_step_and_blocks_calls_even_if_the_model_i
     model = CallbackModel(respond)
     result = await Agent(
         model=model,
-        plugins=[Tools(), StepLimit(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)],
+        plugins=[Tools(), Limits(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)],
     ).run("go", max_steps=2)
     assert executed == [True] and policies == ["work"]
     assert progress == [(1, 2, 2, False, False), (2, 2, 1, True, True)]
@@ -103,7 +103,7 @@ async def test_single_reserved_step_returns_text_without_validating_a_structured
     model = CallbackModel(respond, info=ModelInfo("test", supports_structured_output=native))
     result = await Agent(
         model=model,
-        plugins=[Reconfigure(), StepLimit(max_steps=1, final_step=FinalStepPolicy.SUMMARIZE)],
+        plugins=[Reconfigure(), Limits(max_steps=1, final_step=FinalStepPolicy.SUMMARIZE)],
     ).run("go", output=Answer)
     assert result.text == "Incomplete: no data yet." and not result.completed
     request = model.requests[0]
@@ -121,7 +121,7 @@ async def test_single_reserved_step_returns_text_without_validating_a_structured
 async def test_early_structured_completion_keeps_the_declared_contract():
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("final_answer", {"value": 42}))]])
     result = await Agent(
-        model=model, plugins=[StepLimit(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE)]
+        model=model, plugins=[Limits(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE)]
     ).run("go", output=Answer)
     assert result.completed and result.output == Answer(value=42)
     assert len(model.requests) == 1 and model.requests[0].output_schema is not None
@@ -133,7 +133,7 @@ async def test_reserved_summary_is_not_reported_as_a_successful_output_correctio
         info=ModelInfo("native", supports_structured_output=True),
     )
     result = await Agent(
-        model=model, plugins=[StepLimit(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE)]
+        model=model, plugins=[Limits(max_steps=2, final_step=FinalStepPolicy.SUMMARIZE)]
     ).run("go", output=Answer)
     requests = [e for e in result.events if isinstance(e, ModelRequestedEvent)]
     assert len(requests) == 2 and requests[1].retry_kind is None
@@ -151,19 +151,19 @@ async def test_token_exhaustion_does_not_start_an_extra_summary_step():
 
     model = ScriptedModel(
         [
-            [ModelChunk(tool_call=ToolCall("work")), ModelChunk(usage=ModelUsage(10, 2))],
+            [ModelChunk(tool_call=ToolCall("work")), ModelChunk(usage=ModelUsage(990, 10))],
         ]
     )
     result = await Agent(
         model=model,
-        plugins=[Tools(), StepLimit(max_steps=3, final_step=FinalStepPolicy.SUMMARIZE)],
-    ).run("go", token_budget=10)
+        plugins=[Tools(), Limits(max_steps=3, final_step=FinalStepPolicy.SUMMARIZE)],
+    ).run("go", token_budget=1_000)
     assert len(model.requests) == 1 and result.stop_reason is StopReason.TOKEN_BUDGET
 
 
 async def test_default_policy_keeps_the_last_step_available_for_normal_completion():
     model = ScriptedModel(["done"])
-    result = await Agent(model=model, plugins=[StepLimit(max_steps=1)]).run("go")
+    result = await Agent(model=model, plugins=[Limits(max_steps=1)]).run("go")
     assert result.completed and result.text == "done"
     assert "final available step" not in str(model.requests[0].messages)
 
@@ -184,7 +184,7 @@ async def test_progress_uses_each_turns_effective_limit_without_leaking_override
             return await next_()
 
     async with Agent(
-        model=ScriptedModel(["first", "second"]), plugins=[Observe(), StepLimit(max_steps=5)]
+        model=ScriptedModel(["first", "second"]), plugins=[Observe(), Limits(max_steps=5)]
     ).session() as session:
         session_audit = Audit(session)
         await session.run("one", max_steps=1)
@@ -210,7 +210,7 @@ async def test_request_hooks_see_turn_progress_and_the_last_tool_step(policy):
     summarize = policy is FinalStepPolicy.SUMMARIZE
     last = "summary" if summarize else call("work")
     model = ScriptedModel([call("work"), call("work"), last])
-    agent = Agent(model=model, plugins=[Progress(), StepLimit(max_steps=3, final_step=policy)])
+    agent = Agent(model=model, plugins=[Progress(), Limits(max_steps=3, final_step=policy)])
     result = await agent.run("go")
     assert {progress.turn_id for progress in seen} == {result.turn_id}
     assert {progress.last_tool_step for progress in seen} == {2 if summarize else 3}

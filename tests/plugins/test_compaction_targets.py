@@ -7,9 +7,9 @@ from harnessed import (
     Compaction,
     Context,
     FinalStepPolicy,
+    Limits,
     Plugin,
     Service,
-    StepLimit,
     hook,
     tool,
 )
@@ -99,7 +99,7 @@ async def test_automatic_compaction_carries_fitting_notes_into_first_request_and
         plugins=[
             TaskMemory(),
             Service(TokenCounter, Characters()),
-            *([StepLimit(max_steps=1, final_step=FinalStepPolicy.SUMMARIZE)] if final_step else []),
+            *([Limits(max_steps=1, final_step=FinalStepPolicy.SUMMARIZE)] if final_step else []),
         ],
         context=Context(
             compaction=Compaction(

@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from harnessed import Agent as Application
-from harnessed import Approvals, Decision, Plugin, ReActLoop, StepLimit, tool
+from harnessed import Approvals, Decision, Limits, Plugin, ReActLoop, tool
 from harnessed.errors import OutputTokenLimit
 from harnessed.events import InboxAddedEvent, InboxMode, TextDeltaEvent
 from harnessed.events.stream import TurnResultEvent
@@ -131,7 +131,7 @@ async def test_step_limit_takes_precedence_over_the_last_model_finish_reason():
     partial = ModelResponse(AssistantMessage("partial"), stop_reason=StopReason.MAX_TOKENS)
     result = await Application(
         model=ScriptedModel([partial]),
-        plugins=[StepLimit(max_steps=1)],
+        plugins=[Limits(max_steps=1)],
         loop=ReActLoop(on_max_tokens=TokenLimitBehavior.CONTINUE),
     ).run("task")
     assert result.stop_reason is StopReason.MAX_STEPS

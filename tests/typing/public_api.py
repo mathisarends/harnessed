@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 from examples.plugin_authoring.training.events import ProgressEvent
 from harnessed import Agent as AppAgent
-from harnessed import Limits, Plugin, StepLimit, ToolContext, Turns, tool
+from harnessed import Limits, Plugin, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     AssistantMessageEvent,
@@ -304,11 +304,11 @@ def plugin_configuration_signatures() -> None:
     agent = AppAgent(plugin_validation=PluginValidation.WARN)
     assert_type(agent.plugin_validation, PluginValidation)
     AppAgent(plugin_validation="ignore")  # ty: ignore[invalid-argument-type]
-    loop = StepLimit(max_steps=8)
-    assert_type(loop.config.max_steps, int)
+    defaults = Limits(default_steps=8, max_steps=20)
+    assert_type(defaults.config.default_steps, int | None)
     assert_type(ToolOutputPreview(max_files=4).config.max_files, int)
-    StepLimit(max_steps="8")  # ty: ignore[invalid-argument-type]
-    StepLimit(max_steps=8, max_step=8)  # ty: ignore[unknown-argument]
+    Limits(max_steps="8")  # ty: ignore[invalid-argument-type]
+    Limits(default_steps=8, default_step=8)  # ty: ignore[unknown-argument]
 
 
 def dependency_diagnostics(scope: Scope, error: PluginDependencyError) -> None:

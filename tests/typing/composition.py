@@ -3,11 +3,11 @@ from typing import assert_type
 from harnessed import (
     Agent,
     ContextStrategy,
+    Limits,
     Loop,
     Plugin,
     ReActLoop,
     RunResult,
-    StepLimit,
 )
 from harnessed.runtime.composition import CompositionDescription, PluginDescription
 
@@ -23,7 +23,7 @@ class Configured(Plugin):
 optional = [OptionalFeature()]
 configured: list[Plugin] = [Configured()]
 agent = Agent(
-    plugins=[OptionalFeature(), (optional, [configured]), StepLimit(max_steps=6)],
+    plugins=[OptionalFeature(), (optional, [configured]), Limits(max_steps=6)],
 )
 assert_type(agent.plugins, tuple[Plugin, ...])
 assert_type(agent.loop, Loop)
