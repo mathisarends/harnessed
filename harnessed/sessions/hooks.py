@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from harnessed.events import DurableEvent, TransientEvent
+from harnessed.events import RecordedEvent, TransientEvent
 from harnessed.kernel import Emit
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ class SessionAppended(Emit):
     """Dispatched after an event is appended to the session log, before its own hooks."""
 
     log: SessionLog
-    event: DurableEvent
+    event: RecordedEvent
 
 
 @dataclass(frozen=True)

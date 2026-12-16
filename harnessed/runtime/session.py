@@ -11,7 +11,7 @@ from harnessed.approvals.stream import StreamApprovals
 from harnessed.context import ContextMeter, ContextStrategy
 from harnessed.context.compaction import CompactionManager
 from harnessed.errors import SessionClosed, SessionStateError
-from harnessed.events import Compaction, DurableEvent, Subagent, TransientEvent
+from harnessed.events import Compaction, RecordedEvent, Subagent, TransientEvent
 from harnessed.events import Session as SessionEvents
 from harnessed.events import Turn as TurnEvents
 from harnessed.events.stream import StreamItem
@@ -213,7 +213,7 @@ class Session:
         return self.scope[SystemPromptStore]
 
     @property
-    def events(self) -> tuple[DurableEvent, ...]:
+    def events(self) -> tuple[RecordedEvent, ...]:
         return self.log.events
 
     @property
@@ -251,7 +251,7 @@ class Session:
     def turns(self) -> tuple[Turn, ...]:
         return self.log.turns
 
-    def last[E: DurableEvent](self, kind: type[E]) -> E | None:
+    def last[E: RecordedEvent](self, kind: type[E]) -> E | None:
         return self.log.last(kind)
 
     def state(self) -> SessionState:
@@ -264,7 +264,7 @@ class Session:
         self.control.check_open()
         return self.log.state()
 
-    async def emit(self, event: DurableEvent | TransientEvent) -> None:
+    async def emit(self, event: RecordedEvent | TransientEvent) -> None:
         await self._context.emit(event)
 
     async def flush(self) -> None:
@@ -274,7 +274,7 @@ class Session:
 
     async def subscribe(
         self, *, transient: bool = False, buffer_size: int = 256
-    ) -> AsyncIterator[DurableEvent | TransientEvent]:
+    ) -> AsyncIterator[RecordedEvent | TransientEvent]:
         """Observe the raw log independently of any individual run/stream call."""
         async for event in self.log.subscribe(transient=transient, buffer_size=buffer_size):
             yield event
@@ -383,7 +383,7 @@ class Session:
             self.control.notify()
         self._publish(event.event)
 
-    def _publish(self, event: DurableEvent | TransientEvent | None) -> None:
+    def _publish(self, event: RecordedEvent | TransientEvent | None) -> None:
         if event is None:
             failure = self.control.error
             if failure is None and (self.control.closing or self.status is SessionStatus.CLOSED):

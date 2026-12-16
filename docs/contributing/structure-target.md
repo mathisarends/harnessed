@@ -12,7 +12,7 @@
 | `tools` | Declarative recipe references and activation-bound prepared calls |
 | `prompts` | Explicit instruction coverage, placement, rendering and runtime context delivery |
 | `output` | Structured output contracts, validation and retries |
-| `output.result` | Typed turn result and result assembly from durable records |
+| `output.result` | Typed turn result and result assembly from recorded events |
 | `plugin` | Generic typed configuration and frozen instances, independent event declarations, normalized prompt contributions |
 | `approvals` | Approval policy, responders, session decisions and stream waits |
 | `children` | Child session contracts, execution, supervision and reports |
@@ -29,10 +29,10 @@ order. The kernel remains standard-library-only. Higher layers use its public fa
 The execution loop and session orchestration stay internal to `runtime`. Applications use the SDK root.
 The root SDK declares its public API with direct re-exports and `__all__`.
 Event consumers import the explicit `harnessed.events` facade. Internally, each
-domain owns its durable and transient events. `events.unions` assembles the
-durable catalog; `events.live` assembles the live catalog, including the terminal
+domain owns its recorded and transient events. `events.unions` assembles the
+catalog of recorded events; `events.live` assembles the live catalog, including the terminal
 result event. `events.stream` defines the public UI union. Keeping these catalogs separate lets result validation
-use the durable catalog without a dependency cycle through the terminal event.
+use the catalog of recorded events without a dependency cycle through the terminal event.
 `runtime.streaming` projects records for UIs; `approvals.stream`
 owns live approval waits. Neither mechanism belongs to the event vocabulary.
 See [implementation decisions](plugin-recipes.md) for recipe and activation ownership and [Smelt policy](smelt.md) for their executable constraints.

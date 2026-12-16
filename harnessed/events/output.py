@@ -6,12 +6,12 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.models.values import VALUE_CONFIG, JSONValue
 
-from .base import DurableEvent, Identifier, StepNumber
+from .base import Identifier, RecordedEvent, StepNumber
 from .kinds import EventKind
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class OutputValidatedEvent(DurableEvent):
+class OutputValidatedEvent(RecordedEvent):
     """An accepted JSON answer, tied to the exact assistant message it validates."""
 
     __hash__ = None
@@ -27,7 +27,7 @@ class OutputValidatedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class OutputValidationFailedEvent(DurableEvent):
+class OutputValidationFailedEvent(RecordedEvent):
     """A bounded repair attempt; rejected input values are never echoed here."""
 
     __hash__ = None

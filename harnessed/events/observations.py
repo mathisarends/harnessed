@@ -9,7 +9,7 @@ from harnessed.models import UserMessage
 from harnessed.models.messages import SpillRef
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, Identifier, StepNumber
+from .base import Identifier, RecordedEvent, StepNumber
 from .kinds import EventKind
 
 
@@ -19,7 +19,7 @@ class SpillExpirationReason(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ObservationRecordedEvent(DurableEvent):
+class ObservationRecordedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.OBSERVATION_RECORDED] = field(
@@ -44,7 +44,7 @@ class IncludedObservation:
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ObservationsIncludedEvent(DurableEvent):
+class ObservationsIncludedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.OBSERVATIONS_INCLUDED] = field(
@@ -55,7 +55,7 @@ class ObservationsIncludedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ObservationPolicyAppliedEvent(DurableEvent):
+class ObservationPolicyAppliedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.OBSERVATION_POLICY_APPLIED] = field(
@@ -65,7 +65,7 @@ class ObservationPolicyAppliedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SpillCreatedEvent(DurableEvent):
+class SpillCreatedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.SPILL_CREATED] = field(default=EventKind.SPILL_CREATED, kw_only=True)
@@ -75,7 +75,7 @@ class SpillCreatedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SpillExpiredEvent(DurableEvent):
+class SpillExpiredEvent(RecordedEvent):
     __hash__ = None
     type: Literal[EventKind.SPILL_EXPIRED] = field(default=EventKind.SPILL_EXPIRED, kw_only=True)
     ref: SpillRef

@@ -2,8 +2,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Self
 
-from harnessed.events import DurableEvent, InboxTarget, Message
 from harnessed.events import Inbox as InboxEvents
+from harnessed.events import InboxTarget, Message, RecordedEvent
 
 
 @dataclass(frozen=True, init=False)
@@ -16,7 +16,7 @@ class Inbox:
         object.__setattr__(snapshot, "pending", tuple(pending))
         return snapshot
 
-    def __init__(self, events: Iterable[DurableEvent]) -> None:
+    def __init__(self, events: Iterable[RecordedEvent]) -> None:
         pending: dict[str, InboxEvents.AddedEvent] = {}
         for event in events:
             match event:
@@ -86,13 +86,13 @@ class InboxProjection:
     def queued(self, message_id: str) -> bool:
         return message_id in self._pending
 
-    def validate(self, event: DurableEvent) -> None:
+    def validate(self, event: RecordedEvent) -> None:
         if isinstance(event, InboxEvents.AddedEvent) and event.message.id in self._pending:
             raise ValueError(f"Duplicate pending message id: {event.message.id}")
         if isinstance(event, InboxEvents.RemovedEvent) and event.message_id not in self._pending:
             raise ValueError(f"Removing unknown inbox message: {event.message_id}")
 
-    def apply(self, event: DurableEvent) -> None:
+    def apply(self, event: RecordedEvent) -> None:
         match event:
             case InboxEvents.AddedEvent():
                 self._pending[event.message.id] = event

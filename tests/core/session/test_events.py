@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Plugin, hook, tool
-from harnessed.events import DurableEvent, Message, Model, Turn
+from harnessed.events import Message, Model, RecordedEvent, Turn
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.hooks import PrepareRequest
 from harnessed.models import ModelChunk, SystemMessage, ToolCall, ToolResult
@@ -74,7 +74,7 @@ async def test_exact_requests_include_request_hook_changes_without_rerunning_the
 
 
 @dataclass(frozen=True)
-class UnknownEvent(DurableEvent):
+class UnknownEvent(RecordedEvent):
     type: ClassVar[str] = "unknown/event"
 
 
@@ -83,7 +83,7 @@ def test_built_in_events_reject_mutable_values_on_construction():
         Message.SystemEvent(["mutable"])
 
 
-@pytest.mark.parametrize("event", [DurableEvent(), UnknownEvent()])
+@pytest.mark.parametrize("event", [RecordedEvent(), UnknownEvent()])
 async def test_logs_and_projections_reject_unregistered_events(event):
     session = SessionLog("immutable")
     with pytest.raises(TypeError):
@@ -98,7 +98,7 @@ def test_tool_results_reject_unsupported_parts_before_reaching_the_log():
         ToolResult(["mutable"])
 
 
-def test_durable_event_classes_are_frozen_and_event_snapshots_cannot_be_changed():
+def test_recorded_event_classes_are_frozen_and_event_snapshots_cannot_be_changed():
     assert all(
         is_dataclass(kind) and kind.__dataclass_params__.frozen
         for kind in SESSION_EVENT_TYPES.values()
@@ -110,18 +110,18 @@ def test_durable_event_classes_are_frozen_and_event_snapshots_cannot_be_changed(
         Turn.EndedEvent("turn", "invalid")
 
 
-async def test_plugins_hook_committed_durable_events_directly():
-    seen: list[DurableEvent] = []
+async def test_plugins_hook_recorded_events_directly():
+    seen: list[RecordedEvent] = []
     turns: list[Turn.EndedEvent] = []
 
     class Recorder(Plugin):
-        def __init__(self, events: list[DurableEvent], ended: list[Turn.EndedEvent]) -> None:
+        def __init__(self, events: list[RecordedEvent], ended: list[Turn.EndedEvent]) -> None:
             super().__init__()
             self.events = events
             self.ended = ended
 
-        @hook(DurableEvent)
-        def committed(self, event: DurableEvent) -> None:
+        @hook(RecordedEvent)
+        def committed(self, event: RecordedEvent) -> None:
             self.events.append(event)
 
         @hook(Turn.EndedEvent)

@@ -89,7 +89,7 @@ conversation, and is otherwise rejected with `ConfigError`.
 | `session_id` | The session the commit belongs to |
 | `messages` | `StoredMessage` values recorded since the previous commit, possibly none |
 | `checkpoint` | The current `SessionCheckpoint`, which replaces the stored one |
-| `events` | The durable events since the previous commit, for the application's own use |
+| `events` | The recorded events since the previous commit, for the application's own use |
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
 and the `turn_id` it belongs to. Positions start at zero and advance once per stored
@@ -106,7 +106,7 @@ result is the only place that uses them.
 
 Harnessed never reads `events` back. Use them to
 [update your own rows](#commit-application-changes-atomically) in the same
-transaction. Custom durable events are handed over there too; the session does
+transaction. Custom recorded events are handed over there too; the session does
 not store them.
 
 ### When commits arrive
@@ -114,7 +114,7 @@ not store them.
 Commits are written inline at durability barriers, and the session waits for
 `write` before it continues: input admission/removal, model request intent, tool
 execution intent and receipts, reviewed tool results, turn completion, controls,
-approval changes, feature-owned instruction state, compaction and custom durable
+approval changes, feature-owned instruction state, compaction and custom recorded
 events. Thus an awaited `run()` has written its final reply, and `pause()` waits
 for the completed step's commit. Model and tool execution happens between commits,
 so keep database transactions inside `write` and outside model calls.
@@ -135,11 +135,11 @@ deadline expires, `write` is cancelled and the commit fails with `CommitTimeout`
 from `harnessed.errors`, following the failed-commit path below. Subagent
 sessions share their parent's deadline.
 
-Other durable events, such as `Tool.ProgressEvent`, are collected and travel with
+Other recorded events, such as `Tool.ProgressEvent`, are collected and travel with
 the next barrier, `await session.flush()` or close. Text/reasoning deltas and
 tool-argument previews are `TransientEvent` values: they never enter a commit.
 The assembled assistant message, including a captured
-interrupted partial reply, is recorded as one durable event. Custom `DurableEvent`
+interrupted partial reply, enters the log as one event. Custom `RecordedEvent`
 values are barriers and await a commit for each emitted event; declare a custom
 `TransientEvent` for frequent UI-only progress.
 
@@ -168,7 +168,7 @@ mechanism, and use the repository's own revision or lock if two workers can race
 
 ### Commit application changes atomically
 
-`commit.events` holds the typed durable events since the previous commit, in
+`commit.events` holds the typed recorded events since the previous commit, in
 order, so `write` can map domain rows from the same commit:
 
 ```python

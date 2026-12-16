@@ -7,7 +7,7 @@ from harnessed import Agent, Compaction, Context, Plugin
 from harnessed.context import every_turns
 from harnessed.context.compaction import CompactionRequest, Summary
 from harnessed.events import Compaction as CompactionEvents
-from harnessed.events import DurableEvent, Message, Reasoning, Text, Tool
+from harnessed.events import Message, Reasoning, RecordedEvent, Text, Tool
 from harnessed.models import ModelChunk, ModelRequest, ToolCallDelta, UserMessage
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.values import PluginValues
@@ -22,7 +22,7 @@ class Brief:
 
 
 @dataclass(frozen=True)
-class IndexedEvent(DurableEvent):
+class IndexedEvent(RecordedEvent):
     files: int
     type: Literal["project.indexed"] = field(default="project.indexed", kw_only=True)
 
@@ -83,7 +83,7 @@ async def test_commits_hand_over_each_event_once_even_after_compaction_and_reope
             compaction=Compaction(trigger=every_turns(1), keep_last_steps=1, summarizer=Brief())
         ),
     )
-    observed: list[DurableEvent] = []
+    observed: list[RecordedEvent] = []
 
     def observe(event: SessionAppended) -> None:
         observed.append(event.event)

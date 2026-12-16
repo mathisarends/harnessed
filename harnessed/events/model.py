@@ -17,7 +17,7 @@ from harnessed.models import (
 from harnessed.models.model import UsagePurpose
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, Identifier, TransientEvent
+from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
@@ -28,7 +28,7 @@ class ModelRequestOutcome(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ModelRequestedEvent(DurableEvent):
+class ModelRequestedEvent(RecordedEvent):
     """Commit one Harnessed model invocation's final request snapshot.
 
     The request_id correlates its usage and exactly one assistant message or
@@ -51,7 +51,7 @@ class ModelRequestedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ModelRequestFailedEvent(DurableEvent):
+class ModelRequestFailedEvent(RecordedEvent):
     """Close a request without an assistant message; not a turn completion."""
 
     __hash__ = None
@@ -65,7 +65,7 @@ class ModelRequestFailedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ModelUsageRecordedEvent(DurableEvent):
+class ModelUsageRecordedEvent(RecordedEvent):
     """Record the usage of one model request with the cost it had when recorded.
 
     ``model`` names the model that served the request; it is ``None`` for
@@ -84,7 +84,7 @@ class ModelUsageRecordedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ModelCacheMetricsEvent(DurableEvent):
+class ModelCacheMetricsEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.MODEL_CACHE_METRICS] = field(

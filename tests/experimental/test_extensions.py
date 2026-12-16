@@ -183,11 +183,11 @@ async def test_an_extension_declares_events_and_its_reload_declares_them_again(t
 from typing import Literal
 
 from harnessed import Inject, Plugin, ToolContext, tool
-from harnessed.events import DurableEvent
+from harnessed.events import RecordedEvent
 
 
 @dataclass(frozen=True)
-class CountedEvent(DurableEvent):
+class CountedEvent(RecordedEvent):
     words: int
     type: Literal["counting.counted"] = field(default="counting.counted", kw_only=True)
 
@@ -234,7 +234,7 @@ class WordCount(Plugin):
             WORD_COUNT.replace(
                 "class WordCount(Plugin):", "class WordCount(Plugin):\n    emits = (object,)"
             ),
-            "WordCount.emits requires DurableEvent or TransientEvent classes",
+            "WordCount.emits requires RecordedEvent or TransientEvent classes",
         ),
         (
             WORD_COUNT.replace("async def word_count", "async def read_file"),

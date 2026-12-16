@@ -8,11 +8,11 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, TransientEvent
+from .base import RecordedEvent, TransientEvent
 
 
 @dataclass_transform(frozen_default=True, field_specifiers=(field,))
-def event[T: DurableEvent | TransientEvent](tag: StrEnum) -> Callable[[type[T]], type[T]]:
+def event[T: RecordedEvent | TransientEvent](tag: StrEnum) -> Callable[[type[T]], type[T]]:
     """Define a frozen plugin event with a stable, namespaced discriminator.
 
     Place the decorated class in Plugin.emits to register it for a session.
@@ -24,8 +24,8 @@ def event[T: DurableEvent | TransientEvent](tag: StrEnum) -> Callable[[type[T]],
         raise ValueError("An event tag needs nonempty dot-separated components")
 
     def bind(kind: type[T]) -> type[T]:
-        if not issubclass(kind, DurableEvent | TransientEvent):
-            raise TypeError("An event must derive from DurableEvent or TransientEvent")
+        if not issubclass(kind, RecordedEvent | TransientEvent):
+            raise TypeError("An event must derive from RecordedEvent or TransientEvent")
         fields = kind.__annotations__
         discriminator = "type"
         if discriminator in fields or discriminator in vars(kind):

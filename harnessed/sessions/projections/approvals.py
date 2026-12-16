@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple, Self
 
 from harnessed.events import Approval as ApprovalEvents
-from harnessed.events import ApprovalStatus, DurableEvent
+from harnessed.events import ApprovalStatus, RecordedEvent
 from harnessed.models import ApprovalSource, Decision
 
 
@@ -45,7 +45,7 @@ class ApprovalState:
         object.__setattr__(snapshot, "records", tuple(records))
         return snapshot
 
-    def __init__(self, events: Iterable[DurableEvent]) -> None:
+    def __init__(self, events: Iterable[RecordedEvent]) -> None:
         records: dict[str, Approval] = {}
         for event in events:
             record = _approval_transition(records, event)
@@ -72,7 +72,7 @@ class ApprovalState:
         )
 
 
-def _approval_transition(records: Mapping[str, Approval], event: DurableEvent) -> Approval | None:
+def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) -> Approval | None:
     match event:
         case ApprovalEvents.RequestedEvent():
             if event.request_id in records:
@@ -137,7 +137,7 @@ class ApprovalProjection:
     def latest(self, call_id: str) -> Approval | None:
         return next(reversed(self._by_call.get(call_id, {}).values()), None)
 
-    def transition(self, event: DurableEvent) -> Approval | None:
+    def transition(self, event: RecordedEvent) -> Approval | None:
         """Validate the approval change this event makes without recording it."""
         return _approval_transition(self._records, event)
 

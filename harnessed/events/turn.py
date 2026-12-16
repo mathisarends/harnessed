@@ -8,7 +8,7 @@ from pydantic.dataclasses import dataclass
 from harnessed.models import GenerationSettings, ModelUsage, OutputSchema
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, Identifier, StepNumber
+from .base import Identifier, RecordedEvent, StepNumber
 from .kinds import EventKind
 
 
@@ -45,7 +45,7 @@ class TurnLimits:
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class TurnStartedEvent(DurableEvent):
+class TurnStartedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.TURN_STARTED] = field(default=EventKind.TURN_STARTED, kw_only=True)
@@ -59,7 +59,7 @@ class TurnStartedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class TurnEndedEvent(DurableEvent):
+class TurnEndedEvent(RecordedEvent):
     """Close a turn with its outcome and aggregate provider-reported usage."""
 
     __hash__ = None
@@ -71,7 +71,7 @@ class TurnEndedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class StepStartedEvent(DurableEvent):
+class StepStartedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.STEP_STARTED] = field(default=EventKind.STEP_STARTED, kw_only=True)
@@ -80,7 +80,7 @@ class StepStartedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class StepEndedEvent(DurableEvent):
+class StepEndedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.STEP_ENDED] = field(default=EventKind.STEP_ENDED, kw_only=True)

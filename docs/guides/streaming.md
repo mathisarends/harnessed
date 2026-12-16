@@ -35,7 +35,7 @@ from harnessed.events import Approval, Compaction, Model, Reasoning, Tool, ToolA
 | Queue and receive a `RunHandle[T]` without live observation | `run = await session.submit(...)` |
 | Cancel one queued or active run | `await run.cancel()` |
 | Observe the session's audit events across turns | `session.subscribe()` |
-| React inside the runtime to committed events | A plugin `@hook(Turn.EndedEvent)`, or `@hook(DurableEvent)` for every event |
+| React to recorded events | A plugin `@hook(Turn.EndedEvent)`, or `@hook(RecordedEvent)` for every recorded event |
 
 Run `uv run python -m examples.getting_started.03_basic_stream` for the minimal offline consumer.
 The sections below add individual capabilities; the
@@ -72,7 +72,7 @@ output, a class pattern or `isinstance(event, TurnResultEvent)` preserves
 `RunResult[T]`, including its typed output. Define an explicit application union
 when you want exhaustive static knowledge of your custom variants.
 
-Text and reasoning deltas are transient. Tool progress is durable. The accepted
+Text and reasoning deltas are transient. The session records tool progress. The accepted
 assistant message is stored once; deltas do not create additional history
 messages. Final-answer control tools do not produce application tool spinners.
 
@@ -85,7 +85,7 @@ handles the richer event vocabulary.
 
 ## Model and retry activity
 
-The UI stream includes the durable `Model.RequestedEvent` and
+The UI stream includes the recorded `Model.RequestedEvent` and
 `Model.RequestFailedEvent` as well as the following transient notifications from
 `harnessed.events`:
 
@@ -144,7 +144,7 @@ start. `Model.RequestFailedEvent(outcome=CANCELLED)` closes the overall request.
 Clear activity at request failure or turn completion. On failure without a
 partial assistant message, queued diagnostics and `Model.RequestFailedEvent`
 arrive before the stream raises its usual exception. A partial assistant message
-instead closes the request in the durable log; it is not followed by a request
+instead closes the request in the session log; it is not followed by a request
 failure record. Attempt diagnostics mark visible response parts with `partial`.
 These events do not authorize additional retries or tool work.
 
@@ -153,7 +153,7 @@ correlation is retained on `Model.RequestedEvent` as `retry_group_id`, `retry_ki
 `attempt` and `max_retries`, within the current live execution. Conversation snapshots do not restore pending retries. The initial ordinary request
 has `retry_kind=None`; its `attempt=1` is a runtime position, never an SDK count.
 Use `session.subscribe(transient=True)` to observe all live diagnostics alongside
-the durable log. See also [compaction activity](compaction.md#display-compaction-activity).
+the session log. See also [compaction activity](compaction.md#display-compaction-activity).
 
 ## Show reasoning and tool progress
 
@@ -208,7 +208,7 @@ The final assistant message and its complete calls remain authoritative. Executi
 validation and approval happen after the provider stream completes. Cancellation
 can leave a preview without any completed call; clear outstanding previews at turn
 completion and when the consumer disconnects or fails. Previews are not replayed
-from the durable log.
+from the session log.
 
 ## Answer approvals by ID
 
@@ -226,8 +226,8 @@ waiting until the request expires or the stream closes.
 
 An active UI stream installs a responder scoped to its input and turn.
 `Approval.NeededEvent` contains only data: request ID, call and reason.
-`await session.approvals.allow(request_id)` waits for the durable
-resolution. A configured approver or earlier answering hook takes precedence.
+`await session.approvals.allow(request_id)` waits for the session to
+record the decision. A configured approver or earlier answering hook takes precedence.
 Late answers fail with `ApprovalUnavailable`; identical acknowledged answers
 are harmless, and an already submitted decision cannot be changed.
 
@@ -286,14 +286,14 @@ and reasoning fragments of one message concatenate, APPEND fragments of one call
 concatenate, and a REPLACE snapshot supersedes earlier fragments of its call. A
 fast consumer sees every fragment; a slow one receives fewer, larger deltas with
 the same result. `StreamOverflow` remains for consumers that fall behind on other
-events, and `session.events` stays the durable record.
+events. Stream overflow leaves the session log intact.
 
 ## Raw subscriptions
 
-`session.subscribe()` observes acknowledged durable audit events;
+`session.subscribe()` observes recorded events.
 `session.subscribe(transient=True)` includes live notifications. Subscriptions
 are independent of individual turns and continue through plugin teardown.
-Existing records are available through `session.events`.
+`session.events` shows the current turn's events since the session opened.
 
 The UI stream forwards model request and request-failure records. Other model
 audit events, including assistant messages and usage, remain available through
@@ -302,10 +302,9 @@ subscriptions and hooks. See the
 retry boundaries. A subscription observes future events; start it before the
 work you want to observe.
 
-UI notifications are a live projection of durable events plus transient data,
-not a storage format. To keep a record of a session, store its
-[commits](sessions.md#commit-application-changes-atomically); see also
-[event schemas and extension catalogs](events.md).
+The UI stream combines selected recorded events with transient notifications.
+To keep an audit trail, save the events you need from
+[`commit.events`](sessions.md#commit-application-changes-atomically).
 
 Run `uv run python -m examples.applications.02_ui_stream` for the detailed offline example with
 previews, approval, progress and a typed report; `examples.plugin_authoring.12_custom_events` adds
@@ -314,25 +313,24 @@ application events.
 ## Observe from a plugin
 
 Applications observe through `session.stream()` and `session.subscribe()`.
-Plugins hook durable event classes directly. Each event is dispatched once,
-after the log committed it, so a hook sees exactly the persisted records:
+Plugins can hook individual event classes or all recorded events. The session
+dispatches each recorded event after adding it to the log.
 
 ```python
 from harnessed import Plugin, hook
-from harnessed.events import Compaction, DurableEvent, Turn
+from harnessed.events import Compaction, RecordedEvent, Turn
 
 
 class Recorder(Plugin):
     @hook(Compaction.AppliedEvent, Turn.EndedEvent)
     async def changed(self, event: Compaction.AppliedEvent | Turn.EndedEvent) -> None: ...
 
-    @hook(DurableEvent)
-    def every_event(self, event: DurableEvent) -> None: ...
+    @hook(RecordedEvent)
+    def every_event(self, event: RecordedEvent) -> None: ...
 ```
 
-Dispatch matches subclasses, so `DurableEvent` receives every committed event,
-including application events. Historical events restored from a snapshot or
-store are not dispatched again.
+Dispatch matches subclasses, so `@hook(RecordedEvent)` receives built-in and
+application records. Reopening a session does not replay earlier events.
 
 Hooks run only in the session where their plugin is mounted; there is no need to
 compare the session or log inside a hook. Each subagent child opens a fresh,

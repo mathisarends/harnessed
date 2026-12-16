@@ -7,12 +7,12 @@ from harnessed.models import Decision, ToolCall, ToolCallDelta, ToolCallStart, T
 from harnessed.models.values import VALUE_CONFIG, NonEmptyText
 
 from .approvals import PolicySource
-from .base import DurableEvent, Identifier, TransientEvent
+from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ToolPolicyAppliedEvent(DurableEvent):
+class ToolPolicyAppliedEvent(RecordedEvent):
     """Record the final policy decision for one call.
 
     ``reason`` holds what a ``Denial`` told the model; a denial without one
@@ -37,7 +37,7 @@ class ToolPolicyAppliedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ToolExecutionStartedEvent(DurableEvent):
+class ToolExecutionStartedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.TOOL_EXECUTION_STARTED] = field(
@@ -47,7 +47,7 @@ class ToolExecutionStartedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ToolExecutionFinishedEvent(DurableEvent):
+class ToolExecutionFinishedEvent(RecordedEvent):
     """The unreviewed execution receipt, saved before ordered result review.
 
     Text respects the captured output limit. This is audit data, not a
@@ -64,7 +64,7 @@ class ToolExecutionFinishedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ToolCallRequestedEvent(DurableEvent):
+class ToolCallRequestedEvent(RecordedEvent):
     """A complete call accepted for scheduling, before policy or execution."""
 
     __hash__ = None
@@ -80,10 +80,10 @@ class ToolCallRequestedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ToolCallFinishedEvent(DurableEvent):
+class ToolCallFinishedEvent(RecordedEvent):
     """The final reviewed and limited result, committed in model call order.
 
-    Shared by the durable log and UI stream, including calls denied before
+    Shared by the session log and UI stream, including calls denied before
     execution and synthetic recovery errors. Raw execution receipts are separate.
     """
 
@@ -101,7 +101,7 @@ class ToolCallFinishedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class ToolProgressEvent(DurableEvent):
+class ToolProgressEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.TOOL_PROGRESS] = field(default=EventKind.TOOL_PROGRESS, kw_only=True)

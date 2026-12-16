@@ -7,10 +7,10 @@ from harnessed.errors import CommitTimeout, SessionStateError
 from harnessed.events import (
     Approval,
     Compaction,
-    DurableEvent,
     Inbox,
     Model,
     Plugin,
+    RecordedEvent,
     Session,
     Tool,
     Turn,
@@ -44,7 +44,7 @@ class SessionCommit:
     stored checkpoint with ``checkpoint``. Together they are everything needed
     to reopen the session.
 
-    ``events`` are the durable events since the previous commit, in order. They
+    ``events`` are the recorded events since the previous commit, in order. They
     let an application update its own rows or audit log in the same
     transaction. Harnessed never reads them back.
     """
@@ -54,7 +54,7 @@ class SessionCommit:
     session_id: str
     messages: tuple[StoredMessage, ...]
     checkpoint: SessionCheckpoint
-    events: tuple[DurableEvent, ...] = ()
+    events: tuple[RecordedEvent, ...] = ()
 
 
 type CommitHandler = Callable[[SessionCommit], Awaitable[None]]
@@ -73,7 +73,7 @@ class CommitDelivery:
 
     Input admission, model request and tool execution intent, tool results,
     turn completion, controls, approvals, plugin values, compaction and custom
-    durable events are barriers: their append returns only after the handler
+    recorded events are barriers: their append returns only after the handler
     returned. Other changes ride along with the next barrier or explicit flush.
     A failing handler raises to the appending caller and rejects every later
     admission with the same error: the application's last stored commit stays
@@ -87,7 +87,7 @@ class CommitDelivery:
     def __init__(self, handler: CommitHandler, *, timeout_seconds: float | None = None) -> None:
         self.handler = handler
         self.timeout_seconds = timeout_seconds
-        self._pending: list[DurableEvent] = []
+        self._pending: list[RecordedEvent] = []
         self._closing = False
         self._failure: BaseException | None = None
         self._delivering: asyncio.Task[object] | None = None
@@ -111,7 +111,7 @@ class CommitDelivery:
         if task is not None and task is self._delivering:
             raise SessionStateError("A session store cannot write to or flush its own session")
 
-    def record(self, event: DurableEvent) -> bool:
+    def record(self, event: RecordedEvent) -> bool:
         """Queue an event and report whether it must be delivered before admission returns."""
         self._pending.append(event)
         # Kernel-owned teardown can still remove named facts after the runtime closes.

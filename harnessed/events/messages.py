@@ -9,7 +9,7 @@ from harnessed.models import AssistantMessage, StopReason, TextPartRef, UserMess
 from harnessed.models import Message as ModelMessage
 from harnessed.models.values import VALUE_CONFIG, JSONValue
 
-from .base import DurableEvent, Identifier, TransientEvent
+from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
@@ -19,7 +19,7 @@ class MessageLifetime(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SystemMessageEvent(DurableEvent):
+class SystemMessageEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.SYSTEM_MESSAGE] = field(default=EventKind.SYSTEM_MESSAGE, kw_only=True)
@@ -27,7 +27,7 @@ class SystemMessageEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class UserMessageEvent(DurableEvent):
+class UserMessageEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.USER_MESSAGE] = field(default=EventKind.USER_MESSAGE, kw_only=True)
@@ -35,7 +35,7 @@ class UserMessageEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class MessageAppendedEvent(DurableEvent):
+class MessageAppendedEvent(RecordedEvent):
     __hash__ = None
 
     type: Literal[EventKind.MESSAGE_APPENDED] = field(
@@ -47,7 +47,7 @@ class MessageAppendedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class PluginValueChangedEvent(DurableEvent):
+class PluginValueChangedEvent(RecordedEvent):
     """Record the JSON value a plugin committed under its stable session key."""
 
     __hash__ = None
@@ -61,7 +61,7 @@ class PluginValueChangedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class AssistantMessageEvent(DurableEvent):
+class AssistantMessageEvent(RecordedEvent):
     """Close a model request with its accepted or interrupted partial message.
 
     An interrupted message is terminal for its request_id and is not followed

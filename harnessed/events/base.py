@@ -11,11 +11,11 @@ class SessionEvent(Emit):
         return type(self).__name__
 
 
-class DurableEvent(SessionEvent):
-    """A record of execution, built-in or application-defined.
+class RecordedEvent(SessionEvent):
+    """An event recorded in the session log during execution.
 
-    A configured store receives this event in the next commit's `events`.
-    Reopening a session restores state without replaying these events.
+    A configured store receives it in ``commit.events`` and decides what to keep.
+    Reopening a session restores state without replaying recorded events.
     """
 
 

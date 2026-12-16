@@ -1,6 +1,6 @@
 from typing import assert_type
 
-from harnessed.events import Compaction, DurableEvent, Model
+from harnessed.events import Compaction, Model, RecordedEvent
 from harnessed.kernel import Bail, Emit, Inject, Next, PluginBase, Scope, Waterfall, hook
 
 
@@ -29,7 +29,7 @@ class OtherTransform(Waterfall[str]):
 
 
 type TerminalEvent = (
-    DurableEvent
+    RecordedEvent
     | Notice
     | Compaction.StartedEvent
     | Compaction.FinishedEvent

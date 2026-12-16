@@ -8,7 +8,7 @@ from pydantic.dataclasses import dataclass
 from harnessed.models import ModelUsage, StopReason, UserMessage
 from harnessed.models.values import VALUE_CONFIG
 
-from .base import DurableEvent, Identifier, StepNumber
+from .base import Identifier, RecordedEvent, StepNumber
 from .child_status import ChildRuntimeState
 from .kinds import EventKind
 
@@ -24,7 +24,7 @@ class SubagentStatus(StrEnum):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SubagentLinkedEvent(DurableEvent):
+class SubagentLinkedEvent(RecordedEvent):
     """A child's immutable origin; recorded before any child work starts."""
 
     type: Literal[EventKind.SUBAGENT_LINKED] = field(
@@ -39,7 +39,7 @@ class SubagentLinkedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SubagentStartedEvent(DurableEvent):
+class SubagentStartedEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_STARTED] = field(
         default=EventKind.SUBAGENT_STARTED, kw_only=True
     )
@@ -56,7 +56,7 @@ class SubagentStartedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SubagentUpdatedEvent(DurableEvent):
+class SubagentUpdatedEvent(RecordedEvent):
     """A bounded runtime projection, including explicitly requested status reports."""
 
     type: Literal[EventKind.SUBAGENT_UPDATED] = field(
@@ -67,7 +67,7 @@ class SubagentUpdatedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SubagentMessageSentEvent(DurableEvent):
+class SubagentMessageSentEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_MESSAGE_SENT] = field(
         default=EventKind.SUBAGENT_MESSAGE_SENT, kw_only=True
     )
@@ -76,7 +76,7 @@ class SubagentMessageSentEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SubagentFinishedEvent(DurableEvent):
+class SubagentFinishedEvent(RecordedEvent):
     """A child receipt; usage includes its descendants, never parent model usage."""
 
     type: Literal[EventKind.SUBAGENT_FINISHED] = field(
@@ -96,7 +96,7 @@ class SubagentFinishedEvent(DurableEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
-class SubagentApprovalRequestedEvent(DurableEvent):
+class SubagentApprovalRequestedEvent(RecordedEvent):
     """Correlate a parent approval with the original request in a child log."""
 
     type: Literal[EventKind.SUBAGENT_APPROVAL_REQUESTED] = field(

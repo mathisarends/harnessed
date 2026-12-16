@@ -1,7 +1,7 @@
 import json
 from collections.abc import Awaitable, Callable
 
-from harnessed.events import DurableEvent
+from harnessed.events import RecordedEvent
 from harnessed.sessions import (
     HistoryEntry,
     SessionCheckpoint,
@@ -63,7 +63,7 @@ class CommitRecorder(SessionStore):
         """The conversation the model would see after reopening."""
         return self.stored(session_id).load(session_id).context
 
-    def events(self, session_id: str | None = None) -> list[DurableEvent]:
+    def events(self, session_id: str | None = None) -> list[RecordedEvent]:
         """Every event handed over with a commit, in order."""
         return [
             event

@@ -6,11 +6,11 @@ from harnessed.events import (
     Approval,
     Compaction,
     ControlState,
-    DurableEvent,
     Inbox,
     Model,
     Output,
     Reasoning,
+    RecordedEvent,
     Session,
     Spill,
     Subagent,
@@ -30,7 +30,7 @@ from harnessed.sessions.inbox import SessionInbox
 
 
 async def project_stream_events(
-    raw: AsyncGenerator[DurableEvent | TransientEvent, None],
+    raw: AsyncGenerator[RecordedEvent | TransientEvent, None],
     *,
     completion: Callable[[], Awaitable[RunResult[Any]]],
 ) -> AsyncGenerator[StreamItem[Any], None]:
@@ -65,7 +65,7 @@ async def project_stream_events(
                     | Spill.ExpiredEvent()
                 ):
                     yield event
-                case DurableEvent() | TransientEvent() if (
+                case RecordedEvent() | TransientEvent() if (
                     event.type not in SESSION_EVENT_TYPES and event.type not in LIVE_EVENT_TYPES
                 ):
                     yield event
@@ -110,30 +110,30 @@ class TurnStreams:
     def __init__(self, control: SessionControl, inbox: SessionInbox) -> None:
         self._control = control
         self._inbox = inbox
-        self._queues: set[EventBuffer[DurableEvent | TransientEvent | None]] = set()
+        self._queues: set[EventBuffer[RecordedEvent | TransientEvent | None]] = set()
 
     def __len__(self) -> int:
         return len(self._queues)
 
-    def attach(self, buffer_size: int) -> EventBuffer[DurableEvent | TransientEvent | None]:
-        queue: EventBuffer[DurableEvent | TransientEvent | None] = EventBuffer(
+    def attach(self, buffer_size: int) -> EventBuffer[RecordedEvent | TransientEvent | None]:
+        queue: EventBuffer[RecordedEvent | TransientEvent | None] = EventBuffer(
             buffer_size, merge=coalesce_deltas
         )
         self._queues.add(queue)
         return queue
 
-    def detach(self, queue: EventBuffer[DurableEvent | TransientEvent | None]) -> None:
+    def detach(self, queue: EventBuffer[RecordedEvent | TransientEvent | None]) -> None:
         self._queues.discard(queue)
 
-    def publish(self, event: DurableEvent | TransientEvent | None) -> None:
+    def publish(self, event: RecordedEvent | TransientEvent | None) -> None:
         """Deliver an event, or None when the driver stops, to every attached buffer."""
         for queue in tuple(self._queues):
             if not queue.put(event):
                 self._queues.discard(queue)
 
     async def follow(
-        self, queue: EventBuffer[DurableEvent | TransientEvent | None], input_id: str
-    ) -> AsyncGenerator[DurableEvent | TransientEvent, None]:
+        self, queue: EventBuffer[RecordedEvent | TransientEvent | None], input_id: str
+    ) -> AsyncGenerator[RecordedEvent | TransientEvent, None]:
         """Yield one run's records from its admission until its turn ends or is discarded."""
         try:
             turn_id = None

@@ -3,7 +3,7 @@ from collections import OrderedDict
 from dataclasses import replace
 from functools import partial
 
-from harnessed.events import DurableEvent, Inbox, Model, Observation, Tool
+from harnessed.events import Inbox, Model, Observation, RecordedEvent, Tool
 from harnessed.events import Message as MessageEvents
 from harnessed.kernel import run_sync
 from harnessed.models import (
@@ -103,7 +103,7 @@ class SessionImages:
             else replace(request, messages=messages)
         )
 
-    async def retain_event(self, event: DurableEvent) -> DurableEvent:
+    async def retain_event(self, event: RecordedEvent) -> RecordedEvent:
         match event:
             case (
                 Inbox.AddedEvent()

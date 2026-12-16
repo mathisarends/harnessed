@@ -4,13 +4,13 @@ from dataclasses import fields, is_dataclass
 from typing import Literal, Self, get_args, get_origin, get_type_hints
 
 from .base import (
-    DurableEvent,
+    RecordedEvent,
     TransientEvent,
 )
 from .live import LIVE_EVENT_TYPES
 from .unions import SESSION_EVENT_TYPES
 
-type EventClass = type[DurableEvent | TransientEvent]
+type EventClass = type[RecordedEvent | TransientEvent]
 
 
 class EventRegistry:
@@ -61,14 +61,14 @@ class EventRegistry:
         """Return the event class registered for ``tag``, if any."""
         return self._types.get(tag)
 
-    def validate(self, event: DurableEvent | TransientEvent) -> None:
+    def validate(self, event: RecordedEvent | TransientEvent) -> None:
         """Require an instance of the class registered for the event's tag."""
         if self._types.get(event.type) is not type(event):
             raise TypeError("Only registered frozen event instances may be emitted")
 
     def _check(self, kind: object) -> str:
-        if not isinstance(kind, type) or not issubclass(kind, DurableEvent | TransientEvent):
-            raise TypeError("Events must derive from DurableEvent or TransientEvent")
+        if not isinstance(kind, type) or not issubclass(kind, RecordedEvent | TransientEvent):
+            raise TypeError("Events must derive from RecordedEvent or TransientEvent")
         parameters = getattr(kind, "__dataclass_params__", None)
         if not is_dataclass(kind) or parameters is None or not parameters.frozen:
             raise TypeError("Custom events must be frozen dataclasses")
