@@ -144,13 +144,14 @@ async def test_long_import_is_compacted_in_batches_and_replays_from_the_journal(
 
     [stored] = during_turn
     assert stored is not None
-    recovery = stored.recovery()
     [applied] = [
-        event for event in recovery.events if isinstance(event, CompactionEvents.AppliedEvent)
+        event
+        for event in store.events("imported")
+        if isinstance(event, CompactionEvents.AppliedEvent)
     ]
     assert applied.through == len(imported)
     restored_store = CommitRecorder(documents=True)
-    restored_store.put(recovery)
+    restored_store.put("imported", stored)
     async with agent.session(id="imported", store=restored_store) as restored:
         restored_texts = [message.text for message in restored.messages]
     assert restored_texts[-2:] == [f"Conversation summary:\n{applied.summary}", "What remains?"]

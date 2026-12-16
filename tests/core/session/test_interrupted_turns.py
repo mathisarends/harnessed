@@ -269,7 +269,7 @@ async def test_resume_is_harmless_when_nothing_was_interrupted():
             assert session.status is SessionStatus.IDLE
             await session.resume()
             await session.run(text)
-    changes = [e for e in store.entries("s") if isinstance(e.record, Session.ControlChangedEvent)]
+    changes = [e for e in store.events("s") if isinstance(e, Session.ControlChangedEvent)]
     assert changes == [] and len(model.requests) == 2
 
 

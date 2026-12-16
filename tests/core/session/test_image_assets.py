@@ -113,7 +113,7 @@ async def test_a_plain_turn_does_not_rehash_retained_images_to_build_snapshots(m
 
         monkeypatch.setattr(hashlib, "sha256", counting)
         await session.run("next")
-        session.recovery()
+        session.state()
         monkeypatch.undo()
     # Resolving the model request reads each retained image once; snapshots do not hash.
     assert sorted(digests) == sorted(data[:1] for data in images)

@@ -12,9 +12,9 @@ from harnessed.testing import ScriptedModel
 class ConversationStore(SessionStore):
     """Application adapter; the repository and its rows do not import Harnessed.
 
-    Snapshots and journal entries travel as JSON-compatible dicts, as JSONB
+    Messages and the checkpoint travel as JSON-compatible dicts, as JSONB
     columns would hold them. Harnessed validates them into typed values when the
-    session reopens. The typed commit also feeds plain application columns.
+    session reopens.
     """
 
     def __init__(self, repository: ConversationRepository) -> None:
@@ -24,16 +24,13 @@ class ConversationStore(SessionStore):
         row = await self._repository.fetch(session_id)
         if row is None:
             return None
-        return StoredSession(row.snapshot, [row.journal[key] for key in sorted(row.journal)])
+        return StoredSession(list(row.messages.values()), row.checkpoint)
 
     async def write(self, commit: SessionCommit) -> None:
-        snapshot = commit.snapshot
         await self._repository.save(
             commit.session_id,
-            journal={entry.sequence: entry.to_dict() for entry in commit.journal},
-            snapshot=snapshot.to_dict() if snapshot is not None else None,
-            format_version=snapshot.version if snapshot is not None else 0,
-            retained_messages=len(snapshot.state.history) if snapshot is not None else 0,
+            messages={message.position: message.to_dict() for message in commit.messages},
+            checkpoint=commit.checkpoint.to_dict(),
         )
 
 
@@ -46,7 +43,7 @@ async def main() -> None:
         await session.run(UserMessage("Remember Ada.", id="customer-message-id"))
 
     row = await repository.fetch("support:4711")
-    assert row is not None and row.retained_messages == 2
+    assert row is not None and row.message_count == 2
     async with agent.session(id="support:4711", store=store) as session:
         user = session.messages[0]
         assert isinstance(user, UserMessage) and user.id == "customer-message-id"

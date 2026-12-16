@@ -100,7 +100,7 @@ async def test_cancelled_submit_runs_once_after_its_input_commit_succeeds() -> N
     store = CommitRecorder()
 
     async def persist(commit: SessionCommit) -> None:
-        if any(isinstance(entry.record, Inbox.AddedEvent) for entry in commit.journal):
+        if any(isinstance(event, Inbox.AddedEvent) for event in commit.events):
             saving.set()
             await asyncio.wait_for(release.wait(), timeout=3)
         await store.write(commit)
@@ -116,8 +116,7 @@ async def test_cancelled_submit_runs_once_after_its_input_commit_succeeds() -> N
         await asyncio.wait_for(session.control.join(), timeout=3)
         assert session.inbox.pending == ()
         assert len(model.requests) == 1
-        checkpoint = store.latest(session.id)
-        assert [entry.message.text for entry in checkpoint.state.history] == [
+        assert [entry.message.text for entry in store.history(session.id)] == [
             "accepted work",
             "done",
         ]
@@ -444,10 +443,10 @@ async def test_discarded_queued_runs_reach_on_commit_and_stay_discarded_after_re
         second = await session.submit("second")
         assert await _settle(second) == "raised: provider down"
     assert any(
-        isinstance(entry.record, Inbox.RemovedEvent) and entry.record.message_id == second.id
-        for entry in store.entries("failing")
+        isinstance(event, Inbox.RemovedEvent) and event.message_id == second.id
+        for event in store.events("failing")
     )
-    async with Agent(model=ScriptedModel([])).session(state=store.latest("failing")) as reopened:
+    async with Agent(model=ScriptedModel([])).session(id="failing", store=store) as reopened:
         assert reopened.inbox.pending == ()
 
 

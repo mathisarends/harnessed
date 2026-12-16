@@ -7,10 +7,10 @@ from harnessed import Agent, Plugin, PluginScope, hook, needs
 from harnessed.events import ControlState, Session, Step, StepOutcome
 from harnessed.hooks import SessionOpened
 from harnessed.models import ModelChunk, UserMessage
-from harnessed.sessions import SessionRecovery
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._commits import CommitRecorder
+from tests._crashes import CrashingStore
 
 
 async def test_session_opened_observes_the_restored_context_before_entry():
@@ -33,7 +33,7 @@ async def test_session_opened_observes_the_restored_context_before_entry():
         assert before <= first.started == opened.at <= monotonic()
         assert opened.session is session.plugin_context
         await session.append_message(UserMessage("existing history"))
-    async with agent.session(state=store.latest("case")) as restored:
+    async with agent.session(id="case", store=store) as restored:
         _, reopened = openings
         assert reopened.session is restored.plugin_context
         assert reopened.session.messages[-1].text == "existing history"
@@ -59,7 +59,7 @@ async def test_open_hook_failure_releases_resources_before_propagating():
     assert released == [True]
 
 
-async def _interrupted_checkpoint() -> SessionRecovery:
+async def _interrupted_session() -> CrashingStore:
     started, release = asyncio.Event(), asyncio.Event()
 
     async def respond(request):
@@ -67,13 +67,14 @@ async def _interrupted_checkpoint() -> SessionRecovery:
         await release.wait()
         yield ModelChunk(text="late")
 
-    async with Agent(model=CallbackModel(respond)).session() as session:
+    store = CrashingStore()
+    async with Agent(model=CallbackModel(respond)).session(id="case", store=store) as session:
         await session.submit("go")
         await asyncio.wait_for(started.wait(), timeout=5)
-        checkpoint = session.recovery()
+        store.die()
         release.set()
-    assert checkpoint.state is not None
-    return checkpoint
+    store.restart()
+    return store
 
 
 async def test_reopening_holds_the_interrupted_turn_after_every_plugin_is_active():
@@ -95,15 +96,14 @@ async def test_reopening_holds_the_interrupted_turn_after_every_plugin_is_active
             assert self.log.open_turn is not None
             observed.append("opened")
 
-    checkpoint = await _interrupted_checkpoint()
-    store = CommitRecorder()
-    store.put(checkpoint)
+    store = await _interrupted_session()
+    before = len(store.events())
     agent = Agent(model=ScriptedModel([]), plugins=[Watch()])
-    async with agent.session(id=checkpoint.session_id, store=store):
+    async with agent.session(id="case", store=store):
         assert observed == [
             ControlState.PAUSED,
             StepOutcome.INTERRUPTED,
             "opened",
         ]
-        paused = store.entries(checkpoint.session_id)[0].record
+        paused = store.events()[before]
         assert isinstance(paused, Session.ControlChangedEvent)

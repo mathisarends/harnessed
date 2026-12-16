@@ -6,39 +6,83 @@ commit contains, how stored documents are decoded and how a session reopens
 from them. Harnessed itself never stores anything.
 """
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Protocol, runtime_checkable
 
-from harnessed.models.values import JSONValue
+from harnessed.errors import SessionFormatError
+from harnessed.events import MessageLifetime
+from harnessed.models import AssistantMessage, ToolMessage, ToolStatus
+from harnessed.models.assets import AssetValue
 
+from .checkpoint import SessionCheckpoint, StoredMessage, TurnSpan
 from .commit import SessionCommit
-from .journal import JournalEntry, SessionSnapshot
-from .recovery import SessionRecovery
+from .documents import StoredDocument
+from .files import TextValue
+from .state import HistoryEntry
 
-type StoredDocument = Mapping[str, JSONValue] | str | bytes
-"""A stored snapshot or journal entry: a JSON document as a dict, text or bytes."""
+_LOST_RESULT = (
+    "This tool call was interrupted and its outcome is unknown. "
+    "Inspect external state before retrying."
+)
+
+
+@dataclass(frozen=True)
+class StoredConversation:
+    """A decoded session: its checkpoint, stored messages and what the model still sees."""
+
+    checkpoint: SessionCheckpoint
+    stored: tuple[StoredMessage, ...]
+    context: tuple[HistoryEntry, ...]
+    added: tuple[StoredMessage, ...] = ()
+    """Answers to tool calls of a turn that could not be restored; not stored yet."""
+
+    @property
+    def assets(self) -> tuple[AssetValue, ...]:
+        return (
+            *self.checkpoint.assets,
+            *(value for message in self.stored for value in message.assets),
+        )
+
+    @property
+    def files(self) -> tuple[TextValue, ...]:
+        return tuple(value for message in self.stored for value in message.files)
+
+    @property
+    def user_instructions(self) -> tuple[str, ...]:
+        return (
+            *self.checkpoint.user_instructions,
+            *(m.user_instruction for m in self.stored if m.user_instruction is not None),
+        )
 
 
 @dataclass(frozen=True)
 class StoredSession:
-    """What a store holds for one session: its snapshot and the journal after it.
+    """What a store holds for one session: its messages and its latest checkpoint."""
 
-    ``journal`` lists the stored entries in sequence order. It may still contain
-    entries from before the snapshot; they are skipped when the session reopens.
-    """
-
-    snapshot: StoredDocument
-    journal: Sequence[StoredDocument] = ()
+    messages: Sequence[StoredDocument]
+    checkpoint: StoredDocument
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "journal", tuple(self.journal))
+        object.__setattr__(self, "messages", tuple(self.messages))
 
-    def recovery(self) -> SessionRecovery:
-        """Decode the documents into the recovery value the session reopens from."""
-        snapshot = _decode_snapshot(self.snapshot)
-        entries = [_decode_entry(document) for document in self.journal]
-        return SessionRecovery.from_journal(snapshot, entries)
+    def load(self, session_id: str) -> StoredConversation:
+        """Decode the documents. An unreadable checkpoint still opens the conversation."""
+        checkpoint = SessionCheckpoint.salvage(self.checkpoint, session_id=session_id)
+        decoded = {message.position: message for message in map(_decode_message, self.messages)}
+        stored = tuple(decoded[position] for position in sorted(decoded))
+        if checkpoint.next_position:
+            # A store that is not transactional can hold messages whose checkpoint was lost.
+            stored = tuple(m for m in stored if m.position < checkpoint.next_position)
+        if stored and checkpoint.next_position <= stored[-1].position:
+            # The position itself was unreadable; never reuse one that is taken.
+            checkpoint = replace(checkpoint, next_position=stored[-1].position + 1)
+        missing = set(checkpoint.retained) - {message.position for message in stored}
+        if missing:
+            raise SessionFormatError(f"The store lost messages of session {session_id!r}")
+        if checkpoint.turn is not None:
+            return StoredConversation(checkpoint, stored, _context(checkpoint, stored))
+        return _settle(checkpoint, stored)
 
 
 @runtime_checkable
@@ -51,27 +95,107 @@ class SessionStore(Protocol):
     """
 
     async def read(self, session_id: str) -> StoredSession | None:
-        """Return the stored snapshot and journal documents, or ``None`` if unknown."""
+        """Return all stored messages and the checkpoint, or ``None`` if unknown."""
         ...
 
     async def write(self, commit: SessionCommit) -> None:
         """Store the commit in one transaction.
 
-        Insert every entry of ``commit.journal`` keyed by session and sequence,
-        ignoring an entry that is already stored, and replace the stored snapshot
-        when ``commit.snapshot`` is set. Domain rows mapped from the entries'
-        records belong in the same transaction.
+        Append ``commit.messages`` keyed by session and position, and replace the
+        stored checkpoint. Domain rows mapped from ``commit.events`` belong in the
+        same transaction.
         """
         ...
 
 
-def _decode_snapshot(document: StoredDocument) -> SessionSnapshot:
-    if isinstance(document, str | bytes):
-        return SessionSnapshot.from_json(document)
-    return SessionSnapshot.from_dict(document)
+def _decode_message(document: StoredDocument) -> StoredMessage:
+    if isinstance(document, Mapping):
+        return StoredMessage.from_dict(document)
+    return StoredMessage.from_json(document)
 
 
-def _decode_entry(document: StoredDocument) -> JournalEntry:
-    if isinstance(document, str | bytes):
-        return JournalEntry.from_json(document)
-    return JournalEntry.from_dict(document)
+def _context(
+    checkpoint: SessionCheckpoint, stored: Iterable[StoredMessage]
+) -> tuple[HistoryEntry, ...]:
+    """The messages the model sees, as compaction and retention left them."""
+    open_turn = checkpoint.turn.start.turn_id if checkpoint.turn is not None else None
+    expired = set(checkpoint.expired_files)
+    visible: list[HistoryEntry] = []
+    summary: HistoryEntry | None = None
+    for message in stored:
+        if message.message.id.startswith("compaction:"):
+            # Each compaction replaces the summary before it.
+            summary = _entry(message, expired)
+            continue
+        if message.position < checkpoint.compacted_through and (
+            message.position not in checkpoint.retained
+        ):
+            continue
+        if message.lifetime is MessageLifetime.TURN and message.turn_id != open_turn:
+            continue
+        visible.append(_entry(message, expired))
+    kept = _limit_observations(visible, checkpoint.observation_limit)
+    return tuple(kept) if summary is None else (summary, *kept)
+
+
+def _entry(message: StoredMessage, expired: set[str]) -> HistoryEntry:
+    return HistoryEntry(
+        message.position,
+        message.message,
+        message.turn_id,
+        lifetime=message.lifetime,
+        observation=message.observation,
+        resources=tuple(ref for ref in message.resources if ref.path not in expired),
+        is_input=message.is_input,
+    )
+
+
+def _limit_observations(entries: list[HistoryEntry], limit: int | None) -> list[HistoryEntry]:
+    if limit is None:
+        return entries
+    seen: dict[str, int] = {}
+    kept: list[HistoryEntry] = []
+    for entry in reversed(entries):
+        if entry.observation is not None:
+            source = entry.observation.source
+            seen[source] = seen.get(source, 0) + 1
+            if seen[source] > limit:
+                continue
+        kept.append(entry)
+    kept.reverse()
+    return kept
+
+
+def _settle(checkpoint: SessionCheckpoint, stored: tuple[StoredMessage, ...]) -> StoredConversation:
+    """Close a turn whose checkpoint was lost, so the conversation can continue."""
+    position = checkpoint.next_position
+    context = _context(checkpoint, stored)
+    calls: dict[str, str | None] = {}
+    for entry in context:
+        if isinstance(entry.message, AssistantMessage):
+            calls.update((call.id, entry.turn_id) for call in entry.message.tool_calls)
+        elif isinstance(entry.message, ToolMessage):
+            calls.pop(entry.message.tool_call_id, None)
+    added = tuple(
+        StoredMessage(
+            position + offset,
+            ToolMessage(
+                _LOST_RESULT, tool_call_id=call_id, id=call_id, status=ToolStatus.CANCELLED
+            ),
+            turn_id,
+        )
+        for offset, (call_id, turn_id) in enumerate(calls.items())
+    )
+    end = position + len(added)
+    known = {turn.id for turn in checkpoint.turns if turn.boundary is not None}
+    turns = [turn for turn in checkpoint.turns if turn.boundary is not None]
+    for turn_id in dict.fromkeys(entry.turn_id for entry in (*context, *added)):
+        if turn_id is not None and turn_id not in known:
+            last = max(e.position for e in (*context, *added) if e.turn_id == turn_id)
+            turns.append(TurnSpan(turn_id, last + 1))
+    return StoredConversation(
+        replace(checkpoint, next_position=end, turns=tuple(turns)),
+        stored,
+        (*context, *(_entry(message, set()) for message in added)),
+        added,
+    )

@@ -9,7 +9,7 @@ import pytest
 
 from harnessed import Agent, Compaction, Context, Plugin, tool
 from harnessed.context import every_turns
-from harnessed.errors import SessionClosed, SessionFormatError, SessionStateError
+from harnessed.errors import SessionClosed, SessionFormatError
 from harnessed.events import Turn
 from harnessed.events.stream import TurnResultEvent
 from harnessed.kernel import PluginScope, Scope, needs
@@ -63,20 +63,16 @@ async def test_two_imports_are_independent_and_snapshots_are_immutable():
     assert result_a.state.plugin_values == {"branch": "a"}
     assert not result_b.state.plugin_values
     with pytest.raises(FrozenInstanceError):
-        state.version = 2
+        state.compacted_through = 2
     with pytest.raises(TypeError):
         state.plugin_values["branch"] = "changed"
 
 
-@pytest.mark.parametrize("change", ["version", "unknown", "incomplete_tools", "duplicate_position"])
+@pytest.mark.parametrize("change", ["incomplete_tools", "duplicate_position"])
 async def test_state_decoder_rejects_invalid_and_incomplete_values(change):
     state = (await Agent(model=ScriptedModel(["done"])).run("Hello.")).state
     value = json.loads(state.to_json())
-    if change == "version":
-        value["version"] = 999
-    elif change == "unknown":
-        value["runtime"] = {}
-    elif change == "incomplete_tools":
+    if change == "incomplete_tools":
         value["history"][-1]["message"]["tool_calls"] = [
             {"id": "call", "name": "work", "arguments": {}}
         ]
@@ -84,6 +80,13 @@ async def test_state_decoder_rejects_invalid_and_incomplete_values(change):
         value["history"][-1]["position"] = value["history"][0]["position"]
     with pytest.raises(SessionFormatError):
         SessionState.from_json(json.dumps(value))
+
+
+async def test_state_decoder_ignores_fields_it_does_not_know():
+    state = (await Agent(model=ScriptedModel(["done"])).run("Hello.")).state
+    value = {**state.to_dict(), "version": 6, "runtime": {}}
+    value["history"][0]["added_later"] = True
+    assert SessionState.from_dict(value) == state
 
 
 async def test_images_survive_serialization_and_owner_cleanup_and_fail_integrity_checks():
@@ -169,8 +172,7 @@ async def test_queued_stream_results_have_their_own_turn_boundary_state():
         await session.pause()
         first = await session.submit("First.")
         second = await session.submit("Second.")
-        with pytest.raises(SessionStateError):
-            session.state()
+        assert session.state().history == ()
         await session.resume()
         two = await second.result()
         one = await first.result()
@@ -274,7 +276,7 @@ async def test_queued_image_attachments_survive_earlier_turn_cleanup():
         assert result.state.assets[0].data == b"queued pixels"
 
 
-async def test_export_rejects_a_paused_open_turn_and_abort_returns_a_closed_state():
+async def test_export_during_a_paused_turn_and_after_its_abort_are_both_valid():
     started, release = asyncio.Event(), asyncio.Event()
 
     class Work(Plugin):
@@ -293,8 +295,8 @@ async def test_export_rejects_a_paused_open_turn_and_abort_returns_a_closed_stat
         await asyncio.sleep(0)
         release.set()
         await asyncio.wait_for(pausing, timeout=5)
-        with pytest.raises(SessionStateError):
-            session.state()
+        exported = SessionState.from_json(session.state().to_json())
+        assert [entry.message.text for entry in exported.history] == ["Work", "", "done"]
         await session.abort()
         result = await handle.result()
         assert SessionState.from_json(result.state.to_json()) == result.state

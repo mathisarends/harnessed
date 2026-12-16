@@ -1,0 +1,371 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from dataclasses import replace
+
+import pytest
+
+from harnessed import Agent, Approvals, Compaction, Context, Plugin, SessionStatus, tool
+from harnessed.errors import SessionFormatError
+from harnessed.models import (
+    AssistantMessage,
+    ImageReference,
+    ModelChunk,
+    ModelRequest,
+    ModelUsage,
+    TextPart,
+    ToolCall,
+    ToolMessage,
+    ToolStatus,
+    UserMessage,
+)
+from harnessed.plugins import ToolOutputPreview
+from harnessed.sessions import (
+    SessionCheckpoint,
+    SessionCommit,
+    SessionState,
+    SessionStore,
+    SessionValue,
+    StoredMessage,
+    StoredSession,
+)
+from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel, call
+from tests._commits import CommitRecorder
+from tests._crashes import CrashingStore
+
+_WAIT_SECONDS = 5
+_IMAGE_BYTES = 64_000
+
+
+class Desk(Plugin, provides=True):
+    """Tools that change every part of a session that a checkpoint stores."""
+
+    count = SessionValue(int, key="desk.count", default=0)
+
+    @tool(readonly=True)
+    async def read(self, page: int) -> str:
+        return f"page {page} " * 60
+
+    @tool
+    async def note(self) -> str:
+        await self.count.set(self.count.get() + 1)
+        return "noted"
+
+
+def _desk(model: ScriptedModel | CallbackModel, *, max_files: int = 128) -> Agent:
+    compaction = Compaction(
+        trigger=lambda _: False,
+        keep_last_steps=1,
+        summarizer=ExtractiveSummarizer(),
+        max_summary_tokens=8,
+    )
+    return Agent(
+        model=model,
+        approvals=Approvals(allow=[Desk.read, Desk.note]),
+        context=Context(compaction=compaction),
+        plugins=[
+            Desk(),
+            ToolOutputPreview(threshold_tokens=32, preview_tokens=4, max_files=max_files),
+        ],
+    )
+
+
+class ObservedStore(CommitRecorder):
+    """Keep what a reader would find and what the session knew at every commit."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.session = None
+        self.moments: list[tuple[StoredSession, SessionState, tuple]] = []
+
+    async def write(self, commit: SessionCommit) -> None:
+        await super().write(commit)
+        if self.session is not None:
+            waiting = tuple(item.message for item in self.session.log.inbox.pending)
+            stored = self.stored(commit.session_id)
+            self.moments.append((stored, self.session.state(), waiting))
+
+
+def _without_file_times(state: SessionState) -> SessionState:
+    """A file keeps the time it was first stored, although its text can be produced again."""
+    return replace(state, files=tuple(replace(file, modified_ns=0) for file in state.files))
+
+
+async def test_every_commit_reopens_with_the_conversation_the_session_had():
+    store = ObservedStore()
+    model = ScriptedModel(
+        [
+            "A red square.",
+            call("read", page=1),
+            call("read", page=2),
+            "Two pages.",
+            call("note"),
+            call("read", page=1),
+            "Noted.",
+            "Bye.",
+        ]
+    )
+    agent = _desk(model, max_files=1)
+    async with agent.session(id="desk", store=store) as session:
+        store.session = session
+        image = await session.assets.put(b"red square", media_type="image/png")
+        await session.run(UserMessage((ImageReference(image),)))
+        await session.run("Read")
+        assert await session.compact() is not None
+        await session.append_message(UserMessage("The desk is wooden."))
+        await session.run("Note")
+        await session.pause()
+        await session.submit("Goodbye")
+        await session.resume()
+        await session.wait_until_idle()
+    assert len(store.moments) > 30
+    for stored, state, waiting in store.moments:
+        reader = CommitRecorder()
+        reader.put("desk", stored)
+        async with _desk(ScriptedModel([]), max_files=1).session(
+            id="desk", store=reader
+        ) as reopened:
+            assert _without_file_times(reopened.state()) == _without_file_times(state)
+            assert tuple(item.message for item in reopened.log.inbox.pending) == waiting
+
+
+async def test_a_commit_holds_each_message_and_image_once():
+    store = CommitRecorder()
+    async with Agent(model=ScriptedModel(["seen"] * 6)).session(store=store) as session:
+        for index in range(6):
+            image = await session.assets.put(bytes([index]) * _IMAGE_BYTES, media_type="image/png")
+            await session.run(UserMessage((ImageReference(image),)))
+    positions = [message.position for commit in store.commits for message in commit.messages]
+    assert len(positions) == len(set(positions)) == 12
+    stored = [asset for c in store.commits for m in c.messages for asset in m.assets]
+    assert len(stored) == 6
+    queued = [len(commit.checkpoint.assets) for commit in store.commits]
+    # An image travels in the checkpoint only while its input waits in the queue.
+    assert set(queued) == {0, 1} and queued[-1] == 0
+
+
+async def test_the_checkpoint_does_not_repeat_the_conversation():
+    store = CommitRecorder()
+    text = "x" * 4_000
+    async with Agent(model=ScriptedModel([text] * 10)).session(store=store) as session:
+        for _ in range(10):
+            await session.run(text)
+        conversation = sum(len(entry.message.text) for entry in session.state().history)
+    assert conversation == 80_000
+    assert len(store.commits[-1].checkpoint.to_json()) < 2_000
+
+
+async def test_unstored_images_of_queued_input_survive_a_crash():
+    store = CrashingStore()
+    agent = Agent(model=ScriptedModel(["seen"]))
+    async with agent.session(id="queued", store=store) as session:
+        await session.pause()
+        image = await session.assets.put(b"pixels", media_type="image/png")
+        await session.submit(UserMessage((ImageReference(image), TextPart("What is this?"))))
+        store.die()
+    store.restart()
+    async with agent.session(id="queued", store=store) as session:
+        assert await session.assets.read(image) == b"pixels"
+        await session.resume()
+        await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
+        assert session.messages[-1].text == "seen"
+
+
+async def _stored_after_a_crash_in_a_tool() -> CrashingStore:
+    """A finished turn, then a turn whose process died inside its only tool call."""
+    store, started = CrashingStore(), asyncio.Event()
+
+    class Hang(Plugin):
+        def __init__(self, started: asyncio.Event) -> None:
+            super().__init__()
+            self.started = started
+
+        @tool
+        async def send(self) -> str:
+            self.started.set()
+            await asyncio.Event().wait()
+            return "sent"
+
+    agent = Agent(
+        model=ScriptedModel(["first", call("send")]),
+        approvals=Approvals(allow=[Hang.send]),
+        plugins=[Hang(started)],
+    )
+    async with agent.session(id="case", store=store) as session:
+        await session.run("Hello")
+        await session.submit("Send it")
+        await asyncio.wait_for(started.wait(), _WAIT_SECONDS)
+        store.die()
+    store.restart()
+    return store
+
+
+def _change(store: CommitRecorder, change) -> None:
+    document = store.checkpoints["case"]
+    assert isinstance(document, dict)
+    store.checkpoints["case"] = change(document)
+
+
+async def _continue(store: CommitRecorder) -> tuple[str, ...]:
+    async with Agent(model=ScriptedModel(["next answer"])).session(
+        id="case", store=store
+    ) as session:
+        if session.status is SessionStatus.PAUSED:
+            await session.resume()
+            await asyncio.wait_for(session.wait_until_idle(), _WAIT_SECONDS)
+        else:
+            await session.run("Next")
+        calls = [
+            c for m in session.messages if isinstance(m, AssistantMessage) for c in m.tool_calls
+        ]
+        (result,) = [m for m in session.messages if isinstance(m, ToolMessage)]
+        assert [call.id for call in calls] == [result.tool_call_id]
+        assert result.status is ToolStatus.CANCELLED and "unknown" in result.text
+        return tuple(message.text for message in session.messages if message.text)
+
+
+async def test_documents_with_fields_from_another_version_open_normally():
+    store = await _stored_after_a_crash_in_a_tool()
+    for position, document in store.messages["case"].items():
+        message = {**document["message"], "mood": "calm"}
+        store.messages["case"][position] = {**document, "message": message, "added_later": 1}
+    _change(store, lambda document: {**document, "added_later": {"nested": True}})
+    # An earlier writer did not know these fields yet.
+    _change(store, lambda d: {k: v for k, v in d.items() if k not in {"children", "keep_inbox"}})
+    async with Agent(model=ScriptedModel(["done"])).session(id="case", store=store) as session:
+        assert session.status is SessionStatus.PAUSED
+        assert session.log.open_turn is not None
+        assert session.messages[0].text == "Hello"
+
+
+@pytest.mark.parametrize("damage", ["turn", "open-call", "text", "list"])
+async def test_an_unreadable_checkpoint_loses_the_turn_but_not_the_conversation(damage, caplog):
+    store = await _stored_after_a_crash_in_a_tool()
+    match damage:
+        case "turn":
+            _change(store, lambda document: {**document, "turn": {"start": "?"}})
+        case "open-call":
+            turn = {"turn": {"start": {"type": "turn.started"}, "latest": 7}}
+            _change(store, lambda document: {**document, **turn})
+        case "text":
+            _change(store, lambda _: "{not json")
+        case "list":
+            _change(store, lambda _: "[]")
+    texts = await _continue(store)
+    assert texts[:3] == ("Hello", "first", "Send it")
+    assert texts[-2:] == ("Next", "next answer")
+    assert "nreadable" in caplog.text
+    # The answer given to the lost call is stored, so the next opening is ordinary.
+    caplog.clear()
+    async with Agent(model=ScriptedModel(["again"])).session(id="case", store=store) as session:
+        assert (await session.run("And now?")).text == "again"
+    assert not caplog.records
+
+
+async def test_other_readable_parts_of_a_damaged_checkpoint_are_kept():
+    store = CommitRecorder(documents=True)
+    agent = _desk(ScriptedModel([call("note"), "done"]))
+    async with agent.session(id="case", store=store) as session:
+        await session.run("Note")
+    _change(store, lambda document: {**document, "approvals": "everything"})
+    async with _desk(ScriptedModel([])).session(id="case", store=store) as session:
+        assert session.scope[Desk].count.get() == 1
+
+
+async def test_a_lost_message_is_reported_instead_of_continuing_with_a_gap():
+    store = CommitRecorder()
+    agent = _desk(ScriptedModel(["one", "two"]))
+    async with agent.session(id="case", store=store) as session:
+        await session.run("First " * 200)
+        await session.run("Second")
+        assert await session.compact() is not None
+    retained = {**store.checkpoint("case").to_dict(), "retained": [0]}
+    store.checkpoints["case"] = json.dumps(retained)
+    del store.messages["case"][min(store.messages["case"])]
+    with pytest.raises(SessionFormatError, match="lost messages"):
+        async with agent.session(id="case", store=store):
+            pytest.fail("A conversation with a gap must not open")
+
+
+async def test_a_store_must_return_the_session_it_was_asked_for():
+    store = CommitRecorder()
+    async with Agent(model=ScriptedModel(["hi"])).session(id="right", store=store) as session:
+        await session.run("hello")
+
+    class Mixed(SessionStore):
+        async def read(self, session_id: str) -> StoredSession | None:
+            return store.stored("right")
+
+        async def write(self, commit: SessionCommit) -> None:
+            pytest.fail("Nothing may be written to the wrong session")
+
+    with pytest.raises(SessionFormatError, match="another session"):
+        async with Agent(model=ScriptedModel([])).session(id="wrong", store=Mixed()):
+            pytest.fail("The documents belong to another session")
+
+
+async def test_a_session_stored_as_events_is_rejected_instead_of_opening_empty():
+    store = CommitRecorder()
+    store.messages["case"] = {}
+    store.checkpoints["case"] = {"session_id": "case", "sequence": 4, "state": {}, "version": 3}
+    with pytest.raises(SessionFormatError, match=r"Harnessed 0\.37 or earlier"):
+        async with Agent(model=ScriptedModel([])).session(id="case", store=store):
+            pytest.fail("An old session must not be overwritten by an empty one")
+
+
+async def test_a_reopened_turn_keeps_the_complete_usage_it_has_spent():
+    store, started = CrashingStore(), asyncio.Event()
+    spent = ModelUsage(13, 2, cache_write_tokens=5, cost=0.5)
+
+    async def respond(request: ModelRequest) -> AsyncIterator[ModelChunk]:
+        if isinstance(request.messages[-1], ToolMessage):
+            started.set()
+            await asyncio.Event().wait()
+        yield ModelChunk(tool_call=ToolCall("note"), usage=spent)
+
+    async with _desk(CallbackModel(respond)).session(id="case", store=store) as session:
+        await session.submit("Note")
+        await asyncio.wait_for(started.wait(), _WAIT_SECONDS)
+        store.die()
+    store.restart()
+    async with _desk(ScriptedModel([])).session(id="case", store=store) as session:
+        assert session.usage == spent
+
+
+async def test_messages_written_without_their_checkpoint_are_ignored():
+    store = CommitRecorder()
+    async with Agent(model=ScriptedModel(["hi"])).session(id="case", store=store) as session:
+        await session.run("hello")
+        position = store.commits[-1].checkpoint.next_position
+    orphan = StoredMessage(position, UserMessage("never committed"))
+    store.messages["case"][position] = orphan.to_json()
+    async with Agent(model=ScriptedModel([])).session(id="case", store=store) as session:
+        assert [message.text for message in session.messages] == ["hello", "hi"]
+
+
+async def test_stored_values_round_trip_as_text_and_as_documents():
+    store = CommitRecorder()
+    agent = _desk(ScriptedModel([call("read", page=1), "done"]))
+    async with agent.session(id="case", store=store) as session:
+        image = await session.assets.put(b"\x00\xff", media_type="image/png")
+        await session.run(UserMessage((ImageReference(image),)))
+    assert sum(len(commit.messages) for commit in store.commits) == 4
+    for commit in store.commits:
+        checkpoint = commit.checkpoint
+        assert SessionCheckpoint.from_json(checkpoint.to_json()) == checkpoint
+        assert SessionCheckpoint.from_dict(checkpoint.to_dict()) == checkpoint
+        for message in commit.messages:
+            assert StoredMessage.from_json(message.to_json()) == message
+            assert StoredMessage.from_dict(message.to_dict()) == message
+
+
+async def test_a_damaged_image_is_rejected():
+    store = CommitRecorder(documents=True)
+    async with Agent(model=ScriptedModel(["seen"])).session(id="case", store=store) as session:
+        image = await session.assets.put(b"pixels", media_type="image/png")
+        await session.run(UserMessage((ImageReference(image),)))
+    first = store.messages["case"][min(store.messages["case"])]
+    first["assets"][0]["data"] = "Y29ycnVwdA=="
+    with pytest.raises(SessionFormatError):
+        async with Agent(model=ScriptedModel([])).session(id="case", store=store):
+            pytest.fail("A damaged image must not be sent to a model")

@@ -14,7 +14,7 @@ the session values they store. Applications own the schemas for their
 [custom events](guides/events.md#declare-application-events) and
 [structured outputs](guides/structured-output.md).
 
-See [session formats](guides/sessions.md#document-formats) for the read and
-write contracts, the [changelog](../CHANGELOG.md) for release notes and
+See [stored documents](guides/sessions.md#stored-documents) for how sessions are
+read and written, the [changelog](../CHANGELOG.md) for release notes and
 [GitHub releases](https://github.com/mathisarends/harnessed/releases) for
 published distributions.

@@ -58,4 +58,4 @@ Include parallel calls, an unfinished step, a paused session, imported
 history and cancellation. Compare the next model request with the one
 produced after reopening the saved session. See
 [compaction events](../guides/compaction.md#display-compaction-activity)
-and [session formats](../guides/sessions.md#document-formats).
+and [session formats](../guides/sessions.md#stored-documents).

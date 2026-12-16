@@ -122,8 +122,8 @@ async def test_a_loop_rejects_only_its_input_and_commits_the_turn_once() -> None
             await session.wait_until_idle()
         assert reply.text == "accepted"
 
-    journal = [tuple(entry.record for entry in commit.journal) for commit in store.commits]
-    assert [commit[-2:] for commit in journal if ended in commit] == [(removed, ended)]
+    delivered = [commit.events for commit in store.commits]
+    assert [events[-2:] for events in delivered if ended in events] == [(removed, ended)]
     async with agent.session(id="early-rejection", store=store) as reopened:
         async with asyncio.timeout(_DEADLINE_SECONDS):
             await reopened.wait_until_idle()

@@ -14,7 +14,7 @@ from harnessed.output.contracts import OutputTypes
 from harnessed.plugin import Plugin, plugin_events
 from harnessed.prompts.instructions import PromptRenderer
 from harnessed.prompts.values import PromptComposition
-from harnessed.sessions import SessionRecovery, SessionState, SessionStore
+from harnessed.sessions import SessionState, SessionStore
 from harnessed.skills import SkillCatalog, SkillRegistry, skill_prompt
 
 from .composition import PluginValidation, compose_plugins
@@ -28,7 +28,7 @@ type PluginEntry = Plugin | Sequence[PluginEntry]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SessionOpening:
-    state: SessionState | SessionRecovery | None = None
+    state: SessionState | None = None
     id: str | None = None
     store: SessionStore | None = None
     commit_timeout_seconds: float | None = None

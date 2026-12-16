@@ -36,12 +36,11 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.plugins import Subagents
-from harnessed.sessions import JournalEntry, SessionRecovery, SessionState
+from harnessed.sessions import SessionState
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit, AuditProjection
 from tests._commits import CommitRecorder
-from tests._recovery import snapshot
 from tests._skills import own_tools
 
 
@@ -123,7 +122,7 @@ async def test_isolated_sessions_progress_receipts_and_usage():
             if isinstance(event, Subagent.StartedEvent | Subagent.FinishedEvent):
                 assert builtin_codec().decode(builtin_codec().encode(event)) == event
         assert snapshot.id in store
-    async with child.session(state=store.latest(snapshot.id)) as restored:
+    async with child.session(id=snapshot.id, store=store) as restored:
         assert restored.parent.parent_session_id == parent_id
         assert restored.parent.parent_call_id == snapshot.call_id
         assert restored.parent.depth == 1
@@ -212,9 +211,7 @@ async def test_forwarded_reviewer_denial_keeps_its_source_and_reason_in_the_chil
         child_id = session.children[0].id
 
     resolutions = [
-        entry.record
-        for entry in store.entries(child_id)
-        if isinstance(entry.record, Approval.ResolvedEvent)
+        event for event in store.events(child_id) if isinstance(event, Approval.ResolvedEvent)
     ]
     assert len(resolutions) == 1
     assert resolutions[0].source is ApprovalSource.REVIEWER
@@ -398,7 +395,7 @@ async def test_default_depth_limit_is_inherited_and_cannot_be_raised_by_child(ne
         await session.run("Delegate")
         child_id = session.children[0].id
     assert leaf_model.requests == []
-    async with middle.session(id=child_id, state=store.latest(child_id)) as session:
+    async with middle.session(id=child_id, store=store) as session:
         assert session.children == ()
 
 
@@ -532,10 +529,10 @@ async def test_persistent_parent_and_child_are_replayable_without_running_models
         snapshots = session.children
         assert result.state.children == snapshots
     restored = Agent(model=ScriptedModel([]))
-    async with restored.session(id="parent", state=store.latest("parent")) as session:
+    async with restored.session(id="parent", store=store) as session:
         assert session.children == snapshots
     child_id = snapshots[0].id
-    async with restored.session(id=child_id, state=store.latest(child_id)) as session:
+    async with restored.session(id=child_id, store=store) as session:
         assert session.parent.parent_session_id == "parent"
         assert session.messages[-1].text == "Child answer"
 
@@ -545,21 +542,17 @@ async def test_interrupted_parent_marks_child_without_repeating_work():
 
     store = CommitRecorder()
     started = Subagent.StartedEvent("child-one", "review", "task", "turn", "call", 1)
-    suffix = (Turn.StartedEvent("turn", "input"), started)
-    seed = SessionRecovery(
-        replace(snapshot(), session_id="parent"),
-        tuple(JournalEntry(sequence, event) for sequence, event in enumerate(suffix)),
-    )
-    store.put(seed)
+    log = SessionLog("parent", store=store)
+    await log.append(Turn.StartedEvent("turn", "input"))
+    await log.append(started)
+    await log.flush()
     agent = Agent(model=ScriptedModel([]))
     async with agent.session(id="parent", store=store) as session:
         assert session.children[0].status is SubagentStatus.INTERRUPTED
     async with agent.session(id="parent", store=store) as session:
         assert session.children[0].status is SubagentStatus.INTERRUPTED
     receipts = [
-        entry.record
-        for entry in store.entries("parent")
-        if isinstance(entry.record, Subagent.FinishedEvent)
+        event for event in store.events("parent") if isinstance(event, Subagent.FinishedEvent)
     ]
     assert len(receipts) == 1
 
@@ -695,12 +688,12 @@ async def test_always_grants_are_scoped_to_child_and_parent_revocation_is_effect
         assert len(effects) == 2
         assert not session.approvals.grants
         child_id = session.children[0].id
-    async with child.session(id=child_id, state=store.latest(child_id)) as session:
+    async with child.session(id=child_id, store=store) as session:
         assert not session.approvals.grants
     decisions = [
-        entry.record.decision
-        for entry in store.entries(child_id)
-        if isinstance(entry.record, Approval.ResolvedEvent)
+        event.decision
+        for event in store.events(child_id)
+        if isinstance(event, Approval.ResolvedEvent)
     ]
     assert decisions == [Decision.ALLOW, Decision.ALLOW, Decision.DENY]
 
@@ -861,22 +854,21 @@ async def test_snapshot_restoration_preserves_receipts_call_limits_and_parent_li
         assert result.tool_calls[0][1] == first.tool_calls[0][1]
         assert "call limit" in result.tool_calls[1][1].text
         assert len(child_model.requests) == 1
-    child_state = store.latest(state.children[0].id).state
-    assert SessionState.from_json(child_state.to_json()).parent == child_state.parent
-    assert child_state.parent is not None
-    assert child_state.parent.parent_call_id == "stable"
+    link = store.checkpoint(state.children[0].id).parent
+    assert link is not None and link.parent_call_id == "stable"
 
 
 async def test_start_and_receipt_are_committed_before_crossing_session_boundaries():
     store = CommitRecorder()
 
     async def child_response(request):
-        parent_checkpoint = store.latest("parent")
-        starts = [e for e in parent_checkpoint.events if isinstance(e, Subagent.StartedEvent)]
+        starts = [e for e in store.events("parent") if isinstance(e, Subagent.StartedEvent)]
         assert len(starts) == 1
-        child_checkpoint = store.latest(starts[0].child_session_id)
-        assert child_checkpoint.state.parent is not None
-        assert child_checkpoint.state.parent.parent_session_id == "parent"
+        (stored_child,) = store.checkpoint("parent").children
+        assert stored_child.id == starts[0].child_session_id
+        child_checkpoint = store.checkpoint(stored_child.id)
+        assert child_checkpoint.parent is not None
+        assert child_checkpoint.parent.parent_session_id == "parent"
         yield ModelChunk(text="Child answer")
 
     calls = 0
@@ -888,9 +880,9 @@ async def test_start_and_receipt_are_committed_before_crossing_session_boundarie
             yield ModelChunk(tool_call=delegate())
         else:
             receipts = [
-                entry.record
-                for entry in store.entries("parent")
-                if isinstance(entry.record, Subagent.FinishedEvent)
+                event
+                for event in store.events("parent")
+                if isinstance(event, Subagent.FinishedEvent)
             ]
             assert len(receipts) == 1
             assert receipts[0].text == "Child answer"
@@ -1001,7 +993,8 @@ async def test_fork_carries_referenced_assets_and_model_neutral_assistant_messag
         image = await session.assets.put(b"picture", media_type="image/png")
         result = await session.run(UserMessage((ImageReference(image),)))
         (child,) = result.state.children
-    state = store.latest(child.id).state
+    async with Agent(model=ScriptedModel([])).session(id=child.id, store=store) as session:
+        state = session.state()
     assert [(asset.ref, asset.data) for asset in state.assets] == [(image, b"picture")]
     (forked,) = [entry.message for entry in state.history if entry.message.id == answer.id]
     assert forked == replace(answer, reasoning="", provider_state=None)

@@ -18,25 +18,25 @@ class MessageRow:
 
 
 @dataclass(frozen=True)
-class JournalRow:
-    sequence: int
+class DocumentRow:
+    position: int
     body: bytes
 
 
 @dataclass(frozen=True)
 class StoredConversation:
-    snapshot: bytes
-    journal: tuple[bytes, ...]
+    checkpoint: bytes
+    documents: tuple[bytes, ...]
 
 
 class ConversationRepository:
     """Application-owned SQLite example, independent of the SDK and its models.
 
-    ``conversations`` holds each session's latest snapshot and ``journal`` its
-    append-only entries, keyed by sequence. Entries before the snapshot are kept
-    as an audit trail. The caller owns the connection. A lock lets worker
-    threads share this demo's single connection; a backend normally obtains a
-    connection from its own pool.
+    ``conversations`` holds each session's latest checkpoint and ``documents``
+    its stored messages, keyed by position. ``messages`` is the application's
+    own view of the conversation. The caller owns the connection. A lock lets
+    worker threads share this demo's single connection; a backend normally
+    obtains a connection from its own pool.
     """
 
     def __init__(self, connection: sqlite3.Connection) -> None:
@@ -46,13 +46,13 @@ class ConversationRepository:
             """
             CREATE TABLE conversations (
                 key TEXT PRIMARY KEY,
-                snapshot BLOB NOT NULL
+                checkpoint BLOB NOT NULL
             );
-            CREATE TABLE journal (
+            CREATE TABLE documents (
                 conversation TEXT NOT NULL,
-                sequence INTEGER NOT NULL,
+                position INTEGER NOT NULL,
                 body BLOB NOT NULL,
-                PRIMARY KEY (conversation, sequence)
+                PRIMARY KEY (conversation, position)
             );
             CREATE TABLE messages (
                 conversation TEXT NOT NULL,
@@ -74,23 +74,23 @@ class ConversationRepository:
         self,
         key: str,
         *,
-        snapshot: bytes | None,
-        journal: tuple[JournalRow, ...],
+        checkpoint: bytes,
+        documents: tuple[DocumentRow, ...],
         messages: tuple[MessageRow, ...],
     ) -> None:
-        await asyncio.to_thread(self._commit, key, snapshot, journal, messages)
+        await asyncio.to_thread(self._commit, key, checkpoint, documents, messages)
 
     def _fetch(self, key: str) -> StoredConversation | None:
         with self._lock:
             row = self._connection.execute(
-                "SELECT snapshot FROM conversations WHERE key = ?", (key,)
+                "SELECT checkpoint FROM conversations WHERE key = ?", (key,)
             ).fetchone()
             if row is None:
                 return None
-            entries = self._connection.execute(
-                "SELECT body FROM journal WHERE conversation = ? ORDER BY sequence", (key,)
+            documents = self._connection.execute(
+                "SELECT body FROM documents WHERE conversation = ? ORDER BY position", (key,)
             ).fetchall()
-            return StoredConversation(bytes(row[0]), tuple(bytes(entry[0]) for entry in entries))
+            return StoredConversation(bytes(row[0]), tuple(bytes(item[0]) for item in documents))
 
     def _messages(self, key: str) -> tuple[MessageRow, ...]:
         with self._lock:
@@ -103,8 +103,8 @@ class ConversationRepository:
     def _commit(
         self,
         key: str,
-        snapshot: bytes | None,
-        journal: tuple[JournalRow, ...],
+        checkpoint: bytes,
+        documents: tuple[DocumentRow, ...],
         messages: tuple[MessageRow, ...],
     ) -> None:
         with self._lock, self._connection:
@@ -115,16 +115,14 @@ class ConversationRepository:
                     SET speaker = excluded.speaker, text = excluded.text""",
                     (key, message.key, message.speaker, message.text),
                 )
-            for entry in journal:
-                # A redelivered entry is already stored and stays unchanged.
+            for document in documents:
                 self._connection.execute(
-                    "INSERT INTO journal VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-                    (key, entry.sequence, entry.body),
+                    "INSERT INTO documents VALUES (?, ?, ?)",
+                    (key, document.position, document.body),
                 )
-            if snapshot is not None:
-                self._connection.execute(
-                    """INSERT INTO conversations VALUES (?, ?)
-                    ON CONFLICT (key) DO UPDATE SET snapshot = excluded.snapshot""",
-                    (key, snapshot),
-                )
+            self._connection.execute(
+                """INSERT INTO conversations VALUES (?, ?)
+                ON CONFLICT (key) DO UPDATE SET checkpoint = excluded.checkpoint""",
+                (key, checkpoint),
+            )
         # Exiting the connection context commits every table; exceptions roll all back.

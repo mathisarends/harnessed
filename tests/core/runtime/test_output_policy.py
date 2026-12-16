@@ -180,7 +180,7 @@ async def test_paused_finalization_restores_the_declared_output_contract() -> No
 
     model = ScriptedModel([answer(False, 4)])
     async with Agent(model=model, plugins=[Phased()]).session(
-        state=store.latest("phased"), restore_outputs=[Answer]
+        id="phased", store=store, restore_outputs=[Answer]
     ) as session:
         await session.resume()
         await asyncio.wait_for(session.wait_until_idle(), 5)

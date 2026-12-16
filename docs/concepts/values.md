@@ -25,8 +25,8 @@ those bytes.
 
 A `SessionState` snapshot contains retained context, metadata and verified
 resource bytes. Its immutable mappings and tuples are detached from mutable
-runtime containers. The [document formats](../guides/sessions.md#document-formats)
-table lists the session and audit versions the SDK reads and writes.
+runtime containers. [Stored documents](../guides/sessions.md#stored-documents)
+describes how the SDK reads and writes them.
 
 Applications can encode events while executing a turn; these records are not an
 implicit session archive. [Application events](../guides/events.md) use a

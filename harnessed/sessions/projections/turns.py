@@ -24,11 +24,9 @@ class Step:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))
-        count = sum(isinstance(event, Model.RequestedEvent) for event in self.events)
-        if count > 1 or (
-            self.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT) and count != 1
-        ):
-            raise ValueError("A completed step must contain exactly one model request")
+        # Earlier steps of a reopened turn keep their messages, not their request.
+        if sum(isinstance(event, Model.RequestedEvent) for event in self.events) > 1:
+            raise ValueError("A step contains at most one model request")
 
     @property
     def request(self) -> ModelRequest | None:

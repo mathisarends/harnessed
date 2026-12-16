@@ -11,11 +11,13 @@ from harnessed.plugin import Plugin
 from harnessed.runtime.handles import RunHandle
 from harnessed.runtime.loop import Loop
 from harnessed.runtime.step_limit import StepLimit
+from harnessed.sessions import SessionCommit, SessionStore, StoredMessage, StoredSession
 from harnessed.tools import tool
 
 from .models import CallbackModel, ScriptedModel, call
 
 _DEADLINE_SECONDS = 5
+_SESSION_ID = "loop-contract"
 _TOOL_OUTCOMES = (TurnOutcome.COMPLETED, TurnOutcome.STOPPED, TurnOutcome.MAX_STEPS)
 
 
@@ -106,11 +108,12 @@ class LoopContract(ABC):
 
     async def test_resume_with_spent_step(self) -> None:
         model = _BlockedModel()
+        store = _MemoryStore()
         agent = Agent(
             model=model, loop=self.create_loop(), plugins=[_Tools(), StepLimit(max_steps=2)]
         )
         async with asyncio.timeout(_DEADLINE_SECONDS):
-            async with agent.session() as session:
+            async with agent.session(id=_SESSION_ID, store=store) as session:
                 session.scope.on(Session.ControlChangedEvent, model.release_on_pause)
                 active = await session.submit("Call ping", max_steps=1)
                 await _wait_for_request(active, model.started)
@@ -120,9 +123,8 @@ class LoopContract(ABC):
                 assert session.last(Step.EndedEvent) == Step.EndedEvent(start.turn_id, 1), (
                     "The paused turn must have spent its only step"
                 )
-                checkpoint = session.recovery()
 
-            async with agent.session(state=checkpoint) as resumed:
+            async with agent.session(id=_SESSION_ID, store=store) as resumed:
                 ends: list[Turn.EndedEvent] = []
                 resumed.scope.on(Turn.EndedEvent, ends.append)
                 await resumed.resume()
@@ -162,6 +164,24 @@ async def _wait_for_request(run: RunHandle[None], started: asyncio.Event) -> Non
         ready.cancel()
         finished.cancel()
         await asyncio.gather(ready, finished, return_exceptions=True)
+
+
+class _MemoryStore(SessionStore):
+    """Keep one session between its two openings."""
+
+    def __init__(self) -> None:
+        self._messages: list[StoredMessage] = []
+        self._latest: SessionCommit | None = None
+
+    async def read(self, session_id: str) -> StoredSession | None:
+        if self._latest is None or self._latest.session_id != session_id:
+            return None
+        messages = [message.to_json() for message in self._messages]
+        return StoredSession(messages, self._latest.checkpoint.to_json())
+
+    async def write(self, commit: SessionCommit) -> None:
+        self._messages.extend(commit.messages)
+        self._latest = commit
 
 
 class _Tools(Plugin):

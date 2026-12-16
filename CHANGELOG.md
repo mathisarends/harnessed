@@ -12,6 +12,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   interrupted by a crash waits for `session.resume()` and continues at the call
   it stopped at. Recorded tool results are reused, and only `readonly` tools
   with an unknown outcome run again.
+- [Sessions store state instead of events](docs/guides/sessions.md#persist-sessions-with-a-store).
+  A commit holds the new messages and one small checkpoint. Stored documents
+  carry no version: unknown fields are ignored, new fields get a default, and a
+  checkpoint that cannot be read costs the started turn but not the conversation.
+- `session.state()` works at any time, also while a turn runs or is paused.
 - A saved session continues with
   [another model or provider](docs/guides/models.md). The new model receives
   text and tool calls without the previous model's signed reasoning.
@@ -24,10 +29,24 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - `ToolParameter(choices=...)` and `ToolDisabledReason.NO_CHOICES` are removed.
   Tool definitions stay fixed for each activation, so a request no longer reads
   plugin state to narrow a parameter or hide a tool.
+- `SessionRecovery`, `SessionSnapshot`, `SnapshotSeed`, `JournalEntry`,
+  `JournalRequest`, `JournalExtension` and `session.recovery()` are gone, and
+  with them the format versions and their conversion on every read.
+- Custom durable events are no longer stored with the session. A store receives
+  them in `commit.events`.
 
 ### Upgrade from 0.37.0
 
-Stored session formats are unchanged.
+Sessions stored by 0.37.0 or earlier cannot be reopened; opening one raises
+`SessionFormatError`. To keep a finished conversation, import the `state` of its
+old snapshot under an ID the new store does not hold. Open turns, queued input
+and approval grants do not carry over:
+
+```python
+state = SessionState.from_dict(old_snapshot["state"])
+async with agent.session(id=session_id, state=state, store=store) as session:
+    await session.run("Continue where we left off.")
+```
 
 | Area | Action |
 | --- | --- |
@@ -35,6 +54,9 @@ Stored session formats are unchanged.
 | [Shared services](docs/reference/sdk.md#share-services-between-sessions) | Replace `Host(Service(Key, value))` and `host.bind(agent)` with `Service(Key, value)` in each agent's `plugins`. Enter resources in the application and close them after their sessions. `SessionRunner`, `AgentBinder` and `HostClosed` are removed, as is `describe().host`. |
 | [Host plugins](docs/guides/plugins.md) | List a plugin that observes sessions in each agent. Pass an `Agent` to code that starts work instead of declaring `needs(AgentBinder)`. |
 | [Specialists](docs/guides/subagents.md) | List the services a specialist needs in its own agent. It no longer inherits them from the coordinator's host. |
+| [Session store](docs/guides/sessions.md#persist-sessions-with-a-store) | In `write`, insert `commit.messages` by session and `position` and replace the stored `commit.checkpoint`. In `read`, return `StoredSession(messages, checkpoint)`. |
+| [Domain rows](docs/guides/sessions.md#commit-application-changes-atomically) | Map them from `commit.events` instead of `entry.record` in `commit.journal`. The events carry no sequence; use `message.position` to order messages. |
+| [In-memory continuation](docs/guides/sessions.md#continue-from-application-owned-state) | Pass a `SessionState` as `state=`. Replace `session.recovery()` with a store when the open turn must survive, or with `session.state()` when the conversation is enough. |
 | [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. |
@@ -82,7 +104,7 @@ Stored session formats are unchanged.
 Upgrade session and audit readers before writers. Existing sessions open
 directly. Keep a pre-upgrade copy for rollback. New writes use conversation
 state **6**, snapshot **3**, journal entry **4**, recovery **9** and audit
-envelope **12**. See [document formats](docs/guides/sessions.md#document-formats).
+envelope **12**. See [document formats](docs/guides/sessions.md#stored-documents).
 
 | Area | Action |
 | --- | --- |
@@ -176,7 +198,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
    `ToolRequirement.auto()` and policy events to `reason=None`. New writes
    use recovery format **8**, journal entry format **3**, and audit envelope
    version **11**. Retain pre-upgrade data for rollback to 0.35.0. See
-   [read compatibility](docs/guides/sessions.md#document-formats).
+   [read compatibility](docs/guides/sessions.md#stored-documents).
 4. If you allowlist hosts for live pricing and use genai-prices 0.3, allow
    `genai-prices.pydantic.dev` or configure your own price source. See
    [usage and costs](docs/guides/models.md#usage-and-costs).
@@ -260,7 +282,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
    before writers and keep pre-upgrade data for rollback. Conversation state,
    snapshots, journal entries, full recovery documents and audit envelopes use
    new versions to account for model attribution and one-hour cache usage. See
-   [read compatibility](docs/guides/sessions.md#document-formats).
+   [read compatibility](docs/guides/sessions.md#stored-documents).
 
 ## 0.34.1 (2026-12-05)
 
@@ -325,7 +347,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
 5. Reopen existing sessions and audit logs directly. Upgrade readers before
    writers in a staged rollout because 0.33.0 rejects multipart assistant
    messages. Keep a pre-upgrade copy for rollback. See the
-   [session format table](docs/guides/sessions.md#document-formats).
+   [session format table](docs/guides/sessions.md#stored-documents).
 
 ## 0.33.0 (2026-12-04)
 
@@ -352,7 +374,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
 - Existing session and audit data from 0.32.1 requires no conversion. Reopen a
   saved session through the same `state=` or `id=` and `store=` arguments on
   either the definition or its bound runner. See the
-  [session format table](docs/guides/sessions.md#document-formats).
+  [session format table](docs/guides/sessions.md#stored-documents).
 
 ## 0.32.1 (2026-12-03)
 
@@ -400,7 +422,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#document-formats
   0.31.0 rejects the new fields in tool results, messages and recorded tool
   definitions, including default values written when tool search is unused.
   Keep a pre-upgrade copy of persisted data available for rollback. See the
-  [session format table](docs/guides/sessions.md#document-formats).
+  [session format table](docs/guides/sessions.md#stored-documents).
 - Consumers that validate the experimental `list_extensions()` response
   against a fixed schema should accept the new string field `path`.
 
@@ -504,7 +526,7 @@ Put application-wide guidance in `Agent(instructions=...)` or list a
 model object for `Compaction(llm=...)`.
 
 Sessions saved by 0.30.0 open directly. See
-[read compatibility](docs/guides/sessions.md#document-formats)
+[read compatibility](docs/guides/sessions.md#stored-documents)
 when upgrading from an older storage format.
 
 ## 0.30.0 (2026-11-29)
@@ -610,7 +632,7 @@ To carry forward saved sessions, use the following paths:
    and journal together in one transaction. Reopen by ID with
    `agent.session(id=recovery.session_id, store=store)`.
 
-See the [session format table](docs/guides/sessions.md#document-formats)
+See the [session format table](docs/guides/sessions.md#stored-documents)
 for the supported formats and storage steps.
 
 ## 0.29.0 (2026-11-25)

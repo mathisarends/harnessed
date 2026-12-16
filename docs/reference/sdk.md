@@ -345,7 +345,7 @@ See [slots and defaults](#slots-and-defaults).
 | agent.model, agent.instructions, agent.approvals, agent.context, agent.limits, agent.loop | The values the agent was built from |
 | agent.describe() | Immutable CompositionDescription with every plugin in mount order, and under `fixed` the services mounted before the list |
 | agent.prompt | Inspectable PromptComposition with final order, origins and format |
-| agent.session(*, state=None, id=None, store=None, commit_timeout_seconds=None, restore_outputs=()) | Open a Session; with id and store it reopens what the store holds for that ID or starts fresh, and writes every commit through store.write inside log admission, which must not write to or flush its own session; commit_timeout_seconds bounds each write and fails it with CommitTimeout, shared by subagent sessions; state continues an in-memory SessionState or SessionRecovery |
+| agent.session(*, state=None, id=None, store=None, commit_timeout_seconds=None, restore_outputs=()) | Open a Session; with id and store it reopens what the store holds for that ID or starts fresh, and writes every commit through store.write inside log admission, which must not write to or flush its own session; commit_timeout_seconds bounds each write and fails it with CommitTimeout, shared by subagent sessions; state continues an in-memory SessionState |
 | agent.run(content, state=None, **options) | Run one turn from text or a Message and return its terminal result and state |
 | agent.child_session(request) | Factory boundary for a fresh parent-owned child; application code normally uses Subagents |
 | SessionState.from_json(payload) / state.to_json() | Validate or encode the canonical conversation snapshot in memory |
@@ -353,45 +353,34 @@ See [slots and defaults](#slots-and-defaults).
 | SessionState.from_messages(messages, *, assets=()) | Start a conversation from Harnessed messages, oldest first, with the bytes of their referenced images; rejects system messages and unanswered tool calls with SessionFormatError |
 
 `SessionStore`, `StoredSession`, `StoredDocument`, `SessionCommit`,
-`SessionSnapshot`, `JournalEntry`, `SessionRecovery`, `JournalRequest` and
-`JournalExtension` are exported from `harnessed.sessions`.
+`StoredMessage` and `SessionCheckpoint` are exported from `harnessed.sessions`.
 Harnessed stores nothing itself. An application implements `SessionStore` with
-two methods. `read(session_id)` returns `StoredSession(snapshot, journal)` with
-the stored documents, each a dict, JSON string or JSON bytes, in sequence order,
-or `None` for an unknown ID. `write(commit)` stores one `SessionCommit` in one
-transaction. A persisted session is a snapshot plus an append-only journal.
-`SessionCommit(session_id, journal, snapshot=None)` carries the ordered
-`JournalEntry(sequence, record)` values since the previous commit and, when the
-conversation state changed, the new `SessionSnapshot`: the session at its rest
-point with `sequence`, `state`, `control`, `seed` and the resources beyond the
-state. The first commit of a session always carries a snapshot; commits inside a
-turn carry only entries. Insert the entries, ignoring stored sequences, replace
-the snapshot and map domain rows in one application-owned transaction. Old
-entries are not written again on restore. Token deltas are excluded.
+two methods. `read(session_id)` returns `StoredSession(messages, checkpoint)`
+with every stored document of that session, each a dict, JSON string or JSON
+bytes, or `None` for an unknown ID. `write(commit)` stores one `SessionCommit` in
+one transaction.
+`SessionCommit(session_id, messages, checkpoint, events=())` carries the
+`StoredMessage` values recorded since the previous commit, keyed by `position`,
+the current `SessionCheckpoint` and the durable events since the previous
+commit. Insert the messages, replace the checkpoint and map domain rows from
+`events` in one application-owned transaction. Harnessed never reads the events
+back. Old messages are not written again on reopening. Token deltas are excluded.
 Commits are awaited inline at input, model/tool intent, result, pause, turn-end
 and custom durable event barriers; other durable events travel with the next
 barrier, `session.flush()` or close. Child sessions write through their parent's
 store. A store exception reaches run/result/stream consumers and rejects later
 admissions; reopen the session by its ID.
-Opening decodes the documents with `StoredSession.recovery()`, skips entries
-before the snapshot and rejects gaps, invalid documents and documents of another
-session with `SessionFormatError`. With a store, `state=` accepts only a
-`SessionState` for an ID the store does not hold. In the journal, each
-`Model.RequestedEvent` becomes a `JournalRequest` whose `messages` hold the ID
-of a message already in the turn's snapshot state or an earlier request, and the
-full message otherwise; `recovery.events` resolves them and rejects an unknown
-ID. `session.recovery()` captures the `SessionRecovery(snapshot, journal)` on
-demand, including an open turn. Recovery values, snapshots and journal entries are
-frozen Pydantic dataclasses with `to_dict()` / `from_dict()` and `to_json()` /
-`from_json()` canonical encodings that need no plugin catalog.
-`JournalExtension` preserves application-defined event data for validation by
-the owning session. The application owns pool lifetime and coordinates active
-workers per ID.
+Opening rejects invalid messages and documents of another session with
+`SessionFormatError`. It ignores unknown fields and drops an unreadable part of
+the checkpoint with a logged warning. With a store, `state=` is accepted only for
+an ID the store does not hold. Messages, checkpoints and states are frozen
+Pydantic dataclasses with `to_dict()` / `from_dict()` and `to_json()` /
+`from_json()` canonical encodings that need no plugin catalog. The application
+owns pool lifetime and coordinates active workers per ID.
 
-Closing a paused session with a store writes its open turn's journal;
-reopening it remains paused. Explicit `SessionState` values still
-contain terminal conversation state only. See [sessions](../guides/sessions.md)
-for recovery, output-validator restoration and stored format versions.
+Closing a paused session with a store writes its open turn; reopening it remains
+paused. See [sessions](../guides/sessions.md) for resuming, output-validator
+restoration and [stored documents](../guides/sessions.md#stored-documents).
 
 Import `PluginValidation` from `harnessed`. Session startup checks all waiting
 plugins after publishing session services and settling their setup, before
@@ -609,8 +598,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | wait_until_idle() | Wait for idle and an empty inbox |
 | mount(plugin) | Use with async with for a temporary mount, or await a handle and call handle.aclose(); the plugin's instructions join the system prompt while mounted |
 | compact() | Summarize completed history while idle or paused; return its record or None |
-| state() | Export immutable conversation state at an idle boundary |
-| recovery() | Capture the snapshot and journal, including an open turn |
+| state() | Export the immutable conversation at any time; during a turn it ends before the first tool call without a result |
 | flush() | Await pending commits to the store; no I/O without a store |
 | subscribe(transient=False) | Independent raw log subscription |
 | events / turns | Current-turn execution buffers, released after terminal delivery |
