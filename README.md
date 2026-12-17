@@ -28,20 +28,19 @@ uv add "harnessed[openai]"
 import asyncio
 
 from harnessed import Agent, Plugin, hook, tool
-from harnessed.events import Tool
+from harnessed.events import ToolCallFinishedEvent
 
 
 class Calculator(Plugin):
     def instructions(self) -> str:
         return "Use add for arithmetic instead of calculating mentally."
 
-    @tool(readonly=True)
+    @tool(description="Add two integers.", readonly=True)
     async def add(self, a: int, b: int) -> int:
-        """Add two integers."""
         return a + b
 
-    @hook(Tool.CallFinishedEvent)
-    def on_result(self, event: Tool.CallFinishedEvent) -> None:
+    @hook(ToolCallFinishedEvent)
+    def on_result(self, event: ToolCallFinishedEvent) -> None:
         print(f"{event.call.name}: {event.result.status}")
 
 
@@ -62,8 +61,8 @@ asyncio.run(main())
 ```
 
 One plugin colocates the tool, its model-facing instructions and its event hook.
-`@tool` derives the input schema from Python types and the description from the
-docstring. `@hook` observes the selected event type across the session.
+`@tool` derives the input schema from Python types and sends `description=` to
+the model. `@hook` observes the selected event type across the session.
 
 Tools run by default; restrict or review them with
 [approvals](https://github.com/mathisarends/harnessed/blob/main/docs/guides/approvals.md).
@@ -105,10 +104,9 @@ coder = Agent(
 
 [MCP servers](https://github.com/mathisarends/harnessed/blob/main/docs/guides/mcp.md) and
 [subagents](https://github.com/mathisarends/harnessed/blob/main/docs/guides/subagents.md)
-are further lines in the same list. `coder.describe()` shows everything the agent
-mounts, including the model and the loop. Those are plugins too: build the whole list
-[without `Agent`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/plugins.md#build-the-list-without-agent)
-or [write your own loop](https://github.com/mathisarends/harnessed/blob/main/docs/guides/plugins.md#write-your-own-loop).
+can join the same list. `coder.describe()` shows the model, loop and plugins the
+agent uses. Use `loop=` to
+[run your own loop](https://github.com/mathisarends/harnessed/blob/main/docs/guides/plugins.md#write-your-own-loop).
 
 ### Write a plugin with the same seams
 
@@ -129,9 +127,8 @@ from harnessed.models import ToolResult
 class LineCounter(Plugin):
     files = needs(FilesystemBackend)  # LocalWorkspace or a sandbox provides it
 
-    @tool(readonly=True)
+    @tool(description="Count the lines in a workspace file.", readonly=True)
     async def count_lines(self, path: str, call: Inject[ToolContext]) -> int:
-        """Count the lines in a workspace file."""
         await call.progress(f"Reading {path}")
         return len((await self.files.read(Path(path))).splitlines())
 
