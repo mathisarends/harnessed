@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## 0.38.0 (Unreleased)
+## 0.38.0 (2026-12-17)
 
 ### Highlights
 
