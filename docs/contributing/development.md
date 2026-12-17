@@ -47,10 +47,13 @@ importlib mode so modules such as `core/test_compaction.py` and
 | Check | Coverage |
 | --- | --- |
 | Quality | Smelt, Ruff, Pylint, ty and repository hooks run by prek |
-| Runtime | Linux, Windows and macOS x Python 3.12, 3.13, 3.14 and 3.15 |
-| Platform types | ty with the matching Python version and OS in each cell |
+| Runtime | Linux x Python 3.12, 3.13, 3.14 and 3.15; Windows x 3.12; macOS x 3.15 |
+| Platform types | ty for Linux, Windows and macOS x every supported Python version, on one Linux host |
 | Examples | Offline scripts executed by the test suite |
 | Distribution | Build and install the wheel outside the checkout |
+
+CI runs for pull requests and for pushes to `main`. A branch without a pull request
+can be checked by running the **CI** workflow manually.
 
 Actions and uv are pinned. CI workflow token permissions are read-only; CI runs on
 the same ref replace obsolete runs. The release workflow grants OIDC access only
