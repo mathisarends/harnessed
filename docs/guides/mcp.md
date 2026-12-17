@@ -178,8 +178,8 @@ async with agent.session() as session:
 
 A prepared call retains its registration identity. Removing or replacing the
 plugin prevents that call from silently using a replacement server. Reopening
-a stored session makes a fresh connection; replay reads recorded results without
-executing completed remote operations again.
+a stored session makes a fresh connection. When a turn resumes, Harnessed
+reuses recorded results without repeating completed remote operations.
 
 ## Server skills and instructions
 

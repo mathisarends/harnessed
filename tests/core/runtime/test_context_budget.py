@@ -122,7 +122,7 @@ async def test_periodic_compaction_counts_new_closed_turns_since_last_event():
             counts.append(sum(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events))
         assert counts == [0, 0, 1, 1, 2, 2]
         assert any(m.text == "Conversation summary:\nsummary 1" for m in summaries.sources[1])
-        assert sum(m.id.startswith("compaction:") for m in agent.log.messages) == 1
+        assert sum(entry.summary for entry in agent.log.history_entries()) == 1
 
 
 @pytest.mark.parametrize("manual", [False, True])
@@ -228,9 +228,9 @@ async def test_inbox_arrival_during_summary_does_not_change_the_summary_identity
         release.set()
         await agent.control.join()
         event = next(e for e in agent_audit.events if isinstance(e, CompactionAppliedEvent))
-        summary = next(m for m in model.requests[-1].messages if m.id.startswith("compaction:"))
+        [summary] = [entry.message for entry in agent.log.history_entries() if entry.summary]
         assert summary.id == f"compaction:{event.id}"
-        assert summary in agent.log.messages
+        assert summary in model.requests[-1].messages
         assert any(m.text == "NEXT STEP CONTEXT" for m in model.requests[-1].messages)
         assert not agent.inbox.pending
 

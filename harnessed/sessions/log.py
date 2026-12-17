@@ -147,7 +147,7 @@ class SessionLog:
         if store is not None:
             self._record(state)
         self.activity = InterruptedActivity()
-        self._idle_state: SessionState | None = None
+        self._cached_state: SessionState | None = None
         self._turn_input: InboxAddedEvent | None = None
 
     @property
@@ -320,7 +320,7 @@ class SessionLog:
         return self._files
 
     def close_resources(self) -> None:
-        self._idle_state = None
+        self._cached_state = None
         self._images.clear()
         self._assets.clear()
         self._files.clear()
@@ -409,7 +409,7 @@ class SessionLog:
         assets = self._assets.snapshot(image_refs(entries))
         files = self._files.snapshot(keys)
         # Plugins can update stored files independently of a log append.
-        cached = self._idle_state
+        cached = self._cached_state
         if cached is not None and cached.files == files and cached.assets == assets:
             return cached
         turns = [HistoryTurn(turn_id, boundary) for boundary, turn_id in self._turn_boundaries]
@@ -418,7 +418,7 @@ class SessionLog:
             if recorded:
                 turns.append(HistoryTurn(turn.id, max(recorded) + 1))
         known = {item.id for item in turns}
-        self._idle_state = SessionState(
+        self._cached_state = SessionState(
             history=entries,
             user_instructions=tuple(self._user_instructions),
             plugin_values=self.plugin_values,
@@ -433,7 +433,7 @@ class SessionLog:
             children=self.children,
             parent=self.parent,
         )
-        return self._idle_state
+        return self._cached_state
 
     @property
     def model_request_count(self) -> int:
@@ -854,7 +854,7 @@ class SessionLog:
     def _project(self, event: RecordedEvent, seq: int, approval: Approval | None) -> None:
         # The conversation state holds neither controls nor queued input.
         if not isinstance(event, SessionControlChangedEvent | InboxAddedEvent | InboxRemovedEvent):
-            self._idle_state = None
+            self._cached_state = None
         self._sequence += 1
         self._events.append(event)
         self._last[type(event)] = (seq, event)

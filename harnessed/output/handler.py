@@ -55,14 +55,12 @@ class OutputHandler:
         """Expose either native JSON output or one reserved, side-effect-free answer tool."""
         if schema is None:
             return request
-        # A reopened turn asks for the output type as it is now, not as it was stored.
-        current = self.scope[OutputTypes].schema(schema.id)
         if any(tool.name == FINAL_ANSWER for tool in request.tools):
             raise ConfigError("The tool name 'final_answer' is reserved for structured output")
         if not enforce:
             return replace(request, output_schema=None)
         mode = OutputMode.NATIVE if model.info.supports_structured_output else OutputMode.TOOL
-        schema = replace(current, mode=mode)
+        schema = replace(schema, mode=mode)
         tools = request.tools
         if mode == OutputMode.TOOL:
             tools = (

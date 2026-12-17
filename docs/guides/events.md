@@ -377,8 +377,8 @@ of the two concrete roles.
 Import the rules plugin's `RuleTriggeredEvent` and its `RuleAction` values from
 `harnessed.plugins.rules`.
 
-Run `uv run python -m examples.plugin_authoring.12_custom_events` for streaming, schema generation
-and replay in one offline example.
+Run `uv run python -m examples.plugin_authoring.12_custom_events` to stream events,
+generate a schema and round-trip a recorded event through JSON.
 
 
 ## Events on a configured plugin recipe

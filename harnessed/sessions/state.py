@@ -1,9 +1,9 @@
 import hashlib
 import json
 from bisect import bisect_left
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import field, replace
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import Field, ValidationError
 from pydantic.dataclasses import dataclass
@@ -19,10 +19,10 @@ from harnessed.models import (
 )
 from harnessed.models.assets import AssetRef, AssetValue
 from harnessed.models.messages import SpillRef
-from harnessed.models.values import JSONMapping, JSONValue
+from harnessed.models.values import JSONMapping
 from harnessed.sessions.projections import ChildSession
 
-from .documents import STORAGE_CONFIG, StoredDocument, StoredValue, decode
+from .documents import STORAGE_CONFIG, StoredValue
 from .files import TextValue
 from .records import ParentLink
 
@@ -104,13 +104,14 @@ def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class SessionState(StoredValue):
-    """An immutable, self-contained conversation at a terminal turn boundary.
+    """An immutable conversation that excludes any unfinished tool batch.
 
     Configuration, permissions, queued work and live resources belong to the
     new session. Importing this value never executes historical tools.
     """
 
     __hash__ = None
+    _document_name: ClassVar[str] = "conversation state"
 
     history: tuple[HistoryEntry, ...] = ()
     user_instructions: tuple[str, ...] = field(default=(), kw_only=True)
@@ -145,11 +146,6 @@ class SessionState(StoredValue):
         )
 
     @classmethod
-    def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:
-        """Validate a document returned by ``to_dict`` or decoded from ``to_json``."""
-        return decode(cls, _flag_legacy_summaries(payload), name="conversation state")
-
-    @classmethod
     def from_messages(
         cls, messages: Iterable[Message], *, assets: Iterable[AssetValue] = ()
     ) -> Self:
@@ -179,11 +175,25 @@ class SessionState(StoredValue):
 
     @classmethod
     def from_json(cls, payload: str | bytes) -> Self:
-        """Validate a document returned by ``to_json``, including resource integrity.
-
-        Fields this version does not know are ignored.
-        """
-        return decode(cls, _flag_legacy_summaries(payload), name="conversation state")
+        """Read a conversation, including summaries exported by Harnessed 0.37."""
+        state = super().from_json(payload)
+        # Only the old writer omitted the flag on a summary. Check the original
+        # fields only for ambiguous system messages, never for a current summary.
+        candidates = [i for i, entry in enumerate(state.history) if _could_be_summary(entry)]
+        if not candidates:
+            return state
+        entries = json.loads(payload)["history"]
+        missing = [index for index in candidates if "summary" not in entries[index]]
+        if not missing:
+            return state
+        history = list(state.history)
+        for index in missing:
+            history[index] = replace(history[index], summary=True)
+        try:
+            return replace(state, history=tuple(history))
+        except ValidationError as error:
+            reason = _validation_reason(error)
+            raise SessionFormatError(f"Invalid conversation state: {reason}") from error
 
     def _check_links(self) -> None:
         runs = [run for child in self.children for run in child.runs]
@@ -267,46 +277,12 @@ def renumbered(state: SessionState) -> SessionState:
     )
 
 
-def _flag_legacy_summaries[T: StoredDocument](document: T) -> T | dict[str, JSONValue]:
-    """Mark the summary of a state that Harnessed 0.37 exported.
-
-    0.37 marked a summary only by the ID ``compaction:<id>`` of a system message.
-    Its states lack the ``summary`` flag that every newer state writes, so only
-    an entry without the flag is read this way, and an ID never changes the
-    meaning of an entry that has it.
-    """
-    if isinstance(document, str) and "compaction:" not in document:
-        return document
-    if isinstance(document, bytes) and b"compaction:" not in document:
-        return document
-    fields = document if isinstance(document, Mapping) else _object(document)
-    history = fields.get("history") if fields is not None else None
-    if fields is None or not isinstance(history, list):
-        return document
-    flagged = [_legacy_entry(entry) for entry in history]
-    if flagged == history:
-        return document
-    return {**fields, "history": flagged}
-
-
-def _object(document: str | bytes) -> Mapping[str, JSONValue] | None:
-    try:
-        value = json.loads(document)
-    except ValueError:
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def _legacy_entry(entry: JSONValue) -> JSONValue:
-    if not isinstance(entry, dict) or "summary" in entry:
-        return entry
-    message = entry.get("message")
-    legacy = (
-        isinstance(message, dict)
-        and message.get("role") == "system"
-        and str(message.get("id", "")).startswith("compaction:")
+def _could_be_summary(entry: HistoryEntry) -> bool:
+    return (
+        not entry.summary
+        and isinstance(entry.message, SystemMessage)
+        and entry.message.id.startswith("compaction:")
     )
-    return {**entry, "summary": True} if legacy else entry
 
 
 def _validation_reason(error: ValidationError | ValueError | TypeError) -> str:

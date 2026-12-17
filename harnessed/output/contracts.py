@@ -21,11 +21,11 @@ def _reject_constant(value: str) -> None:
 @dataclass(frozen=True)
 class CompiledOutput[T]:
     definition: OutputSchema
-    adapter: TypeAdapter[T]
+    output_type: type[T]
     wire_adapter: TypeAdapter[Any]
 
     def parse(self, value: str | dict) -> tuple[T, Any]:
-        """Return a typed value and the exact accepted JSON input for durable replay."""
+        """Return the typed answer and the JSON input stored with its validation record."""
         text = value if isinstance(value, str) else json.dumps(to_dict(value), allow_nan=False)
         parsed = self.wire_adapter.validate_json(text, strict=True)
         data = freeze(json.loads(text, parse_constant=_reject_constant))
@@ -48,46 +48,43 @@ class OutputTypes:
 
     def __init__(self) -> None:
         # The registry is heterogeneous; each register() call preserves its own T.
-        self._ids: dict[str, CompiledOutput[Any]] = {}
-        self._owners: dict[str, object] = {}
+        self._types: dict[str, CompiledOutput[Any]] = {}
 
     def register[T](self, output: type[T]) -> CompiledOutput[T]:
         key = _output_key(output)
-        if known := self._ids.get(key):
-            if self._owners[key] != output:
+        if known := self._types.get(key):
+            if known.output_type != output:
                 raise ConfigError(f"Output types named {key!r} are different Python validators")
             return known
         try:
-            adapter = TypeAdapter(output)
-            schema = adapter.json_schema()
+            wire_adapter: TypeAdapter[Any] = TypeAdapter(output)
+            schema = wire_adapter.json_schema()
             wrapped = schema.get("type") != "object"
-            wire_adapter = (
-                TypeAdapter(
+            if wrapped:
+                wire_adapter = TypeAdapter(
                     create_model(
                         "StructuredAnswer",
                         __config__=ConfigDict(extra="forbid", strict=True),
                         output=(output, ...),
                     )
                 )
-                if wrapped
-                else adapter
-            )
+                schema = wire_adapter.json_schema()
             definition = OutputSchema(
                 key,
                 getattr(output, "__name__", "response"),
-                wire_adapter.json_schema(),
+                schema,
                 wrapped,
             )
         except Exception as error:
+            # Application types can raise arbitrary exceptions in their schema hooks.
             raise ConfigError(f"Output types must have a Pydantic JSON schema: {error}") from error
-        compiled = CompiledOutput(definition, adapter, wire_adapter)
-        self._owners[key] = output
-        self._ids[key] = compiled
+        compiled = CompiledOutput(definition, output, wire_adapter)
+        self._types[key] = compiled
         return compiled
 
     def resolve(self, key: str) -> CompiledOutput[Any]:
         """Return the type registered under ``key``, with its current schema."""
-        if known := self._ids.get(key):
+        if known := self._types.get(key):
             return known
         raise ConfigError(
             f"Restore output type {key!r} before resuming: "
