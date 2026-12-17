@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # A branch runs once through its pull request, not again for each push.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -36,6 +38,22 @@ jobs:
         run: uv run --locked --no-sync prek run --all-files --show-diff-on-failure
       - name: Check Python and Markdown formatting
         run: uv run --locked --no-sync ruff format --check .
+      # ty reads platform and version APIs from its bundled stubs, so one host
+      # checks every supported target in addition to the portable baseline in prek.
+      - name: Type check every supported Python and platform
+        run: |
+          status=0
+          for platform in linux win32 darwin; do
+            for python in 3.12 3.13 3.14 3.15; do
+              echo "::group::$platform / Python $python"
+              uv run --locked --no-sync ty check \
+                --python-version "$python" \
+                --python-platform "$platform" \
+                --error-on-warning --output-format github || status=1
+              echo "::endgroup::"
+            done
+          done
+          exit "$status"
 
   tests:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
@@ -44,15 +62,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Linux covers the Python versions. Windows and macOS cover their own process
+        # and file handling, at the two ends of the supported version range.
+        os: [ubuntu-latest]
         python: ["3.12", "3.13", "3.14", "3.15"]
         include:
-          - os: ubuntu-latest
-            platform: linux
           - os: windows-latest
-            platform: win32
+            python: "3.12"
           - os: macos-latest
-            platform: darwin
+            python: "3.15"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install uv and matrix Python
@@ -65,13 +83,6 @@ jobs:
           cache-suffix: ${{ matrix.os }}-${{ matrix.python }}
       - name: Install locked dependencies
         run: uv sync --locked --all-extras
-      # Check each target in addition to the portable baseline in prek.
-      - name: Type check Python and platform APIs
-        run: >-
-          uv run --locked --no-sync ty check
-          --python-version ${{ matrix.python }}
-          --python-platform ${{ matrix.platform }}
-          --error-on-warning --output-format github
       - name: Run tests and offline examples
         run: uv run --locked --no-sync pytest --junitxml=build/test-results.xml
       - name: Run native Docker sandbox integration
