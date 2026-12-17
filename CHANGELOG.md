@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## Unreleased
+## 0.38.0 (Unreleased)
 
 ### Highlights
 
@@ -23,6 +23,14 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - A saved session continues with
   [another model or provider](docs/guides/models.md). The new model receives
   text and tool calls without the previous model's signed reasoning.
+- [Server-side compaction](docs/guides/compaction.md#server-side-compaction-with-openai-responses)
+  lets OpenAI Responses compact during generation and supports an optional
+  local summary fallback.
+- Share a [token budget](docs/guides/sessions.md#set-limits-on-an-agent)
+  across a delegation tree with `Agent(limits=Limits(...))`. Optional
+  `BudgetHints()` warns at 80% and reserves the final 5% for a tool-free answer.
+- Give `spawn`, `delegate` or `followup` a smaller `token_budget` for one run.
+  Inspect `session.token_budget` for live usage and reservations.
 
 ### Added
 
@@ -85,6 +93,9 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Changed
 
+- Reserved summaries [preserve application tool definitions](docs/guides/tools.md#prompt-caching)
+  and append the final instruction to the request. The runtime skips any
+  tool calls the model returns during this step.
 - Built-in event classes are imported from `harnessed.events` under their class
   names, such as `UserMessageEvent` and `ToolCallFinishedEvent`. The domain
   namespaces `Message`, `Tool`, `Turn` and the others are gone; nine of them
@@ -162,7 +173,7 @@ summary when it lacks the `summary` field.
 | [Reopened sessions](docs/guides/sessions.md#resume-after-a-crash) | Call `session.resume()` after opening a stored session. An interrupted turn used to end as `aborted` and queued input used to start on its own; both now wait. Call `session.abort()` to drop them. |
 | [Turn inspection](docs/guides/sessions.md#resume-after-a-crash) | After reopening, event buffers and request lookup contain only new activity. For earlier work use `turn.steps`, `step.response` and `turn.completed_tools`. |
 | [Paused sessions](docs/guides/sessions.md#resume-after-a-crash) | Use `submit()` to queue input on a paused session. `run()` raises `SessionStateError` there. |
-| [Step limits](docs/reference/sdk.md#turn-limits) | Replace `StepLimit(max_steps=n)` with `Agent(limits=Limits(default_steps=n))` to keep a default that a run may raise, or with `Limits(max_steps=n)` for a ceiling. Move `final_step=` along. A per-run `token_budget=` now also reserves the estimated input of each request, as it already did with `Limits`. |
+| [Step limits](docs/reference/sdk.md#turn-limits) | Replace `StepLimit(max_steps=n)` with `Agent(limits=Limits(default_steps=n))` to keep a default that a run may raise, or with `Limits(max_steps=n)` for a ceiling. Move `final_step=` along. A per-run `token_budget=` now also reserves the estimated input of each request, as it already did with `Limits`. To detect tool-free requests, check `request.tool_requirement` for `ToolRequirement.no_tool()`. |
 | [Readonly tools](docs/guides/tools.md) | Check that every `readonly=True` tool is safe to repeat. Declare `idempotent=True` on writes that are. |
 | [Tool status](docs/guides/sessions.md#resume-after-a-crash) | Handle `ToolStatus.UNKNOWN` in exhaustive matches, and reconcile external state for those calls instead of treating them as cancelled. |
 | [Message positions](docs/guides/sessions.md#persist-sessions-with-a-store) | Use `state.next_position` in place of `state.next_sequence`. Count stored messages when supplying compaction boundaries. The `SessionAppended` hook no longer exposes `seq`. |
@@ -196,15 +207,6 @@ summary when it lacks the `summary` field.
   New user instructions invalidate pending automatic approvals.
 - [Subagents](docs/guides/subagents.md#forks-and-follow-up-runs) can start
   from the parent's conversation with `fork=True` and continue with `followup`.
-- Share a [token budget](docs/guides/sessions.md#set-limits-on-an-agent)
-  across a delegation tree with `Agent(limits=Limits(...))`. The policy also
-  bounds steps and elapsed time per turn. Optional `BudgetHints()` warns at
-  80% and reserves the final 5% for a tool-free answer.
-- Reserved summaries [preserve application tool definitions](docs/guides/tools.md#prompt-caching)
-  and append the final instruction to the request. The runtime skips any
-  tool calls the model returns during this step.
-- Give `spawn`, `delegate` or `followup` a smaller `token_budget` for one run.
-  Inspect `session.token_budget` for live usage and reservations.
 - Ship [skills](docs/guides/skills.md#skills-a-plugin-brings) as package data.
   [MCP](docs/guides/mcp.md) supports server skills and instructions, background
   tasks and application-provided input handlers.
@@ -225,7 +227,6 @@ envelope **12**. See [document formats](docs/guides/sessions.md#stored-documents
 
 | Area | Action |
 | --- | --- |
-| [Turn limits](docs/reference/sdk.md#turn-limits) | `StepLimit` now occupies the `limits` slot. Choose either `StepLimit` for an overridable default or `Limits` for application ceilings. Check `request.tool_requirement` for `ToolRequirement.no_tool()` when detecting disabled calls. |
 | [Events](docs/reference/events.md) | Import domains from `harnessed.events` and qualify classes in hooks, annotations and patterns. For example, use `Text.DeltaEvent` for `TextDeltaEvent`, `Message.UserEvent` for `UserMessageEvent` and `Observation.IncludedEvent` for `ObservationsIncludedEvent`. Tags stay the same. `TurnResultEvent` stays in `harnessed.events.stream`. |
 | [Approvals](docs/guides/approvals.md#respond-to-a-request) | Reauthorize remembered actions. Grants match exact arguments and execution context unless `grant_key` groups arguments. Register responder services explicitly if plugins depend on them. Use `Session.approvals` to answer, inspect or revoke requests. Tool and session contexts expose only `ApprovalRequests`. |
 | [User input](docs/guides/approvals.md#user-instructions-and-steering) | Mark human input passed as `UserMessage` with `origin=InputOrigin.USER` from `harnessed.models`. Bare messages default to application data. Prior checkpoints supply no verified user instructions. |
