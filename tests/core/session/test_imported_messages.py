@@ -83,7 +83,7 @@ async def test_imported_messages_are_earlier_context_for_compaction():
 
 
 @pytest.mark.parametrize("reject_first_batch", [False, True])
-async def test_long_import_is_compacted_in_batches_and_replays_from_the_journal(reject_first_batch):
+async def test_long_import_reopens_with_the_summary_after_batched_compaction(reject_first_batch):
     lookup = ToolCall("lookup", id="imported-lookup")
     text = "Old project material. " * 300
     imported = (

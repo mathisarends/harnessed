@@ -2,7 +2,7 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import field
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
@@ -21,7 +21,7 @@ from harnessed.models import (
 from harnessed.models.assets import AssetValue
 from harnessed.models.values import JSONMapping, JSONValue
 
-from .documents import STORAGE_CONFIG, StoredDocument, StoredValue, decode
+from .documents import STORAGE_CONFIG, StoredDocument, StoredValue
 from .files import TextValue
 from .projections import ChildSession
 from .records import (
@@ -50,20 +50,11 @@ class StoredMessage(HistoryEntry, StoredValue):
     """
 
     __hash__ = None
+    _document_name: ClassVar[str] = "stored message"
 
     user_instruction: str | None = field(default=None, kw_only=True)
     assets: tuple[AssetValue, ...] = field(default=(), kw_only=True)
     files: tuple[TextValue, ...] = field(default=(), kw_only=True)
-
-    @classmethod
-    def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:
-        """Validate a document returned by ``to_dict``."""
-        return decode(cls, payload, name="stored message")
-
-    @classmethod
-    def from_json(cls, payload: str | bytes) -> Self:
-        """Validate a document returned by ``to_json``."""
-        return decode(cls, payload, name="stored message")
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
@@ -190,6 +181,7 @@ class SessionCheckpoint(StoredValue):
     """
 
     __hash__ = None
+    _document_name: ClassVar[str] = "session checkpoint"
 
     session_id: Annotated[str, Field(min_length=1)]
     next_position: Position = 0
@@ -215,16 +207,6 @@ class SessionCheckpoint(StoredValue):
     turn: TurnCheckpoint | None = None
     assets: tuple[AssetValue, ...] = ()
     """Images of queued input and unreviewed tool results, which no message holds yet."""
-
-    @classmethod
-    def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:
-        """Validate a document returned by ``to_dict``."""
-        return decode(cls, payload, name="session checkpoint")
-
-    @classmethod
-    def from_json(cls, payload: str | bytes) -> Self:
-        """Validate a document returned by ``to_json``."""
-        return decode(cls, payload, name="session checkpoint")
 
     @classmethod
     def salvage(cls, document: StoredDocument, *, session_id: str) -> Self:

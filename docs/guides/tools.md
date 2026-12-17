@@ -83,19 +83,13 @@ class Documents(Plugin):
 Hooks read the captured values through `event.tool.presentation: ToolPresentation`.
 Tags become a `frozenset`, icons a tuple and JSON metadata is copied and deeply
 frozen at declaration. A prepared call retains its original presentation across
-registration replacement. These values stay process-local: they do not change
-model tool definitions, argument schemas or persisted events. MCP tools populate
-the same presentation from their remote catalog, including FastMCP tags.
+registration replacement. These values stay in memory and leave model tool
+definitions, argument schemas and stored session documents unchanged. MCP tools
+populate the same presentation from their remote catalog, including FastMCP tags.
 
-Declare `readonly=True` only for tools without side effects: a readonly call that a
-[crash interrupted](sessions.md#resume-after-a-crash) runs again. Every other call
-that may have taken effect is reported to the model instead, with
-`ToolStatus.UNKNOWN`.
-
-A write that is safe to repeat declares `idempotent=True`. It keeps the
-approvals of a write, but a call that a crash interrupted runs again on
-`resume()`, with the same call ID and arguments and through the usual approval
-checks:
+Declare `readonly=True` only for tools without side effects. For a write that
+is safe to repeat, declare `idempotent=True`. It still requires the approvals
+of a write.
 
 ```python
 @tool(idempotent=True, description="Set the display name of a customer.")
@@ -103,13 +97,15 @@ async def set_customer_name(self, customer_id: str, name: str) -> None:
     await self.crm.update(customer_id, name=name)
 ```
 
-Only declare it when repeating the call, including its downstream effects, is
-safe. A write that sends a notification on every call qualifies only if it
-deduplicates the notification, for example by an idempotency key derived from
-the arguments. Harnessed records at the start of each execution whether its tool
-allowed a retry, and retries only if that tool and the one bound now both allow
-it. A tool replaced under the same name therefore never makes an earlier call
-retryable.
+Consider downstream effects too. If the update sends a notification, deduplicate
+it, for example with an idempotency key derived from the arguments.
+
+After a [crash](sessions.md#resume-after-a-crash), `resume()` reuses recorded
+results. For a call that started without a recorded result, Harnessed checks
+whether the tool allowed a retry when it started and still allows one now.
+Readonly and idempotent calls that pass both checks run again with the same
+call ID and arguments through the usual approval checks. Otherwise the model
+receives `ToolStatus.UNKNOWN`.
 
 Annotations describe behavior; they never grant permissions. Only `readonly=True`
 and the application's approval policy control local authorization. Remote
@@ -860,10 +856,11 @@ should receive it.
 ### Reading envelopes from events
 
 No extra events are emitted. `ToolCall.arguments` keeps the raw envelope fields, so
-the calls on `ToolCallRequestedEvent` and `ToolCallFinishedEvent` carry them, and
-replay keeps them. A UI can show the label from `ToolCallRequestedEvent` and look it
-up by `call_id` for later execution events. Use `envelope_value` to read one model
-from a call without validating dictionaries yourself:
+both `ToolCallRequestedEvent` and `ToolCallFinishedEvent` carry them. The stored
+assistant message also keeps them. A UI can show the label from
+`ToolCallRequestedEvent` and look it up by `call_id` for later execution events.
+Use `envelope_value` to read one model from a call without validating dictionaries
+yourself.
 
 ```python
 from harnessed.tools import envelope_value

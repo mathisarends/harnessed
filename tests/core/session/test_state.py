@@ -131,7 +131,7 @@ async def test_compaction_releases_discarded_objects_and_exports_only_active_con
         await session.run("new context " * 500)
         assert await session.compact() is not None
         again = SessionState.from_json(session.state().to_json())
-        assert sum(entry.message.id.startswith("compaction:") for entry in again.history) == 1
+        assert sum(entry.summary for entry in again.history) == 1
 
 
 async def test_spill_contents_survive_compaction_json_and_session_close():
@@ -257,7 +257,7 @@ async def test_repeated_imports_compact_the_active_state_without_resurrecting_ol
             assert state.plugin_values == {"iteration": str(index)}
             assert len(state.history) < 12
             assert sum(entry.observation is not None for entry in state.history) == 1
-            assert sum(entry.message.id.startswith("compaction:") for entry in state.history) <= 1
+            assert sum(entry.summary for entry in state.history) <= 1
             assert not session.events and not session.turns
     assert state is not None and len(state.turns) <= 2
     assert sum(message.id == "system" for message in model.requests[-1].messages) == 1

@@ -8,6 +8,7 @@ migration step. Live values stay strict; only decoding is tolerant.
 import json
 from collections.abc import Mapping
 from functools import cache
+from typing import ClassVar, Self
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
@@ -25,6 +26,24 @@ class StoredValue:
     """JSON encodings of a stored document; none of them perform I/O."""
 
     __slots__ = ()
+    _document_name: ClassVar[str]
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, JSONValue]) -> Self:
+        """Read a JSON mapping with the same resource and tuple encodings as JSON text."""
+        try:
+            encoded = json.dumps(dict(payload), allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise SessionFormatError(f"Invalid {cls._document_name}") from error
+        return cls.from_json(encoded)
+
+    @classmethod
+    def from_json(cls, payload: str | bytes) -> Self:
+        """Validate a stored document, ignoring fields this version does not know."""
+        try:
+            return _adapter(cls).validate_json(payload, extra="ignore")
+        except (ValueError, TypeError) as error:
+            raise SessionFormatError(f"Invalid {cls._document_name}: {_reason(error)}") from error
 
     def to_json(self) -> str:
         """Serialize the canonical document, e.g. for a text column."""
@@ -33,23 +52,6 @@ class StoredValue:
     def to_dict(self) -> dict[str, JSONValue]:
         """Return the canonical JSON document as Python values, e.g. for a JSONB column."""
         return json.loads(self.to_json())
-
-
-def decode[T](kind: type[T], document: StoredDocument, *, name: str) -> T:
-    """Validate a stored document, ignoring fields this version does not know."""
-    try:
-        # JSON validation keeps base64 resources and tuples readable from mappings too.
-        payload = document if isinstance(document, str | bytes) else _encode(document, name=name)
-        return _adapter(kind).validate_json(payload, extra="ignore")
-    except (ValidationError, ValueError, TypeError) as error:
-        raise SessionFormatError(f"Invalid {name}: {_reason(error)}") from error
-
-
-def _encode(document: Mapping[str, JSONValue], *, name: str) -> str:
-    try:
-        return json.dumps(dict(document), allow_nan=False)
-    except (TypeError, ValueError) as error:
-        raise SessionFormatError(f"Invalid {name}") from error
 
 
 def _reason(error: ValidationError | ValueError | TypeError) -> str:

@@ -785,7 +785,7 @@ optional cost separate. `input_tokens` includes the cache counters, and
 `cache_write_1h_tokens` is the one-hour part of `cache_write_tokens`. `cost` is in
 US dollars. Unknown optional counters remain unknown when combined.
 Frozen values can be compared structurally; mapping values are deliberately
-unhashable. See [values and record versions](../concepts/values.md).
+unhashable. See [immutable values and hashing](../concepts/values.md).
 
 ## Plugin authoring
 
@@ -982,8 +982,9 @@ reaching into those implementations.
 ## SessionState
 
 `SessionState` is exported from `harnessed.sessions`. `state=None` starts a conversation
-without history. `SessionState.from_json(str_or_bytes)` validates format version
-4 and resource integrity; `state.to_json()` returns a string without I/O. State
+without history. `SessionState.from_json(str_or_bytes)` validates the conversation
+and its resources. It ignores unknown fields and fills missing optional fields
+with their defaults. `state.to_json()` returns an unversioned JSON string. State
 contains retained history and provenance, plugin session values, compaction metadata,
 parent/child references and terminal child receipts, and
 referenced image/text resources. It contains no runtime handles, queued turns,
@@ -993,7 +994,10 @@ the given messages, outside any recorded turn, from an application-owned history
 
 `RunResult.state` captures that result's terminal boundary independently of later
 turns. Imported state opens idle and never re-executes recorded tool calls.
-`session.state()` requires an idle open conversation with an empty inbox.
+`session.state()` works whenever the session is open, including while a turn is
+running or paused. It stops before the first tool batch with a missing result.
+Use a [session store](../guides/sessions.md#persist-sessions-with-a-store) to
+resume unfinished work.
 Reuse the same immutable state for independent continuations. See
 [the session guide](../guides/sessions.md) for compaction and application storage.
 

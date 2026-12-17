@@ -1,4 +1,9 @@
+import json
+
+import pytest
+
 from harnessed import Agent, Approvals, Compaction, Context, Decision
+from harnessed.errors import SessionFormatError
 from harnessed.models import Message, SystemMessage, UserMessage
 from harnessed.plugins import Subagents
 from harnessed.sessions import SessionState, StoredMessage
@@ -101,10 +106,32 @@ async def test_a_state_exported_by_0_37_marks_its_summary_by_the_old_id():
     for entry in document["history"]:
         del entry["summary"]
     legacy = SessionState.from_dict(document)
-    assert [entry.summary for entry in legacy.history] == [entry.summary for entry in state.history]
-    assert SessionState.from_json(state.to_json().replace(',"summary":false', "")) == state
+    assert legacy == state
+    payload = json.dumps(document).replace("compaction:", r"compaction\u003a")
+    assert SessionState.from_json(payload) == state
+    assert SessionState.from_json(payload.encode()) == state
+    assert all("summary" not in entry for entry in document["history"])
     async with Agent(model=ScriptedModel([])).session(state=legacy) as session:
         assert _conversation(session.messages) == live
+
+
+def test_only_an_exported_state_without_a_summary_flag_uses_the_id():
+    message = SystemMessage("ordinary", id="compaction:note")
+    stored = StoredMessage(0, message)
+    document = stored.to_dict()
+    state = SessionState.from_dict({"history": [document]})
+    assert not state.history[0].summary
+    del document["summary"]
+    assert StoredMessage.from_dict(document) == stored
+
+
+def test_an_old_export_cannot_supply_two_summaries():
+    history = [
+        {"position": i, "message": {"role": "system", "id": f"compaction:{i}", "content": "old"}}
+        for i in range(2)
+    ]
+    with pytest.raises(SessionFormatError, match="at most one current summary"):
+        SessionState.from_dict({"history": history})
 
 
 async def test_a_fork_carries_only_the_current_summary_and_ordinary_messages():

@@ -266,7 +266,7 @@ returns the link as a `ParentLink` with the parent's `session_id`, `turn_id` and
 snapshots with IDs, originating turn/call IDs, status, answer, recorded usage and
 `runtime` (`ChildRuntimeState`). `SubagentUpdatedEvent` records this bounded runtime
 projection; `SubagentMessageSentEvent` records acknowledged guidance.
-Snapshots are also available from `SessionLog.children` after replay.
+Reopening the parent session restores `session.children` from its checkpoint.
 
 Child sessions write their commits through the parent session's store;
 `commit.session_id` identifies the child. Without a parent store they remain
@@ -279,16 +279,17 @@ Child IDs derive from the parent session ID and delegation call ID. A repeated
 call with the same specialist and task and a recorded terminal receipt returns
 that receipt; it does not start a second child. Reusing its ID with different
 arguments is rejected. After interruption, opening the parent marks an unfinished child
-reference `interrupted` without reopening or replaying child tools. Inspect its
-stored log and external effects before explicitly issuing a new delegation.
-Child references, bounded runtime state and terminal receipts are retained in
-`SessionState`, including running children at an idle parent boundary. Opening a
-copied snapshot also marks these references interrupted; copying never clones live work.
-The parent
-commits its start record before opening the child and its receipt before returning
-the tool result. Both update `children` in the parent's checkpoint. There is no
-atomic commit across parent and child sessions. Continuing or copying parent state retains historical child
-references and receipts; it does not clone children.
+reference `interrupted` without reopening the child or repeating its tools.
+Inspect the child's stored messages, checkpoint and external effects before
+issuing a new delegation.
+
+`SessionState` retains child references, bounded runtime state and terminal
+receipts. Opening a copy marks unfinished children as interrupted, even if the
+parent was idle when it exported the state. Copying never clones live work.
+
+The parent commits its start record before opening the child and its receipt
+before returning the tool result. Both update `children` in the parent's
+checkpoint. Each session commits independently.
 
 ## Custom session factories
 

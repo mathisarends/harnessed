@@ -282,7 +282,7 @@ async def test_keep_turns_retains_recent_work_and_later_compaction_merges_old_su
         assert not any("x" * 800 in text for text in texts)
         await agent.run("next")
         assert sum(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events) == 2
-        assert sum(m.id.startswith("compaction:") for m in agent.log.messages) == 1
+        assert sum(entry.summary for entry in agent.log.history_entries()) == 1
 
 
 async def test_compaction_does_not_commit_a_summary_that_expands_the_request():
