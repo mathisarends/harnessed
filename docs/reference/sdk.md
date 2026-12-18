@@ -542,6 +542,12 @@ Parts are strings, `Instructions`, nested documents or `None`; `None` is normali
 away. The outermost format controls all nested content. PLAIN joins text with blank
 lines, MARKDOWN adds optional level-two headings, and XML escapes section content.
 
+`SystemPrompt.from_sections(sections, *, format=PromptFormat.MARKDOWN)` takes
+a `Mapping[str, str]` of titles to text. It snapshots the entries in iteration
+order as `Instructions` values. Titles must be non-empty, single-line strings.
+Use the [positional constructor](../guides/context.md#compose-content-and-select-a-renderer)
+for repeated titles or mixed content.
+
 The agent appends each selected plugin's block in plugin-list order, whether
 `instructions=` is omitted, text or a `SystemPrompt`. Providers run once at agent
 construction. A plugin can expose configuration that controls the content of its
