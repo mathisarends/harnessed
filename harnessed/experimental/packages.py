@@ -36,7 +36,6 @@ class UvTool(PythonPackage):
     manager: ClassVar[str] = "uv"
 
     async def ensure(self, run: InstallCommand) -> None:
-        # uv checks its own environment, including changes made through Shell.
         await run(
             [
                 "uv",
@@ -92,7 +91,6 @@ class AptPackage:
     """A Debian package, already in the image or installable by the sandbox user."""
 
     manager: ClassVar[str] = "apt"
-    # Exclude apt's pattern metacharacters and trailing action modifiers.
     name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*[a-z0-9]$", max_length=128)]
     version: (
         Annotated[

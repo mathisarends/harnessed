@@ -227,7 +227,6 @@ async def test_required_and_optional_predicate_injection_and_missing_services(pr
         }
         assert ("flag" in definitions["required"]["properties"]) is present
         assert "flag" in definitions["optional_tool"]["properties"]
-        # Availability is fixed even when the registry scope later gains a service.
         scope.provide(Capability, Capability(not present))
         assert own_tools(registry.definitions)[0].parameters == definitions["required"]
 

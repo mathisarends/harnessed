@@ -110,7 +110,6 @@ async def project_stream_events(
                     yield event
                     calls.discard(call_id)
                 case TurnStartedEvent() | SessionControlChangedEvent():
-                    # A subsequent turn may already be running when this consumer resumes.
                     status = _stream_status(event)
                     if status != previous_status:
                         previous_status = status

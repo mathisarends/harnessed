@@ -76,7 +76,6 @@ class SummaryBatches:
             width //= 2
 
     def _estimate_width(self, room: int) -> int:
-        # Bound the local search to a nearby slice even for very large imports.
         width = max(1, room)
         remaining = len(self._transcript) - self._position
         while width < remaining:

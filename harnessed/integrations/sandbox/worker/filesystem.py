@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import PurePosixPath
+from typing import TypedDict
 
 from .models import Operation, Request
 
@@ -57,7 +58,14 @@ def opened(path: str, *, directory: bool = False) -> Generator[int]:
             os.close(child)
 
 
-def metadata(path: str) -> dict[str, str | int | float | bool]:
+class EntryMetadata(TypedDict):
+    path: str
+    size: int
+    is_dir: bool
+    modified: float
+
+
+def metadata(path: str) -> EntryMetadata:
     with parent(path) as (fd, name):
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
     if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
@@ -143,7 +151,6 @@ def grep(request: Request) -> dict[str, list[str] | int]:
         if metadata(path)["is_dir"]:
             continue
         try:
-            # Previews stay in the runtime. Only the bounded result is transferred.
             text = read(
                 Request(Operation.READ, path=path, limit=200_001, max_transfer_bytes=4 * 200_001)
             )
@@ -185,10 +192,9 @@ def exists(request: Request) -> bool:
     return True
 
 
-def list_entries(request: Request) -> list[dict[str, str | int | float | bool]]:
+def list_entries(request: Request) -> list[EntryMetadata]:
     with opened(request.path, directory=True) as fd:
-        # Path.iterdir() cannot list an already opened, confined directory descriptor.
-        names = os.listdir(fd)  # noqa: PTH208
+        names = os.listdir(fd)  # noqa: PTH208 -- Path.iterdir() cannot list a descriptor.
     if len(names) > 1000:
         raise ValueError("Directory exceeds 1000 entries; use glob")
     return [metadata(str(PurePosixPath(request.path, name))) for name in sorted(names)]

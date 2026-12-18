@@ -75,7 +75,6 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
         opening = opening_instructions(request)
         messages = messages[len(opening) :]
         if opening:
-            # Responses keeps only the first native request's system parts across compaction.
             parts = [native.SystemPromptPart(message.text) for message in opening]
             history.append(native.ModelRequest(parts))
     calls: dict[str, str] = {}
@@ -132,7 +131,6 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
                 and part.provider_details.get("encrypted_content")
                 and model.accepts_stateless_artifacts(response, part)
             ):
-                # Keep the entire signed response. PydanticAI trims within it on the wire.
                 messages = (*opening_instructions(request), *request.messages[index:])
                 return replace(request, messages=messages)
     return request
@@ -219,10 +217,8 @@ def model_response(
             case native.ToolCallPart():
                 calls.append(_tool_call(part))
             case native.NativeToolCallPart() | native.NativeToolReturnPart():
-                # The provider already executed these; provider_state keeps them for replay.
                 continue
             case native.CompactionPart() if responses_api:
-                # The encrypted item belongs only in provider_state, never in answer text.
                 if not part.provider_details or not part.provider_details.get("encrypted_content"):
                     raise ProviderError("Incomplete OpenAI Responses compaction item")
                 continue
@@ -248,7 +244,6 @@ def model_response(
         response.finish_reason or "", StopReason.TOOL_CALLS if calls else StopReason.END
     )
     if reason is StopReason.TOOL_CALLS and not calls:
-        # Native calls finish inside the response; nothing is left to execute.
         reason = StopReason.END
     return ModelResponse(
         message,
@@ -348,8 +343,6 @@ def _tool_search_parameters(
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
 
-    # The capability's client-executed strategy is the public way to obtain the
-    # framework's native tool search entry; its search function never runs here.
     search_tools = [
         tool
         for tool in ToolSearch(strategy="keywords").get_native_tools()
@@ -400,7 +393,6 @@ def _restored_response(
     original = model_response(restored, info, responses_api=responses_api).message
     content = original.content
     if state.version == 1 and not isinstance(content, str):
-        # Older sessions stored only the concatenation of the native text parts.
         content = "".join(part.text for part in content)
     if (
         message.content != content
@@ -420,8 +412,6 @@ def _unsigned_response(
     from pydantic_ai import messages as native
 
     parts: list[native.ModelResponsePart] = []
-    # Only native state carries the provider's reasoning signatures. Neutral
-    # partial/synthetic reasoning remains in the audit log, never replayed unsigned.
     if isinstance(message.content, str):
         if message.content:
             parts.append(native.TextPart(message.content))
@@ -465,8 +455,6 @@ def _tool_return(
         outcome = "failed"
     else:
         outcome = "success"
-    # Responses pairs a native search call with a native search output even on error.
-    # Other providers keep the ordinary error result, which preserves their error signaling.
     if message.tool_call_id in searches and (outcome == "success" or responses_api):
         returned = _search_return(message, outcome=outcome)
         return native.ModelRequest([returned])
@@ -523,8 +511,6 @@ def _content(content: str | tuple[ContentPart, ...]) -> str | list[str | NativeI
 
 
 def _tool_call(part: NativeToolCall) -> ToolCall:
-    # Native convenience serializers may wrap invalid JSON in an ordinary
-    # object. Validate the original payload so it cannot become executable.
     raw = part.args if isinstance(part.args, str) else repr(part.args)
     try:
         if not isinstance(part.args, str):

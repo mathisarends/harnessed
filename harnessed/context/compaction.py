@@ -6,6 +6,7 @@ import json
 import logging
 import math
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from copy import copy
 from dataclasses import dataclass, field, replace
 from typing import Annotated, NamedTuple, Protocol, runtime_checkable
@@ -171,11 +172,8 @@ class ModelSummarizer:
         window = self.model.info.context_window
         if self._batch_history and history and window is not None:
             if used + allowance <= window:
-                try:
+                with suppress(ContextLengthExceeded):
                     return await self._generate(model_request, allowance=allowance)
-                except ContextLengthExceeded:
-                    # A provider can reject a request that the local counter underestimates.
-                    pass
             return await self._summarize_batches(
                 system,
                 history,
@@ -294,7 +292,6 @@ class ModelSummarizer:
         try:
             settings = replace(request.settings, max_tokens=reservation.max_output)
             response = await self.model.request(replace(request, settings=settings))
-            # Pay each batch immediately, before the next batch can reserve tokens.
             self.budget.record(response.usage.total_tokens)
             return response
         finally:
@@ -353,10 +350,8 @@ class CompactionManager:
             return await self._prepare_summary(request, model, self.scope[CompactionPolicy])
         state = await self.state(server_request, model=model)
         if state.ratio is None or state.ratio <= 1:
-            # A text summarizer needs the original messages behind an opaque item.
             self._recovery_request = request
             return server_request
-        # The server cannot reduce a request blocked by our own input guard.
         _, compacted = await self.compact(request, model=model)
         return compacted
 
@@ -424,7 +419,6 @@ class CompactionManager:
                 outcome = CompactionOutcome.CANCELLED
                 raise
             finally:
-                # Commit ownership survives observers raising or cancelling after append.
                 committed = self._session_log.last(CompactionAppliedEvent)
                 if committed is not None and committed.id == compaction_id:
                     outcome = CompactionOutcome.APPLIED
@@ -540,7 +534,6 @@ class CompactionManager:
                     usage=usage,
                 )
                 if text is None:
-                    # Reasoning may consume the first generation allowance.
                     if attempt == 0 and isinstance(summarizer, ModelSummarizer):
                         summarizer = _model_summarizer(
                             selected,
@@ -709,13 +702,15 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
         if entry.position < through and _is_protected_input(entry, protected_turns)
     )
     summaries = frozenset(entry.message.id for entry in entries if entry.summary)
-    messages = summaries | frozenset(
-        entry.message.id
-        for entry in entries
-        if entry.position < through
-        and entry.position not in inputs
-        and not isinstance(entry.message, SystemMessage)
-    )
+    compacted: set[str] = set(summaries)
+    for entry in entries:
+        if (
+            entry.position < through
+            and entry.position not in inputs
+            and not isinstance(entry.message, SystemMessage)
+        ):
+            compacted.add(entry.message.id)
+    messages = frozenset(compacted)
     retained = tuple(message for message in session.messages if message.id not in messages)
     return (
         _CompactionPlan(
@@ -923,7 +918,6 @@ async def _measure_candidate(
         fits_target = target is None or after <= target
         if after < template.before_tokens and fits_window and fits_target:
             return replace(applied, after_tokens=after), candidate
-    # Token boundaries and whole-request counts can differ from the reservation.
     applied = replace(template, summary=text)
     candidate = _with_summary(base, applied)
     after = await count_request(counter, candidate)

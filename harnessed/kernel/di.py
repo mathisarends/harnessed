@@ -113,7 +113,6 @@ def binding_plan(callback: Callable) -> BindingPlan:
     plan = BindingPlan(
         inspect.signature(callback), MappingProxyType(hints), MappingProxyType(dependencies)
     )
-    # Unhashable or non-weakref callables can retain the returned plan themselves.
     with suppress(TypeError):
         _plans[callback] = plan
     return plan

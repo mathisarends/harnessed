@@ -47,8 +47,9 @@ from harnessed.models.assets import AssetStore, MemoryAssets
 from harnessed.models.messages import SpillRef
 from harnessed.models.model import sum_usage
 from harnessed.models.values import JSONValue
+from harnessed.sessions.projections import ChildSession, delegation_runs
 from harnessed.sessions.projections.approvals import Approval, ApprovalProjection, ApprovalState
-from harnessed.sessions.projections.children import ChildProjection, ChildSession
+from harnessed.sessions.projections.children import ChildProjection
 from harnessed.sessions.projections.control import RunControl
 from harnessed.sessions.projections.inbox import Inbox, InboxProjection
 from harnessed.sessions.projections.requests import RequestProjection
@@ -64,7 +65,7 @@ from .history import derive_requests as derive_requests
 from .hooks import SessionAppended, SessionPublished
 from .images import SessionImages
 from .observers import LogObservers
-from .recorder import SessionRecorder, images
+from .recorder import SessionRecorder
 from .records import ParentLink, QueuedInput
 from .repair import InterruptedActivity
 from .state import (
@@ -73,7 +74,9 @@ from .state import (
     HistoryTurn,
     SessionState,
     image_refs,
+    images,
     renumbered,
+    resource_refs,
     validate_conversation_message_id,
 )
 from .store import SessionStore, StoredConversation
@@ -130,7 +133,6 @@ class SessionLog:
         self._known_turns = {turn.id for turn in state.turns} if state else set()
         self._user_instructions = list(state.user_instructions) if state is not None else []
         self._history = WorkingHistory(state)
-        # Counts the events of this process only; stored documents count messages.
         self._sequence = 0
         self._compacted_through = state.compacted_through if state else 0
         self._preserved_turns = state.preserved_turns if state else ()
@@ -142,7 +144,6 @@ class SessionLog:
             if store is not None
             else None
         )
-        # Only a session with a store keeps track of what it has not written yet.
         self._recorder: SessionRecorder | None = None
         if store is not None:
             self._record(state)
@@ -231,7 +232,6 @@ class SessionLog:
         saved = conversation.turn
         if saved is not None:
             start = saved.checkpoint.start
-            # Fail on opening, not when the turn resumes, if its type is missing.
             _schema(start.output_type, output_schema)
             self._known_turns.add(start.turn_id)
             self._turn_input = self._inbox.get(start.input_id or "")
@@ -387,14 +387,12 @@ class SessionLog:
 
     @property
     def resources(self) -> tuple[SpillRef, ...]:
-        return tuple(
-            dict.fromkeys(ref for entry in self._history.items() for ref in entry.resources)
-        )
+        return tuple(dict.fromkeys(resource_refs(self._history.items())))
 
     def fork_conversation(self, call_id: str) -> SessionState:
         """Capture the retained conversation before the batch containing this delegation."""
         history = self._history.fork_entries(call_id)
-        keys = {ref.path for entry in history for ref in entry.resources}
+        keys = {ref.path for ref in resource_refs(history)}
         return SessionState(
             history=history,
             assets=self._assets.snapshot(image_refs(history)),
@@ -405,10 +403,9 @@ class SessionLog:
         """The conversation so far, without queued input or unfinished tool calls."""
         turn = self.open_turn
         entries = self._history.settled()
-        keys = {ref.path for entry in entries for ref in entry.resources}
+        keys = {ref.path for ref in resource_refs(entries)}
         assets = self._assets.snapshot(image_refs(entries))
         files = self._files.snapshot(keys)
-        # Plugins can update stored files independently of a log append.
         cached = self._cached_state
         if cached is not None and cached.files == files and cached.assets == assets:
             return cached
@@ -455,9 +452,7 @@ class SessionLog:
     @property
     def tree_usage(self) -> ModelUsage:
         """Local usage plus recorded child receipts, including their descendants."""
-        return sum_usage(
-            (self.usage, *(run.usage for child in self.children for run in child.runs))
-        )
+        return sum_usage((self.usage, *(run.usage for run in delegation_runs(self.children))))
 
     @property
     def active_budget(self) -> TokenLedger | None:
@@ -465,6 +460,14 @@ class SessionLog:
         if self.open_turn is None or self.budget.snapshot is None:
             return None
         return self.budget
+
+    def spend_tokens(self, tokens: int) -> None:
+        """Charge tokens to the budget of the running turn."""
+        self.budget.record(tokens)
+
+    def conclude_budget(self) -> None:
+        """End the running turn's budget; it reserves nothing more."""
+        self.budget.conclude()
 
     def bind_notification(self, message_id: str, budget: TokenLedger) -> None:
         """An idle wakeup continues the budget of the run that spawned the child."""
@@ -488,9 +491,9 @@ class SessionLog:
         refs = image_refs(entries)
         refs |= images(event.message.content for event in self._inbox.pending)
         if self._recorder is not None:
-            refs |= images(self._recorder.turn.content())
+            refs |= self._recorder.turn_images()
         self._assets.retain(refs)
-        paths = {ref.path for entry in entries for ref in entry.resources}
+        paths = {ref.path for ref in resource_refs(entries)}
         self._files.retain(paths)
         self._images.clear()
 
@@ -617,9 +620,6 @@ class SessionLog:
             | SubagentFinishedEvent,
         )
         if terminal:
-            # An invocation/review already finished. Drain its checkpoint even if
-            # abort arrives while another append owns the log lock. Observers stay
-            # outside this shield so an unresponsive hook cannot block cancellation.
             checkpoint = asyncio.create_task(
                 self._append(
                     event,
@@ -642,7 +642,6 @@ class SessionLog:
                 expected_input=expected_input,
             )
         if on_committed is not None:
-            # A successful commit transfers ownership even if its caller disconnected.
             on_committed()
         if cancelled:
             raise asyncio.CancelledError
@@ -674,8 +673,6 @@ class SessionLog:
                 | ObservationRecordedEvent,
             ):
                 validate_conversation_message_id(event.message.id)
-            # Additive input must not claim an acknowledged run's queued message.
-            # Check under the admission lock, before retaining images or recording state.
             if (
                 isinstance(event, MessageAppendedEvent)
                 and isinstance(event.message, UserMessage)
@@ -720,7 +717,6 @@ class SessionLog:
         if outcome not in (TurnOutcome.REJECTED, TurnOutcome.TIMEOUT):
             return None
         pending = self._inbox.get(input_id)
-        # A later input can reuse the ID of the one that started this turn.
         if pending is None or pending is not self._turn_input:
             return None
         removed = InboxRemovedEvent(input_id, InboxRemovalReason.REJECTED)
@@ -736,7 +732,6 @@ class SessionLog:
                 if self._commits.record(item.event):
                     barrier = True
             if barrier:
-                # A rejected input and its turn end share one commit.
                 await self._hand_over()
         for item in appended:
             self._observers.notify(item.event)
@@ -852,7 +847,6 @@ class SessionLog:
             raise ValueError("Compaction must not split unanswered tool calls")
 
     def _project(self, event: RecordedEvent, seq: int, approval: Approval | None) -> None:
-        # The conversation state holds neither controls nor queued input.
         if not isinstance(event, SessionControlChangedEvent | InboxAddedEvent | InboxRemovedEvent):
             self._cached_state = None
         self._sequence += 1
@@ -881,7 +875,7 @@ class SessionLog:
         self._history.apply(event)
         added = self._history.take_added()
         if self._recorder is not None:
-            self._recorder.turn.observe(event, self._history.next_position)
+            self._recorder.observe_turn(event, self._history.next_position)
             for entry in added:
                 self._recorder.add(entry, instruction=instruction)
         if isinstance(event, CompactionAppliedEvent):

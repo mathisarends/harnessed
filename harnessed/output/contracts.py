@@ -47,7 +47,6 @@ class OutputTypes:
     """
 
     def __init__(self) -> None:
-        # The registry is heterogeneous; each register() call preserves its own T.
         self._types: dict[str, CompiledOutput[Any]] = {}
 
     def register[T](self, output: type[T]) -> CompiledOutput[T]:
@@ -76,7 +75,6 @@ class OutputTypes:
                 wrapped,
             )
         except Exception as error:
-            # Application types can raise arbitrary exceptions in their schema hooks.
             raise ConfigError(f"Output types must have a Pydantic JSON schema: {error}") from error
         compiled = CompiledOutput(definition, output, wire_adapter)
         self._types[key] = compiled

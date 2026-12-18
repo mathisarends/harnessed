@@ -135,7 +135,6 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
         self.rules.append((selector, decision))
 
     async def setup(self, scope: PluginScope) -> None:
-        # An activation replays the constructor, which cannot re-read one-shot rule iterables.
         policy = self.recipe
         scope.provide(ApprovalsConfig, policy.config)
         scope.provide(Approvals, policy)

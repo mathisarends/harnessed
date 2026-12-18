@@ -45,7 +45,6 @@ class SkillTools(Plugin, slot="skill_tools"):
 
     _catalog = needs(SkillCatalog)
     _log = needs(SessionLog)
-    # Loaded skill instructions by name, retained across compaction and restoration.
     _retained = SessionValue(dict[str, str], key="harnessed.skills.loaded", default={})
 
     @override
@@ -71,7 +70,6 @@ class SkillTools(Plugin, slot="skill_tools"):
     @hook(PrepareRequest)
     async def enrich(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
         request = await next_()
-        # Instructions of a plugin that left the session would name tools that are gone.
         active = {entry.info.name for entry in self._catalog.entries}
         retained = [
             UserMessage(f"Loaded skill {name}:\n{instructions}", id=f"skill:{name}")
@@ -81,7 +79,6 @@ class SkillTools(Plugin, slot="skill_tools"):
         if not retained:
             return request
         messages = request.messages
-        # Keep retained context after the system prefix and before the conversation.
         prefix_end = next(
             (i for i, message in enumerate(messages) if not isinstance(message, SystemMessage)),
             len(messages),
@@ -108,7 +105,6 @@ class SkillTools(Plugin, slot="skill_tools"):
             _, instructions = await asyncio.to_thread(read_skill, root, body=True)
             files = await asyncio.to_thread(skill_files, root)
             assert instructions is not None
-            # Only a directory on the filesystem has a path other tools can use.
             directory = root if isinstance(root, Path) else None
             return LoadedSkill(
                 name=name, instructions=instructions, directory=directory, files=tuple(files)

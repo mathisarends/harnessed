@@ -69,8 +69,6 @@ def traced[F: Callable[..., Any]](fn: F) -> F:
             with span(name, scope=None, **location):
                 return await fn(*args, **kwargs)
 
-        # The variadic decorator boundary preserves the original callable's
-        # parameter and return types for both sync and coroutine branches.
         return cast(F, run_async)
 
     @functools.wraps(fn)
@@ -137,8 +135,6 @@ class HookTracing:
                 yield
                 return
             callback = invocation.callback
-            # Callable objects need not expose function metadata. Reflection here
-            # describes a heterogeneous hook registry, never application content.
             name = getattr(callback, "__qualname__", type(callback).__qualname__)
             module = getattr(callback, "__module__", type(callback).__module__)
             event = invocation.event

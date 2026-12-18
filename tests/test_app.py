@@ -37,7 +37,6 @@ class Calculator(Plugin):
 
     @tool(readonly=True)
     async def add(self, a: int, b: int) -> int:
-        """Add two integers."""
         return a + b
 
 

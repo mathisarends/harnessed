@@ -25,7 +25,6 @@ class WordCount(Plugin):
         return len(text.split())
 '''
 
-# The second version counts characters, so a reload is visible in the tool's result.
 CHAR_COUNT = WORD_COUNT.replace("len(text.split())", "len(text)").replace(
     "Count words with word_count.", "word_count now counts characters."
 )
@@ -78,19 +77,16 @@ async def test_agent_writes_loads_uses_replaces_and_unloads_its_own_plugin(tmp_p
         await session.run("Extend yourself")
         requests = model.requests
 
-        # Loading takes effect at the next step: new tool and instructions together.
         assert "word_count" not in [tool.name for tool in requests[1].tools]
         assert "New tools from the next step on: word_count." in tool_results(requests[2])[-1]
         assert "word_count" in [tool.name for tool in requests[2].tools]
         assert requests[2].messages[0].text == f"{base}\n\nCount words with word_count."
         assert tool_results(requests[3])[-1] == "3"
 
-        # Loading the name again replaces the code and its instructions.
         assert requests[5].messages[0].text == f"{base}\n\nword_count now counts characters."
         assert tool_results(requests[6])[-1] == "13"
         assert '"loaded": true' in tool_results(requests[7])[-1]
 
-        # Unloading removes both; a late call reports an unknown tool.
         assert "word_count" not in [tool.name for tool in requests[8].tools]
         assert requests[8].messages[0].text == base
         assert tool_results(requests[9])[-1] == "Unknown tool: word_count"
@@ -129,7 +125,6 @@ async def test_explicit_reload_activates_transitive_local_and_project_imports(tm
     async with app.session() as session:
         await session.run("Load it")
         initial = session.state().plugin_values[MANIFEST]
-        # Same-size edits also precede the first lazy import in the running tool.
         values.write_text("COUNT = 2\n", encoding="utf-8")
         await session.run("Read, activate and read again")
         assert tool_results(model.requests[3])[-1] == "1"
@@ -219,7 +214,6 @@ class WordCount(Plugin):
     counted = [
         to_dict(event)["words"] for event in result.events if event.type == "counting.counted"
     ]
-    # The second version is a new class under the same tag.
     assert counted == [3, 13]
 
 
@@ -387,7 +381,6 @@ async def test_a_new_session_lists_files_of_earlier_sessions_with_their_descript
                 "description": None,
             },
         ]
-        # Reading a description never runs the file.
         assert "word_count" not in session.tools
         model.responses.extend([call("read_file", path=listing[1]["path"]), "read"])
         await session.run("Read the counting extension")

@@ -34,13 +34,15 @@ class PluginDependencyWarning(UserWarning):
 
 
 def _plugin_dependency_message(issues: tuple[PluginDependencyIssue, ...]) -> str:
-    details = "\n".join(
-        f"  {issue.plugin.name} requires {', '.join(key.__name__ for key in issue.missing)}"
-        if issue.missing
-        else f"  {issue.plugin.name} is waiting"
-        for issue in issues
-    )
+    details = "\n".join(_dependency_line(issue) for issue in issues)
     return f"Agent composition is incomplete:\n{details}"
+
+
+def _dependency_line(issue: PluginDependencyIssue) -> str:
+    if issue.missing:
+        names = ", ".join(key.__name__ for key in issue.missing)
+        return f"  {issue.plugin.name} requires {names}"
+    return f"  {issue.plugin.name} is waiting"
 
 
 class ToolNameConflict(ConfigError):

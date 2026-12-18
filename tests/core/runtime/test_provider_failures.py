@@ -12,8 +12,6 @@ from tests._audit import Audit
 
 
 class FailingOnce(ScriptedModel):
-    """Raise a typed provider error for the first request, then reply normally."""
-
     def __init__(self) -> None:
         super().__init__(["recovered"])
         self.failed = False

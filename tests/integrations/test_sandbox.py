@@ -34,8 +34,6 @@ from tests._skills import own_tools
 
 
 class MemoryServices:
-    """Typed test implementation with no worker transport or serialization."""
-
     def __init__(self, backend):
         self.backend = backend
 
@@ -382,7 +380,6 @@ async def test_host_launcher_bounds_output_and_deadline():
 
 @pytest.mark.skipif(os.name == "nt", reason="Worker uses Linux openat and process groups")
 async def test_worker_file_paths_and_shell_descendants(tmp_path, monkeypatch):
-    # Bind a test workspace without requiring a real /workspace directory.
     from harnessed.integrations.sandbox import worker
 
     original_open = os.open

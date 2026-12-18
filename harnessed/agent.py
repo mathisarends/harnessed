@@ -74,7 +74,6 @@ class Agent:
         core: list[Plugin] = []
         if self.model is not None:
             core.append(Service(Model, self.model))
-        # The counter precedes the context policy that needs it, which keeps the mount order.
         core.extend(
             (TokenEstimates(), _with_resolved_models(self.context), PromptRenderer(instructions))
         )

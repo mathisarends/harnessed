@@ -197,7 +197,6 @@ class ActiveTurn:
         candidates = self._log.inbox.next_turn or self._log.inbox.next_step
         first = candidates[0] if candidates else None
         limits = first.limits if first is not None else TurnLimits()
-        # Without a policy, the run's own limits apply as requested.
         policy = self._scope.get(Limits)
         final_step = FinalStepPolicy.NONE
         if policy is not None:

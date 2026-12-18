@@ -25,8 +25,6 @@ _WATCHDOG_SECONDS = 0.5
 
 @pytest.fixture
 def worker_files(tmp_path, monkeypatch):
-    # Exercise the real protocol and file reader on every host. Runtime isolation
-    # and openat containment are covered separately by POSIX/native tests.
     @contextmanager
     def opened(path, *, directory=False):
         assert not directory
@@ -35,6 +33,7 @@ def worker_files(tmp_path, monkeypatch):
 
     monkeypatch.setattr(worker_filesystem, "opened", opened)
     monkeypatch.setattr(worker_runtime, "sys", SimpleNamespace(platform="linux"))
+    # smelt: ignore-next[tests/private-access] -- os.fwalk with dir_fd exists only on POSIX hosts.
     monkeypatch.setattr(
         worker_filesystem,
         "_matches",
@@ -162,8 +161,6 @@ async def test_backend_grep_searches_beyond_transfer_limit_without_transferring_
     assert result.scanned_files == 1
     assert result.notes == ()
     assert len(worker_files.transport.calls) == 1
-    # A third-party fallback must fail explicitly if its individual preview read
-    # cannot fit the transfer cap; it cannot report a successful partial search.
     with pytest.raises(ValueError, match="max_transfer_bytes"):
         await search_files(worker_files, "needle", pattern="*")
 
@@ -188,8 +185,6 @@ async def test_local_and_remote_search_limits_have_same_results(tmp_path, worker
     else:
         (tmp_path / "a.dir").mkdir()
         (tmp_path / "b.txt").write_text("needle", encoding="utf-8")
-    # Allow the returned previews to fit. Per-file previews remain bounded in
-    # characters independently of this transport budget.
     worker_files.config = worker_files.config.model_copy(
         update={"limits": SandboxLimits(max_transfer_bytes=4096)}
     )
@@ -235,7 +230,7 @@ async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source
     monkeypatch.setattr(docker, "run_process", run)
     async with aclosing(docker.DockerBackend(image="test")) as backend:
         await backend.start(worker_files.config)
-        assert operations == ["stat"]  # Mount readiness.
+        assert operations == ["stat"]
         async with mount_plugin(
             Filesystem(), services=(CustomWorkspace(filesystem=backend.filesystem),)
         ) as tools:
@@ -300,7 +295,6 @@ async def test_worker_io_uses_time_remaining_after_queue_wait():
             maximum=1024,
         )
         first = asyncio.create_task(channel.request(b"first", timeout_seconds=3, maximum=1024))
-        # Queue behind the first request before its response is available.
         await asyncio.sleep(0.05)
         with pytest.raises(TimeoutError):
             await channel.request(b"second", timeout_seconds=0.5, maximum=1024)

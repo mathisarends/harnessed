@@ -1,14 +1,7 @@
-"""The storage contract between a session and the application that persists it.
-
-The application implements two operations, ``read`` and ``write``, against its
-own database or files. Harnessed owns everything else: when to write, what a
-commit contains, how stored documents are decoded and how a session reopens
-from them. Harnessed itself never stores anything.
-"""
-
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import chain
 from typing import Protocol, runtime_checkable
 
 from harnessed.errors import SessionFormatError
@@ -46,12 +39,12 @@ class StoredConversation:
     def assets(self) -> tuple[AssetValue, ...]:
         return (
             *self.checkpoint.assets,
-            *(value for message in self.stored for value in message.assets),
+            *chain.from_iterable(message.assets for message in self.stored),
         )
 
     @property
     def files(self) -> tuple[TextValue, ...]:
-        return tuple(value for message in self.stored for value in message.files)
+        return tuple(chain.from_iterable(message.files for message in self.stored))
 
     @property
     def user_instructions(self) -> tuple[str, ...]:
@@ -77,12 +70,9 @@ class StoredSession:
         decoded = _by_position(map(_decode_message, self.messages), session_id)
         stored = tuple(decoded[position] for position in sorted(decoded))
         if checkpoint.next_position:
-            # A store that is not transactional can hold messages whose checkpoint was lost.
             stored = tuple(m for m in stored if m.position < checkpoint.next_position)
         if stored and checkpoint.next_position <= stored[-1].position:
-            # The position itself was unreadable; never reuse one that is taken.
             checkpoint = replace(checkpoint, next_position=stored[-1].position + 1)
-        # Count the suffix without allocating a range from an untrusted checkpoint.
         boundary = checkpoint.compacted_through
         visible = sum(message.position >= boundary for message in stored)
         if (
@@ -155,7 +145,6 @@ def _context(
     summary: HistoryEntry | None = None
     for message in stored:
         if message.summary:
-            # Each compaction replaces the summary before it.
             summary = _entry(message, expired)
             continue
         if message.position < checkpoint.compacted_through and (

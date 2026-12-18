@@ -241,7 +241,6 @@ def _resolve_model(model: str | NativeModel) -> NativeModel:
             f"Install the provider extra: uv add 'harnessed[{_extra(model)}]'"
         ) from exc
     except Exception as exc:
-        # Native provider construction can fail in arbitrary SDK/application code.
         raise ConfigError(f"Unable to configure model: {exc}") from exc
 
 
@@ -254,7 +253,6 @@ def _openai_responses(model: NativeModel) -> OpenAIResponsesModel | None:
     try:
         from pydantic_ai.models.openai import OpenAIResponsesModel
     except ImportError:
-        # A model for another provider can run without the OpenAI extra.
         return None
     return model if isinstance(model, OpenAIResponsesModel) else None
 
@@ -281,11 +279,12 @@ def _generation_settings(
         for key, value in native_settings.items()
         if key not in ("max_tokens", "temperature")
     }
-    return GenerationSettings(
+    configured = GenerationSettings(
         max_tokens=defaults.get("max_tokens"),
         temperature=defaults.get("temperature"),
         provider_options=provider_options,
-    ).override(settings)
+    )
+    return configured.override(settings)
 
 
 def _model_info(model: NativeModel, *, context_window: int | None) -> ModelInfo:
@@ -381,7 +380,6 @@ def _start_chunks(
 ) -> Iterator[ModelChunk]:
     from pydantic_ai import messages as native
 
-    # A start replaces whatever part previously used this index.
     previews.pop(event.index, None)
     part = event.part
     match part:
@@ -426,8 +424,6 @@ def _delta_chunks(
         case native.ThinkingPartDelta() if delta.content_delta:
             yield ModelChunk(reasoning=delta.content_delta)
         case native.ToolCallPartDelta():
-            # Provider-executed native calls share this delta type but are
-            # not previewed; the final response decides whether they are valid.
             preview = previews.get(event.index)
             if preview is None:
                 return
@@ -435,8 +431,6 @@ def _delta_chunks(
             if delta.tool_call_id is not None:
                 preview.call_id = delta.tool_call_id
             if isinstance(delta.args_delta, dict):
-                # Each patch re-sends the full snapshot: payload grows with the
-                # number of patches. Fine while providers send few of them.
                 preview.arguments = {**(preview.arguments or {}), **delta.args_delta}
                 arguments = json.dumps(preview.arguments, ensure_ascii=False)
                 mode = ToolArgumentsMode.REPLACE

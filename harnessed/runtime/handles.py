@@ -58,8 +58,7 @@ class RunHandle[T]:
     async def _request_cancellation(self) -> Exception | None:
         try:
             await self._cancel(self)
-        except Exception as error:
-            # A disconnected waiter must not leave an unobserved task exception.
+        except Exception as error:  # noqa: BLE001 -- The failure is returned, never left unobserved.
             return error
         return None
 
@@ -116,6 +115,4 @@ class SubmittedRun:
 
     def finish(self, value: RunResult[Any] | Exception) -> None:
         if not self._completion.done():
-            # Store errors as values so an intentionally unobserved handle does
-            # not generate an unhandled Future exception warning.
             self._completion.set_result(value)

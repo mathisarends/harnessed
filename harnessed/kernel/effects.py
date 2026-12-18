@@ -26,8 +26,7 @@ async def run_sync[T](
                     await asyncio.shield(worker)
                 except asyncio.CancelledError:
                     continue
-                except BaseException:
-                    # Drain shielded cleanup while preserving the caller's original cancellation.
+                except BaseException:  # noqa: BLE001 -- The caller's cancellation is raised below.
                     break
             if not worker.cancelled():
                 worker.exception()

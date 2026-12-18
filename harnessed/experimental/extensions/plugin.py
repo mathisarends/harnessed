@@ -95,10 +95,9 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
         super().__init__(config=ExtensionsConfig(directory=Path(directory), source_roots=roots))
 
     def instructions(self) -> Instructions:
-        directory = self.config.directory.as_posix()
-        roots = ", ".join(
-            path.as_posix() for path in (self.config.directory, *self.config.source_roots)
-        )
+        config = self.config
+        directory = config.directory.as_posix()
+        roots = ", ".join(path.as_posix() for path in (config.directory, *config.source_roots))
         return Instructions(
             title="Extensions",
             text=(
@@ -133,7 +132,6 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
 
     @override
     async def teardown(self, scope: PluginScope) -> None:
-        # The session keeps its manifest, so reopening restores what was loaded.
         for name in tuple(self.modules):
             await self._unmount(name)
 
@@ -216,7 +214,6 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
             try:
                 await self.mounts.mount(_mount_name(name), plugin)
             except Exception as error:
-                # Setup and registration run model-written code; report the failure to the model.
                 await self._forget(name)
                 summary = f"Extension {name!r} could not be mounted and is not loaded"
                 raise ToolError(_failure(summary, error, path)) from error
@@ -269,7 +266,6 @@ def _description(path: Path) -> str | None:
     try:
         docstring = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
     except (OSError, SyntaxError, ValueError):
-        # An unreadable or broken file is still listed; loading it reports the cause.
         return None
     if docstring is None:
         return None
@@ -286,7 +282,6 @@ def _import_plugin(path: Path, modules: ExtensionImports) -> Plugin:
     except ToolError:
         raise
     except Exception as error:
-        # Extension source is model-written code; any import failure goes back to the model.
         summary = f"Extension {path.stem!r} could not be imported"
         raise ToolError(_failure(summary, error, path)) from error
 

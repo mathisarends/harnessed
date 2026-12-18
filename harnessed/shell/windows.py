@@ -1,15 +1,17 @@
-"""Windows process ownership, established before the suspended process runs.
-
-See https://learn.microsoft.com/windows/win32/procthread/job-objects.
-The job denies breakaway and kills all descendants when its handle closes.
-"""
-
 import ctypes
 import sys
 from ctypes import wintypes
 
 if sys.platform != "win32":
     raise ImportError("Windows process ownership is only available on Windows")
+
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_PROCESS_TERMINATE = 0x0001
+_PROCESS_SET_QUOTA = 0x0100
+_THREAD_SUSPEND_RESUME = 0x0002
+_TH32CS_SNAPTHREAD = 0x00000004
+_RESUME_FAILED = 0xFFFFFFFF
 
 _api = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -87,19 +89,26 @@ class WindowsJob:
         self.handle = _checked(_create_job(None, None))
         try:
             limits = _ExtendedLimits()
-            limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            _checked(_set_job(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
+            limits.basic.flags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            _checked(
+                _set_job(
+                    self.handle,
+                    _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                    ctypes.byref(limits),
+                    ctypes.sizeof(limits),
+                )
+            )
         except BaseException:
             self.close()
             raise
 
     def attach_and_resume(self, pid: int) -> None:
-        process = _checked(_open_process(0x0101, False, pid))  # SET_QUOTA | TERMINATE
+        process = _checked(_open_process(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid))
         try:
             _checked(_assign(self.handle, process))
         finally:
             _close(process)
-        snapshot = _snapshot(0x00000004, 0)  # TH32CS_SNAPTHREAD
+        snapshot = _snapshot(_TH32CS_SNAPTHREAD, 0)
         if snapshot == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
@@ -108,9 +117,9 @@ class WindowsJob:
             found = _first(snapshot, ctypes.byref(entry))
             while found:
                 if entry.owner == pid:
-                    thread = _checked(_open_thread(0x0002, False, entry.id))
+                    thread = _checked(_open_thread(_THREAD_SUSPEND_RESUME, False, entry.id))
                     try:
-                        if _resume(thread) == 0xFFFFFFFF:
+                        if _resume(thread) == _RESUME_FAILED:
                             raise ctypes.WinError(ctypes.get_last_error())
                     finally:
                         _close(thread)

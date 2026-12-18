@@ -264,7 +264,6 @@ class Context(BudgetedContext[ContextConfig]):
     @override
     def create_instance(self) -> Self:
         instance = super().create_instance()
-        # A resolved model belongs to the recipe and is shared across activations.
         instance.compaction = self.compaction
         return instance
 
@@ -306,6 +305,5 @@ class Context(BudgetedContext[ContextConfig]):
 
     @hook(SessionOpened)
     def _validate_server_compaction(self, _event: SessionOpened) -> None:
-        # A plugin may supply the model after Context mounts, so check the settled composition.
         if isinstance(self.compaction, ServerSideCompaction):
             self.compaction.adapter_for(self.scope[Model])

@@ -103,8 +103,6 @@ async def test_spawn_returns_before_child_and_completion_wakes_idle_coordinator(
 async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
     timeout_seconds, save_delay
 ):
-    # The status timeout bounds the reply wait, not the surrounding durable writes.
-    # Keep a separate local coordination deadline with room for slow Windows fsyncs.
     coordination_timeout = 15
     blocked, release, continue_work, report_notified = [asyncio.Event() for _ in range(4)]
     child_requests = []
@@ -244,7 +242,6 @@ async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
         stored = store.checkpoint(session.id)
         assert stored.children[0].runtime.report == session.children[0].runtime.report
         continue_work.set()
-        # Observe completion without starting another parent turn ourselves.
         async with asyncio.timeout(coordination_timeout):
             async for _event in session.subscribe():
                 if session.children[0].status is SubagentStatus.COMPLETED:
@@ -552,7 +549,6 @@ async def test_background_timeout_or_parent_failure_drains_children(ending, noti
                 for message in request.messages
                 if message.text.startswith('{"type": "subagent.finished"')
             ]
-            # A receipt can join the next step of this turn or wake a new turn.
             if notifications:
                 assert len(notifications) == 1
                 assert notifications[0]["data"]["status"] == "timed_out"
@@ -608,7 +604,6 @@ async def test_a_session_responder_approves_a_turn_started_by_a_child_notificati
     class Publish(Plugin):
         @tool
         async def publish(self) -> str:
-            """Publish the reviewed result."""
             return "Published."
 
     async def child_response(request):

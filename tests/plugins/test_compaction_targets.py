@@ -42,7 +42,6 @@ from harnessed.testing import ScriptedModel
 from tests._audit import Audit
 from tests._skills import SKILL_TOOLS
 
-# Characters counts each tool schema as 13 tokens; the skill tools are in every request.
 _SKILL_SCHEMAS = 13 * len(SKILL_TOOLS)
 
 
@@ -440,7 +439,6 @@ async def test_calibration_and_request_snapshot_survive_start_observer_changes()
         applied = await session.compact()
         assert applied is not None
         assert applied.before_tokens == summaries.requests[0].context.state.input_tokens
-        # Measured with the snapshot's ratio of 1.0; the changed ratio would quadruple it.
         assert applied.after_tokens < 400
         assert counter.ratio == 4.0
 

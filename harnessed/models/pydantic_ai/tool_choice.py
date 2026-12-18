@@ -1,5 +1,3 @@
-"""Translation of a request's tool requirement into PydanticAI's tool choice."""
-
 from __future__ import annotations
 
 import logging

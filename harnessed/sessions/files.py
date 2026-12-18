@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from itertools import product
 from time import time_ns
 from typing import Annotated, NamedTuple, Protocol
 
@@ -7,12 +8,15 @@ from pydantic.dataclasses import dataclass as value_dataclass
 
 from harnessed.models.values import VALUE_CONFIG
 
+_DEVICE_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"{prefix}{index}" for prefix, index in product(("COM", "LPT"), range(1, 10))}
+)
+
 
 def _portable_key(key: str) -> str:
-    devices = {"CON", "PRN", "AUX", "NUL"} | {
-        f"{prefix}{index}" for prefix in ("COM", "LPT") for index in range(1, 10)
-    }
-    if any(part.endswith(".") or part.split(".")[0].upper() in devices for part in key.split("/")):
+    parts = key.split("/")
+    if any(part.endswith(".") or part.split(".")[0].upper() in _DEVICE_NAMES for part in parts):
         raise ValueError("Session file keys must be portable relative names")
     return key
 

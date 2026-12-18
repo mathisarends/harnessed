@@ -88,7 +88,6 @@ def _answer_with_results(
         message = entry.message
         if entry.turn_id != turn:
             continue
-        # Tool results follow their assistant message in conversation order.
         if isinstance(message, AssistantMessage) and message.id == message_id:
             positions.add(entry.position)
             calls.update(call.id for call in message.tool_calls)

@@ -19,7 +19,6 @@ from .info import ToolEnvelope, ToolInfo
 
 logger = logging.getLogger(__name__)
 
-# Decides from a tool's declared description whether a registry-wide envelope applies.
 type EnvelopeSelector = Callable[[ToolInfo], bool]
 
 
@@ -98,7 +97,7 @@ def _validate_envelope_model(model: object) -> None:
         or issubclass(model, RootModel)
     ):
         raise TypeError("Tool envelopes must be Pydantic BaseModel subclasses, not RootModel")
-    _ = _envelope_schema(model)  # Reject models without object properties at declaration.
+    _ = _envelope_schema(model)
 
 
 @dataclass(frozen=True)
@@ -142,7 +141,6 @@ class EnvelopeLayout:
             logger.warning("Skipping registry envelopes: %s", error)
             return cls(definition)
         own: dict[str, Any] = parameters.get("properties", {})
-        # Compare tool and envelope definitions in the same frozen JSON form.
         claims = _Claims(
             definition.name, set(own) | reserved_names, definition.parameters.get("$defs", {})
         )
@@ -301,7 +299,6 @@ def _envelope_schema(model: type[BaseModel]) -> _EnvelopeSchema:
     schema = model.model_json_schema(by_alias=True)
     definitions: dict[str, Any] = schema.get("$defs", {})
     if "$ref" in schema:
-        # Recursive models put their root object in $defs instead of at the root.
         schema = dict(definitions[schema["$ref"].removeprefix("#/$defs/")])
     properties: dict[str, Any] = schema.get("properties", {})
     if schema.get("type") != "object" or not properties:

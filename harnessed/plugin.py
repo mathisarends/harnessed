@@ -130,7 +130,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         if config is None:
             if schema is not None and schema is not PluginConfig:
                 raise TypeError(f"{type(self).__name__} requires config={schema.__name__}(...)")
-            # The no-config overload and runtime schema check select the empty model.
             config = cast(ConfigT, PluginConfig())
         if not isinstance(config, BaseModel):
             raise TypeError("config must be a frozen Pydantic model instance")
@@ -250,7 +249,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
                 raise TypeError(
                     f"{cls.__name__}.emits requires RecordedEvent or TransientEvent classes"
                 )
-        # Subclasses inherit their parents' events; a diamond declares each class once.
         kinds: dict[type[RecordedEvent | TransientEvent], None] = {}
         for base in bases:
             kinds.update(dict.fromkeys(base.emits))
@@ -282,7 +280,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             raise TypeError("Plugin bases declare incompatible configuration models")
         return selected
 
-    # Subclass creation in this module resolves configuration before module helpers exist.
     @staticmethod
     def _configuration_models(
         base: object, substitutions: dict[TypeVar, object]
@@ -305,11 +302,10 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         parameters = vars(origin).get("__parameters__", ())
         for parameter, argument in zip(parameters, arguments, strict=bool(arguments)):
             bindings[parameter] = Plugin._resolve_type_argument(argument, substitutions)
-        return [
-            model
-            for parent in get_original_bases(origin)
-            for model in Plugin._configuration_models(parent, bindings)
-        ]
+        models: list[type[BaseModel]] = []
+        for parent in get_original_bases(origin):
+            models.extend(Plugin._configuration_models(parent, bindings))
+        return models
 
     @staticmethod
     def _resolve_type_argument(value: object, substitutions: dict[TypeVar, object]) -> object:
@@ -355,7 +351,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             )
         await self.setup(scope.plugin_scope)
         registry = scope.get(SkillRegistry)
-        # Isolated test mounts have no prompt and therefore no skills.
         if registry is not None and type(self).skills is not Plugin.skills:
             await registry.activate(self.recipe, owner=scope)
         for server in self.mcp_servers():

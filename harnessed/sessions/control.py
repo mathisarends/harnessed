@@ -37,6 +37,7 @@ class SessionControl:
         inside_driver: Callable[[], bool],
     ) -> None:
         self.log = log
+        self._turn_time = log.turn_time
         self._drive = drive
         self._inside_driver = inside_driver
         self.status = SessionStatus.IDLE
@@ -190,8 +191,7 @@ class SessionControl:
             elif state in (ControlState.ABORTING, ControlState.STOPPED):
                 raise asyncio.CancelledError
             else:
-                # A paused turn spends none of its time allowance.
-                with self.log.turn_time.paused():
+                with self._turn_time.paused():
                     await self._changed.wait()
 
     async def stop(self, *, keep_inbox: bool = False) -> None:
@@ -352,5 +352,6 @@ class SessionControl:
             await self.finish_termination()
 
     async def _abort_owned_work(self) -> None:
-        if self.log.scope is not None:
-            await self.log.scope.dispatch(SessionAborting(self.log))
+        scope = self.log.scope
+        if scope is not None:
+            await scope.dispatch(SessionAborting(self.log))

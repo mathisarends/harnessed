@@ -120,7 +120,8 @@ installed skill records the CLI version that installed it.
   accepting new findings; `smelt debt --show` inspects stored debt read-only.
 - For an intentional local exception, name the specific rule and a reason, for example
   `# smelt: ignore[architecture/forbidden-layer-dependency] -- migration tracked in #123`.
-  Statement comments do not
+  When the reason does not fit beside the code, write `ignore-next` on its own line
+  directly above the statement. Statement comments do not
   suppress a whole function body. Keep exceptions narrow and address unused ones.
 - Exit codes are `0` for passing, `1` for findings at the failure threshold, `2`
   for usage/configuration/analysis errors. Hints do not fail a check. JSON check

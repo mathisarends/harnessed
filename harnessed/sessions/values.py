@@ -48,7 +48,6 @@ class PluginValues:
         event = PluginValueChangedEvent(key, value)
         present, current = self.raw(key)
         if present and current == event.value:
-            # Equal Python containers can still encode different JSON scalar types.
             stored = dumps(to_dict(current), sort_keys=True)
             if stored == dumps(to_dict(event.value), sort_keys=True):
                 return

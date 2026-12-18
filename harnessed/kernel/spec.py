@@ -63,7 +63,6 @@ def awaits_provider(
         if other is not spec and any(key in other.provides for key in spec.observes)
     )
     if available is None:
-        # During staged installation, another phase can supply missing services.
         return any(providers)
     return any(_can_start(provider, waiting, available, path=(spec,)) for provider in providers)
 

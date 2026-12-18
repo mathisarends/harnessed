@@ -1,9 +1,3 @@
-"""Hook points of the agent loop, and the public catalog of every hook point.
-
-Sessions, tools, models, approvals and compaction define their own hook points
-beside their types; this module re-exports them.
-"""
-
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum

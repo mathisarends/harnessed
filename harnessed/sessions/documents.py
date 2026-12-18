@@ -1,10 +1,3 @@
-"""How stored session documents are read and written.
-
-Reading ignores fields it does not know, and a new field needs a default. An
-additive change therefore reads every earlier document without a version or a
-migration step. Live values stay strict; only decoding is tolerant.
-"""
-
 import json
 from collections.abc import Mapping
 from functools import cache
@@ -66,5 +59,4 @@ def _reason(error: ValidationError | ValueError | TypeError) -> str:
 
 @cache
 def _adapter[T](kind: type[T]) -> TypeAdapter[T]:
-    # Building an adapter costs about as much as validating one message.
     return TypeAdapter(kind)

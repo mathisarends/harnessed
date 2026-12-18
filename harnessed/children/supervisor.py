@@ -11,6 +11,7 @@ from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage
 from harnessed.models.values import to_dict
 from harnessed.sessions import ChildRun, ChildSession, SessionState
 from harnessed.sessions.hooks import SessionAborting, SessionClosing
+from harnessed.sessions.projections import delegation_runs
 from harnessed.tools import ToolError
 
 from .contracts import ChildLimits, ChildSessionFactory, DelegationRequest
@@ -31,7 +32,7 @@ class ChildSessionSupervisor:
         self.limits = limits
         self.slots = asyncio.Semaphore(limits.max_parallel)
         self.closed = False
-        self.calls = {run.call_id for child in parent.children for run in child.runs}
+        self.calls = {run.call_id for run in delegation_runs(parent.children)}
         self._executions: dict[str, ChildExecution] = {}
         self._drivers: set[ChildExecution] = set()
         self._draining = False
@@ -204,7 +205,7 @@ class ChildSessionSupervisor:
         self, started: SubagentStartedEvent, previous: ChildSession | None
     ) -> SessionState | None:
         if previous is None:
-            return self.parent.log.fork_conversation(started.call_id) if started.fork else None
+            return self.parent.fork_conversation(started.call_id) if started.fork else None
         execution = self._executions.get(previous.id)
         if previous.latest.status is SubagentStatus.RUNNING or (
             execution is not None and not execution.completion.done()

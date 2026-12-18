@@ -43,7 +43,6 @@ class AssetStore(Protocol):
         ...
 
 
-# Asset bytes cross JSON boundaries as base64, wherever the value is nested.
 _ASSET_CONFIG = ConfigDict(**VALUE_CONFIG, ser_json_bytes="base64", val_json_bytes="base64")
 
 
@@ -77,7 +76,6 @@ class MemoryAssets:
         stored = self._values[ref.sha256]
         if stored.ref == ref:
             return stored
-        # The same bytes under another media type need their own verified value.
         return AssetValue(ref, stored.data)
 
     def retain(self, refs: set[AssetRef]) -> None:

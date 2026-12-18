@@ -59,10 +59,8 @@ async def open_session(
         await log.append(child.link)
         await log.flush()
     if stored is not None:
-        # A missing output type fails here, before any stored work runs.
         log.restore(stored, output_schema=scope[OutputTypes].schema)
-    # Require a model before opening the runtime, without caching its metadata.
-    scope[Model]
+    _require_model(scope)
     runtime = Session(scope, log)
     try:
         await scope.install(
@@ -85,7 +83,6 @@ async def open_session(
     validate_plugins(scope, plugin_validation)
     scope[ToolRegistry].validate_references()
     if stored is not None or state is not None:
-        # Every plugin is active here, so all of them observe the records.
         await _settle_interrupted(log, child)
     with bind_tracer(scope):
         await scope.dispatch(SessionOpened(runtime.plugin_context, at=monotonic()))
@@ -128,3 +125,7 @@ async def _read_stored(
     if state is not None:
         raise ConfigError(f"Session {session_id!r} is already stored; open it without state=")
     return stored.load(session_id)
+
+
+def _require_model(scope: Scope) -> None:
+    scope[Model]

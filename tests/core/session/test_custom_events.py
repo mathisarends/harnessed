@@ -30,8 +30,6 @@ class IndexProgress(events.TransientEvent):
 
 @dataclass(frozen=True, slots=True)
 class ReindexedProject(events.RecordedEvent):
-    """A second version of ``ProjectIndexed``, as a reloaded plugin declares it."""
-
     files: int
     type: Literal[ProjectEventKind.INDEXED] = field(default=ProjectEventKind.INDEXED, kw_only=True)
 

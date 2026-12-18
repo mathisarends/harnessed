@@ -12,13 +12,10 @@ from harnessed.testing import CallbackModel, ScriptedModel
 class Silent(Plugin):
     @tool
     def ping(self) -> str:
-        """Answer a ping."""
         return "pong"
 
 
 class LastMessages(ContextStrategy):
-    """Send only the most recent messages; the history itself stays complete."""
-
     def __init__(self, keep: int) -> None:
         super().__init__()
         self.keep = keep
@@ -28,8 +25,6 @@ class LastMessages(ContextStrategy):
 
 
 class DropOnOverflow(ContextStrategy):
-    """Send everything until the provider rejects a request, then only the last message."""
-
     def __init__(self, recovered: list[int]) -> None:
         super().__init__()
         self.recovered = recovered
@@ -45,7 +40,6 @@ class DropOnOverflow(ContextStrategy):
 
 
 def _overflowing_once() -> CallbackModel:
-    """Reject the first request that carries more than one message."""
 
     async def chunks(request: ModelRequest):
         if len(request.messages) > 1:

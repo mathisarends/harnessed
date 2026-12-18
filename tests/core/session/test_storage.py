@@ -43,8 +43,6 @@ _IMAGE_BYTES = 64_000
 
 
 class Desk(Plugin, provides=True):
-    """Tools that change every part of a session that a checkpoint stores."""
-
     count = SessionValue(int, key="desk.count", default=0)
 
     @tool(readonly=True)
@@ -76,8 +74,6 @@ def _desk(model: ScriptedModel | CallbackModel, *, max_files: int = 128) -> Agen
 
 
 class ObservedStore(CommitRecorder):
-    """Keep what a reader would find and what the session knew at every commit."""
-
     def __init__(self) -> None:
         super().__init__()
         self.session = None
@@ -92,7 +88,6 @@ class ObservedStore(CommitRecorder):
 
 
 def _without_file_times(state: SessionState) -> SessionState:
-    """A file keeps the time it was first stored, although its text can be produced again."""
     return replace(state, files=tuple(replace(file, modified_ns=0) for file in state.files))
 
 
@@ -145,7 +140,6 @@ async def test_a_commit_holds_each_message_and_image_once():
     stored = [asset for c in store.commits for m in c.messages for asset in m.assets]
     assert len(stored) == 6
     queued = [len(commit.checkpoint.assets) for commit in store.commits]
-    # An image travels in the checkpoint only while its input waits in the queue.
     assert set(queued) == {0, 1} and queued[-1] == 0
 
 
@@ -200,7 +194,6 @@ async def test_unstored_images_of_queued_input_survive_a_crash():
 
 
 async def _stored_after_a_crash_in_a_tool() -> CrashingStore:
-    """A finished turn, then a turn whose process died inside its only tool call."""
     store, started = CrashingStore(), asyncio.Event()
 
     class Hang(Plugin):
@@ -258,7 +251,6 @@ async def test_documents_with_fields_from_another_version_open_normally():
         message = {**document["message"], "mood": "calm"}
         store.messages["case"][position] = {**document, "message": message, "added_later": 1}
     _change(store, lambda document: {**document, "added_later": {"nested": True}})
-    # An earlier writer did not know these fields yet.
     _change(store, lambda d: {k: v for k, v in d.items() if k not in {"children", "keep_inbox"}})
     async with Agent(model=ScriptedModel(["done"])).session(id="case", store=store) as session:
         assert session.status is SessionStatus.PAUSED
@@ -291,7 +283,6 @@ async def test_an_unreadable_checkpoint_loses_the_turn_but_not_the_conversation(
     assert texts[:3] == ("Hello", "first", "Send it")
     assert texts[-2:] == ("Next", "next answer")
     assert "nreadable" in caplog.text
-    # The answer given to the lost call is stored, so the next opening is ordinary.
     caplog.clear()
     async with Agent(model=ScriptedModel(["again"])).session(id="case", store=store) as session:
         assert (await session.run("And now?")).text == "again"
@@ -522,8 +513,6 @@ async def test_earlier_steps_of_an_open_turn_are_read_with_fields_added_later():
 
 
 class Rows(SessionStore):
-    """A store that returns its rows as they are, in any order and with any duplicates."""
-
     def __init__(self, rows: list[str], checkpoint: str) -> None:
         self.rows = rows
         self.checkpoint = checkpoint

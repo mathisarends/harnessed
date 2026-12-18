@@ -50,7 +50,7 @@ async def test_a_tool_asks_the_configured_approver_mid_call():
         assert [r.text for _, r in result.tool_calls] == ["kept the files", "deleted", "deleted"]
         requests = [e for e in session_audit.events if isinstance(e, ApprovalRequestedEvent)]
         assert [e.scope for e in requests] == ["tool-call"] * 3
-        assert requests[-1].grant_id is not None  # the ALWAYS grant answered the third call
+        assert requests[-1].grant_id is not None
         assert tools.deleted == []
         active = session.scope[Cleanup]
         assert active.deleted == ["c1", "c2"]
@@ -143,7 +143,6 @@ async def test_approval_resumes_the_remaining_execution_budget_without_resetting
             plugins=[Work()],
         ).session() as session:
             audit = Audit(session)
-            # The clock advances 31 seconds; real time still bounds unexpected waits.
             async with asyncio.timeout(40):
                 result = await session.run("work")
             assert effects == []

@@ -20,7 +20,7 @@ from harnessed.plugin import Plugin
 from harnessed.runtime.handles import RunHandle
 from harnessed.runtime.limits import Limits
 from harnessed.runtime.loop import Loop
-from harnessed.sessions import SessionCommit, SessionStore, StoredMessage, StoredSession
+from harnessed.sessions import SessionCommit, SessionStore, StoredSession
 from harnessed.tools import tool
 
 from .models import CallbackModel, ScriptedModel, call
@@ -42,7 +42,6 @@ class LoopContract(ABC):
         """Return a fresh, unmounted recipe for each scenario."""
 
     async def test_independent_turns(self) -> None:
-        # Supply enough replies for both budgets even when a loop revises plain text.
         model = ScriptedModel(["answer"] * 5)
         agent = Agent(model=model, loop=self.create_loop(), limits=Limits(max_steps=3))
         async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
@@ -88,7 +87,6 @@ class LoopContract(ABC):
         async with asyncio.timeout(_DEADLINE_SECONDS), agent.session() as session:
             session.scope.on(PreStep, reject)
             result = await session.run("First question")
-            # The handle can resolve before a second, invalid turn.end() fails the driver.
             await session.wait_until_idle()
 
         _assert_turn(result, TurnOutcome.REJECTED)
@@ -169,7 +167,6 @@ async def _wait_for_request(run: RunHandle[None], started: asyncio.Event) -> Non
             result = finished.result()
             raise AssertionError(f"Turn ended before the model request ({result.stop_reason})")
     finally:
-        # Cancelling the result waiter leaves the session-owned run in flight.
         ready.cancel()
         finished.cancel()
         await asyncio.gather(ready, finished, return_exceptions=True)
@@ -179,18 +176,19 @@ class _MemoryStore(SessionStore):
     """Keep one session between its two openings."""
 
     def __init__(self) -> None:
-        self._messages: list[StoredMessage] = []
-        self._latest: SessionCommit | None = None
+        self._messages: list[str] = []
+        self._session_id: str | None = None
+        self._checkpoint: str | None = None
 
     async def read(self, session_id: str) -> StoredSession | None:
-        if self._latest is None or self._latest.session_id != session_id:
+        if self._checkpoint is None or self._session_id != session_id:
             return None
-        messages = [message.to_json() for message in self._messages]
-        return StoredSession(messages, self._latest.checkpoint.to_json())
+        return StoredSession(list(self._messages), self._checkpoint)
 
     async def write(self, commit: SessionCommit) -> None:
-        self._messages.extend(commit.messages)
-        self._latest = commit
+        self._messages.extend(message.to_json() for message in commit.messages)
+        self._session_id = commit.session_id
+        self._checkpoint = commit.checkpoint.to_json()
 
 
 class _Tools(Plugin):

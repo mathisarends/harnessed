@@ -125,7 +125,7 @@ async def test_compaction_releases_discarded_objects_and_exports_only_active_con
         assert first.state.to_json() == frozen
         first = None
         model.requests.clear()
-        await asyncio.sleep(0)  # Release completed task callbacks from the previous turn.
+        await asyncio.sleep(0)
         gc.collect()
         assert old() is None
         await session.run("new context " * 500)

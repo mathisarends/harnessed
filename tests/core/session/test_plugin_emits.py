@@ -30,7 +30,6 @@ class Evaluation(Plugin):
 
     @tool(readonly=True)
     async def evaluate(self, *, ctx: Inject[ToolContext]) -> str:
-        """Report evaluation progress using the same field as training."""
         await ctx.emit(ProgressEvent(percent=50.0))
         return "Done"
 

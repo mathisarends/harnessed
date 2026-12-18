@@ -41,7 +41,6 @@ class RequestDiagnostics:
                 if diagnostic.attempt != (self.attempt or 0) + 1:
                     raise ValueError("Observed provider attempts must start consecutively from one")
                 if self.open:
-                    # A public SDK hook may expose starts without exposing retry decisions.
                     await self.finish(ModelAttemptOutcome.RETRYING)
                 self.attempt = diagnostic.attempt
                 self.max_retries = diagnostic.max_retries

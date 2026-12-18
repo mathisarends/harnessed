@@ -428,7 +428,6 @@ class SessionApprovals:
                 validate_reviews()
                 return decision
         except BaseException as exc:
-            # A failed resolution never reaches the responder's admission listener.
             failure = (
                 exc if isinstance(exc, Exception) else ApprovalUnavailable("Approval interrupted")
             )

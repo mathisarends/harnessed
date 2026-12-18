@@ -53,7 +53,6 @@ class PluginMount:
             await self._scope.settle()
             self._scope[ToolRegistry].validate_references()
         except BaseException:
-            # Roll back the mount on failed activation or caller cancellation.
             try:
                 await handle.aclose()
             finally:

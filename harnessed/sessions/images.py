@@ -96,12 +96,7 @@ class SessionImages:
         return message
 
     async def retain_request(self, request: ModelRequest) -> ModelRequest:
-        if not any(
-            isinstance(part, ImagePart) and part.url.startswith("data:")
-            for message in request.messages
-            if not isinstance(message.content, str)
-            for part in message.content
-        ):
+        if not any(_holds_inline_image(message) for message in request.messages):
             return request
         retained_messages = [await self.retain_message(message) for message in request.messages]
         messages = tuple(retained_messages)
@@ -143,8 +138,6 @@ class SessionImages:
                 )
         if not references:
             return request
-        # Preserve warm entries needed by this request even if earlier cache misses
-        # evict them. The map also shares oversized repeated images within this call.
         resolved = {ref: self._cache[ref] for ref in references if ref in self._cache}
         messages: list[Message] = []
         for message in request.messages:
@@ -173,3 +166,10 @@ class SessionImages:
                     parts.append(part)
             messages.append(replace(message, content=tuple(parts)) if changed else message)
         return replace(request, messages=tuple(messages))
+
+
+def _holds_inline_image(message: Message) -> bool:
+    content = message.content
+    if isinstance(content, str):
+        return False
+    return any(isinstance(part, ImagePart) and part.url.startswith("data:") for part in content)

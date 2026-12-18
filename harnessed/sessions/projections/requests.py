@@ -48,7 +48,6 @@ class RequestProjection:
         self._usage = turn.usage
         step = turn.latest
         if step is not None and step.request is not None:
-            # The request ID survives. The original prompt and tool definitions do not.
             self._by_id[step.request.id] = None
             if step.reply is not None or step.outcome is not None:
                 self._finished.add(step.request.id)

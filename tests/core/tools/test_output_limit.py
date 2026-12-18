@@ -68,7 +68,6 @@ async def test_two_megabyte_result_is_bounded_in_model_log_and_replay_by_default
         assert AuditProjection(restored).messages == agent.log.messages
         replayed = next(e.result for e in restored if isinstance(e, ToolCallFinishedEvent))
         assert replayed == result and replayed.exit_code == 3
-    # The unreviewed receipt adds one bounded copy to the durable audit trail.
     assert len(json.dumps([to_dict(e) for e in restored])) < 5 * ToolOutputLimit().max_chars
 
 

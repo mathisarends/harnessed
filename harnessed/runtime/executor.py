@@ -152,8 +152,7 @@ class ToolExecutor:
             execution.signal.set()
             result = ToolResult("Tool execution cancelled", ToolStatus.CANCELLED)
             raise
-        except Exception as exc:
-            # User tools may raise any exception; preserve it as a durable tool error result.
+        except Exception as exc:  # noqa: BLE001 -- A tool failure becomes its durable error result.
             result = ToolResult.error(format_tool_error(call, exc, self.options.error_formatter))
         finally:
             if result is not None:
@@ -173,8 +172,7 @@ class ToolExecutor:
             return PreparedToolCall(call, ToolScheduling(), results[call.id])
         try:
             return self.scope[ToolRegistry].plan(call)
-        except Exception as exc:
-            # Preserve the batch when arbitrary tool-planning code fails.
+        except Exception as exc:  # noqa: BLE001 -- A planning failure answers only its own call.
             error = format_tool_error(call, exc, self.options.error_formatter)
             return PreparedToolCall(call, ToolScheduling(), ToolResult.error(error))
 
@@ -187,10 +185,8 @@ class ToolExecutor:
             if receipt is None:
                 continue
             if receipt.status is not ToolStatus.UNKNOWN:
-                # The receipt is unreviewed, so it still passes through ReviewToolResult.
                 earlier[call_id] = EarlierExecution(receipt, reviewable=True)
             elif call_id not in interrupted.retryable or not registry.retries_safely(call.name):
-                # A tool replaced under the same name never makes an unsafe call retryable.
                 unknown = ToolResult(_UNKNOWN_OUTCOME, ToolStatus.UNKNOWN)
                 earlier[call_id] = EarlierExecution(unknown, reviewable=False)
         return ToolBatch(interrupted.chain_broken, earlier)
@@ -227,7 +223,6 @@ class ToolExecutor:
             case None:
                 return None
             case OutputLimit():
-                # Read per call, so a context policy mounted later applies at once.
                 return self.scope[ToolOutputLimit]
             case _:
                 return ToolOutputLimit(plan.output_limit)
@@ -248,7 +243,6 @@ class ToolExecutor:
         if result is not None:
             return result, False
         async with slots:
-            # Approval and the slot wait can yield while another worker breaks the chain.
             if batch.broken:
                 return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
             return await self.invoke(plan, batch)
@@ -267,8 +261,7 @@ class ToolExecutor:
                 ToolPolicyAppliedEvent(call.id, Decision.DENY, PolicySource.UNAVAILABLE)
             )
             return ToolResult.unavailable(str(exc))
-        except Exception as exc:
-            # Policy hooks are user code; report their failures through the tool result boundary.
+        except Exception as exc:  # noqa: BLE001 -- A policy hook failure becomes the call's error result.
             return ToolResult.error(format_tool_error(call, exc, self.options.error_formatter))
 
     async def _apply_policy(self, plan: PreparedToolCall) -> ToolResult | None:
@@ -276,7 +269,6 @@ class ToolExecutor:
         call = plan.call
         previous = self.log.latest_approval(call.id)
         approvals = self.scope.get(Approvals)
-        # A composition without an approval policy runs every tool.
         decision = Decision.ALLOW if approvals is None else approvals.decide(plan)
         denial: Denial | None = None
         if decision is not Decision.DENY:
@@ -346,8 +338,7 @@ class ToolExecutor:
             if not isinstance(result, ToolResult):
                 raise TypeError("Tool hooks must return a ToolResult")
             return result
-        except Exception as exc:
-            # Review hooks are user code; convert any failure into the reviewed call's error result.
+        except Exception as exc:  # noqa: BLE001 -- A review hook failure becomes the call's error result.
             return ToolResult.error(format_tool_error(plan.call, exc, self.options.error_formatter))
 
 

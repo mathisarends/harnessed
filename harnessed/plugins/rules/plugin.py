@@ -36,7 +36,6 @@ def _synchronous(callback):
 
 
 type RuleText = Annotated[str, StringConstraints(min_length=1, pattern=r"\S")]
-# Selectors hold arbitrary callables; normalization rejects plain tool names.
 type RuleTool = Annotated[Any, AfterValidator(tool_selector)]
 type ExitCondition = Annotated[Callable[[int], bool], AfterValidator(_synchronous)]
 type ResultCondition = Annotated[
@@ -131,7 +130,6 @@ class Rules(Plugin):
     session = needs(SessionLog)
     counter = needs(TokenCounter)
     inbox = needs(SessionInbox)
-    # Active context facts keyed by "<plugin name>:<rule index>", shared by Rules instances.
     context = SessionValue(dict[str, str], key="harnessed.rules.context", default={})
 
     emits = (events.RuleTriggeredEvent,)

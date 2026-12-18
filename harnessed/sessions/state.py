@@ -1,7 +1,7 @@
 import hashlib
 import json
 from bisect import bisect_left
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import field, replace
 from typing import Annotated, ClassVar, Self
 
@@ -18,9 +18,9 @@ from harnessed.models import (
     ToolMessage,
 )
 from harnessed.models.assets import AssetRef, AssetValue
-from harnessed.models.messages import SpillRef
+from harnessed.models.messages import Content, SpillRef
 from harnessed.models.values import JSONMapping
-from harnessed.sessions.projections import ChildSession
+from harnessed.sessions.projections import ChildSession, delegation_runs
 
 from .documents import STORAGE_CONFIG, StoredValue
 from .files import TextValue
@@ -61,14 +61,21 @@ class HistoryStep:
     boundary: Annotated[int, Field(ge=1)]
 
 
-def image_refs(entries: tuple[HistoryEntry, ...]) -> set[AssetRef]:
-    return {
-        part.asset
-        for entry in entries
-        if not isinstance(entry.message.content, str)
-        for part in entry.message.content
-        if isinstance(part, ImageReference)
-    }
+def images(contents: Iterable[Content]) -> set[AssetRef]:
+    found: set[AssetRef] = set()
+    for content in contents:
+        if not isinstance(content, str):
+            found.update(part.asset for part in content if isinstance(part, ImageReference))
+    return found
+
+
+def image_refs(entries: Iterable[HistoryEntry]) -> set[AssetRef]:
+    return images(entry.message.content for entry in entries)
+
+
+def resource_refs(entries: Iterable[HistoryEntry]) -> Iterator[SpillRef]:
+    for entry in entries:
+        yield from entry.resources
 
 
 def validate_conversation_message_id(message_id: str) -> None:
@@ -177,8 +184,6 @@ class SessionState(StoredValue):
     def from_json(cls, payload: str | bytes) -> Self:
         """Read a conversation, including summaries exported by Harnessed 0.37."""
         state = super().from_json(payload)
-        # Only the old writer omitted the flag on a summary. Check the original
-        # fields only for ambiguous system messages, never for a current summary.
         candidates = [i for i, entry in enumerate(state.history) if _could_be_summary(entry)]
         if not candidates:
             return state
@@ -196,7 +201,7 @@ class SessionState(StoredValue):
             raise SessionFormatError(f"Invalid conversation state: {reason}") from error
 
     def _check_links(self) -> None:
-        runs = [run for child in self.children for run in child.runs]
+        runs = list(delegation_runs(self.children))
         if len({child.id for child in self.children}) != len(self.children) or len(
             {run.call_id for run in runs}
         ) != len(runs):
@@ -234,8 +239,7 @@ class SessionState(StoredValue):
         refs = image_refs(self.history)
         if refs != {value.ref for value in self.assets} or len(refs) != len(self.assets):
             raise ValueError("Snapshot images must exactly match retained references")
-        # AssetValue verifies its bytes when constructed, including while decoding.
-        resources = {ref.path: ref for entry in self.history for ref in entry.resources}
+        resources = {ref.path: ref for ref in resource_refs(self.history)}
         file_keys = {value.key for value in self.files}
         if len(file_keys) != len(self.files):
             raise ValueError("Snapshot text resources must be unique")

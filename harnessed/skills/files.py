@@ -120,8 +120,6 @@ def _metadata(text: str) -> dict:
     yaml = require_yaml()
 
     class UniqueLoader(yaml.SafeLoader):
-        # Skill frontmatter scalars are strings, including names such as `on` and `123`.
-        # Keep this local so ordinary SafeLoader users retain their YAML type resolution.
         yaml_implicit_resolvers: ClassVar[dict[str, list[object]]] = {}
 
         @override
@@ -161,7 +159,6 @@ def _relative_parts(relative: str) -> tuple[str, ...]:
 
 
 def _inside(root: Path, parts: tuple[str, ...]) -> Path:
-    # A symlink or a moved directory must not lead a read outside the skill.
     if root.resolve() != root:
         raise ValueError("The skill directory changed its resolved location")
     path = root.joinpath(*parts).resolve()
@@ -180,8 +177,6 @@ def _packaged_files(directory: Traversable, prefix: str) -> Iterator[str]:
 
 
 def _open_text(resource: Traversable) -> io.TextIOWrapper:
-    # Both readers keep line endings, so frontmatter and bodies read the same everywhere.
     if isinstance(resource, Path):
         return resource.open(encoding="utf-8", newline="")
-    # Traversable.open() takes no newline option.
     return io.TextIOWrapper(resource.open("rb"), encoding="utf-8", newline="")

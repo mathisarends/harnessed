@@ -83,8 +83,6 @@ class _SessionSpills:
         ref = SpillRef(f"spills/{digest}.txt", digest)
         async with self._operation:
             await self._make_room(len(data), exclude=ref.path)
-            # A cancelled new write is an orphan until its ref enters the log.
-            # Reusing an existing digest never invalidates that older reference.
             await self.files.put(ref.path, content)
             self._active[ref.path] = ref
         return ref

@@ -18,7 +18,6 @@ from harnessed.events import (
     TurnEndedEvent,
     TurnStartedEvent,
 )
-from harnessed.models import ImageReference
 from harnessed.models.assets import AssetRef, MemoryAssets
 from harnessed.models.messages import Content
 from harnessed.models.model import sum_usage
@@ -35,7 +34,7 @@ from .checkpoint import (
 )
 from .files import MemoryFiles
 from .records import AcceptedOutput, RejectedOutput, TurnStart
-from .state import HistoryEntry, image_refs
+from .state import HistoryEntry, image_refs, images
 
 
 class TurnRecorder:
@@ -124,7 +123,6 @@ class TurnRecorder:
             case ToolExecutionFinishedEvent(call_id=call_id, result=result):
                 self._update(call_id, receipt=result)
             case ToolCallFinishedEvent(call_id=call_id, result=result):
-                # The stored tool message holds the result from here on.
                 self._update(call_id, receipt=None, finished=True, break_chain=result.break_chain)
 
     def _update(self, call_id: str, **changes: object) -> None:
@@ -201,16 +199,12 @@ class SessionRecorder:
         """Forget the queued messages once the store holds them."""
         self._pending.clear()
 
+    def observe_turn(self, event: RecordedEvent, position: int) -> None:
+        self.turn.observe(event, position)
+
+    def turn_images(self) -> set[AssetRef]:
+        return images(self.turn.content())
+
     def unstored_images(self, queued: Iterable[Content]) -> set[AssetRef]:
         """Images of queued input and unreviewed results, which no stored message holds."""
         return images((*queued, *self.turn.content())) - self._known_assets
-
-
-def images(contents: Iterable[Content]) -> set[AssetRef]:
-    return {
-        part.asset
-        for content in contents
-        if not isinstance(content, str)
-        for part in content
-        if isinstance(part, ImageReference)
-    }

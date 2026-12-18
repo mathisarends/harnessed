@@ -1,5 +1,3 @@
-"""The default tool search ranking: BM25 over tool names, descriptions and parameters."""
-
 from __future__ import annotations
 
 import math
@@ -11,13 +9,10 @@ from harnessed.models import ToolDefinition
 
 _K1 = 1.2
 _B = 0.75
-# A word in the name says more about a tool than one in its description or parameters.
 _NAME_WEIGHT = 3.0
 _DESCRIPTION_WEIGHT = 1.0
 _PARAMETER_WEIGHT = 0.5
-# Matches below this share of a query's best score were found through incidental words.
 _RELATIVE_CUTOFF = 0.25
-# English function words that say nothing about which tool fits.
 _STOPWORDS = frozenset(
     {
         "a", "about", "all", "an", "and", "any", "are", "as", "at", "be", "by", "can",

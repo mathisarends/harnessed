@@ -30,7 +30,7 @@ from harnessed.models import AssistantMessage, Message, ModelRequest, SystemMess
 from harnessed.models.messages import SpillRef
 from harnessed.models.values import JSONValue
 
-from .state import HistoryEntry, HistoryStep, SessionState
+from .state import HistoryEntry, HistoryStep, SessionState, resource_refs
 from .store import StoredConversation
 
 
@@ -68,11 +68,11 @@ class WorkingHistory:
         self._added.clear()
         self._snapshot = None
         self.plugin_values = dict(checkpoint.plugin_values)
-        self.completed_steps = [
-            HistoryStep(turn.id, step.start, step.boundary)
-            for turn in checkpoint.turns
-            for step in turn.steps
-        ]
+        self.completed_steps = []
+        for turn in checkpoint.turns:
+            self.completed_steps.extend(
+                HistoryStep(turn.id, step.start, step.boundary) for step in turn.steps
+            )
         self.max_observations = checkpoint.observation_limit
         self._expired = {
             path: {
@@ -153,7 +153,6 @@ class WorkingHistory:
             ):
                 continue
             if isinstance(message, AssistantMessage):
-                # Signed replay data and reasoning belong to the originating model.
                 message = replace(message, provider_state=None, reasoning="")
             elif isinstance(message, ToolMessage):
                 message = replace(message, revealed_tools=())
@@ -173,8 +172,6 @@ class WorkingHistory:
     @property
     def imported_boundary(self) -> int:
         """End of the initial history seeded without runtime input or step metadata."""
-        # from_messages() allocates consecutive positions starting at zero. Live
-        # inputs, observations and tool results carry their own provenance.
         for position in range(len(self._items)):
             entry = self._items.get(position)
             if (
@@ -211,7 +208,6 @@ class WorkingHistory:
             case StepStartedEvent():
                 self._step_start = self.next_position
             case StepEndedEvent():
-                # A completed step without a message has nothing to retain or compact.
                 if event.reason is StepOutcome.COMPLETED and self.next_position > self._step_start:
                     self.completed_steps.append(
                         HistoryStep(event.turn_id, self._step_start, self.next_position)
@@ -292,19 +288,13 @@ class WorkingHistory:
                 }
 
     def _compacted(self, applied: CompactionAppliedEvent) -> tuple[HistoryEntry, ...]:
-        preserved = (*applied.preserve_turns, *applied.retained_turns)
         conversation = self.items()
         kept = [
             item
             for item in conversation
-            if (
-                item.position >= applied.through
-                or item.turn_id in preserved
-                or item.position in applied.preserve_inputs
-            )
-            and not item.summary
+            if not item.summary and _survives(applied, item.position, item.turn_id)
         ]
-        resources = tuple(dict.fromkeys(ref for item in conversation for ref in item.resources))
+        resources = tuple(dict.fromkeys(resource_refs(conversation)))
         position = self._allocate()
         summary = HistoryEntry(
             position,
@@ -326,7 +316,6 @@ class WorkingHistory:
     def _put(self, message: Message, **metadata: Unpack[_EntryMetadata]) -> None:
         entry = HistoryEntry(self._allocate(), message, self._turn, **metadata)
         for ref in entry.resources:
-            # The same output was produced again, so its text is available again.
             self._expired.pop(ref.path, None)
         self._items[entry.position] = entry
         self._added.append(entry)
@@ -475,26 +464,21 @@ def _compact_entries(
     The system prompt sits at ``_SYSTEM_OFFSET`` and earlier summaries at the
     offsets in ``summaries``; message IDs decide neither.
     """
-    preserved = (*event.preserve_turns, *event.retained_turns)
-    entries = [
-        (offset, message)
-        for offset, message in entries
+    kept: list[tuple[int, Message]] = []
+    for offset, message in entries:
+        if offset in summaries:
+            continue
+        if offset == _SYSTEM_OFFSET or _survives(event, offset, turns.get(offset)):
+            kept.append((offset, message))
+    retained_offsets = {offset for offset, _ in kept}
+    for offset, message in originals:
         if (
-            offset >= event.through
-            or offset == _SYSTEM_OFFSET
-            or turns.get(offset) in preserved
-            or offset in event.preserve_inputs
-        )
-        and offset not in summaries
-    ]
-    retained_offsets = {offset for offset, _ in entries}
-    entries.extend(
-        (offset, message)
-        for offset, message in originals
-        if offset < event.through
-        and (turns.get(offset) in preserved or offset in event.preserve_inputs)
-        and offset not in retained_offsets
-    )
+            offset < event.through
+            and offset not in retained_offsets
+            and _survives(event, offset, turns.get(offset))
+        ):
+            kept.append((offset, message))
+    entries = kept
     entries.sort(key=lambda item: item[0])
     index = 1 if entries and entries[0][0] == _SYSTEM_OFFSET else 0
     entries.insert(
@@ -566,3 +550,10 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
                     summaries=summaries,
                 )
     return tuple(entries)
+
+
+def _survives(applied: CompactionAppliedEvent, position: int, turn_id: str | None) -> bool:
+    preserved = (*applied.preserve_turns, *applied.retained_turns)
+    return (
+        position >= applied.through or turn_id in preserved or position in applied.preserve_inputs
+    )

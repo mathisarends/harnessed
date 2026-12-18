@@ -30,9 +30,6 @@ class ToolReference:
         )
 
 
-# Selectors never accept plain names: an action member matches every tool that
-# declares it, and a @tool method matches its registrations, narrowed to one
-# plugin recipe when the method is bound to that recipe.
 type ToolSelector = StrEnum | Callable[..., Any] | ToolReference
 
 

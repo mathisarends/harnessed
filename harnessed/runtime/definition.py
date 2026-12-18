@@ -21,7 +21,6 @@ from .opener import open_session
 from .services import RuntimeServices
 from .session import Session
 
-# A covariant sequence lets lists of concrete plugin types be nested.
 type PluginEntry = Plugin | Sequence[PluginEntry]
 
 
@@ -78,12 +77,10 @@ class AgentDefinition:
             scope.provide(ChildSessionRequest, opening.child)
             scope.provide(PARENT_APPROVER, opening.child.approver)
         scope.provide(EventRegistry, self._events.copy())
-        # Validators are per session, so dynamic output types never leak between them.
         outputs = OutputTypes()
         for output in opening.restore_outputs:
             outputs.register(output)
         scope.provide(OutputTypes, outputs)
-        # A context policy in the list publishes its own limit over this default.
         scope.provide(ToolOutputLimit, ToolOutputLimit())
         scope.provide(PromptComposition, self.prompt)
         skills = SkillRegistry(configured=self._skills)

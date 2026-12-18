@@ -24,8 +24,6 @@ RUNS: Counter[str] = Counter()
 
 
 class Hang:
-    """Block inside the named tool, so the process can die while it runs."""
-
     def __init__(self, name: str | None = None) -> None:
         self.name = name
         self.reached = asyncio.Event()
@@ -40,8 +38,6 @@ class Hang:
 
 def _crm(hang: Hang, *, idempotent: bool) -> Plugin:
     class Crm(Plugin):
-        """A write whose author either does or does not promise that repeating it is safe."""
-
         @tool(name="rename", idempotent=idempotent)
         async def rename(self, name: str) -> str:
             return await hang.act("rename", f"renamed to {name}")

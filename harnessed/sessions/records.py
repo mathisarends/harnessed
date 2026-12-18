@@ -1,12 +1,3 @@
-"""Records of the session state that a checkpoint keeps and queries return.
-
-Events are the live vocabulary of streams and hooks and may change with it.
-These records hold only what a session needs to continue, so changing an
-event does not change what stores hold. A live and a reopened session answer
-``session.parent``, ``turn.start`` and the approval queries with the same
-records.
-"""
-
 from dataclasses import field, replace
 from typing import Annotated, Self
 
@@ -60,8 +51,6 @@ class QueuedInput:
     limits: TurnLimits = field(default_factory=TurnLimits)
 
     def __post_init__(self) -> None:
-        # Building the event applies its routing rules, so a stored item that
-        # breaks them is unreadable instead of failing when the session opens.
         if self.output_type is not None and self.mode is not InboxMode.FOLLOWUP:
             raise ValueError("Only a new turn can declare an output type")
         _ = self.event(None)

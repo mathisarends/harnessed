@@ -119,7 +119,6 @@ class CommitDelivery:
     def record(self, event: RecordedEvent) -> bool:
         """Queue an event and report whether it must be delivered before admission returns."""
         self._pending.append(event)
-        # Kernel-owned teardown can still remove named facts after the runtime closes.
         return (
             self._closing or isinstance(event, _BARRIERS) or event.type not in SESSION_EVENT_TYPES
         )

@@ -234,7 +234,6 @@ class MCP(Plugin[MCPConfig]):
         requested = set(selected or ()) | set(self.config.readonly_tools) | self.actions.keys()
         if missing := requested - catalog.keys():
             raise ValueError(f"MCP server omitted configured tools: {sorted(missing)}")
-        # The server chooses between a foreground result and a task after submission.
         timeout_seconds = self.config.call_timeout_seconds + self.config.task_timeout_seconds
         for name, tool in catalog.items():
             if selected is not None and name not in selected:
@@ -301,7 +300,6 @@ def _no_remote_schema(uri: str) -> NoReturn:
 
 
 def _validator(schema: Mapping[str, object]) -> Validator:
-    # Schema validation must never fetch URLs supplied by a remote server.
     value = to_dict(schema)
     try:
         with warnings.catch_warnings():
@@ -357,7 +355,6 @@ def _result(result: CallToolResult) -> ToolResult:
         else:
             raise ToolError(f"Unsupported MCP result content: {block.type}")
     if result.structured_content is not None:
-        # Keep server JSON even when the server also supplies a textual summary.
         text = json.dumps(result.structured_content, ensure_ascii=False, allow_nan=False)
         if not any(isinstance(part, TextPart) and part.text == text for part in parts):
             parts.append(TextPart(text))
@@ -399,7 +396,6 @@ class _RemoteTool:
             await self.connection.aclose()
             raise ToolError("MCP server returned an invalid tool response") from error
         except (asyncio.CancelledError, Exception):
-            # A cancelled request or broken protocol also invalidates parallel waiters.
             await self.connection.aclose()
             raise
         if not result.is_error and self.output_validator is not None:

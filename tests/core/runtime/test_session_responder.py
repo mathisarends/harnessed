@@ -18,7 +18,6 @@ from tests._commits import Writes
 class Publish(Plugin):
     @tool
     async def publish(self) -> str:
-        """Publish the draft."""
         return "Published."
 
 

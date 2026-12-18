@@ -26,8 +26,6 @@ _BACKGROUND_DEADLINE_SECONDS = 5.0
 
 
 class Witness(Plugin):
-    """Record every hook whose session differs from the activation's own."""
-
     _session = needs(SessionContext)
 
     def __init__(self, seen: set[str], foreign: list[tuple[str, str, str]]) -> None:

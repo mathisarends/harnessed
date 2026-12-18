@@ -25,8 +25,6 @@ class Artifacts(Plugin):
 
 
 class PythonBackend:
-    """Run only the installer helper, with a disposable home and no user configuration."""
-
     def __init__(self):
         self.corrupt = False
         self.commands = []

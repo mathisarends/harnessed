@@ -206,7 +206,6 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
 
 
 async def test_slow_stream_overflows_without_blocking_the_run_or_losing_the_durable_answer():
-    # Alternating text and reasoning cannot be coalesced, so the buffer fills.
     chunks = [ModelChunk(text="x") if i % 2 else ModelChunk(reasoning="r") for i in range(200)]
     model = ScriptedModel([chunks, "after"])
     async with (
@@ -272,7 +271,6 @@ async def test_stream_has_model_lifecycle_a_durable_approval_and_one_terminal_re
                     resolution = session.last(ApprovalResolvedEvent)
                     assert resolution.request_id == event.request_id
                     assert resolution.status == ApprovalStatus.ANSWERED
-                    # Repeating the same acknowledged decision is harmless.
                     await session.approvals.allow(event.request_id)
                     with pytest.raises(ValueError, match="cannot change"):
                         await session.approvals.deny(event.request_id)
@@ -576,7 +574,6 @@ async def test_slow_stream_consumers_do_not_repeat_validators_after_many_complet
     async with Agent(model=model).session() as session, AsyncExitStack() as observations:
         streams = []
         for _ in range(130):
-            # This test deliberately holds 130 streams without consuming them.
             stream = await observations.enter_async_context(
                 session.stream("Report", output=Report, buffer_size=4096)
             )
@@ -607,7 +604,6 @@ async def test_text_part_boundaries_survive_buffering_and_select_the_answer(purp
     ]
     async with Agent(model=ScriptedModel([chunks])).session() as session:
         async with session.stream("work") as stream:
-            # Let the producer finish so adjacent deltas coalesce in the event buffer.
             result = await asyncio.wait_for(stream.result(), timeout=3)
             deltas = [
                 (event.text_part, event.text)

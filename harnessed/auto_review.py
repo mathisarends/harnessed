@@ -128,7 +128,6 @@ class AutoReview:
             context = transcript.as_text()
         approval = request.approval
         evidence: dict[str, object] = {}
-        # A custom context function receives the instructions in its transcript and decides on them.
         if self._context is None:
             evidence["user_instructions"] = instructions
         evidence |= {

@@ -38,7 +38,6 @@ async def admit_request(
         ceiling = _generation_limit(scope, model, input_tokens)
     reservation = await ledger.reserve(input_tokens, output, final=final, ceiling=ceiling)
     if reservation is None and not final and ledger.may_summarize:
-        # A long context can reach the reserve before the nominal threshold.
         request = summary_request(request, token_summary=True)
         input_tokens = await count_request(counter, request)
         ceiling = _generation_limit(scope, model, input_tokens)
@@ -64,7 +63,6 @@ def summary_policy(request: ModelRequest) -> ModelRequest:
     """Keep application tool definitions in the cacheable prefix and disable calls."""
     tools = request.tools
     if request.output_schema is not None and request.output_schema.mode is OutputMode.TOOL:
-        # An early budget summary can follow preparation of the synthetic output tool.
         tools = tuple(tool for tool in tools if tool.name != FINAL_ANSWER)
     return replace(
         request, tools=tools, output_schema=None, tool_requirement=ToolRequirement.no_tool()

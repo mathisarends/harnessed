@@ -187,7 +187,6 @@ async def test_termination_can_preserve_waiting_runs_as_separate_turns(immediate
         model.release.set()
         await wait(stopping)
         assert (await wait(first)).stop_reason in (StopReason.STOPPED, StopReason.ABORTED)
-        # A retained run still owns its own turn; it never resumes the ended turn.
         await session.resume()
         assert (await wait(second)).text == "second"
         assert len(session_audit.turns) == 2 and all(t.closed for t in session_audit.turns)

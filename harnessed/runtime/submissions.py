@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from typing import Any, overload
 
 from harnessed.errors import RunUnavailable, SessionClosed, SessionStateError
@@ -153,8 +154,7 @@ class RunSubmissions:
                         else self._log.state()
                     ),
                 )
-            except Exception as error:
-                # Settle the waiter on any driver or persistence failure.
+            except Exception as error:  # noqa: BLE001 -- The waiter receives any driver or persistence failure.
                 value = error
             self._finish(submitted, value)
 
@@ -167,15 +167,12 @@ class RunSubmissions:
         if submitted is None:
             return
         if submitted.turn_id is None:
-            try:
+            with suppress(RunUnavailable):
                 await self._log.append(
                     InboxRemovedEvent(handle.id, InboxRemovalReason.DISCARDED),
                     expected_input=submitted.input,
                 )
                 return
-            except RunUnavailable:
-                # The driver may have claimed the input while removal waited.
-                pass
         if submitted.turn_id is not None and not handle.done():
             await self._control.cancel_turn(submitted.turn_id)
 

@@ -30,7 +30,6 @@ def event[T: RecordedEvent | TransientEvent](tag: StrEnum) -> Callable[[type[T]]
         discriminator = "type"
         if discriminator in fields or discriminator in vars(kind):
             raise TypeError("The event decorator owns the type discriminator")
-        # A discriminated Pydantic union needs the specific enum member, not the enum type.
         kind.__annotations__ = {**fields, discriminator: getitem(Literal, tag)}
         setattr(kind, discriminator, field(default=tag, kw_only=True))
         return dataclass(frozen=True, slots=True, config=VALUE_CONFIG)(kind)

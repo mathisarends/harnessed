@@ -1,5 +1,3 @@
-"""Run with python3 -I inside the sandbox. Never fetch or execute a binary on the host."""
-
 import hashlib
 import os
 import shutil
@@ -53,7 +51,6 @@ def _install(name: str, digest: str, token: str, *, payload: list[str]) -> None:
         stage.chmod(0o755)
         stage.replace(target)
     except BaseException:
-        # A failed transfer must leave the previously installed executable intact.
         stage.unlink(missing_ok=True)
         raise
 

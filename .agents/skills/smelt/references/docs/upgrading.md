@@ -1,14 +1,93 @@
 # Upgrading Smelt
 
+## Upgrade with a policy package
+
+Smelt reads a `pkg:<package>/<file>` base from the environment that runs it.
+An isolated `uv tool install` cannot find the package, and
+`smelt config migrate` never changes an installed package. Upgrade both in the
+project environment:
+
+1. Raise the pins of `smelt-cli` and of the policy package together.
+2. Run `uv lock`, then `uv sync`.
+3. Run `uv run smelt config migrate` for the project's own files, and
+   continue the release steps with `uv run smelt`.
+
+When the two do not match, `smelt check` names the package, its installed
+version and the format it uses.
+
+## Upgrade to YAML version 4
+
+Version 3 remains supported. `smelt config migrate --write` upgrades older
+files to version 3 and leaves versions 3 and 4 alone. To adopt version 4,
+upgrade Smelt in development and CI and refresh your editor schema. Review
+each composition of bases and project policy together. The effective version
+selects the syntax **after** mappings merge and lists replace. A workspace
+member inherits the root version unless it declares its own.
+
+For example, this version 3 project checks `app` and `app.models` without
+the models extra.
+
+```yaml
+version: 3
+project: {root_packages: [app]}
+architecture:
+  layers:
+    domain: {path: domain, third_party: deny}
+    api: {path: api, may_depend_on: [domain], third_party: {default: deny, allow: [fastapi]}}
+  optional_import_entries: [app]
+  optional_imports:
+    models: {entries: [app.models], imports: [pydantic_ai]}
+```
+
+The equivalent version 4 file keeps both entry points and the same permissions.
+
+```yaml
+version: 4
+project: {root_packages: [app]}
+architecture:
+  default_third_party: deny
+  layers:
+    domain:
+      root_path: domain
+      may_depend_on: []
+    api:
+      root_path: api
+      may_depend_on: [domain]
+      third_party: {allow: [fastapi]}
+  optional_imports:
+    default_entries: [app]
+    extras:
+      models: {add_entries: [app.models], imports: [pydantic_ai]}
+```
+
+- Use `feature_path` in a feature layout and `root_path` otherwise. Keep
+  existing `modules` alongside either path. For automatic assignment under
+  one package, see [layer placement](architecture.md#layer-placement-and-permissions).
+- Use `add_entries` to preserve the old union. An explicit `entries` list in
+  v4 replaces the defaults for that extra. Setting both is an error.
+- Keep each local `third_party.default` unless its value matches the shared
+  default. Check that layers with no local policy still have the intended access.
+- Named package and override maps, exclusion lists and cross-feature lists
+  remain valid. Only list entries take several `match` targets; a named entry
+  keeps one. If multiple overrides set an option on the same package,
+  more literal segments win, then the later declaration. Review ties when
+  moving to v4.
+
+Compare `smelt context` for representative modules and run `smelt check`
+before and after the edit. Review changes in the reported import paths and
+optional entry points as well as the finding count.
+
 ## Upgrade to YAML version 3
 
-Smelt 0.25.0 reads only version 3 of `smelt.yml`. Convert the configuration in
+Since 0.25.0, Smelt no longer reads version 2 of `smelt.yml`. Convert it in
 the same change that raises the version. You can come directly from any release
 that uses version 2; the migration also knows the rule names they had.
 
-1. Install 0.25.0 locally, for example with `uv tool install smelt-cli==0.25.0`.
+1. Install 0.26.0 locally, for example with `uv tool install smelt-cli==0.26.0`.
    If you extend this repository's [house policy](https://github.com/mathisarends/smelt/blob/main/policies/README.md), set
-   its Git tag to `v0.25.0` together with the CLI.
+   its Git tag to `v0.26.0` together with the CLI. A project that extends
+   a `pkg:` base follows [Upgrade with a policy package](#upgrade-with-a-policy-package)
+   instead.
 2. Run `smelt config migrate --review-v3` on the v2 project. If it stops at
    `call_argument_kinds`, replace that [setting](#inline-call-arguments) first.
    Reconcile incompatible severities and partial selections in each affected scope.
@@ -21,7 +100,8 @@ that uses version 2; the migration also knows the rule names they had.
 3. Run `smelt config migrate` to preview the changes to your local files. Use
    `smelt config migrate --write` to apply a validated conversion. It also
    updates the release in the editor schema URL. Refresh a local copy with
-   `smelt config schema > .smelt.schema.json`.
+   `smelt config schema > .smelt.schema.json`. Anchors and `<<` merge keys
+   survive; the summary names each entry the command had to write out.
 
    You can upgrade a shared installed policy before or after this step. The
    command reads either version and leaves the package alone, but `smelt check`
@@ -30,7 +110,7 @@ that uses version 2; the migration also knows the rule names they had.
    remaining inline exceptions. The [catalog mapping](https://github.com/mathisarends/smelt/blob/main/docs/proposals/rule-catalog.md)
    lists every former name. Then run `smelt config show --sources` and a full
    `smelt check --show-hints`.
-5. Update your [hook and CI pins](integrations.md) to 0.25.0 and refresh the
+5. Update your [hook and CI pins](integrations.md) to 0.26.0 and refresh the
    bundled agent reference with `smelt skill install --force`. Scripts that
    read JSON reports need the [new field names](#use-full-rule-names).
 
@@ -39,6 +119,51 @@ Move package policies from `style.overrides` to `overrides` and put their
 conventions under `style`. Set thresholds on the [rule itself](configuration.md#rule-parameters).
 Declared policies activate their checks in scope. Use `rules` to select
 extra reviews, change severities or disable individual checks.
+
+## Remove project-defined rules
+
+Smelt 0.26.0 no longer loads project-defined rules. It runs only
+its built-in rules and executes no project code. A `smelt.yml` that still
+declares `plugins` is a configuration error, even with an empty list.
+
+1. Delete `plugins` from your `smelt.yml` and its local bases, and delete the
+   rule modules it lists. Coming from version 2, do this before
+   `smelt config migrate`, which otherwise stops at the key.
+2. Remove the names of those rules, such as `acme/domain-clock`, from `rules`,
+   `ignore`, `--select` and inline suppressions. Also remove a `project` family
+   entry from `rules`. Smelt reports names that are left over as unknown.
+3. Delete the entries of those rules from the debt file. `smelt debt` keeps
+   entries of rules it does not run.
+4. To keep banning a call or attribute, declare it in Ruff's
+   [`banned-api`](https://docs.astral.sh/ruff/settings/#lint_flake8-tidy-imports_banned-api)
+   and enable `TID251`. Exempt paths with `per-file-ignores`; Ruff does not know
+   Smelt's layers. To restrict who imports a package, use
+   [`architecture.importers`](architecture.md#restrict-direct-importers).
+
+Python code can no longer import `Rule`, `calls` or `references` from
+`smelt.rules`. Policies without `plugins` keep their findings and policy hash.
+
+## Remove tests/missing-mirror-test
+
+Smelt 0.26.0 removes `tests/missing-mirror-test` without a
+replacement. Delete it from `rules` and `ignore`; until then the configuration
+is rejected. `smelt config migrate` drops it from a version 2 file. Run
+`smelt check --select meta/unused-suppression --fix` to delete it from inline
+exceptions, and delete its entries from the debt file. Keep
+`tests.layout: mirror` to check where existing tests live.
+
+## Remove idioms/missing-broad-except-reason
+
+Smelt 0.26.0 removes `idioms/missing-broad-except-reason`. Delete it
+from `rules` and `ignore`; until then the configuration is rejected.
+`smelt config migrate` drops it from a version 2 file. Run
+`smelt check --select meta/unused-suppression --fix` to delete it from inline
+exceptions, and delete its entries from the debt file.
+
+Enable Ruff's [`BLE001`](https://docs.astral.sh/ruff/rules/blind-except/)
+instead. It accepts a handler that raises again or logs the traceback, not one
+that only has a comment. Catch the exceptions the code can handle, or log with
+`logger.exception`.
 
 ## Use full rule names
 
@@ -191,7 +316,7 @@ order before introducing a local variable.
    Assert the expected condition directly or check the outcome on every branch.
 4. Enable the [new rules](../CHANGELOG.md#0210---2026-11-28) individually if
    they fit your policy. Project plugins can also use
-   [reference matchers and module exclusions](project-rules.md#match-references-and-exclude-modules).
+   [reference matchers and module exclusions](https://github.com/mathisarends/smelt/blob/v0.25.0/docs/project-rules.md#match-references-and-exclude-modules).
 
 ## 0.19.0 to 0.20.0
 
@@ -211,7 +336,7 @@ order before introducing a local variable.
 2. If you use [IDM002](rules/idioms/prefer-match-type-dispatch.md), review new findings for adjacent
    `isinstance` guards that end in `return` or `raise`. The JSON field
    `expected.form` distinguishes `guard` from `elif` findings.
-3. To add [project rules](project-rules.md), list trusted local Python modules
+3. To add [project rules](https://github.com/mathisarends/smelt/blob/v0.25.0/docs/project-rules.md), list trusted local Python modules
    under `plugins` and enable their rules by name. Smelt runs these modules
    when it loads the policy, including in commit hooks and CI.
 
@@ -220,7 +345,7 @@ order before introducing a local variable.
 1. Update your [hook and CI pins](integrations.md) to 0.18.0 and refresh the
    bundled agent reference with `smelt skill install --force`.
 2. If you already run [TST011](rules/tests/nondeterministic-data.md), review new findings for
-   wall-clock reads in tests. Projects running [IDM006](rules/idioms/missing-broad-except-reason.md) may
+   wall-clock reads in tests. Projects running IDM006 may
    need to explain broad exception handlers where a linter directive was the
    only preceding comment.
 3. Existing policies, debt files and report integrations can be used as-is.
@@ -892,7 +1017,7 @@ new rules require explicit selection or package policy. See the
    | --- | --- | --- |
    | [SMT348](rules/layout/missing-interface-docstring.md) | `rules: {missing-interface-docstring: hint}` | Abstract and Protocol method contracts without docstrings |
    | [SMT349](rules/modeling/dataclass-field-mutation.md) | `rules: {stateful-dataclass: hint}` | Dataclasses that mutate their fields after construction |
-   | [SMT350](rules/idioms/missing-broad-except-reason.md) | `rules: {missing-broad-except-reason: hint}` | Broad exception handlers without an explanatory comment |
+   | [SMT350](https://github.com/mathisarends/smelt/blob/v0.25.0/docs/rules/idioms/missing-broad-except-reason.md) | `rules: {missing-broad-except-reason: hint}` | Broad exception handlers without an explanatory comment |
    | [SMT351](rules/modeling/missing-dataclass-option.md) | `structure.contracts.<name>: {match: app, dataclass_options: [slots]}` | Dataclasses missing required `frozen`, `slots` or `kw_only` options |
    | [SMT352](rules/complexity/duplicate-function.md) | `rules: {duplicate-function: warning}` | Matching module-level function implementations within a root package |
    | [SMT353](rules/modeling/prefer-project-base-class.md) | `structure.contracts.<name>: {match: app, bases: {pydantic.BaseModel: app.core.Options}}` | Direct inheritance from an outside base with a project replacement |

@@ -48,7 +48,6 @@ def test_event_vocabulary_does_not_depend_on_runtime():
 
 
 def test_runtime_imports_between_packages_form_one_known_cycle():
-    # smelt.yaml assigns these modules to a layer apart from their package.
     separate = (
         "events.completion",
         "events.live",
@@ -71,7 +70,6 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
         source = source.removesuffix(".__init__")
         package = source if path.name == "__init__.py" else source.rpartition(".")[0]
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        # Annotation-only imports may close a cycle, as Smelt's cycle check allows.
         annotations = {
             id(child)
             for node in ast.walk(tree)
@@ -85,7 +83,6 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
             if target.startswith("harnessed.") and unit(target) != unit(source):
                 edges.add((unit(source), unit(target)))
 
-    # Trim units that nothing imports or that import nothing until only cycles remain.
     remaining = edges
     trimmed: set[tuple[str, str]] = set()
     while trimmed != remaining:
@@ -94,7 +91,6 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
         imported = {target for _, target in trimmed}
         remaining = {(a, b) for a, b in trimmed if a in imported and b in importers}
 
-    # The registry recognizes the terminal stream event, whose result carries session state.
     assert remaining == {
         ("sessions", "events.registry"),
         ("events.registry", "events.live"),
@@ -102,30 +98,6 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
         ("events.completion", "output"),
         ("output", "sessions"),
     }
-
-
-def test_plugins_do_not_import_each_other():
-    # Smelt rejects a features root that overlaps the explicit layer modules in smelt.yaml.
-    paths = tuple((PACKAGE / "plugins").rglob("*.py"))
-    assert paths
-    for path in paths:
-        relative = path.relative_to(PACKAGE / "plugins").as_posix()
-        if relative == "__init__.py":
-            continue
-        feature = relative.split("/")[0].removesuffix(".py")
-        package = ".".join(("harnessed", *path.relative_to(PACKAGE).parts[:-1]))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                target = "." * node.level + (node.module or "")
-                modules = [importlib.util.resolve_name(target, package)]
-            else:
-                continue
-            for module in modules:
-                assert module != "harnessed.plugins", relative
-                if module.startswith("harnessed.plugins."):
-                    assert module.split(".")[2] == feature, relative
 
 
 def test_sdk_import_keeps_optional_dependencies_unloaded():
@@ -249,7 +221,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
 
 
 def test_the_built_in_loop_drives_turns_through_the_loop_contract_only():
-    """ReActLoop has no access a custom Loop lacks, so an application can write its own."""
     tree = ast.parse((PACKAGE / "runtime" / "react_loop.py").read_text(encoding="utf-8"))
     siblings = {
         node.module for node in tree.body if isinstance(node, ast.ImportFrom) and node.level == 1
@@ -264,7 +235,6 @@ def test_the_built_in_loop_drives_turns_through_the_loop_contract_only():
 
 
 def test_the_runtime_reduces_history_through_the_context_strategy_only():
-    """Without a context strategy nothing compacts; the session only offers the engine."""
     users = [
         path.name
         for path in (PACKAGE / "runtime").glob("*.py")

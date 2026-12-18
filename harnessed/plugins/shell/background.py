@@ -126,7 +126,6 @@ class BackgroundCommands:
         try:
             snapshot = await command.process.wait()
             if not self._closing:
-                # Output goes through read_command and its normal review/limit pipeline.
                 await inbox.steer(
                     "Background shell command finished: "
                     + result_content(
@@ -141,7 +140,6 @@ class BackgroundCommands:
         except SessionClosed:
             pass
         except Exception:
-            # Inbox or hook failures during best-effort delivery must not lose cleanup.
             logger.exception("Could not deliver shell completion for %s", command.id)
 
     async def _close(self) -> None:

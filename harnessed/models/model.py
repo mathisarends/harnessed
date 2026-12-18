@@ -1,5 +1,3 @@
-"""Provider-independent model contracts; optional integrations live in harnessed.models."""
-
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import field, replace

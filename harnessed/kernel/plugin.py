@@ -239,7 +239,6 @@ class PluginHandle:
             try:
                 await self._mount.dispatch(PluginFailed(self.name, self.error))
             except Exception:
-                # Dispose the activation even when a user observer fails.
                 logger.exception("PluginFailed observer failed for %s", self.name)
 
     async def _suspend(self, visited: set | None = None) -> None:
@@ -338,15 +337,12 @@ class PluginRuntime:
                 try:
                     if await self._reconcile_handle(handle, blocked) and deferred is None:
                         deferred = handle
-                except Exception as exc:
-                    # Collect arbitrary failures so other plugins can reconcile.
+                except Exception as exc:  # noqa: BLE001 -- Other plugins still reconcile.
                     self.errors.append(exc)
             if deferred is not None and not self.dirty:
-                # No provider made progress, so the observer stops waiting for one.
                 try:
                     await deferred._activate()
-                except Exception as exc:
-                    # Collect arbitrary failures so other plugins can reconcile.
+                except Exception as exc:  # noqa: BLE001 -- Other plugins still reconcile.
                     self.errors.append(exc)
 
     async def _reconcile_handle(self, handle: PluginHandle, blocked: set[PluginHandle]) -> bool:

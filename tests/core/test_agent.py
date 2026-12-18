@@ -28,14 +28,12 @@ class Notes(Plugin):
 
     @tool
     def save(self, text: str) -> str:
-        """Save a note."""
         return f"saved {text}"
 
 
 class Silent(Plugin):
     @tool
     def ping(self) -> str:
-        """Answer a ping."""
         return "pong"
 
 

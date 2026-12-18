@@ -206,7 +206,7 @@ async def test_hook_failure_before_stream_entry_closes_request(stage: str) -> No
             async def open_stream() -> AsyncGenerator[ModelStream, None]:
                 try:
                     raise ValueError("stream hook failed")
-                    yield  # Entry fails before a stream can be yielded.
+                    yield
                 finally:
                     cleanup.append("released")
 
@@ -231,7 +231,6 @@ async def test_hook_failure_before_stream_entry_closes_request(stage: str) -> No
         assert session.status is SessionStatus.IDLE
         assert session.last(TurnEndedEvent).reason is TurnOutcome.ABORTED
         assert cleanup == ([] if stage == "dispatch" else ["released"])
-        # The failed hook is reversible and does not consume the model's response.
         await handle.aclose()
         assert (await session.run("continue")).text == "recovered"
 

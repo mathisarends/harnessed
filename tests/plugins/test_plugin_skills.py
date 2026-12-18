@@ -46,7 +46,6 @@ class Hue(Plugin):
 
     @tool
     async def set_light(self, name: str) -> str:
-        """Switch a light."""
         return name
 
 
@@ -60,7 +59,6 @@ class LightConfig(PluginConfig):
     guidance: str
 
 
-# A plugin package that ships one skill with a resource next to unrelated files.
 TICKETS_PACKAGE = {
     "__init__.py": "",
     "skills/triage/SKILL.md": (
@@ -84,7 +82,6 @@ class Tickets(Plugin):
 
 @pytest.fixture(params=["folder", "archive"])
 def tickets_package(request, tmp_path, monkeypatch):
-    """Install the tickets package unpacked or as a zip archive and return its name."""
     name = f"tickets_{request.param}"
     if request.param == "folder":
         for relative, text in TICKETS_PACKAGE.items():
@@ -180,7 +177,6 @@ async def test_the_same_plugin_declarations_apply_at_startup_and_on_mount(runtim
 
         @tool
         def select_scene(self, name: str) -> str:
-            """Activate a scene by name."""
             return name
 
     plugin = ConfiguredHue(config=LightConfig(pairing=False, guidance="Use exact scene names."))
@@ -292,7 +288,6 @@ async def test_a_plugin_reads_its_packaged_skills_the_same_unpacked_and_zipped(t
         loaded = json.loads((await load(session, "triage")).text)
         assert loaded["instructions"] == "Read references/severity.md first.\r\n"
         assert loaded["files"] == ["SKILL.md", "references/severity.md"]
-        # Only an unpacked package has a directory that file and shell tools can use.
         assert (loaded["directory"] is None) is (tickets_package == "tickets_archive")
         severity = await read(session, "triage", "references/severity.md")
         assert severity.text == "P1 blocks a customer.\n"
@@ -318,7 +313,6 @@ async def test_one_skill_directory_inside_an_archive_can_be_selected(tmp_path):
         (entry,) = session.scope[SkillCatalog].entries
         assert isinstance(entry.source, SkillDirectory) and entry.source.root.name == "triage"
         assert json.loads((await load(session, "triage")).text)["instructions"] == "Ask."
-    # A zip archive has no directory entries to check, so the missing SKILL.md is reported.
     with pytest.raises(ConfigError, match=r"missing/SKILL\.md"):
         async with Agent(model=ScriptedModel([]), plugins=[Archived("missing/")]).session():
             pass
@@ -378,7 +372,6 @@ async def test_session_skill_tool_names_are_reserved_without_any_skill_sources()
     class Loader(Plugin):
         @tool
         async def load_skill(self) -> str:
-            """Load something else."""
             return "other"
 
     agent = Agent(model=ScriptedModel([]), plugins=[Loader()])
@@ -486,7 +479,6 @@ def test_the_skills_name_is_reserved_for_a_synchronous_provider():
         class Tool(Plugin):
             @tool
             def skills(self) -> str:
-                """List skills."""
                 return ""
 
 

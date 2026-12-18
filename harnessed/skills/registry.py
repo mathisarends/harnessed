@@ -55,12 +55,11 @@ class SkillRegistry:
 
     @property
     def entries(self) -> tuple[SkillEntry, ...]:
-        return tuple(
-            entry
-            for registered in self._registered
-            if registered.registration.active
-            for entry in registered.skills.entries
-        )
+        entries: list[SkillEntry] = []
+        for registered in self._registered:
+            if registered.registration.active:
+                entries.extend(registered.skills.entries)
+        return tuple(entries)
 
     async def activate(self, recipe: SkillContributor, *, owner: Scope) -> None:
         """Publish the recipe's skills until ``owner`` closes."""
@@ -103,7 +102,6 @@ class SkillRegistry:
         self, skills: _RecipeSkills
     ) -> Callable[[RegistrationState], Callable[[], object]]:
         def install(registration: RegistrationState) -> Callable[[], object]:
-            # A configured plugin keeps its names while it waits for its dependencies.
             others = [item for item in self._configured or () if item is not skills]
             others.extend(registered.skills for registered in self._registered)
             distinct = dict.fromkeys(others)

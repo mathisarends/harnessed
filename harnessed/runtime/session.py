@@ -117,7 +117,6 @@ class Session:
         self.id = session.id
         scope.provide(TraceSession, TraceSession(self.id))
         self._boundary_state = session.state()
-        # The built-in context strategy summarizes with it; the session itself never does.
         scope.provide(CompactionManager, CompactionManager(scope, session))
         scope.provide(ContextMeter, ContextMeter(scope, session))
         self.control = SessionControl(session, self._drive, lambda: _driving.get() is self)
@@ -594,15 +593,12 @@ class Session:
             try:
                 if not self.control.suspending:
                     await self.control.finish_termination()
-            except Exception as exc:
-                # Record any repair failure so cancelled drivers still publish their terminal state.
+            except Exception as exc:  # noqa: BLE001 -- A cancelled driver still publishes its terminal state.
                 self.control.error = exc
-        except Exception as exc:
-            # Retain arbitrary model and plugin failures for session consumers.
+        except Exception as exc:  # noqa: BLE001 -- Session consumers receive every driver failure.
             try:
                 await self.control.finish_failure(exc)
-            except Exception as repair_error:
-                # Keep both failures when termination repair also fails after a driver error.
+            except Exception as repair_error:  # noqa: BLE001 -- Both failures are kept.
                 if repair_error is not exc:
                     self.control.error = ExceptionGroup(
                         "Driver and session repair failed", [exc, repair_error]
@@ -610,8 +606,7 @@ class Session:
         finally:
             try:
                 await self.control.finish_driver()
-            except Exception as exc:
-                # Surface any cleanup failure before publishing driver completion.
+            except Exception as exc:  # noqa: BLE001 -- Cleanup failures surface before completion.
                 self.control.error = exc
             _driving.reset(token)
             self._publish(None)

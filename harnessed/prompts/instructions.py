@@ -22,7 +22,6 @@ class PromptRenderer(Plugin, slot="prompt", needs=(SystemPromptStore,)):
     async def setup(self, scope: PluginScope) -> None:
         composition = scope.get(PromptComposition)
         if composition is None:
-            # An isolated mount has no composition, so only the document is rendered.
             composition = PromptComposition(self.document)
         rendered = await composition.render(scope)
         scope[SystemPromptStore].fixed(rendered, format=composition.format, owner=scope)

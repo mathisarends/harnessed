@@ -106,8 +106,7 @@ class OutputHandler:
             value, data = compiled.parse(
                 dict(outputs[0].arguments) if outputs else response.answer_text
             )
-        except Exception as error:
-            # Feed arbitrary application-validator failures into output correction.
+        except Exception as error:  # noqa: BLE001 -- Application validators may raise anything; it becomes a correction.
             note = str(error) if ordinary or len(outputs) > 1 else validation_note(error)
             attempt = current.output_failures + 1
             for call in outputs or [None]:
@@ -135,7 +134,6 @@ class OutputHandler:
         try:
             await self.log.append(proof)
         finally:
-            # Persistence acknowledges before listener delivery, even if the caller is cancelled.
             if self.log.last(OutputValidatedEvent) is proof:
                 self.values.put(proof.id, schema.id, value)
         return {call.id: ToolResult(_ACCEPTED) for call in outputs}, None

@@ -1,4 +1,3 @@
-from dataclasses import dataclass, field
 from typing import Self
 
 from harnessed.events import (
@@ -22,22 +21,24 @@ from harnessed.sessions.projections.control import RunControl
 from .reopening import RestoredTurn
 
 
-@dataclass
 class InterruptedActivity:
-    """Tool, step and turn activity a cancelled or resumed execution left open."""
+    """Tool, step and turn activity a cancelled or resumed execution left open.
 
-    turn: str | None = None
-    step: int | None = None
-    answered: bool = False
-    """Whether the open step holds a complete model answer."""
-    unanswered: dict[str, ToolCall] = field(default_factory=dict)
-    requested: set[str] = field(default_factory=set)
-    started: set[str] = field(default_factory=set)
-    retryable: set[str] = field(default_factory=set)
-    """Started calls whose tool allowed running them again when they started."""
-    receipts: dict[str, ToolResult] = field(default_factory=dict)
-    batches: dict[str, str] = field(default_factory=dict)
-    broken_batches: set[str] = field(default_factory=set)
+    ``answered`` tells whether the open step holds a complete model answer, and
+    ``retryable`` holds the started calls whose tool allowed running them again.
+    """
+
+    def __init__(self, turn: str | None = None) -> None:
+        self.turn = turn
+        self.step: int | None = None
+        self.answered = False
+        self.unanswered: dict[str, ToolCall] = {}
+        self.requested: set[str] = set()
+        self.started: set[str] = set()
+        self.retryable: set[str] = set()
+        self.receipts: dict[str, ToolResult] = {}
+        self.batches: dict[str, str] = {}
+        self.broken_batches: set[str] = set()
 
     @classmethod
     def restore(cls, saved: RestoredTurn) -> Self:
@@ -167,7 +168,6 @@ class InterruptedActivity:
             )
         receipt = self.receipts.get(call.id)
         if receipt is not None and receipt.status is ToolStatus.CANCELLED:
-            # The tool acknowledged its cancellation before the process stopped.
             return receipt
         if receipt is not None and receipt.status is not ToolStatus.UNKNOWN:
             return ToolResult.error(

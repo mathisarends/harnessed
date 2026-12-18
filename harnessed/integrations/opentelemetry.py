@@ -65,8 +65,6 @@ _KINDS = {
     "harnessed.model": ("LLM", "generation"),
     "harnessed.tool": ("TOOL", "tool"),
 }
-# Attributes a model span can still receive after its request: usage, the
-# response message, the stop reason and markers for outcome, truncation or redaction.
 _LATE_MODEL_ATTRIBUTES = 32
 
 
@@ -180,7 +178,7 @@ class ContentCapture:
             elif isinstance(secret, SecretText):
                 try:
                     value = secret.get_secret_value()
-                except Exception:
+                except Exception:  # noqa: BLE001 -- The secret must not leak through the cause.
                     raise ValueError("Could not read a text secret") from None
             else:
                 raise TypeError("Secrets must be strings or SecretText wrappers")
@@ -189,8 +187,6 @@ class ContentCapture:
             if not value:
                 raise ValueError("Secret values must not be empty")
             values.add(value)
-        # Lookahead finds overlapping values. Prefer the longest at each position
-        # so a shorter registered prefix cannot leave a credential suffix behind.
         alternatives = "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True))
         pattern = re.compile(f"(?=({alternatives}))") if values else None
         return cls(include_exception_messages=include_exception_messages, _pattern=pattern)
@@ -313,7 +309,6 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
         self._attribute_limit = (
             configured if configured is not None else SpanLimits().max_span_attributes
         )
-        # Each session sets up its own plugin copy; never share export state.
         self._conversations = {}
         scope.effect(self._conversations.clear)
         scope.provide(Tracer, self)
@@ -442,7 +437,6 @@ class _Span:
     ) -> None:
         self._native = native
         self._attribute_limit = attribute_limit
-        # Distinct keys this span received, mirroring the SDK's attribute count.
         self._keys: set[str] = set()
         self._identity: dict[str, AttributeValue] = {}
         self._identifying = False
@@ -450,7 +444,6 @@ class _Span:
         self.content_filter = content_filter
         self.tool_name = tool_name
         self._capture_policy = capture_policy
-        # Spans outside a session export their whole request, each image at most once.
         self._conversation = conversation if conversation is not None else ConversationExport()
 
     def identify(self, attributes: Mapping[str, Any]) -> None:
@@ -472,8 +465,6 @@ class _Span:
         """
         if not self._native.is_recording() or len(self._keys) == len(self._identity):
             return
-        # Before OpenTelemetry 1.46 the SDK evicts the oldest attributes. Setting a
-        # key again moves it to the newest position, so older content goes instead.
         for name, value in self._identity.items():
             self._native.set_attribute(name, value)
 
@@ -507,7 +498,6 @@ class _Span:
             "llm.token_count.total": usage.total_tokens,
             "llm.token_count.prompt_details.cache_read": usage.cache_read_tokens,
             "llm.token_count.prompt_details.cache_write": usage.cache_write_tokens,
-            # OpenInference has no one-hour cache key; Anthropic bills these writes higher.
             "harnessed.usage.cache_write_1h_tokens": usage.cache_write_1h_tokens,
             "llm.token_count.completion_details.reasoning": usage.reasoning_tokens,
             "gen_ai.usage.input_tokens": usage.input_tokens,
@@ -578,8 +568,6 @@ class _Span:
                 TraceContentKind.MODEL_OUTPUT_SCHEMA,
                 request.output_schema,
             )
-        # Messages come last: the remaining attribute budget decides how much
-        # older history fits beside the request details.
         images: dict[str, TraceImage] = {}
         messages = [portable_message(message, images) for message in request.messages[inherited:]]
         self._messages("input", TraceContentKind.MODEL_INPUT, messages, images=images)
@@ -597,7 +585,6 @@ class _Span:
         if self.config.capture_content:
             content = result.content
             if not isinstance(content, str):
-                # Tool spans name images by digest; their data belongs to model spans.
                 images: dict[str, TraceImage] = {}
                 content = [portable_part(part, images) for part in content]
             self.content("output", TraceContentKind.TOOL_RESULT, content)
@@ -625,8 +612,7 @@ class _Span:
         if captured is None:
             return
         if self._capture_policy is not None:
-            # Keep the URL redaction policy internal to this module.
-            self._capture_policy._redact_image_urls(images)  # noqa: SLF001
+            self._capture_policy._redact_image_urls(images)  # noqa: SLF001 -- Defined in this module.
         builder = MessageAttributes(
             text_limit=self.config.max_content_length,
             image_limit=self.config.max_image_bytes,
@@ -771,20 +757,15 @@ class _Span:
                 ):
                     raise TypeError("Filtered exception messages must be strings")
                 if self._capture_policy is not None:
-                    # The capture policy is defined in this module; redaction is not public API.
-                    redacted = self._capture_policy._redact(filtered.value)  # noqa: SLF001
+                    redacted = self._capture_policy._redact(filtered.value)  # noqa: SLF001 -- Defined here.
                     filtered = replace(filtered, value=redacted)
             return filtered
-        except Exception:
-            # A redaction failure must never fall back to exporting the original
-            # value or leak the filter's own exception message.
+        except Exception:  # noqa: BLE001 -- A failed filter exports neither the value nor its error.
             self._set(f"harnessed.{field}.filter_error", True)
             return None
 
 
 def _trace_value(value: Any) -> Any:
-    # This export boundary copies supported runtime values without invoking
-    # application serializers, which may deliberately expose wrapped secrets.
     if isinstance(value, SecretText | SecretBytes):
         return "[redacted]"
     if is_dataclass(value) and not isinstance(value, type):

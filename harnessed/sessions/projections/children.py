@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from harnessed.events import (
@@ -68,12 +68,17 @@ class ChildSession(ChildRun):
         return self.followups[-1] if self.followups else self
 
 
+def delegation_runs(children: Iterable[ChildSession]) -> Iterator[ChildRun]:
+    for child in children:
+        yield from child.runs
+
+
 class ChildProjection:
     def __init__(
         self, children: Iterable[ChildSession] = (), parent: ParentLink | None = None
     ) -> None:
         self.children = {child.id: child for child in children}
-        runs = [run for child in self.children.values() for run in child.runs]
+        runs = list(delegation_runs(self.children.values()))
         self.calls = {run.call_id for run in runs}
         if len(self.calls) != len(runs):
             raise ValueError("Delegations require distinct call IDs")

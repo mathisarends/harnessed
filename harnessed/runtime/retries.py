@@ -60,7 +60,6 @@ class RequestRetries:
             return 1
         if request.retry_kind == kind and request.max_retries is not None:
             return request.max_retries
-        # A new correction group receives only the turn's remaining retry budget.
         prior_failures = max(0, self.log.current_turn().output_failures - 1)
         return max(0, self.options.output_retries - prior_failures)
 

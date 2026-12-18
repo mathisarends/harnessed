@@ -1,9 +1,3 @@
-"""Price model usage with genai-prices; install it with the ``pricing`` extra.
-
-PydanticAI models already report costs from genai-prices. ``Pricing`` fills the
-cost of usage that has none, and ``live_prices()`` keeps the price data current.
-"""
-
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -72,7 +66,6 @@ def _cost(usage: ModelUsage, model: ModelInfo) -> float | None:
     try:
         price = genai_prices.calc_price(usage, model.name, provider_id=model.provider)
     except (LookupError, ValueError) as error:
-        # Unknown models and usage that genai-prices cannot price are expected.
         logger.debug("No price for model %r: %s", model.name, error)
         return None
     return float(price.total_price)

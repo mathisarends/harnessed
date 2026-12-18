@@ -97,7 +97,6 @@ class ToolMetadata:
     def get[T](self, kind: type[T]) -> T | None:
         for value in self.values:
             if type(value) is kind:
-                # Exact-type lookup is the heterogeneous collection's typed boundary.
                 return cast(T, value)
         return None
 
@@ -125,7 +124,6 @@ class ToolEnvelope:
     def get[T: BaseModel](self, kind: type[T]) -> T | None:
         for value in self.values:
             if type(value) is kind:
-                # Exact-type lookup is the heterogeneous collection's typed boundary.
                 return cast(T, value)
         return None
 

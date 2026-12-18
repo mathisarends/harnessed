@@ -44,7 +44,6 @@ class TurnRunner:
         """Drive the queued turn, or continue the open one, to its recorded end."""
         previous = self.log.open_turn
         turn_id = previous.id if previous is not None else uuid4().hex
-        # Read for every turn, so a loop mounted in between drives the next one.
         loop = self.scope[Loop]
         turn = ActiveTurn(
             self.scope,
@@ -75,7 +74,6 @@ class TurnRunner:
             clock.restore(0.0)
         remaining = clock.remaining_seconds(allowance)
         if remaining is not None and remaining <= 0:
-            # The allowance ran out before the session closed; no further work starts.
             await self._time_out(turn)
             return
         deadline = asyncio.timeout(None)
@@ -92,7 +90,6 @@ class TurnRunner:
             await self._time_out(turn)
             return
         if not turn.ended:
-            # An open turn would be handed to the loop again without end.
             raise RuntimeError(f"{type(loop).__name__}.run_turn() returned without ending the turn")
 
     def _allowance_seconds(self) -> float | None:

@@ -88,7 +88,8 @@ class Bundle:
 
         hooks, registrations = tuple(self._hooks), tuple(self._registrations)
         needs = list(self.needs)
-        needs.extend(key for registration, _ in registrations for key in registration.needs)
+        for registration, _ in registrations:
+            needs.extend(registration.needs)
 
         async def mount(scope):
             for event, callback, prepend, priority in hooks:
@@ -128,6 +129,10 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
     _mount_scope: Scope | None = None
 
     _provides: ServiceKey[Any] | None = None
+
+    hooks: tuple[HookEntry, ...] = ()
+
+    registrations: tuple[tuple[Registration, Callable], ...] = ()
 
     _constructor_args: tuple[Any, ...]
     _constructor_kwargs: dict[str, Any]
@@ -213,7 +218,7 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         return type(self)(*self._constructor_args, **self._constructor_kwargs)
 
     def _registration_entries(self):
-        return tuple(getattr(self, "registrations", ()))
+        return self.registrations
 
     def _as_plugin_spec(self) -> PluginSpec:
         if self.is_active:
@@ -226,7 +231,8 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         registrations = _member_registrations(self, members)
         needs: list[ServiceKey[Any]] = list(self.needs)
         needs.extend(binding.key for binding in dependencies.values() if not binding.optional)
-        needs.extend(key for registration, _ in registrations for key in registration.needs)
+        for registration, _ in registrations:
+            needs.extend(registration.needs)
 
         async def mount(scope):
             instance = self.create_instance()
@@ -257,6 +263,7 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
                 await instance._teardown(scope)
 
         return PluginSpec(
+            # smelt: ignore-next[idioms/redundant-getattr] -- Subclasses may skip __init__.
             getattr(self, "name", type(self).__name__),
             mount,
             tuple(dict.fromkeys(needs)),
@@ -325,8 +332,6 @@ def _reject_class_injections(cls: type) -> None:
     try:
         annotations = inspect.get_annotations(cls)
     except NameError:
-        # Python 3.14 defers ordinary annotations, including unresolved names.
-        # They declare no dependencies and must not block class creation.
         annotations = {}
     for annotation in annotations.values():
         if (isinstance(annotation, str) and "Inject[" in annotation) or (
@@ -368,7 +373,7 @@ def _member_registrations(
 
 async def _connect(instance: PluginBase, scope: Scope, members: dict[str, object]) -> None:
     """Subscribe an activation's hooks and mount its registrations in declaration order."""
-    for event, callback, priority in _hooks(getattr(instance, "hooks", ())):
+    for event, callback, priority in _hooks(instance.hooks):
         scope.on(event, callback, priority=priority)
     for registration, callback in instance._registration_entries():
         await resolve(registration.mount(scope, callback))

@@ -26,8 +26,6 @@ NOTES: list[str] = []
 
 
 class Notes(Plugin):
-    """A write the resumed turn must not repeat."""
-
     @tool
     async def note(self) -> str:
         NOTES.append("note")
@@ -52,8 +50,6 @@ class Person(BaseModel):
 
 
 class Directory(BaseModel):
-    """A nested output type whose JSON schema is much larger than its key."""
-
     people: list[Person]
     departments: dict[str, list[Person]]
     headquarters: Address
@@ -164,8 +160,6 @@ async def test_a_crashed_turn_returns_a_wrapped_value(mode):
 
 
 class Answered(CrashingStore):
-    """Die right after the commit that stores the model's final answer."""
-
     async def write(self, commit: SessionCommit) -> None:
         await super().write(commit)
         if any(isinstance(m.message, AssistantMessage) for m in commit.messages):

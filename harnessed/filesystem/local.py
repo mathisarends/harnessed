@@ -15,7 +15,8 @@ class LocalFilesystem:
     """Threaded UTF-8 filesystem with workspace containment and atomic writes."""
 
     def __init__(self, root: str | Path) -> None:
-        self.root = Path(root).resolve()
+        path = Path(root)
+        self.root = path.resolve()
 
     def filesystem_execution(self) -> FilesystemExecution:
         return FilesystemExecution(environment="local", workspace_root=str(self.root))

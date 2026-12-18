@@ -1,12 +1,3 @@
-"""OpenInference message attributes for model spans, independent of the OTel SDK.
-
-Messages first become portable JSON values in which every image is an opaque
-identifier. Content filters see those stand-ins. The export policy can withhold
-external image URLs separately. ``MessageAttributes`` then flattens the filtered
-values into ``llm.input_messages.*`` / ``llm.output_messages.*`` keys and attaches
-available image data at most once per conversation.
-"""
-
 import base64
 import binascii
 import hashlib
@@ -99,8 +90,6 @@ def _fingerprint(message: Message) -> MessageFingerprint:
                 case ImageReference():
                     images.append(part.asset.sha256)
                 case ImagePart():
-                    # Avoid hashing image bytes on every request; str hashes are
-                    # cached and only compared within this process.
                     images.append(f"{len(part.url)}:{hash(part.url)}")
                 case TextPart():
                     pass

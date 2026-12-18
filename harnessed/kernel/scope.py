@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Generator, Iterable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, Self, cast, overload
 from uuid import uuid4
 from weakref import ref
@@ -349,7 +350,7 @@ class Scope:
         prepend: bool = False,
         priority: int = 0,
     ) -> Disposer:
-        return self._scope.event_bus.on(self, event, callback, prepend=prepend, priority=priority)
+        return self._event_bus.on(self, event, callback, prepend=prepend, priority=priority)
 
     @overload
     def hook[H](
@@ -370,13 +371,10 @@ class Scope:
         """Register an owned hook; direct calls return a disposer."""
         return self.on(event, fn, prepend=prepend, priority=priority)
 
-    def _listeners(self, event):
-        return self._scope.event_bus.matching(event)
-
     async def dispatch[R](
         self, event: Event[R], *, default: Callable[[], R | Awaitable[R]] | None = None
     ) -> R:
-        return await self._scope.event_bus.dispatch(self, event, default=default)
+        return await self._event_bus.dispatch(self, event, default=default)
 
     async def __aenter__(self):
         self._check_open()
@@ -393,8 +391,6 @@ class Scope:
         retained = ref(handle)
 
         async def close_handle() -> None:
-            # Runtime ownership keeps live handles alive; the exit stack must
-            # not retain handles already removed by an explicit aclose().
             current = retained()
             if current is not None:
                 await current.aclose()
@@ -469,6 +465,10 @@ class Scope:
         _, pending = await self._install_ready(plugins, partial=True)
         return tuple(pending)
 
+    @property
+    def _event_bus(self) -> EventBus:
+        return self._scope.event_bus
+
     def active_plugins[P: PluginBase](self, kind: type[P]) -> tuple[P, ...]:
         """Snapshot active plugins of ``kind`` in the shared runtime, including extended scopes."""
         return self._runtime.activations(kind)
@@ -514,7 +514,6 @@ class Scope:
                     continue
                 if partial:
                     break
-                # Only observed providers remain ahead of these recipes, so one must go first.
                 unblocked = next((spec for spec in pending if self._needs_met(spec)), None)
                 if unblocked is None:
                     break
@@ -537,16 +536,16 @@ def _check_declared_dependencies(specs: tuple[PluginSpec, ...], scope: Scope) ->
     the normal runtime check. Do not infer their outputs from their class names.
     """
     pending = list(specs)
-    available = {key for spec in specs for key in spec.needs if key in scope}
+    available = {key for key in chain.from_iterable(spec.needs for spec in specs) if key in scope}
     while pending:
         ready = [spec for spec in pending if set(spec.needs) <= available]
         if not ready:
-            promised = {key for spec in pending for key in spec.provides}
-            if all(key in available or key in promised for spec in pending for key in spec.needs):
+            promised = set(chain.from_iterable(spec.provides for spec in pending))
+            needed = chain.from_iterable(spec.needs for spec in pending)
+            if all(key in available or key in promised for key in needed):
                 names = ", ".join(spec.name for spec in pending)
                 raise RuntimeError(f"Unresolved plugin dependencies (cyclic): {names}")
             return
-        # A ready manual provider may satisfy arbitrary keys at runtime.
         if any(not spec.provides for spec in ready):
             return
         for spec in ready:

@@ -6,10 +6,9 @@ discovery picks `smelt.yml`.
 
 | Key | Root | `extends` base | uv member | How policy resolves |
 | --- | --- | --- | --- | --- |
-| `version` | Required after composition | Optional | Optional | The effective root uses `version: 3`. |
+| `version` | Required after composition | Optional | Optional | The root uses version 3 or 4. A member can set its own version. |
 | `extends` | Local files, installed package files | Local files, installed package files | Unavailable | Bases apply first, in the listed order. A local path is relative to the file declaring it. |
 | `project` | Roots, package selection, workspace, exclusions | Optional defaults | `exclude` only | Root source/test roots apply inside each member. Member exclusions add to the root exclusions. |
-| `plugins` | Local rule files | Optional list | Inherited | The list replaces its base. Paths are relative to the declaring configuration. See [project rules](project-rules.md). |
 | `rules` | Shared rule settings | Optional layer | Member settings | Base, root, member, then closest applicable `overrides` entry. A member needs a reason to lower inherited severity. |
 | `style` | Shared source conventions | Optional defaults | Member conventions | A member inherits root values option by option. Changing an inherited value requires a reason. |
 | `overrides` | Root-owned packages | Optional entries | Member-owned packages | The closest matching package that sets an option wins. |
@@ -34,13 +33,48 @@ Use the [complete v3 example](https://github.com/mathisarends/smelt/blob/main/do
 layer rules, package APIs, test policies, local overrides and a reasoned exception.
 The [upgrade guide](upgrading.md#use-full-rule-names) explains the cutover.
 
+## Version 4
+
+New projects start with version 4. For earlier formats, see the
+[upgrade guide](upgrading.md#upgrade-to-yaml-version-4). The
+[architecture guide](architecture.md#layer-placement-and-permissions) explains
+how to assign modules and set permissions. The examples below use v4 unless
+they specify an earlier version.
+
+The following policy applies one package requirement to two packages and
+sets a shared convention with a more specific exception.
+
+```yaml
+version: 4
+project:
+  root_packages: [app]
+  exclude:
+    "build/**": Generated wheels.
+architecture:
+  packages:
+    - match: [app.orders, app.billing]
+      required: [models, service]
+overrides:
+  - match: [app.orders, app.billing]
+    style: {reexports: all, future_annotations: when-needed}
+  - match: app.orders
+    style: {reexports: alias}
+```
+
+Both packages keep `future_annotations: when-needed`. Only `app.orders` uses
+`reexports: alias`. Smelt resolves each option and rule independently. The
+closest package wins, then the pattern with more literal segments, then the
+later entry. All applicable API boundaries still constrain callers. With
+`extends`, use named maps when a child should amend individual entries. An
+override or package list replaces the corresponding list from a base.
+
 ## A small Python project
 
 For a project containing `src/harnessed/` and `tests/`:
 
 ```yaml
 # yaml-language-server: $schema=.smelt.schema.json
-version: 3
+version: 4
 
 project:
   root_packages: [harnessed]
@@ -119,7 +153,7 @@ Run `smelt check --config runtime/smelt.yml` from the repository root, or
   replace inherited values; the result must satisfy the field's type.
 - Defaults, package discovery and cross-field validation run on the complete
   effective configuration. A fragment need not declare `project` or `version`,
-  but the combined result must declare `version: 3` and `project`. The editor
+  but the combined result must declare `version` (3 or 4) and `project`. The editor
   schema permits fragments; Smelt checks required fields after composition.
 - **All project paths use the selected project's directory**, including inherited
   source/test roots, project exclusions, test globs, `ignore.paths` and `debt`.
@@ -176,7 +210,6 @@ importing the package, so the package needs no code and none of it runs.
   path below it without `..`.
 - A package base can extend files beside it with a relative path, and other
   packages with `pkg:`.
-- A package base cannot declare `plugins`; project rules stay in the project.
 - `smelt config migrate --write` rewrites the project's own files only. Migrate
   the policy package in its repository, through a project that extends the base
   by its relative path.
@@ -201,7 +234,7 @@ that already uses the new name of a merged rule counts as reviewed.
 
 The command returns 1 for decisions to review, 2 for invalid input and 0
 otherwise. It never writes files and cannot be combined with `--write`.
-The checker requires version 3. Preview the conversion with
+Version 1 and 2 files require conversion. Preview the conversion to v3 with
 `smelt config migrate`. Once the review is clear, `smelt config migrate --write`
 updates the local base, project and member files, the release in their editor
 schema URL and empty debt files. The command leaves source comments and recorded
@@ -266,7 +299,7 @@ declares the workspace and the shared policy:
 
 ```yaml
 # smelt.yml (workspace root, next to the pyproject.toml with tool.uv.workspace)
-version: 3
+version: 4
 project:
   workspace: uv
   test_roots: [tests]
@@ -364,8 +397,8 @@ architecture:
   features: {root: api.features}
   shared: [api.common]
   layers:
-    domain: {path: domain, third_party: deny}
-    application: {path: application, may_depend_on: [domain]}
+    domain: {feature_path: domain, third_party: deny}
+    application: {feature_path: application, may_depend_on: [domain]}
 ```
 
 - Root layers and features govern packages owned by the root project. A member
@@ -538,13 +571,24 @@ Choose the narrowest mechanism that states why the code differs:
 | `project.exclude` | Code that should not be analyzed at all, such as generated clients | Path globs, optional reason |
 | `ignore` | Findings of a rule that do not apply to some files or modules | Path globs or modules, any rule, required reason |
 | `overrides` | Different conventions, severities or limits for a package | Package `match`; source rules and style options |
-| `# smelt: ignore[family/rule] -- reason` | One deliberate exception at one location | A single finding |
+| `# smelt: ignore[family/rule] -- reason` | One deliberate exception at one location | One statement; `ignore-next` on the line above it |
 | [Debt](adoption.md) | Accepted existing findings you plan to fix | Recorded findings; new ones still fail |
 
 `ignore` and `overrides` are separate on purpose. `ignore` hides
 findings and always needs a reason. `overrides` changes the policy that
 applies to a package and can also enable a rule there. Use `ignore` for test
 files; package overrides cover only production modules.
+
+Findings an `ignore` entry hides are counted, apart from inline exceptions. The
+summary reads `11 ignored by policy` next to `4 suppressed`, and JSON reports
+carry `summary.ignored`. `--show-coverage` or `--verbose` lists each entry with
+the findings it hid and its reason; JSON lists them in `coverage.ignores` with
+`--show-coverage`. A finding counts once, on the first entry that matches it.
+`--changed`, `--staged` and path-limited checks analyze the whole project and
+count the same findings as a full check of the selected rules. After a complete
+check, `meta/unused-suppression` reports an entry that hid nothing, such as one
+whose paths match no file. Limited checks, and checks whose selection skips the
+entry's rules, do not judge entries.
 
 API ownership can be stated separately from export-frequency review:
 

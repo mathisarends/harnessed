@@ -195,7 +195,6 @@ class _RegisteredTool:
     registration: RegistrationState
     spec: ToolSpec
     timeout_seconds: float | None
-    # Frozen once per activation; a restart of the owner evaluates `when` again.
     enabled: bool
     declared: EnvelopeLayout = field(kw_only=True)
     grant_key: str = field(default_factory=lambda: uuid4().hex, init=False)
@@ -218,7 +217,6 @@ class _RegisteredTool:
         action = self.spec.action
         if action is None:
             return self.grant_key
-        # A backend without target metadata cannot transfer trust to a new activation.
         if (
             execution is None
             and isinstance(self.callback, MethodType)
@@ -552,7 +550,6 @@ class ToolRegistry:
             declared = EnvelopeLayout.build(
                 definition, spec.envelope, reserved_names=effective.disabled
             )
-            # Python tool conflicts with registry-wide envelopes fail the mount.
             _ = _layout_for(
                 definition,
                 spec,
@@ -806,7 +803,6 @@ class ToolRegistry:
         try:
             scheduling = ToolScheduling(tool.spec.parallel, tuple(keys))
         except ValidationError as error:
-            # Resolver output is tool configuration, not model-supplied arguments.
             raise ValueError("Resource resolvers must return non-empty resource names") from error
         layout = self._layout(tool)
         envelope, _ = layout.split(call.arguments)
@@ -867,8 +863,7 @@ class ToolRegistry:
             return ToolResult(format_tool_error(call, exc, error_formatter), ToolStatus.TIMEOUT)
         except ApprovalUnavailable as exc:
             return ToolResult.unavailable(str(exc))
-        except Exception as exc:
-            # Tool callbacks are user code; convert arbitrary failures at the tool result boundary.
+        except Exception as exc:  # noqa: BLE001 -- A tool failure becomes its error result.
             return ToolResult.error(format_tool_error(call, exc, error_formatter))
 
     def _resolve(self, call: ToolCall, expected: object) -> _Tool | ToolResult:

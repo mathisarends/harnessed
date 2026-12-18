@@ -41,7 +41,6 @@ class SkillContribution:
             case Skill():
                 return
             case SkillDirectory(root) | SkillCollection(root):
-                # A relative path would depend on the application's working directory.
                 if isinstance(root, Path) and not root.is_absolute():
                     raise ConfigError(
                         f"{self.plugin}.skills() paths must be absolute, for example "

@@ -109,7 +109,6 @@ class Connection:
         return await self.request(self.client.__aenter__())
 
     async def request[T](self, operation: Coroutine[object, object, T]) -> T:
-        # SDK shutdown can cancel its receive loop before it wakes every waiter.
         request = asyncio.create_task(operation, name=f"harnessed:mcp:{self.name}:request")
         closed = asyncio.create_task(self.closed.wait(), name=f"harnessed:mcp:{self.name}:closed")
         try:
@@ -141,28 +140,25 @@ class Connection:
         return not self.closed.is_set() and self.client.is_connected()
 
     async def _check_message(self, message: ServerNotification | Exception) -> None:
-        # SDK v2 logs handler failures; signal our own waiters on malformed input.
         if isinstance(message, Exception):
             self.closed.set()
 
     async def _close_client(self) -> None:
         try:
             await self.client.close()
-        except Exception as error:
-            # FastMCP may re-raise an already reported session failure on close.
+        except Exception as error:  # noqa: BLE001 -- FastMCP re-raises an already reported session failure.
             logger.warning("MCP connection %s closed (%s)", self.name, type(error).__name__)
         finally:
             await self.client.transport.close()
 
 
 async def _bound_http_shutdown(request: httpx2.Request) -> None:
-    # SSE reads may stay open indefinitely; the SDK's session DELETE must not.
     if request.method == "DELETE":
-        request.extensions["timeout"] = httpx2.Timeout(_HTTP_CLOSE_TIMEOUT_SECONDS).as_dict()
+        timeout = httpx2.Timeout(_HTTP_CLOSE_TIMEOUT_SECONDS)
+        request.extensions["timeout"] = timeout.as_dict()
 
 
 async def _check_http_response(response: httpx2.Response) -> None:
-    # SDK v2 ignores unmatched response IDs; reject them before a waiter can stall.
     if response.headers.get("content-type", "").partition(";")[0] != "application/json":
         return
     request = response.request
@@ -189,8 +185,6 @@ def _http_client(
     *,
     follow_redirects: bool = False,
 ) -> httpx2.AsyncClient:
-    # Keep the application's redirect boundary (never follow redirects) and bounded
-    # HTTP termination.
     del follow_redirects
     return httpx2.AsyncClient(
         headers=headers,

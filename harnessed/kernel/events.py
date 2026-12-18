@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 _Result = TypeVar("_Result")
 
 
+# smelt: ignore-next[typing/prefer-inline-type-parameters] -- Results stay invariant.
 class Event(Generic[_Result]):  # noqa: UP046 -- Invariance keeps the result contract fixed.
     @classmethod
     def _callback(cls, callback: Any) -> Any:

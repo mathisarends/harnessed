@@ -26,7 +26,6 @@ class ShellBackend(Protocol):
         ...
 
 
-# Operations that require isolation must never follow a local ShellBackend binding.
 SANDBOX_SHELL = Key[ShellBackend]("sandbox shell")
 
 

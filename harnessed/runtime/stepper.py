@@ -139,7 +139,7 @@ class StepRunner:
             final=final_step or admitted.token_summary,
         )
         if admitted.token_summary:
-            self.log.budget.conclude()
+            self.log.conclude_budget()
             await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         return True
@@ -226,7 +226,6 @@ class StepRunner:
                 else MessageAppendedEvent(message)
             )
             await self.log.append(event)
-        # A removal is committed at once, so its replacement must already be recorded.
         for item in pending:
             if item.message.id not in accepted_ids:
                 await self.log.append(InboxRemovedEvent(item.message.id))
@@ -260,7 +259,6 @@ class StepRunner:
         if strategy is not None:
             request = await strategy.prepare(request, model=model)
             if final:
-                # Context strategies can change the request after the summary instruction.
                 request = summary_policy(request)
         if ContextBudget in self.scope:
             await self.scope[ContextBudget].check(
@@ -312,8 +310,6 @@ class StepRunner:
         if not recovered:
             await self._retries.finished(record, ModelAttemptOutcome.EXHAUSTED)
             raise exceeded
-        # A retry is a new model step. Completed tools and visible partial replies
-        # are never replayed by retrying an in-progress step.
         await self.log.append(StepEndedEvent(turn, step, StepOutcome.CONTEXT_LIMIT))
         if record.retry_kind == RetryKind.OUTPUT_CORRECTION:
             await self._retries.finished(record, ModelAttemptOutcome.FAILED)

@@ -114,7 +114,6 @@ class SessionInbox:
         try:
             await self.log.append(InboxRemovedEvent(item_id, InboxRemovalReason.DISCARDED))
         except ValueError:
-            # A model step may have claimed the item while admission observers were awaited.
             if not any(item.id == item_id for item in self.pending):
                 raise KeyError(item_id) from None
             raise

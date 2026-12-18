@@ -36,8 +36,6 @@ from tests._crashes import WAIT_SECONDS, CrashingStore, ProcessDied, finish
 
 
 class World(Plugin):
-    """Count effects and block inside the tool named by ``hang``."""
-
     def __init__(
         self, runs: Counter[str], hang: str | None = None, blocked: asyncio.Event | None = None
     ) -> None:
@@ -79,7 +77,6 @@ def agent(model, runs, **options) -> Agent:
 
 
 async def crash(opened: Agent, store: CrashingStore, reached: asyncio.Event, **options) -> None:
-    """Start a turn and let the process die once it reached the given point."""
     async with opened.session(id="s", store=store) as session:
         await session.submit("go", **options)
         await asyncio.wait_for(reached.wait(), WAIT_SECONDS)
@@ -346,7 +343,6 @@ async def test_an_interrupted_correction_keeps_the_turn_retry_limit():
 
 
 async def _survive(writes: int) -> tuple[Counter[str], bool]:
-    """Kill the process after ``writes`` commits, resume and check the conversation."""
 
     async def respond(request):
         answered = sum(isinstance(message, ToolMessage) for message in request.messages)

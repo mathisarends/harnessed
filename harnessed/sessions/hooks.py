@@ -34,10 +34,13 @@ class SessionAborting(Emit):
 
 @dataclass(frozen=True)
 class SessionOpened(Emit):
-    """Observe the validated session before queued work starts."""
+    """Observe the validated session before queued work starts.
+
+    ``at`` is ``time.monotonic()`` at dispatch, shared by all listeners.
+    """
 
     session: SessionContext
-    at: float  # time.monotonic() at dispatch, shared by all listeners.
+    at: float
 
 
 @dataclass(frozen=True)

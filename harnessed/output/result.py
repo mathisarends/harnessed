@@ -190,16 +190,17 @@ class RunResults:
         schema = start.output_schema if start is not None else schema
         value = _NO_OUTPUT if schema is not None else None
         final = next((e for e in reversed(events) if isinstance(e, AssistantMessageEvent)), None)
-        proof = next(
-            (
-                e
-                for e in reversed(events)
-                if isinstance(e, OutputValidatedEvent)
-                and final is not None
-                and e.message_id == final.message.id
-            ),
-            None,
-        )
+        proof: OutputValidatedEvent | None = None
+        if final is not None:
+            answer = final.message.id
+            proof = next(
+                (
+                    e
+                    for e in reversed(events)
+                    if isinstance(e, OutputValidatedEvent) and e.message_id == answer
+                ),
+                None,
+            )
         if proof is not None and schema is not None:
             if proof.id in self.values:
                 value = self.values.pop(proof.id)

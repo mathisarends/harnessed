@@ -40,6 +40,8 @@ Setting an option enables its rule:
 | `reexports` | api/reexport-convention | `all` |
 | `module_import_exemptions` | complexity/excess-module-imports | `[facades, composition_root]` |
 | `module_docstrings` | layout/module-docstring-convention | none |
+| `comments` | [layout/forbidden-comment](rules/layout/forbidden-comment.md) | none |
+| `docstrings`, `docstring_readers` | [layout/forbidden-docstring](rules/layout/forbidden-docstring.md) | none |
 | `future_annotations` | typing/forbidden-future-annotations, typing/redundant-future-annotations | none |
 | `private_modules` | layout/module-name-convention | none |
 | `forbidden_class_affixes` | [modeling/forbidden-class-affix](rules/modeling/forbidden-class-affix.md) | `[Base]` |
@@ -105,6 +107,7 @@ enables the rule is a configuration error. Families and `ALL` take no `max`.
 | [complexity/excess-constructor-parameters](rules/complexity/excess-constructor-parameters.md) | 8 |
 | [complexity/excess-private-definitions](rules/complexity/excess-private-definitions.md) | 12 |
 | [tests/excess-patches](rules/tests/excess-patches.md) | required; project-wide only |
+| [docs/excess-instruction-words](rules/docs/excess-instruction-words.md) | required; project-wide only |
 
 ## Source conventions
 
@@ -696,6 +699,13 @@ architecture:
       public: ['.']
       test_access: mirrored  # default public
 ```
+
+Smelt has no policy key for other test seams. To replace a clock or a
+transport, a test passes it through a constructor parameter or a public factory.
+If many tests need an internal module, add it to the contract's `public` list. A
+rare exception keeps a reasoned inline suppression, which stays visible in
+review.
+
 `tests.quality_exclude` only affects test-quality reviews; use ordinary reasoned
 suppressions for deliberate API exceptions. Project exclusions still apply.
 
@@ -854,6 +864,88 @@ imports and before constants or other code. Import-only guards such as
 `if TYPE_CHECKING` can stay in the import section. Smelt reports the assignment
 for manual review so initialization dependencies can be preserved.
 
+## Comments
+
+`comments: forbid` makes [layout/forbidden-comment](rules/layout/forbidden-comment.md)
+report every `#` comment in analyzed production and test modules. The rule does
+not judge whether a comment is relevant. What a comment says belongs in code: a
+name or type for what a value means, a test named after the reason for a special
+case, a scoped `ignore` entry for an exception to a rule, an issue for open work,
+and the commit message for why the code changed.
+
+```yaml
+style:
+  comments: forbid
+overrides:
+  vendored:
+    match: app.vendor
+    style: {comments: allow}
+```
+
+Only comments with a fixed form, which leaves no room for prose, are not
+reported:
+
+- a comment that starts with a tool directive in that tool's syntax, such as
+  `noqa: E501`, `type: ignore[attr-defined]`, `pylint: disable=...`,
+  `fmt: off` or `smelt: ignore[...]`. Text after a suppression is its reason;
+  text before a directive, after one that suppresses nothing (`fmt: skip`) or
+  after a prefix without the directive's syntax (`# type: str`) is reported;
+- a shebang or encoding declaration on the first two lines;
+- a license header before the first statement whose first line starts with
+  `Copyright`, `(c)`, `SPDX-` or `Licensed under`.
+
+Links and issue references get no exception: a link would let any prose pass
+beside it. Consecutive comment lines are one finding. An inline
+`# smelt: ignore` does not hide a finding of this rule, because the suppression
+would itself be a comment excusing the code; `meta/unused-suppression` reports
+it. Put a necessary exception in the project policy, where its reason is
+reviewed with the configuration:
+
+```yaml
+ignore:
+  - rule: layout/forbidden-comment
+    paths: [src/app/vendor/parser.py]
+    reason: The vendored parser keeps its upstream comments.
+```
+
+## Docstrings
+
+`docstrings` governs class and function docstrings with
+[layout/forbidden-docstring](rules/layout/forbidden-docstring.md). Module
+docstrings keep their own `module_docstrings` convention.
+
+```yaml
+style:
+  docstrings: interfaces
+  docstring_readers: [harnessed.tool, pydantic.BaseModel]
+overrides:
+  published-client:
+    match: app.client
+    style: {docstrings: allow}
+```
+
+- `interfaces` keeps the contract an interface states for its implementations:
+  a class deriving from `typing.Protocol` with all its members, and an abstract
+  class (deriving from `abc.ABC`, using `abc.ABCMeta` or declaring an
+  `abstractmethod`) with its abstract methods. It reports every other class and
+  function docstring in analyzed production and test modules, including the
+  concrete methods of an abstract class and the classes that implement an
+  interface, so the contract is written once. It also reports every string
+  statement outside a docstring position, such as attribute docstrings, the
+  strings after a field that Python discards; a Protocol keeps those too.
+- `forbid` reports the docstrings of interfaces as well. Where
+  [layout/missing-interface-docstring](rules/layout/missing-interface-docstring.md)
+  is on, `forbid` is a configuration error: no code satisfies both.
+- `allow` exempts a more specific package.
+
+`docstring_readers` lists qualified decorators and base classes that read a
+docstring at runtime, such as a tool decorator that uses it as the tool
+description or a model base class that puts it into a JSON schema. A function
+they decorate keeps its docstring, and so does a class derived from them,
+directly or through project classes, including its attribute docstrings. Other
+runtime readers, such as `argparse` reading `__doc__`, need a scoped `ignore`
+entry or a string constant.
+
 ## Definition order with execution dependencies
 
 Enable `layout/definition-order` to put the public interface first while keeping
@@ -985,10 +1077,12 @@ overrides:
 ```
 
 [visibility/prefer-private-symbol](rules/visibility/prefer-private-symbol.md) reviews public module functions and ordinary instance
-methods with no observed use outside their defining module or class, including
-unused definitions. For example, `emit` called or passed as `self.emit` only
-inside `Browser` gets a private-name suggestion such as `_emit`. The JSON lists
-internal reference lines and distinguishes unused members from internal helpers.
+methods whose observed use stays inside their defining module or class. For
+example, `emit` called or passed as `self.emit` only inside `Browser` gets a
+private-name suggestion such as `_emit`. The JSON lists internal reference lines.
+Members that nothing uses, apart from recursion, are left to
+[complexity/unused-definition](rules/complexity/unused-definition.md), which
+recommends deleting them and also covers private functions and unused classes.
 Existing private-name collisions get a distinct suggested name. Explicit module
 exports, decorated members and inherited/subclassed classes are preserved.
 Test-only public functions use the same rule and report the observed test callers.
