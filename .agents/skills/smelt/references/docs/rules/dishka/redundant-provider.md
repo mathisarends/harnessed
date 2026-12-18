@@ -1,8 +1,8 @@
-# frameworks/redundant-dishka-provider
+# dishka/redundant-provider
 
 A Dishka provider method only forwards typed dependencies to a constructor.
 
-- **Category:** frameworks
+- **Category:** dishka
 - **Activation:** explicit — Enable by rule setting or --select.
 - **Severity when active:** hint
 - **Automatic fix:** none; repair by hand
@@ -39,11 +39,11 @@ class AdminProvider(Provider):
 
 ## How to fix
 
-Review registering the constructor directly. Verify its type hints and Dishka dependency/component markers supply the same inputs. Preserve class-level scope and explicit scope/cache/provides/override options. Keep factories with initialization logic or finalization. Suggested registrations use the canonical provide spelling; preserve the actual import alias when editing. No automatic rewrite is performed. Enable rules: {frameworks/redundant-dishka-provider: hint}.
+Review registering the constructor directly. Verify its type hints and Dishka dependency/component markers supply the same inputs. Preserve class-level scope and explicit scope/cache/provides/override options. Keep factories with initialization logic or finalization. Suggested registrations use the canonical provide spelling; preserve the actual import alias when editing. No automatic rewrite is performed. Enable rules: {dishka/redundant-provider: hint}.
 
 ## Config
 
 - `rules`
 - `overrides`
 
-Explain it in the terminal with `smelt explain frameworks/redundant-dishka-provider`.
+Explain it in the terminal with `smelt explain dishka/redundant-provider`.

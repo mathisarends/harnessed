@@ -14,6 +14,18 @@ VALUE_CONFIG = ConfigDict(
     validate_default=True,
 )
 
+type JSONValue = Annotated[
+    Any,
+    PlainValidator(_frozen_json, json_schema_input_type=Any),
+    PlainSerializer(to_dict, when_used="json"),
+]
+type JSONMapping = Annotated[
+    Mapping[str, JSONValue],
+    PlainValidator(_frozen_json_object, json_schema_input_type=dict[str, Any]),
+    PlainSerializer(to_dict, return_type=dict[str, Any], when_used="json"),
+]
+type NonEmptyText = Annotated[str, Field(min_length=1)]
+
 
 def freeze(value: Any) -> Any:
     match value:
@@ -55,20 +67,7 @@ def _frozen_json(value: object) -> Any:
         raise ValueError(str(error)) from error
 
 
-def _frozen_json_object(value: object) -> Mapping[str, Any]:
+def _frozen_json_object(value: object) -> Mapping[str, JSONValue]:
     if not isinstance(value, Mapping):
         raise ValueError("Expected a JSON object")
     return _frozen_json(value)
-
-
-type JSONMapping = Annotated[
-    Mapping[str, Any],
-    PlainValidator(_frozen_json_object, json_schema_input_type=dict[str, Any]),
-    PlainSerializer(to_dict, return_type=dict[str, Any], when_used="json"),
-]
-type JSONValue = Annotated[
-    Any,
-    PlainValidator(_frozen_json, json_schema_input_type=Any),
-    PlainSerializer(to_dict, when_used="json"),
-]
-type NonEmptyText = Annotated[str, Field(min_length=1)]

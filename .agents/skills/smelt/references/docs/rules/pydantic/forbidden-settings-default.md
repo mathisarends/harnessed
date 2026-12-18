@@ -1,8 +1,8 @@
-# frameworks/forbidden-settings-default
+# pydantic/forbidden-settings-default
 
 An environment-backed settings field declares a fallback value.
 
-- **Category:** frameworks
+- **Category:** pydantic
 - **Activation:** explicit — Enable by rule setting or --select.
 - **Severity when active:** warning
 - **Automatic fix:** none; repair by hand
@@ -42,4 +42,4 @@ Remove the default and state the value in each deployment and in the development
 - `rules`
 - `overrides`
 
-Explain it in the terminal with `smelt explain frameworks/forbidden-settings-default`.
+Explain it in the terminal with `smelt explain pydantic/forbidden-settings-default`.

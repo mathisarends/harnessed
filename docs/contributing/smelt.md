@@ -1,8 +1,8 @@
 # Smelt policy and review guidance
 
-Harnessed pins `smelt-cli` 0.26.0 in the development group. The executable
+Harnessed pins `smelt-cli` 0.27.0 in the development group. The executable
 policy in `smelt.yaml` complements Ruff, ty, runtime tests and the architecture
-suite. [Smelt 0.26.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.26.0)
+suite. [Smelt 0.27.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.27.0)
 
 ## Architecture policy
 
@@ -84,8 +84,8 @@ package-specific settings under `overrides`. Rule selectors use full
 | --- | --- |
 | Error | Architecture: import cycles, cross-feature imports, unclassified or uncovered modules, unused allowances and suppressions, rules missing their policy, package import fan-out, deep re-exports, re-export-only modules, re-export spelling and foreign private access. |
 | Error | Source: comments, docstrings outside Protocols and abstract methods, unused definitions and public surface, definition order, logger placement, explicit enum values, duration units, YAML filenames, named inline calculations, inline generic parameters, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most three positional parameters, at most twelve private top-level definitions per module, reasons on every tool suppression, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
-| Error | Design: attribute depth, one loop per comprehension, method calls on inline constructors, field mutation outside stateful dataclasses, mutable fields in frozen dataclasses, loop-invariant collections, reflective access to declared attributes, anonymous tuple and dictionary records, literal unions that repeat an enum and secrets typed as plain strings. |
-| Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, awaited mocks, deterministic data, tracked skip reasons, independent case loops, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
+| Error | Design: attribute depth, one loop per comprehension, generator expressions unpacked into call arguments, method calls on inline constructors, field mutation outside stateful dataclasses, mutable fields in frozen dataclasses, loop-invariant collections, reflective access to declared attributes, anonymous tuple and dictionary records, dictionaries of `Any` or `object` as return types and record fields, literal unions that repeat an enum and secrets typed as plain strings. |
+| Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, real-time sleeps, assertions on measured run time, awaited mocks, deterministic data, tracked skip reasons, independent case loops, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
 | Error | Agent instructions: `AGENTS.md` stays within 2300 words. A new check replaces the prose it enforces. |
 | Error (package policy) | `complexity/excess-constructor-decisions` allows two decisions in `models.pydantic_ai`, `plugins.mcp` and `integrations.sandbox.worker`. |
 | Hint | Facade gaps, foreign re-exports, long constructor signatures, constructor decisions outside the stricter packages, repeated parameter groups and test branches that depend on parameters. |
@@ -123,6 +123,16 @@ reason because callers pass plain `(event, callback[, priority])` literals.
 a wire value. YAML files use `.yaml`; `.github/workflows/release.yml` keeps its
 name because PyPI trusted publishing is registered for it.
 
+A dictionary with a fixed shape becomes a record: a dataclass, a Pydantic model
+or, for a JSON document built as a literal, a `TypedDict`. JSON whose keys
+someone else decides, such as tool arguments, JSON Schema, provider options,
+plugin values and skill metadata, is typed as `JSONMapping` or
+`Mapping[str, JSONValue]`. Both stay `Any` for the type checker, so readers keep
+direct access, and their validators freeze the values at runtime.
+
+Tests wait for an event, a future or an injected clock instead of sleeping.
+`tests/_clock.py` advances the event loop's clock for deadlines and budgets.
+
 The catalog review leaves these rules inactive for the current project.
 
 | Rules | Project policy |
@@ -135,8 +145,8 @@ The catalog review leaves these rules inactive for the current project.
 | `layout/callee-before-caller` | Methods are grouped by lifecycle and protocol. Definition order covers the outer structure. |
 | `idioms/prefer-callable-instance` | Approvers, summarizers and responders have named protocol methods. |
 | `modeling/missing-dataclass-option`, `modeling/prefer-project-base-class`, `modeling/prefer-domain-exception` | Dataclass options follow ownership and runtime requirements. Plugin configs, provider data, and kernel and SDK exceptions have distinct contracts. |
-| `frameworks/prefer-pydantic-model` | `RunOptions` types keyword arguments inside the SDK. The sandbox worker runs on the standard library alone and types its JSON entries with a `TypedDict`. |
-| Other `frameworks` rules | The project has no Pydantic Settings models, Dishka providers or FastAPI routers. |
+| `pydantic/prefer-model` | `RunOptions` types keyword arguments inside the SDK. The sandbox worker runs on the standard library alone and types its JSON documents with a `TypedDict`, as the OpenInference trace messages do. |
+| `pydantic/forbidden-settings-default`, `dishka/*`, `fastapi/*`, `fastapi-canon/*` | The project has no Pydantic Settings models, Dishka providers or FastAPI routers. |
 | `tests/misplaced-test`, `tests/missing-mirror-test` | Tests are grouped by behavior, with separate consumer typing contracts, rather than mirrored module paths. |
 
 ## Comments and docstrings
@@ -167,7 +177,12 @@ entry limits, eviction and reuse. Public asset behavior remains in separate test
 The inline exceptions cover the decorator exported by the SDK, plugins that skip
 the base initializer, the invariant result type of kernel events, subscription
 buffer ownership, deterministic lock contention, cgroup enforcement, POSIX-only
-worker file walks and private worker transport tests. `call` and `assert_tool_called` in `harnessed.testing`
+worker file walks and private worker transport tests. Reflection keeps untyped
+dictionaries where Python's object model decides the keys: a class namespace,
+the resolved annotations of a callable, the keyword arguments of a plugin
+factory and the validated keywords bound to a tool's signature. Two tests of
+real process trees sleep, because a stopped descendant signals nothing to await;
+they check that its heartbeat file stays unchanged. `call` and `assert_tool_called` in `harnessed.testing`
 accept open keywords because the scripted tool names them. These exceptions
 preserve important invariants without publishing implementation details as
 supported APIs. The remote-image regression exercises

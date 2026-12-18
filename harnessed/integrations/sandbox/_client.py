@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationEr
 
 from harnessed.filesystem import FileStat, SearchResult
 from harnessed.models import FilesystemExecution, ShellExecution
-from harnessed.models.execution import WorkspaceExecution
 from harnessed.shell import ProcResult
 
 from .process import finish
@@ -51,12 +50,20 @@ class WorkerClient:
         self.config = config
 
     def filesystem_execution(self) -> FilesystemExecution:
-        return FilesystemExecution(**asdict(self._workspace_execution()))
+        return FilesystemExecution(
+            environment=type(self.transport).__name__,
+            workspace_root=_WORKSPACE_ROOT,
+            workspace_readonly=self.config.workspace.readonly,
+            network=self.config.network,
+        )
 
     def shell_execution(self, cwd: Path) -> ShellExecution:
         return ShellExecution(
+            environment=type(self.transport).__name__,
+            workspace_root=_WORKSPACE_ROOT,
+            workspace_readonly=self.config.workspace.readonly,
+            network=self.config.network,
             working_directory=workspace_path(cwd.as_posix()).as_posix(),
-            **asdict(self._workspace_execution()),
         )
 
     async def initialize(self, seed: bytes | None) -> None:
@@ -111,14 +118,6 @@ class WorkerClient:
         except ValidationError as error:
             await finish(self.transport.aclose())
             raise SandboxError("Invalid sandbox worker response") from error
-
-    def _workspace_execution(self) -> WorkspaceExecution:
-        return WorkspaceExecution(
-            environment=type(self.transport).__name__,
-            workspace_root="/workspace",
-            workspace_readonly=self.config.workspace.readonly,
-            network=self.config.network,
-        )
 
     def _file_request(self, operation: Operation, path: PurePath, **values: JsonValue) -> Request:
         data = {
@@ -204,3 +203,4 @@ class WorkerClient:
 
 
 _REQUEST_ADAPTER = TypeAdapter(Request)
+_WORKSPACE_ROOT = "/workspace"

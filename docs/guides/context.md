@@ -107,12 +107,14 @@ order. You can define the prompt once and reuse it across agents.
 ```python
 from harnessed import Agent, SystemPrompt
 
-review_prompt = SystemPrompt.from_sections({
-    "Role": "Review the proposed change.",
-    "Method": "Read the diff and check the affected tests.",
-    "Judgement": "Flag assumptions you cannot verify.",
-    "Writing": "Lead with the most serious finding.",
-})
+review_prompt = SystemPrompt.from_sections(
+    {
+        "Role": "Review the proposed change.",
+        "Method": "Read the diff and check the affected tests.",
+        "Judgement": "Flag assumptions you cannot verify.",
+        "Writing": "Lead with the most serious finding.",
+    }
+)
 
 agent = Agent(instructions=review_prompt)
 ```

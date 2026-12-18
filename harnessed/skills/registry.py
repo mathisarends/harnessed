@@ -96,7 +96,9 @@ class SkillRegistry:
             others = [item for item in self._configured or () if item is not skills]
             others.extend(registered.skills for registered in self._registered)
             distinct = dict.fromkeys(others)
-            check_unique(chain(*(item.entries for item in distinct), skills.entries))
+            entries = [item.entries for item in distinct]
+            entries.append(skills.entries)
+            check_unique(chain.from_iterable(entries))
             registered = _Registered(skills, registration)
             self._registered.append(registered)
             return lambda: self._registered.remove(registered)

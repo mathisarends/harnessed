@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.26.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.27.0/smelt.schema.json
 version: 4
 
 project:
@@ -302,6 +302,7 @@ rules:
   complexity/excess-private-definitions: {severity: error, max: 12}
   complexity/excess-comprehension-steps: {severity: error, max: 1}
   complexity/excess-attribute-depth: error
+  complexity/forbidden-generator-unpacking: error
   typing/deprecated-async-contextmanager-return: error
   typing/prefer-unquoted-annotations: error
   meta/missing-tool-suppression-reason: error
@@ -322,7 +323,9 @@ rules:
   typing/implicit-keyword-contract: error
   typing/prefer-inline-type-parameters: error
   typing/literal-duplicates-enum: error
-  frameworks/prefer-secret-type: error
+  typing/untyped-dict-return: error
+  typing/untyped-dict-field: error
+  pydantic/prefer-secret-type: error
   # Public API surface, including APIs exposed only for tests
   visibility/prefer-private-symbol: error
   # Tests
@@ -334,6 +337,8 @@ rules:
   tests/missing-outcome-check: error
   tests/vacuous-assertion: error
   tests/unbounded-wait: error
+  tests/real-time-wait: error
+  tests/elapsed-time-assertion: error
   tests/missing-await-assertion: error
   tests/nondeterministic-data: error
   tests/missing-skip-reason: error

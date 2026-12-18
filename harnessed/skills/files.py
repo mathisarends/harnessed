@@ -7,6 +7,7 @@ from typing import ClassVar, override
 from unicodedata import normalize
 
 from harnessed.errors import ConfigError
+from harnessed.models.values import JSONValue
 
 from .values import SkillInfo
 
@@ -113,7 +114,7 @@ def require_yaml():
     return yaml
 
 
-def _metadata(text: str) -> dict:
+def _metadata(text: str) -> dict[str, JSONValue]:
     yaml = require_yaml()
 
     class UniqueLoader(yaml.SafeLoader):

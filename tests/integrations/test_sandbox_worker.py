@@ -295,7 +295,7 @@ async def test_worker_io_uses_time_remaining_after_queue_wait():
             maximum=1024,
         )
         first = asyncio.create_task(channel.request(b"first", timeout_seconds=3, maximum=1024))
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0)
         with pytest.raises(TimeoutError):
             await channel.request(b"second", timeout_seconds=0.5, maximum=1024)
         assert (await asyncio.wait_for(first, timeout=5)).stdout.strip() == b"first"

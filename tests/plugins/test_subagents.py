@@ -24,6 +24,8 @@ from harnessed.events import (
     ApprovalRequestedEvent,
     ApprovalResolvedEvent,
     ApprovalStatus,
+    ControlState,
+    SessionControlChangedEvent,
     SubagentApprovalRequestedEvent,
     SubagentFinishedEvent,
     SubagentLinkedEvent,
@@ -640,18 +642,24 @@ async def test_child_failure_is_reported_without_cancelling_sibling():
 async def test_graceful_parent_controls_wait_for_child(mode):
     started = asyncio.Event()
     release = asyncio.Event()
+    requested = asyncio.Event()
 
     async def respond(request):
         started.set()
         await asyncio.wait_for(release.wait(), timeout=5)
         yield ModelChunk(text="Done")
 
+    def changed(event: SessionControlChangedEvent) -> None:
+        if event.state in (ControlState.PAUSING, ControlState.STOPPING):
+            requested.set()
+
     parent = coordinator(Agent(model=CallbackModel(respond)))
     async with parent.session() as session:
+        session.scope.on(SessionControlChangedEvent, changed)
         handle = await session.submit("Delegate")
         await asyncio.wait_for(started.wait(), 2)
         control = asyncio.create_task(session.pause() if mode == "pause" else session.stop())
-        await asyncio.sleep(0.01)
+        await asyncio.wait_for(requested.wait(), 2)
         assert not control.done()
         release.set()
         await asyncio.wait_for(control, 2)

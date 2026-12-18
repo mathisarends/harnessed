@@ -65,7 +65,7 @@ async def test_token_deltas_are_live_without_entering_commits():
             start.set()
             await asyncio.wait_for(ready.wait(), timeout=5)
             assert len(live) == 3000
-            await asyncio.sleep(0.05)
+            await session.flush()
             assert len(store.commits) == before_tokens[0]
             assert not any(
                 isinstance(event, TextDeltaEvent | ReasoningDeltaEvent | ToolArgumentsDeltaEvent)

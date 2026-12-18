@@ -85,6 +85,7 @@ async def test_descendants_end_with_the_command(tmp_path, end):
         heartbeat = tmp_path / "heartbeat"
         assert heartbeat.exists(), "Child never started, so tree cleanup was not exercised"
         before = heartbeat.read_bytes()
+        # smelt: ignore-next[tests/real-time-wait] -- A stopped process signals nothing to await.
         await asyncio.sleep(0.2)
         assert heartbeat.read_bytes() == before, "Descendant survived its parent command"
     finally:

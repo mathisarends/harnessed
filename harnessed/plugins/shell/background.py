@@ -143,14 +143,12 @@ class BackgroundCommands:
     async def _close(self) -> None:
         async with self._starting:
             try:
-                await asyncio.gather(
-                    *(command.process.terminate() for command in self._commands.values())
-                )
+                terminations = [command.process.terminate() for command in self._commands.values()]
+                await asyncio.gather(*terminations)
             finally:
-                await asyncio.gather(
-                    *(
-                        command.notification
-                        for command in self._commands.values()
-                        if command.notification is not None
-                    )
-                )
+                notifications = [
+                    command.notification
+                    for command in self._commands.values()
+                    if command.notification is not None
+                ]
+                await asyncio.gather(*notifications)

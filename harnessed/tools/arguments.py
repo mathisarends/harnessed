@@ -126,6 +126,7 @@ class ToolArguments:
             schema["additionalProperties"] = False
         return schema
 
+    # smelt: ignore-next[typing/untyped-dict-return] -- Keywords for the tool's own signature.
     def parse(self, arguments: Mapping[str, object]) -> dict[str, object]:
         supplied = self.disabled.intersection(arguments)
         if supplied:

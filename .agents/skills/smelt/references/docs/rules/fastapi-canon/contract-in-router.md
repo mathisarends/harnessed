@@ -1,8 +1,8 @@
-# frameworks/fastapi-canon-contract-in-router
+# fastapi-canon/contract-in-router
 
 A FastAPI Canon router defines a wire model or HTTP error.
 
-- **Category:** frameworks
+- **Category:** fastapi-canon
 - **Activation:** explicit — Enable by rule setting or --select.
 - **Severity when active:** warning
 - **Automatic fix:** none; repair by hand
@@ -43,4 +43,4 @@ Move wire models to schemas.py and HTTP error values to errors.py, then import t
 - `rules`
 - `overrides`
 
-Explain it in the terminal with `smelt explain frameworks/fastapi-canon-contract-in-router`.
+Explain it in the terminal with `smelt explain fastapi-canon/contract-in-router`.

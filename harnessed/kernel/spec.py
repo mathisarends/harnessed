@@ -19,6 +19,7 @@ class PluginSpec:
     factory: Callable[..., AsyncGenerator[object, None]]
     needs: tuple[ServiceKey[Any], ...]
     args: tuple[Any, ...]
+    # smelt: ignore-next[typing/untyped-dict-field] -- The factory's own signature binds them.
     kwargs: Mapping[str, Any]
     slot: str | None = None
     provides: tuple[ServiceKey[Any], ...] = ()

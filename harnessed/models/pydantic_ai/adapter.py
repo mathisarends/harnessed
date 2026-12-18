@@ -22,7 +22,7 @@ from harnessed.models.model import (
     ToolCallStart,
     resolve_request_settings,
 )
-from harnessed.models.values import to_dict
+from harnessed.models.values import JSONValue, to_dict
 
 from .conversion import (
     history,
@@ -291,7 +291,7 @@ def _extra(model: object) -> str:
 class _ToolPreview:
     name: str
     call_id: str | None
-    arguments: dict[str, Any] | None = None
+    arguments: dict[str, JSONValue] | None = None
 
 
 class _TextParts:

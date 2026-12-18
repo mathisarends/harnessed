@@ -73,8 +73,12 @@ async def test_a_stream_consumer_answers_a_tool_approval():
 
 
 @pytest.mark.parametrize("transport", ["callback", "stream"])
-async def test_approval_waits_do_not_consume_tool_execution_time(transport):
+async def test_approval_waits_do_not_consume_tool_execution_time(
+    transport, monkeypatch: pytest.MonkeyPatch
+):
     effects = []
+    loop = asyncio.get_running_loop()
+    clock = AdvancingClock(loop)
 
     class Work(Plugin):
         @tool
@@ -84,33 +88,37 @@ async def test_approval_waits_do_not_consume_tool_execution_time(transport):
             return "done"
 
     async def respond(request):
-        await asyncio.sleep(0.08)
+        await clock.advance(8)
         return Decision.ALLOW
 
-    async with Agent(
-        model=ScriptedModel([[ModelChunk(tool_call=ToolCall("work"))], "done"]),
-        loop=ReActLoop(tool_timeout_seconds=0.04),
-        approvals=Approvals(
-            default=Decision.ALLOW,
-            approver=respond if transport == "callback" else None,
-            timeout_seconds=1,
-        ),
-        plugins=[Work()],
-    ).session() as session:
-        audit = Audit(session)
-        async with asyncio.timeout(3):
-            if transport == "callback":
-                result = await session.run("work")
-            else:
-                async with session.stream("work") as stream:
-                    async for event in stream:
-                        if isinstance(event, events.ApprovalNeededEvent):
-                            await asyncio.sleep(0.08)
-                            await session.approvals.allow(event.request_id)
-                    result = await stream.result()
-        assert effects == ["work"]
-        assert result.tool_calls[0][1].status is ToolStatus.OK
-        assert len(ApprovalState(audit.events).records) == 2
+    with monkeypatch.context() as patch:
+        patch.setattr(  # smelt: ignore[tests/unbounded-wait] -- Offsets keep real-time progress.
+            loop, "time", clock.time
+        )
+        async with Agent(
+            model=ScriptedModel([[ModelChunk(tool_call=ToolCall("work"))], "done"]),
+            loop=ReActLoop(tool_timeout_seconds=4),
+            approvals=Approvals(
+                default=Decision.ALLOW,
+                approver=respond if transport == "callback" else None,
+                timeout_seconds=10,
+            ),
+            plugins=[Work()],
+        ).session() as session:
+            audit = Audit(session)
+            async with asyncio.timeout(25):
+                if transport == "callback":
+                    result = await session.run("work")
+                else:
+                    async with session.stream("work") as stream:
+                        async for event in stream:
+                            if isinstance(event, events.ApprovalNeededEvent):
+                                await clock.advance(8)
+                                await session.approvals.allow(event.request_id)
+                        result = await stream.result()
+            assert effects == ["work"]
+            assert result.tool_calls[0][1].status is ToolStatus.OK
+            assert len(ApprovalState(audit.events).records) == 2
 
 
 async def test_approval_resumes_the_remaining_execution_budget_without_resetting_it(

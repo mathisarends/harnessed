@@ -7,6 +7,85 @@ current configuration and complete rule contracts, see the [README](README.md),
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-18
+
+Entries marked **Compatibility** can change findings under an existing policy.
+
+- New opt-in [`complexity/forbidden-generator-unpacking`](docs/rules/complexity/forbidden-generator-unpacking.md)
+  reports calls like `f(*(transform(x) for x in xs))` once at the first
+  unpacked generator. Name the inputs before passing `*items` and preserve
+  evaluation order and concurrency. [#530](https://github.com/mathisarends/smelt/issues/530)
+- **Breaking:** rules for one library now live in a family named after it, and
+  the `frameworks` family is gone. Run `smelt config migrate --write`, then
+  `smelt check --select meta/unused-suppression --fix` for inline exceptions.
+  Recorded debt keeps matching. See the
+  [upgrade guide](docs/upgrading.md#rename-the-framework-rules).
+
+  | Before | Now |
+  | --- | --- |
+  | `frameworks/fastapi-canon-contract-in-router` | `fastapi-canon/contract-in-router` |
+  | `frameworks/forbidden-settings-default` | `pydantic/forbidden-settings-default` |
+  | `frameworks/prefer-pydantic-model` | `pydantic/prefer-model` |
+  | `frameworks/prefer-secret-type` | `pydantic/prefer-secret-type` |
+  | `frameworks/redundant-dishka-provider` | `dishka/redundant-provider` |
+
+- `typing/implicit-keyword-contract` now reports `**` at a call whenever the
+  callee is a project function, method or class that declares all its parameters
+  and the type of the mapping does not name its keys, for example
+  `Entry(**text.model_dump())`, `Request(**json.loads(line))` or
+  `connect(**options)`. Pass the fields by keyword, validate raw data with
+  `model_validate` or type the mapping as a `TypedDict`. Library callees,
+  callables chosen at run time, callees with an open `**kwargs` and models with
+  `extra="allow"` are not reported.
+  **Compatibility:** projects with this rule enabled, also through the house
+  policy, see more findings.
+- New opt-in [`typing/untyped-dict-return`](docs/rules/typing/untyped-dict-return.md)
+  reports functions that declare `dict[str, Any]`, `dict[str, object]` or a bare
+  `dict` as their result, also inside another type or behind a project alias.
+  Enable it for the packages that should return named records, for example
+  `overrides: {reports: {match: app.reports, rules: {typing/untyped-dict-return: warning}}}`.
+- New opt-in [`typing/untyped-dict-field`](docs/rules/typing/untyped-dict-field.md)
+  reports the same types in the fields of dataclasses, attrs classes, Pydantic
+  models, `NamedTuple`, `TypedDict` and `msgspec.Struct`. Give the content a
+  record of its own, or declare JSON with foreign keys as `dict[str, JsonValue]`.
+- New opt-in [`fastapi/redundant-router-name`](docs/rules/fastapi/redundant-router-name.md)
+  reports a module's only FastAPI router when it is not named `router`. The
+  module path already says which router it is, as in `changes.router`.
+- New opt-in [`fastapi/missing-route-contract`](docs/rules/fastapi/missing-route-contract.md)
+  reports FastAPI routes whose decorator does not declare `operation_id`,
+  `status_code` and `response_model`. `response_model=None` counts as declared,
+  FastAPI Canon's `response=` covers the status and the model, and routes with
+  `include_in_schema=False` are not reported.
+- visibility/foreign-private-access follows lookups and loops in annotated
+  collections: `items[key]` on a `dict`, `Mapping`, `list`, `Sequence` or
+  `tuple[X, ...]`, `mapping.get(key)` without a default other than `None`, and
+  `for` targets over those sequences, a `set`, an `Iterable`,
+  `mapping.values()` or `mapping.items()`. Fields and property return
+  annotations now also carry unions and these collections, and a field keeps
+  its annotated type when another method assigns it without an annotation
+  (#458).
+  **Compatibility:** projects that enable the rule can see new findings.
+- `complexity/duplicate-function` also compares methods with each other, across
+  classes and within one class. Dunder methods and methods that use `super()`,
+  `__class__` or a name-mangled attribute are skipped. Fingerprints of
+  module-level functions stay the same, so recorded debt still matches.
+  **Compatibility:** projects with this rule enabled can see new findings.
+- New opt-in [`tests/real-time-wait`](docs/rules/tests/real-time-wait.md) reports
+  `time.sleep` and awaited asyncio, anyio and trio sleeps in tests, fixtures and
+  the same-file helpers they run. Wait for an event, future or queue, or inject a
+  clock; a shorter sleep is not a fix. `sleep(0)`, sleeps in fakes that simulate
+  something slow and sleeps in a loop that waits for a state, such as
+  `while not done: await asyncio.sleep(0.01)`, are not reported. Exempt a suite
+  against a real browser or device with one reasoned `ignore` entry. Enable it
+  with `rules: {tests/real-time-wait: warning}`.
+- New opt-in
+  [`tests/elapsed-time-assertion`](docs/rules/tests/elapsed-time-assertion.md)
+  reports assertions on measured run time, such as
+  `assert perf_counter() - start < 1`. Assert events or call counts, and keep
+  benchmarks in their own suite. Deadlines such as `assert monotonic() < deadline`
+  and replaced or frozen clocks are not reported. Enable it with
+  `rules: {tests/elapsed-time-assertion: warning}`.
+
 ## [0.26.0] - 2026-12-17
 
 Version 3 files keep working; YAML version 4 is optional. Three removals need a
@@ -360,7 +439,7 @@ and how to preview the four new opt-in rules. The default checks are unchanged.
 - [IDM010](docs/rules/idioms/conditional-dict-unpacking.md) flags conditional unpacking such as
   `{**(fields if enabled else {})}`. [IDM011](docs/rules/typing/implicit-keyword-contract.md) flags
   a local dictionary used only to pass fixed keywords to the next call.
-- Enable [FWK006](docs/rules/frameworks/prefer-pydantic-model.md) in packages that validate inputs with
+- Enable [FWK006](docs/rules/pydantic/prefer-model.md) in packages that validate inputs with
   Pydantic to review `TypedDict` declarations.
 - [TYP009](docs/rules/modeling/anonymous-dict-return.md) now also checks fixed-field dictionaries
   assigned to a local variable and returned in the same block. It skips
@@ -434,7 +513,7 @@ how to opt into the new rules.
   manager.
 - Enable [TYP010](docs/rules/typing/literal-duplicates-enum.md) to review multi-value `Literal` types
   that repeat the member values of a `StrEnum` in the same root package.
-- Enable [FWK005](docs/rules/frameworks/forbidden-settings-default.md) to flag default values on fields of
+- Enable [FWK005](docs/rules/pydantic/forbidden-settings-default.md) to flag default values on fields of
   Pydantic `BaseSettings` classes, including subclasses of a project base class.
 
 ## [0.21.0] - 2026-11-28
@@ -442,7 +521,7 @@ how to opt into the new rules.
 See [upgrading from 0.20.0](docs/upgrading.md#0200-to-0210) for hook pins,
 the MOD002 rename and the expanded TST007 check.
 
-- Enable [FWK003](docs/rules/frameworks/fastapi-canon-contract-in-router.md) and [FWK004](docs/rules/frameworks/fastapi-canon-contract-in-router.md) to flag
+- Enable [FWK003](docs/rules/fastapi-canon/contract-in-router.md) and [FWK004](docs/rules/fastapi-canon/contract-in-router.md) to flag
   wire models and HTTP error values defined in FastAPI Canon router modules.
 - Enable [CPX010](docs/rules/complexity/excess-constructor-parameters.md) to review constructors with too many
   named parameters, including keyword-only parameters. The default limit is eight.
@@ -2279,7 +2358,8 @@ smelt explain SMT313 --format json
 - Import fanout, match suggestions and missing-assertion checks are review aids;
   their default severities differ. Configure policy and severity deliberately.
 
-[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/mathisarends/smelt/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/mathisarends/smelt/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/mathisarends/smelt/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/mathisarends/smelt/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/mathisarends/smelt/compare/v0.23.0...v0.24.0
