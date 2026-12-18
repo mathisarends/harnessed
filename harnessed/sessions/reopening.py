@@ -15,12 +15,6 @@ class CompletedTool(NamedTuple):
 
 @dataclass(frozen=True)
 class RestoredTurn:
-    """Join the checkpoint to its stored messages once, in position order.
-
-    Call IDs can be reused by later model responses. Resolve each result against
-    its own batch before moving on to the next response.
-    """
-
     checkpoint: TurnCheckpoint
     answers: tuple[AssistantMessage | None, ...]
     completed_tools: tuple[CompletedTool, ...]
@@ -57,7 +51,6 @@ class RestoredTurn:
         return restored
 
     def _validate_latest(self, pending: dict[str, ToolCall]) -> None:
-        """Never guess which actions are safe to run from mismatched documents."""
         latest = self.checkpoint.latest
         if pending and (latest is None or latest.outcome is not None or latest.reply is None):
             raise SessionFormatError("Pending tool calls require an open step with a reply")

@@ -114,12 +114,6 @@ def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) 
 
 
 class ApprovalProjection:
-    """Index approval records by request, tool call and persistent grant.
-
-    Grants and unresolved requests survive a turn boundary; resolved one-off
-    decisions and the per-call index are released with the turn.
-    """
-
     def __init__(self) -> None:
         self._records: dict[str, Approval] = {}
         self._by_call: dict[str, dict[str, Approval]] = {}
@@ -142,7 +136,6 @@ class ApprovalProjection:
         return next(reversed(self._by_call.get(call_id, {}).values()), None)
 
     def transition(self, event: RecordedEvent) -> Approval | None:
-        """Validate the approval change this event makes without recording it."""
         return _approval_transition(self._records, event)
 
     def apply(self, approval: Approval) -> None:

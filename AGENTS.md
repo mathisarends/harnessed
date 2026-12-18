@@ -15,9 +15,9 @@ on the formats the SDK reads and writes. Keep proposals in the roadmap.
 Use `from __future__ import annotations` only when a module needs deferred names,
 such as forward references or types imported under `TYPE_CHECKING`. Python 3.12+
 already supports the native generic syntax; that alone needs no future import.
-Prefer `Self` for constructors returning the current class. Modules carry no
-docstring. SDK docstrings document public behavior and useful invariants where
-readers need them; tests document only interfaces.
+Prefer `Self` for constructors returning the current class. Only Protocols and
+abstract methods carry docstrings; the guides and reference document public
+behavior. Text the model reads, such as a schema description, is explicit data.
 
 ## Imports
 

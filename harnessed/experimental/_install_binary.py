@@ -8,8 +8,6 @@ from urllib.request import BaseHandler, Request, build_opener
 
 
 class _HttpsOnly(BaseHandler):
-    """Reject redirects to the other network schemes supported by urllib."""
-
     def http_request(self, request: Request) -> Request:
         raise ValueError(f"Refusing a redirect to {request.type}")
 

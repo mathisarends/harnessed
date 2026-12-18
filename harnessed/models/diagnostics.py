@@ -53,13 +53,11 @@ type _StatusCode = Annotated[int, Field(ge=100, le=599)]
 
 @dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
 class ModelAttemptStarted(_AttemptCounts):
-    """An adapter observed an actual provider attempt starting, numbered from one."""
+    pass
 
 
 @dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
 class ModelRetryScheduled(_AttemptCounts):
-    """A retry decision after `attempt`; its successor has not started yet."""
-
     reason: RetryReason = RetryReason.UNKNOWN
     status_code: _StatusCode | None = None
     delay_seconds: NonNegativeFloat | None = None
@@ -81,11 +79,6 @@ _sink: ContextVar[ModelDiagnosticSink | None] = ContextVar("model_diagnostic_sin
 
 @contextmanager
 def model_diagnostics(sink: ModelDiagnosticSink) -> Generator[None, None, None]:
-    """Bind an awaited adapter callback to this task's request/stream scope.
-
-    This also covers SDK work before a stream's context manager yields. SDK
-    instrumentation must report observed facts, not infer hidden attempts.
-    """
     token = _sink.set(sink)
     try:
         yield
@@ -94,10 +87,5 @@ def model_diagnostics(sink: ModelDiagnosticSink) -> Generator[None, None, None]:
 
 
 async def report_model_diagnostic(diagnostic: ModelDiagnostic) -> None:
-    """Report sanitized retry metadata from an adapter or public SDK callback.
-
-    Outside a diagnostic scope this is a no-op. Await before continuing the
-    provider operation; cancellation must propagate through callbacks/backoff.
-    """
     if sink := _sink.get():
         await sink(diagnostic)

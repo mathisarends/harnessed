@@ -18,8 +18,6 @@ from harnessed.sessions.log import SessionLog
 
 
 class RequestDiagnostics:
-    """Correlate only observed provider attempts; never estimate hidden retries."""
-
     def __init__(self, log: SessionLog, request_id: str) -> None:
         self.log = log
         self.request_id = request_id

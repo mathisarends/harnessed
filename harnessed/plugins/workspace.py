@@ -24,8 +24,6 @@ class LocalWorkspaceConfig(PluginConfig):
 
 
 class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
-    """Provide local file and process backends rooted at the same directory per session."""
-
     def __init__(
         self,
         root: str | Path = ".",
@@ -59,8 +57,6 @@ class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
 
 
 class CustomWorkspace(Plugin, slot="workspace"):
-    """Provide caller-owned file and process backends. The caller manages their lifetime."""
-
     def __init__(
         self, *, filesystem: FilesystemBackend | None = None, shell: ShellBackend | None = None
     ) -> None:

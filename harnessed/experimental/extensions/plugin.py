@@ -37,16 +37,12 @@ type ExtensionName = Annotated[
 
 
 class ExtensionAction(StrEnum):
-    """Stable approval keys for the extension tools."""
-
     LOAD = "load"
     UNLOAD = "unload"
     LIST = "list"
 
 
 class ExtensionRecord(BaseModel):
-    """A loaded extension as the session remembers it across reopening."""
-
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
@@ -55,12 +51,6 @@ class ExtensionRecord(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class ExtensionStatus:
-    """An extension file or loaded extension.
-
-    ``version`` is the loaded content hash. ``description`` is the first line of
-    the file's module docstring, so a session can choose among files it did not write.
-    """
-
     name: str
     path: str
     loaded: bool
@@ -74,17 +64,6 @@ class ExtensionsConfig(PluginConfig):
 
 
 class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
-    """Let the agent load, replace and unload plugins it writes into one directory.
-
-    Each ``<name>.py`` defines one ``Plugin``. A loaded extension is mounted like
-    any other plugin: its tools reach the next model request and its instructions
-    join the system prompt, which can affect provider prompt caching.
-
-    The extension and its imports execute with the host application's privileges.
-    Approvals for ``ExtensionAction.LOAD`` govern explicit loads. Reopening a saved
-    session executes its remembered extensions from the current files without a new approval.
-    """
-
     mounts = needs(SessionMounts)
     context = needs(SessionContext)
     manifest = SessionValue(list[ExtensionRecord], key="harnessed.extensions", default=[])
@@ -137,7 +116,6 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
 
     @hook(SessionOpened)
     async def restore(self, event: SessionOpened) -> None:
-        """Load again what this session had loaded, dropping extensions that no longer load."""
         for record in self.manifest.get():
             try:
                 await self._load(record.name)
@@ -253,7 +231,6 @@ def _without(records: list[ExtensionRecord], name: str) -> list[ExtensionRecord]
 
 
 def _extension_files(directory: Path) -> dict[str, str | None]:
-    """Map each extension file's name to its description."""
     return {
         path.stem: _description(path)
         for path in directory.glob("*.py")
@@ -262,7 +239,6 @@ def _extension_files(directory: Path) -> dict[str, str | None]:
 
 
 def _description(path: Path) -> str | None:
-    """The first line of the module docstring, read without running the file."""
     try:
         docstring = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
     except (OSError, SyntaxError, ValueError):
@@ -297,14 +273,12 @@ def _plugin_class(module: ModuleType) -> type[Plugin]:
 
 
 def _defined_plugin(value: object, module: ModuleType) -> bool:
-    """Whether the module itself defines this plugin class, as opposed to importing it."""
     if not isinstance(value, type) or not issubclass(value, Plugin):
         return False
     return value.__module__ == module.__name__
 
 
 def _failure(summary: str, error: Exception, path: Path) -> str:
-    """Describe a failure with the traceback frames that lie in the extension file."""
     frames = [
         frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename == str(path)
     ]

@@ -26,13 +26,10 @@ _LOST_RESULT = (
 
 @dataclass(frozen=True)
 class StoredConversation:
-    """A decoded session: its checkpoint, stored messages and what the model still sees."""
-
     checkpoint: SessionCheckpoint
     stored: tuple[StoredMessage, ...]
     context: tuple[HistoryEntry, ...]
     added: tuple[StoredMessage, ...] = ()
-    """Answers to tool calls of a turn that could not be restored; not stored yet."""
     turn: RestoredTurn | None = None
 
     @property
@@ -56,8 +53,6 @@ class StoredConversation:
 
 @dataclass(frozen=True)
 class StoredSession:
-    """What a store holds for one session: its messages and its latest checkpoint."""
-
     messages: Sequence[StoredDocument]
     checkpoint: StoredDocument
 
@@ -65,7 +60,6 @@ class StoredSession:
         object.__setattr__(self, "messages", tuple(self.messages))
 
     def load(self, session_id: str) -> StoredConversation:
-        """Decode the documents. An unreadable checkpoint still opens the conversation."""
         checkpoint = SessionCheckpoint.salvage(self.checkpoint, session_id=session_id)
         decoded = _by_position(map(_decode_message, self.messages), session_id)
         stored = tuple(decoded[position] for position in sorted(decoded))
@@ -123,7 +117,6 @@ def _decode_message(document: StoredDocument) -> StoredMessage:
 
 
 def _by_position(messages: Iterable[StoredMessage], session_id: str) -> dict[int, StoredMessage]:
-    """Index the messages; a position holds one message, even if the copies are equal."""
     decoded: dict[int, StoredMessage] = {}
     for message in messages:
         if message.position in decoded:
@@ -138,7 +131,6 @@ def _by_position(messages: Iterable[StoredMessage], session_id: str) -> dict[int
 def _context(
     checkpoint: SessionCheckpoint, stored: Iterable[StoredMessage]
 ) -> tuple[HistoryEntry, ...]:
-    """The messages the model sees, as compaction and retention left them."""
     open_turn = checkpoint.turn.start.turn_id if checkpoint.turn is not None else None
     expired = set(checkpoint.expired_files)
     visible: list[HistoryEntry] = []
@@ -188,7 +180,6 @@ def _limit_observations(entries: list[HistoryEntry], limit: int | None) -> list[
 
 
 def _settle(checkpoint: SessionCheckpoint, stored: tuple[StoredMessage, ...]) -> StoredConversation:
-    """Close a turn whose checkpoint was lost, so the conversation can continue."""
     position = checkpoint.next_position
     context = _context(checkpoint, stored)
     calls: dict[str, str | None] = {}

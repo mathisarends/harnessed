@@ -7,12 +7,6 @@ from harnessed.sessions.log import SessionLog
 
 
 class LatestObservationOnly(Plugin):
-    """Explicitly retain only the latest unchanged observation per source.
-
-    Replacing a snapshot changes the request prefix. Omit this plugin to retain
-    snapshots until compaction and preserve their text and images together.
-    """
-
     emits = (ObservationPolicyAppliedEvent,)
 
     session = needs(SessionLog)

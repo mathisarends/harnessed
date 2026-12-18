@@ -30,20 +30,11 @@ if TYPE_CHECKING:
 
 
 class SandboxServices(NamedTuple):
-    """Ready services owned by one sandbox mount in one session."""
-
     shell: ShellBackend
     filesystem: FilesystemBackend
 
 
 class Sandbox(Plugin[SandboxConfig], slot="workspace"):
-    """Own a fresh backend and publish filesystem/shell services for each mount.
-
-    backend is a synchronous factory, never a running shared resource. It is
-    invoked once per mount and again for a dependency restart. No tool is exposed
-    until the application explicitly installs its tool plugins.
-    """
-
     def __init__(
         self,
         *,
@@ -87,11 +78,9 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         scope.provide(FilesystemBackend, services.filesystem)
 
     def services(self, session: Session) -> SandboxServices:
-        """Resolve this recipe's ready shell and filesystem in the selected live session."""
         return session.scope[self.recipe._services_key]  # noqa: SLF001 -- The recipe is a Sandbox.
 
     async def export(self, session: Session, *, source: str, destination: str | Path) -> None:
-        """Export one bounded binary file through this recipe's live session mount."""
         filesystem = self.services(session).filesystem
         workspace_path(Path(source).as_posix())
         data = await filesystem.read_bytes(

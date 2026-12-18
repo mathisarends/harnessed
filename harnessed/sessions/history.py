@@ -35,13 +35,6 @@ from .store import StoredConversation
 
 
 class WorkingHistory:
-    """Retained conversation values, independent of execution-event storage.
-
-    Every stored message takes the next position: 0, 1, 2 and so on. Turn, step
-    and compaction boundaries count the messages before them. The system prompt
-    is configuration and takes none.
-    """
-
     def __init__(self, state: SessionState | None = None) -> None:
         self._items: dict[int, HistoryEntry] = (
             {entry.position: entry for entry in state.history} if state is not None else {}
@@ -60,7 +53,6 @@ class WorkingHistory:
         self._added = [self._items[pos] for pos in sorted(self._items)]
 
     def restore(self, conversation: StoredConversation) -> None:
-        """Continue a stored conversation; its messages are not new ones."""
         checkpoint = conversation.checkpoint
         self._items = {entry.position: entry for entry in conversation.context}
         self._system = None
@@ -89,16 +81,13 @@ class WorkingHistory:
 
     @property
     def expired(self) -> tuple[str, ...]:
-        """Files that a stored message still names although they are gone."""
         return tuple(sorted(self._expired))
 
     def retained_before(self, boundary: int) -> tuple[int, ...]:
-        """Positions compaction kept although they lie before its boundary."""
         kept = sorted(pos for pos in self._items if pos < boundary)
         return tuple(kept)
 
     def settled(self) -> tuple[HistoryEntry, ...]:
-        """Session messages up to the first tool batch that still lacks a result."""
         entries = [entry for entry in self.items() if entry.lifetime is MessageLifetime.SESSION]
         unanswered: dict[str, int] = {}
         for index, entry in enumerate(entries):
@@ -109,7 +98,6 @@ class WorkingHistory:
         return tuple(entries[: min(unanswered.values(), default=len(entries))])
 
     def take_added(self) -> tuple[HistoryEntry, ...]:
-        """Conversation messages recorded since the last call, in order."""
         added = tuple(self._added)
         self._added.clear()
         return added
@@ -124,15 +112,12 @@ class WorkingHistory:
             self._apply_context(event)
 
     def items(self) -> tuple[HistoryEntry, ...]:
-        """The latest summary, then conversation messages in position order."""
-
         def position(item: HistoryEntry) -> int:
             return -1 if item.summary else item.position
 
         return tuple(sorted(self._items.values(), key=position))
 
     def fork_entries(self, call_id: str) -> tuple[HistoryEntry, ...]:
-        """Import only complete conversation batches into the child's fresh history."""
         items = self.items()
         batch = next(
             (
@@ -171,7 +156,6 @@ class WorkingHistory:
 
     @property
     def imported_boundary(self) -> int:
-        """End of the initial history seeded without runtime input or step metadata."""
         for position in range(len(self._items)):
             entry = self._items.get(position)
             if (
@@ -334,7 +318,6 @@ class WorkingHistory:
 
 
 _SYSTEM_OFFSET = -1
-"""Where an event-derived conversation keeps the system prompt, before every position."""
 
 
 _BOUNDARY_EVENTS = (
@@ -374,11 +357,6 @@ class _EntryMetadata(TypedDict, total=False):
 def match_history(
     messages: tuple[Message, ...], entries: Sequence[HistoryEntry]
 ) -> Iterable[tuple[Message, HistoryEntry | None]]:
-    """Match each request message to at most one recorded occurrence.
-
-    Hooks can drop, reorder or edit messages. For a reused ID prefer the
-    original object, then the newest remaining occurrence of that ID.
-    """
     if len(messages) == len(entries) and all(
         message is entry.message for message, entry in zip(messages, entries, strict=True)
     ):
@@ -419,7 +397,6 @@ def _active_turn(events: tuple[RecordedEvent, ...]) -> str | None:
 
 
 def _visible_observations(events: tuple[RecordedEvent, ...]) -> set[int]:
-    """Indices of the observations the final observation policy keeps per source."""
     max_observations = None
     observations: dict[str, list[int]] = {}
     for index, event in enumerate(events):
@@ -434,7 +411,6 @@ def _visible_observations(events: tuple[RecordedEvent, ...]) -> set[int]:
 
 
 def _positions(events: tuple[RecordedEvent, ...]) -> dict[int, tuple[int, str | None]]:
-    """The message position and turn of each event that records a message, by event index."""
     positions: dict[int, tuple[int, str | None]] = {}
     turn = None
     for index, event in enumerate(events):
@@ -459,11 +435,6 @@ def _compact_entries(
     turns: dict[int, str | None],
     summaries: set[int],
 ) -> list[tuple[int, Message]]:
-    """Replace summarized history with its summary, keeping preserved turns and inputs.
-
-    The system prompt sits at ``_SYSTEM_OFFSET`` and earlier summaries at the
-    offsets in ``summaries``; message IDs decide neither.
-    """
     kept: list[tuple[int, Message]] = []
     for offset, message in entries:
         if offset in summaries:

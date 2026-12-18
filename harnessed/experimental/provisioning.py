@@ -23,8 +23,6 @@ from .packages import Recipe
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class InstallableInfo:
-    """The complete model-facing identity of one package requirement."""
-
     manager: NonEmptyText
     name: NonEmptyText
     version: NonEmptyText | None
@@ -60,8 +58,6 @@ class _Action(StrEnum):
 
 
 class Installables(Plugin[_Config], slot="installables", provides=True):
-    """Manage sandbox packages for active plugins. Automatic installation is opt-in."""
-
     _shell = needs(SANDBOX_SHELL)
     _declarations = PluginState[dict[RegistrationState, tuple[_Entry, ...]]](dict)
     _allowed = PluginState[dict[InstallableInfo, Recipe]](dict)
@@ -113,7 +109,6 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
     async def register(
         self, items: Sequence[InstallableSpec], *, owner: PluginScope, plugin: type[Plugin]
     ) -> None:
-        """Validate the entire batch before running commands or publishing declarations."""
         recipes: list[Recipe] = []
         for item in items:
             if not isinstance(item, Installable):

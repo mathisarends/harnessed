@@ -19,8 +19,6 @@ from .execution import ChildExecution, ChildParent
 
 
 class ChildSessionSupervisor:
-    """Own child lifetimes independently of individual coordinator tool waiters."""
-
     def __init__(
         self,
         parent: ChildParent,

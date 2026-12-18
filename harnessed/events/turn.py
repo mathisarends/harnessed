@@ -38,12 +38,6 @@ class StepOutcome(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class TurnLimits:
-    """Queued overrides. Turn-start records store the resolved ceilings.
-
-    ``timeout_seconds`` is the active time the turn may run. Only a turn
-    start carries it; a run cannot request one.
-    """
-
     max_steps: PositiveInt | None = None
     token_budget: PositiveInt | None = None
     timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
@@ -65,8 +59,6 @@ class TurnStartedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class TurnEndedEvent(RecordedEvent):
-    """Close a turn with its outcome and aggregate provider-reported usage."""
-
     __hash__ = None
 
     type: Literal[EventKind.TURN_ENDED] = field(default=EventKind.TURN_ENDED, kw_only=True)

@@ -42,12 +42,6 @@ class _ReviewerFactory(Protocol):
 
 
 class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)):
-    """Authorize prepared actions. Explicit defaults apply to every unmatched tool.
-
-    A session publishes the configured recipe itself, so rules and responders
-    keep the identity the application passed in.
-    """
-
     reviewer_factory: ClassVar[_ReviewerFactory]
 
     def __init__(
@@ -109,12 +103,6 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
         guard: Callable[[PreparedToolCall], Decision] | None = None,
         timeout_seconds: float = DEFAULT_APPROVALS.timeout_seconds,
     ) -> Self:
-        """Review unmatched calls automatically, even when an allow list is supplied.
-
-        The model assesses risk and authorization. The built-in policy may allow,
-        deny or defer to the application approver or live UI. A deferred call
-        stays blocked if nobody can answer.
-        """
         return cls(
             default=Decision.ASK,
             reviewer=cls.reviewer_factory(model=model, max_risk=max_risk),
@@ -143,7 +131,6 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
                 scope[ToolRegistry].reference(selector, owner=scope)
 
     def decide(self, plan: PreparedToolCall) -> Decision:
-        """Apply the matching rule or fallback, then any stricter application guard."""
         decision = self._rule(plan)
         if self.guard is not None and decision is not Decision.DENY:
             return decision.restrict(self.guard(plan))
@@ -175,7 +162,6 @@ def grant_identity(
     *,
     key: Callable[[ToolCall], str | None] | None,
 ) -> str:
-    """Bind reuse to an action, its effective target and an explicit argument boundary."""
     custom = key(call) if key is not None else None
     if custom is not None and (not isinstance(custom, str) or not custom):
         raise ValueError("grant_key must return a non-empty string or None")

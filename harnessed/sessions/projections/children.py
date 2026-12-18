@@ -20,8 +20,6 @@ from harnessed.sessions.records import ParentLink
 
 @dataclass(frozen=True)
 class ChildRun:
-    """Immutable delegation snapshot; child conversation state has its own store."""
-
     id: str
     agent: str
     task: str
@@ -38,14 +36,11 @@ class ChildRun:
 
     @property
     def run_id(self) -> str:
-        """Stable run identity supplied by its originating tool call."""
         return self.call_id
 
 
 @dataclass(frozen=True)
 class ChildSession(ChildRun):
-    """The initial run and subsequent runs of one specialist conversation."""
-
     followups: tuple[ChildRun, ...] = ()
 
     def __post_init__(self) -> None:

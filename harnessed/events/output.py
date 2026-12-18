@@ -12,8 +12,6 @@ from .kinds import EventKind
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class OutputValidatedEvent(RecordedEvent):
-    """An accepted JSON answer, tied to the exact assistant message it validates."""
-
     __hash__ = None
     type: Literal[EventKind.OUTPUT_VALIDATED] = field(
         default=EventKind.OUTPUT_VALIDATED, kw_only=True
@@ -28,8 +26,6 @@ class OutputValidatedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class OutputValidationFailedEvent(RecordedEvent):
-    """A bounded repair attempt; rejected input values are never echoed here."""
-
     __hash__ = None
     type: Literal[EventKind.OUTPUT_VALIDATION_FAILED] = field(
         default=EventKind.OUTPUT_VALIDATION_FAILED, kw_only=True

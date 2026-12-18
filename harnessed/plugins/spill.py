@@ -36,7 +36,7 @@ class SpillStore(Protocol):
 
 
 class SpillCapacityExceeded(ValueError):
-    """One result exceeds the session's configured spill capacity."""
+    pass
 
 
 class _SessionSpills:
@@ -138,8 +138,6 @@ _SPILL_INSTRUCTIONS = Instructions(
 
 
 class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
-    """Show a preview of large text results and keep the full text available by range."""
-
     emits = (SpillCreatedEvent, SpillExpiredEvent)
 
     counter = needs(TokenCounter)

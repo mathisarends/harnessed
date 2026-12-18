@@ -22,12 +22,6 @@ from .reopening import RestoredTurn
 
 
 class InterruptedActivity:
-    """Tool, step and turn activity a cancelled or resumed execution left open.
-
-    ``answered`` tells whether the open step holds a complete model answer, and
-    ``retryable`` holds the started calls whose tool allowed running them again.
-    """
-
     def __init__(self, turn: str | None = None) -> None:
         self.turn = turn
         self.step: int | None = None
@@ -71,19 +65,16 @@ class InterruptedActivity:
 
     @property
     def resumable(self) -> bool:
-        """Whether the open step only lacks the results of its tool calls."""
         return self.step is not None and self.answered
 
     @property
     def chain_broken(self) -> bool:
-        """Whether a finished call already ended the action chain of the open calls."""
         return any(self.batches.get(call_id) in self.broken_batches for call_id in self.unanswered)
 
     def execution_pending(self, call_id: str) -> bool:
         return call_id in self.started and call_id not in self.receipts
 
     def unconfirmed(self) -> tuple[RecordedEvent, ...]:
-        """Return a receipt for every execution whose outcome was never recorded."""
         return tuple(
             ToolExecutionFinishedEvent(
                 call_id,
@@ -96,7 +87,6 @@ class InterruptedActivity:
         )
 
     def repairs(self, control: RunControl) -> tuple[RecordedEvent, ...]:
-        """Return the records that answer every open call and close the open turn."""
         records: list[RecordedEvent] = [*self.unconfirmed()]
         records.extend(
             ToolCallFinishedEvent(call, self._interrupted_result(call, control))
@@ -152,7 +142,6 @@ class InterruptedActivity:
         self._break_batch(call_id, result)
 
     def _forget_execution(self, call_id: str) -> None:
-        """A reused call ID or a repeated execution starts without earlier receipts."""
         self.started.discard(call_id)
         self.retryable.discard(call_id)
         self.receipts.pop(call_id, None)

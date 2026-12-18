@@ -14,8 +14,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class ServiceBinding:
-    """One visible publication. A direct scope publication has no plugin owner."""
-
     key: ServiceKey[Any]
     binding_id: str
     mount_id: str | None
@@ -25,8 +23,6 @@ class ServiceBinding:
 
 @dataclass(frozen=True, slots=True)
 class ServiceDependency:
-    """Candidate IDs are declarations, never evidence of a successful publication."""
-
     key: ServiceKey[Any]
     binding: ServiceBinding | None
     candidates: tuple[str, ...]
@@ -34,8 +30,6 @@ class ServiceDependency:
 
 @dataclass(frozen=True, slots=True)
 class MountInfo:
-    """Current state without the recipe, activation, service values or setup error."""
-
     mount_id: str
     name: str
     status: PluginStatus
@@ -49,7 +43,6 @@ class MountInfo:
 
     @property
     def missing(self) -> tuple[ServiceDependency, ...]:
-        """Only absent required bindings block activation."""
         return tuple(need for need in self.needs if need.binding is None)
 
 
@@ -59,11 +52,9 @@ class ScopeSnapshot:
     services: tuple[ServiceBinding, ...]
 
     def mount(self, mount_id: str) -> MountInfo | None:
-        """Look up a retained mount, including one that has never activated."""
         return next((entry for entry in self.mounts if entry.mount_id == mount_id), None)
 
     def dependencies(self, mount_id: str) -> tuple[MountInfo, ...]:
-        """Follow missing requirements breadth first, visiting each candidate at most once."""
         mounts = {entry.mount_id: entry for entry in self.mounts}
         if mount_id not in mounts:
             return ()

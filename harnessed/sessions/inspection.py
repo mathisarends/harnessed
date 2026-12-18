@@ -11,15 +11,11 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class InspectionSnapshot(ScopeSnapshot):
-    """Session composition and current registration owners, including dynamic tools."""
-
     tools: ToolOwnership
 
 
 @dataclass(frozen=True, slots=True)
 class ToolDiagnostic:
-    """Only a live registration confirms an owner. Unregistered tools may have declarations."""
-
     name: str
     availability: ToolAvailability
     mount_id: str | None
@@ -29,8 +25,6 @@ class ToolDiagnostic:
 
 
 class SessionInspection:
-    """Read the session's composition without settling it or retaining past activations."""
-
     def __init__(self, scope: Scope, registry: ToolRegistry) -> None:
         self._scope = scope
         self._registry = registry
@@ -41,7 +35,6 @@ class SessionInspection:
         return InspectionSnapshot(state.mounts, state.services, tools)
 
     def explain_tool(self, name: str) -> ToolDiagnostic:
-        """Resolve the current registration first. Only fall back to declarations if absent."""
         tool = self._registry.explain(name, scope=self._scope)
         candidates: tuple[MountInfo, ...] = ()
         if tool.definition is None:

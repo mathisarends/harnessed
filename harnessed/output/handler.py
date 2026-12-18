@@ -27,8 +27,6 @@ from .contracts import FINAL_ANSWER, OutputTypes, OutputValues, validation_note
 
 
 class OutputHandler:
-    """Prepare and validate one turn's structured output under the loop's step settings."""
-
     def __init__(
         self,
         scope: Scope,
@@ -52,7 +50,6 @@ class OutputHandler:
         model: Model,
         enforce: bool = True,
     ) -> ModelRequest:
-        """Expose either native JSON output or one reserved, side-effect-free answer tool."""
         if schema is None:
             return request
         if any(tool.name == FINAL_ANSWER for tool in request.tools):
@@ -76,7 +73,6 @@ class OutputHandler:
     async def validate(
         self, response: AssistantMessage, schema: OutputSchema | None
     ) -> tuple[dict[str, ToolResult], str | None]:
-        """Commit the verdict before control-call pairs; return a bounded terminal failure."""
         if schema is None:
             return {}, None
         current = self.log.current_turn()
@@ -141,7 +137,6 @@ class OutputHandler:
     def recorded(
         self, response: AssistantMessage
     ) -> tuple[dict[str, ToolResult], str | None] | None:
-        """Return the verdict committed before the session closed, so it counts only once."""
         step = self.log.current_turn().steps[-1]
         verdicts = [
             verdict

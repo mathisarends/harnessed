@@ -8,12 +8,6 @@ type Merge[T] = Callable[[T, T], T | None]
 
 
 class EventBuffer[T]:
-    """Disconnect a slow consumer without blocking producers or losing silently.
-
-    An optional ``merge`` folds a new event into the last unread one; a fast
-    consumer still sees every event, a slow one receives fewer, larger ones.
-    """
-
     def __init__(self, capacity: int = 256, *, merge: Merge[T] | None = None) -> None:
         if type(capacity) is not int or capacity < 1:
             raise ValueError("buffer_size must be a positive integer")

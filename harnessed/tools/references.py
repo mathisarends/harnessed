@@ -10,8 +10,6 @@ from .arguments import ToolArguments
 
 @dataclass(frozen=True)
 class ToolReference:
-    """A decorated declaration, optionally restricted to one plugin recipe."""
-
     name: str
     declaration: Callable = field(repr=False)
     owner: Any = field(default=None, repr=False)
@@ -22,7 +20,6 @@ class ToolReference:
         return self.matches_binding(declaration, owner)
 
     def matches_binding(self, declaration: Callable, owner: object | None) -> bool:
-        """Match a declaration by identity and optional owner."""
         return declaration is self.declaration and (
             self.owner is None
             or self.owner is owner
@@ -48,7 +45,6 @@ def tool_reference(value: Callable | ToolReference) -> ToolReference:
 
 
 def tool_selector(value: ToolSelector) -> StrEnum | ToolReference:
-    """Normalize a selector, rejecting plain tool names."""
     if isinstance(value, StrEnum):
         return value
     if isinstance(value, str):
@@ -57,19 +53,16 @@ def tool_selector(value: ToolSelector) -> StrEnum | ToolReference:
 
 
 def tool_name(value: Callable | ToolReference) -> str:
-    """Return the model-facing name of a decorated tool, for prompts and static text."""
     return tool_reference(value).name
 
 
 def call_arguments(reference: ToolReference, arguments: dict) -> dict:
-    """Validate scripted arguments and leave omitted defaults to the mounted tool."""
     form = _declared_arguments(reference)
     form.parse(arguments)
     return arguments
 
 
 def _declared_arguments(reference: ToolReference) -> ToolArguments:
-    """Build the static argument model before activation-specific parameter fields."""
     plan = binding_plan(reference.declaration)
     parameters = list(plan.signature.parameters.values())
     if parameters and parameters[0].name in ("self", "cls"):

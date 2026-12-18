@@ -6,8 +6,6 @@ from typing import Protocol
 
 @dataclass(frozen=True, slots=True)
 class FileStat:
-    """Metadata for one workspace-relative path."""
-
     path: str
     size: int
     is_dir: bool

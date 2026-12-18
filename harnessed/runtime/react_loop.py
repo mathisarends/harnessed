@@ -11,13 +11,6 @@ _DEFAULTS = ReActLoopConfig()
 
 
 class ReActLoop(Loop[ReActLoopConfig]):
-    """The built-in ReAct loop: steps, tool execution and output retries.
-
-    It repeats model steps until the model answers without calling a tool, a
-    limit is reached or a plugin continues the turn. Every default is visible
-    in this signature. ``Agent(loop=...)`` places it for you.
-    """
-
     def __init__(
         self,
         *,

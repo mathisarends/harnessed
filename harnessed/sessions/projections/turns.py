@@ -26,7 +26,6 @@ from harnessed.sessions.reopening import CompletedTool, RestoredTurn
 
 
 def recorded_usage(events: Iterable[RecordedEvent]) -> ModelUsage:
-    """Sum all model usage records in the supplied events, including compaction."""
     return sum_usage(event.usage for event in events if isinstance(event, ModelUsageRecordedEvent))
 
 
@@ -88,7 +87,6 @@ class Step:
 
     @property
     def unanswered(self) -> bool:
-        """Whether an interruption closed this step before the model answered."""
         return self.reason is StepOutcome.INTERRUPTED and not self.answered
 
     def _read_events(self) -> None:
@@ -126,7 +124,6 @@ class Turn:
 
     @property
     def start(self) -> TurnStart:
-        """How the turn was started, as ``ActiveTurn.start()`` returns it."""
         if self._start is not None:
             return self._start
         event = self.events[0] if self.events else None
@@ -156,7 +153,6 @@ class Turn:
 
     @property
     def completed_tools(self) -> tuple[CompletedTool, ...]:
-        """Calls and final statuses, including those completed before reopening."""
         previous = self._restored.completed_tools if self._restored is not None else ()
         live = (
             CompletedTool(e.call, e.result.status)
@@ -167,8 +163,6 @@ class Turn:
 
 
 class TurnProjection:
-    """Incremental builder; immutable snapshots never reference its mutable buffers."""
-
     def __init__(self, events: Iterable[RecordedEvent] = ()) -> None:
         self._restored: RestoredTurn | None = None
         self._start: TurnStart | None = None
@@ -185,7 +179,6 @@ class TurnProjection:
             self.apply(event)
 
     def restore(self, saved: RestoredTurn) -> None:
-        """Seed snapshots and validation counters without admitting historical events."""
         self._restored = saved
         self._start = saved.checkpoint.start
         turn = saved.checkpoint

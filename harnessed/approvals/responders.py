@@ -15,8 +15,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class ApprovalReviewRequest:
-    """The pending approval and a snapshot of the session's retained history."""
-
     approval: ApprovalRequestedEvent
     history: tuple[HistoryEntry, ...]
     user_instructions: tuple[str, ...] = ()
@@ -54,8 +52,6 @@ type ApprovalCallback = Callable[
 
 
 class CallbackApprover:
-    """Adapt a request callback to the narrow Approver service."""
-
     def __init__(self, callback: ApprovalCallback) -> None:
         self.callback = callback
 

@@ -9,19 +9,15 @@ from .values import VALUE_CONFIG
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class AssetRef:
-    """Content identity, independent of storage location or temporary URLs."""
-
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     media_type: Annotated[str, Field(pattern=r"^[a-z0-9.+-]+/[a-z0-9.+-]+$")]
     size_bytes: NonNegativeInt
 
     def verify(self, data: bytes) -> None:
-        """Raise ValueError if bytes differ in size or digest; usable by custom stores."""
         if len(data) != self.size_bytes or hashlib.sha256(data).hexdigest() != self.sha256:
             raise ValueError(f"Asset content does not match {self.sha256}")
 
     def require_image(self) -> Self:
-        """Return this reference, or raise ValueError when it is not an image."""
         if not self.media_type.startswith("image/"):
             raise ValueError("Image references require an image asset")
         return self
@@ -48,12 +44,6 @@ _ASSET_CONFIG = ConfigDict(**VALUE_CONFIG, ser_json_bytes="base64", val_json_byt
 
 @dataclass(frozen=True, config=_ASSET_CONFIG)
 class AssetValue:
-    """Bytes verified against their reference once, when the value is constructed.
-
-    Decoding a document constructs values and therefore verifies them. A frozen
-    value cannot change afterwards, so holders reuse it without hashing again.
-    """
-
     ref: AssetRef
     data: bytes
 
@@ -66,7 +56,6 @@ class MemoryAssets:
         self._values: dict[str, AssetValue] = {value.ref.sha256: value for value in values}
 
     def snapshot(self, refs: set[AssetRef] | None = None) -> tuple[AssetValue, ...]:
-        """Return the stored, already verified values for these references."""
         if refs is None:
             return tuple(self._values.values())
         ordered = sorted(refs, key=lambda ref: (ref.sha256, ref.media_type))
@@ -97,5 +86,4 @@ class MemoryAssets:
         return data
 
     def clear(self) -> None:
-        """Release every stored asset when the owning session closes."""
         self._values.clear()

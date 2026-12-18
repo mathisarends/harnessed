@@ -16,7 +16,6 @@ VALUE_CONFIG = ConfigDict(
 
 
 def freeze(value: Any) -> Any:
-    """Return a lossless JSON value as nested tuples and read-only mappings."""
     match value:
         case None | str() | bool() | int():
             return value
@@ -44,7 +43,6 @@ def to_dict(value: Any) -> Any:
 
 
 def unique[T](values: tuple[T, ...]) -> tuple[T, ...]:
-    """Return values unchanged, or raise ValueError when any value repeats."""
     if len(set(values)) != len(values):
         raise ValueError("Values must be unique")
     return values

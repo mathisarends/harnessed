@@ -47,25 +47,6 @@ if TYPE_CHECKING:
 
 
 class PydanticAIModel:
-    """Translate the Direct API without implementing providers, HTTP or retries.
-
-    Strings are resolved by PydanticAI. Both resolved and supplied native models
-    enter their resource context for sessions and standalone requests. PydanticAI
-    manages nested scopes and preserves caller-supplied clients. Provider response
-    state is persisted with assistant messages so signatures and reasoning survive
-    tool rounds/replay.
-
-    ``native_tools`` forwards PydanticAI's provider-executed tools, such as
-    ``WebSearchTool`` or ``CodeExecutionTool``, with every request. The provider
-    runs them inside one response; their calls and results stay in the provider
-    state for replay and never become harnessed tool calls.
-
-    A request's ``tool_requirement`` becomes PydanticAI's ``tool_choice`` with
-    the tool list unchanged. When PydanticAI or the provider rejects a request
-    with a requirement, because the model cannot force a call, the request goes
-    out once more without it and a warning is logged.
-    """
-
     def __init__(
         self,
         model: str | NativeModel,
@@ -111,7 +92,6 @@ class PydanticAIModel:
     def prepare_server_compaction(
         self, request: ModelRequest, *, threshold_tokens: int
     ) -> ModelRequest:
-        """Ask OpenAI Responses to compact during generation, leaving model defaults intact."""
         if not self.supports_server_compaction:
             raise ConfigError("ServerSideCompaction requires a compatible OpenAI Responses model")
         options = request.settings.provider_options
@@ -143,7 +123,6 @@ class PydanticAIModel:
             raise
 
     async def _respond(self, request: ModelRequest) -> NativeResponse:
-        """Send a request, once more without its tool requirement if the model refuses it."""
         from pydantic_ai import ModelAPIError, UserError
 
         try:
@@ -204,7 +183,6 @@ class PydanticAIModel:
             raise
 
     async def _open_stream(self, stack: AsyncExitStack, request: ModelRequest) -> StreamedResponse:
-        """Open a stream, once more without its tool requirement if the model refuses it."""
         from pydantic_ai import ModelAPIError, UserError
 
         try:

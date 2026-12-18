@@ -206,12 +206,6 @@ style:
     yaml_extension: yaml
 
 overrides:
-  sdk-docstrings:
-    match: harnessed
-    style:
-      docstrings:
-        value: allow
-        reason: Docstrings of the published SDK are the API reference that editors show its users.
   plugin-imports:
     match: harnessed.plugins
     rules:

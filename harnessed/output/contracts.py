@@ -25,7 +25,6 @@ class CompiledOutput[T]:
     wire_adapter: TypeAdapter[Any]
 
     def parse(self, value: str | dict) -> tuple[T, Any]:
-        """Return the typed answer and the JSON input stored with its validation record."""
         text = value if isinstance(value, str) else json.dumps(to_dict(value), allow_nan=False)
         parsed = self.wire_adapter.validate_json(text, strict=True)
         data = freeze(json.loads(text, parse_constant=_reject_constant))
@@ -39,13 +38,6 @@ def _output_key(output: object) -> str:
 
 
 class OutputTypes:
-    """Output types by key: the module and qualified name of the type.
-
-    A stored session keeps only the key. Looking it up never loads code, and
-    the type registered now decides the schema and how answers are validated,
-    even if it has changed.
-    """
-
     def __init__(self) -> None:
         self._types: dict[str, CompiledOutput[Any]] = {}
 
@@ -81,7 +73,6 @@ class OutputTypes:
         return compiled
 
     def resolve(self, key: str) -> CompiledOutput[Any]:
-        """Return the type registered under ``key``, with its current schema."""
         if known := self._types.get(key):
             return known
         raise ConfigError(
@@ -90,19 +81,15 @@ class OutputTypes:
         )
 
     def schema(self, key: str) -> OutputSchema:
-        """The schema sent to the model for the type registered under ``key``."""
         return self.resolve(key).definition
 
 
 class OutputValues:
-    """Keep validated values until active callers consume them; bound abandoned results."""
-
     def __init__(self) -> None:
         self._values: dict[str, tuple[str, Any]] = {}
         self._active: Counter[str] = Counter()
 
     def hold(self, schema: OutputSchema | None) -> None:
-        """Keep values for this schema until the matching release()."""
         if schema is not None:
             self._active[schema.id] += 1
 
@@ -140,7 +127,6 @@ class OutputValues:
 
 
 def validation_note(error: Exception) -> str:
-    """Give the model actionable field locations without echoing rejected input values."""
     if isinstance(error, ValidationError):
         details = [
             f"{'.'.join(map(str, item['loc'])) or 'answer'}: {item['type']}"

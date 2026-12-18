@@ -62,8 +62,6 @@ class _Command:
 
 
 class BackgroundCommands:
-    """Mount-owned process handles; completed results survive until capacity eviction."""
-
     def __init__(self, backend: BackgroundShellBackend, capacity: int) -> None:
         self._backend = backend
         self.capacity = capacity

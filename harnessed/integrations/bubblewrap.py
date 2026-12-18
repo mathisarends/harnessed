@@ -50,12 +50,6 @@ def _verify_limits(
 
 
 class BubblewrapBackend(WorkerRuntime):
-    """Linux namespaces plus verified cgroup-v2 limits through the user systemd manager.
-
-    rootfs is an application-supplied trusted Linux root filesystem containing
-    Python 3.12+. No host /home, /etc, sockets or executables are implicitly bound.
-    """
-
     def __init__(
         self,
         *,
@@ -208,8 +202,6 @@ class BubblewrapBackend(WorkerRuntime):
 
 
 class BubblewrapSandbox(Sandbox):
-    """Session-owned bubblewrap workspace with explicit Linux runtime dependencies."""
-
     def __init__(
         self,
         *,

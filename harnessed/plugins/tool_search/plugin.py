@@ -37,23 +37,6 @@ class ToolSearchConfig(PluginConfig):
 
 
 class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
-    """Let the model find deferred tools and reveal them through the conversation.
-
-    Tools declared with ``deferred=True`` stay in the model's tool list without
-    their schemas. ``search_tools`` searches them and records the matches on its
-    result, which reveals them from the next step on without changing the tool
-    declarations already sent. A revealed tool stays revealed until compaction
-    summarizes the search result.
-
-    The default search ranks each query with BM25 over the tools' names,
-    descriptions and parameter names, and interleaves the per-query rankings.
-    ``search`` replaces it. It receives the queries and the deferred definitions
-    and returns the names of the matching tools, most relevant first. A
-    synchronous function runs on the event loop; names that are not deferred tools
-    of the session are ignored. Either way, tools that are not revealed yet come
-    before revealed ones within the ``max_results`` limit.
-    """
-
     context = needs(SessionContext)
 
     def __init__(self, *, search: ToolSearchFunction | None = None, max_results: int = 5) -> None:

@@ -7,12 +7,6 @@ from .tools import ToolArgumentsDeltaEvent
 
 
 def coalesce_deltas[E](previous: E, event: E) -> E | None:
-    """Fold adjacent deltas of the same message into one, or return None.
-
-    Text and reasoning fragments concatenate. Argument APPEND fragments of the
-    same call concatenate and keep the newer name and call ID; a REPLACE snapshot
-    supersedes any earlier fragment of its call. Everything else stays separate.
-    """
     if (
         isinstance(previous, TextDeltaEvent)
         and isinstance(event, TextDeltaEvent)

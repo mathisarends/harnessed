@@ -54,12 +54,10 @@ class _EveryTurns:
 
 
 def at_ratio(at: float = _DEFAULT_RATIO) -> Callable[[ContextState], bool]:
-    """Compact when input plus reserved output reaches this window ratio."""
     return _AtRatio(at)
 
 
 def every_turns(every: int) -> Callable[[ContextState], bool]:
-    """Compact after this many newly completed turns."""
     return _EveryTurns(every)
 
 
@@ -90,14 +88,6 @@ class CompactionConfig(CompactionSettings):
 
 
 class Compaction:
-    """Summarize older history and retain complete steps across turn boundaries.
-
-    Trigger ratios include reserved output; target ratios measure input only.
-    Targets are best effort. max_summary_tokens is a strict text ceiling.
-    prompt replaces the complete system prompt; llm selects its language model.
-    A custom summarizer owns both and cannot be combined with either option.
-    """
-
     def __init__(
         self,
         *,
@@ -139,7 +129,6 @@ class Compaction:
         self.prompt = prompt
 
     def with_llm(self, llm: Model) -> Self:
-        """Return a copy that summarizes with this model instead of the configured one."""
         if not isinstance(llm, Model):
             raise ConfigError("llm must be a Harnessed Model; wrap native models first")
         configured = copy(self)
@@ -147,7 +136,6 @@ class Compaction:
         return configured
 
     async def install(self, scope: PluginScope) -> None:
-        """Publish the compaction policy, entering a summarization model that needs it."""
         backend = self.llm
         if isinstance(backend, str):
             raise ConfigError(
@@ -166,16 +154,10 @@ class Compaction:
 
 @dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
 class ServerSideCompaction:
-    """Require compaction during generation unless a local fallback is supplied.
-
-    An explicit fallback also handles local budget pressure, overflow and manual compaction.
-    """
-
     threshold_tokens: Annotated[int, Field(ge=1)]
     fallback: InstanceOf[Compaction] | None = None
 
     def adapter_for(self, model: Model) -> SupportsServerSideCompaction | None:
-        """Check the selected model at startup and again after any model change."""
         if isinstance(model, SupportsServerSideCompaction) and model.supports_server_compaction:
             return model
         if self.fallback is None:
@@ -196,8 +178,6 @@ _DEFAULT_CONTEXT = ContextConfig()
 
 
 class BudgetedContext[ConfigT: ContextConfig](ContextStrategy[ConfigT], needs=(TokenCounter,)):
-    """Share the request and tool limits across the built-in context strategies."""
-
     @property
     def max_tokens(self) -> int | None:
         return self.config.max_tokens
@@ -216,12 +196,6 @@ class BudgetedContext[ConfigT: ContextConfig](ContextStrategy[ConfigT], needs=(T
 
 
 class Context(BudgetedContext[ContextConfig]):
-    """Bound model input and individual tool results. Summarize history when configured.
-
-    Budgets are measured with the session's ``TokenCounter``, which ``TokenEstimates``
-    provides.
-    """
-
     def __init__(
         self,
         *,
@@ -243,13 +217,11 @@ class Context(BudgetedContext[ContextConfig]):
 
     @property
     def summary_policy(self) -> Compaction | None:
-        """The local summary recipe, whether selected directly or as a fallback."""
         if isinstance(self.compaction, ServerSideCompaction):
             return self.compaction.fallback
         return self.compaction
 
     def with_compaction_model(self, model: Model) -> Self:
-        """Copy this recipe with a resolved model for its existing compaction policy."""
         summary = self.summary_policy
         if summary is None:
             raise ConfigError("Selecting a summarization model requires a Compaction policy")
@@ -274,7 +246,6 @@ class Context(BudgetedContext[ContextConfig]):
             await summary.install(scope)
 
     async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
-        """Check the model captured for this step, including temporary replacements."""
         server_request = None
         if isinstance(self.compaction, ServerSideCompaction):
             adapter = self.compaction.adapter_for(model)
@@ -289,7 +260,6 @@ class Context(BudgetedContext[ContextConfig]):
         )
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
-        """Summarize history after an overflow; only a configured ``Compaction`` does so."""
         if self.summary_policy is None:
             return False
         return await self.scope[CompactionManager].recover(request, model=model)
@@ -297,7 +267,6 @@ class Context(BudgetedContext[ContextConfig]):
     async def compact(
         self, request: ModelRequest, *, model: Model
     ) -> CompactionAppliedEvent | None:
-        """Summarize completed history now, with the configured ``Compaction`` settings if any."""
         if isinstance(self.compaction, ServerSideCompaction) and self.compaction.fallback is None:
             return None
         applied, _ = await self.scope[CompactionManager].compact(request, model=model)

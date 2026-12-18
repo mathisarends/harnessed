@@ -147,7 +147,6 @@ class StepRunner:
     async def resume(
         self, start: TurnStart, step: RecordedStep, *, budget: StepBudget | None
     ) -> None:
-        """Finish a step whose model answer was recorded before the session closed."""
         record = step.attempt
         answer = step.response
         if record is None or answer is None:
@@ -169,13 +168,11 @@ class StepRunner:
         )
 
     def _output_schema(self, start: TurnStart) -> OutputSchema | None:
-        """The schema of the turn's output type as the application registers it now."""
         if start.output_type is None:
             return None
         return self.scope[OutputTypes].schema(start.output_type)
 
     def _step_input(self, start: TurnStart, step: int) -> tuple[InboxAddedEvent, ...]:
-        """The queued input of a step, including turn input an interrupted step never recorded."""
         inbox = self.log.inbox
         earlier = self.log.current_turn().steps
         unrecorded = all(item.unanswered for item in earlier) and any(
@@ -184,7 +181,6 @@ class StepRunner:
         return inbox.for_step(1 if unrecorded else step)
 
     async def _start_step(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
-        """Apply PreStep to pending input and record the accepted step input."""
         turn = start.turn_id
         pending = self._step_input(start, step)
         incoming = tuple(item.message for item in pending)
@@ -239,7 +235,6 @@ class StepRunner:
         budget: StepBudget | None,
         final: bool,
     ) -> ModelRequest:
-        """Build the step's model request through hooks, output policy and compaction."""
         request = ModelRequest(
             self.log.messages,
             self.scope[ToolRegistry].visible_definitions(self.scope),
@@ -291,7 +286,6 @@ class StepRunner:
         step: int,
         last: bool,
     ) -> None:
-        """Let the context strategy reduce history once and schedule a new step, or re-raise."""
         current = self.log.current_turn()
         strategy = self.scope.get(ContextStrategy)
         if (
@@ -327,7 +321,6 @@ class StepRunner:
         final: bool,
         interrupted: InterruptedActivity | None = None,
     ) -> None:
-        """Validate output, run tools, close the step and settle output corrections."""
         try:
             verdict = self.outputs.recorded(response) if interrupted is not None else None
             if verdict is None:
@@ -358,7 +351,6 @@ class StepRunner:
             raise OutputValidationError(f"Structured output retry limit reached: {failure}")
 
     def _may_correct_output(self, budget: StepBudget | None) -> bool:
-        """Whether another step and the token budget remain for an output correction."""
         if budget is not None and budget.step >= budget.last_tool_step:
             return False
         tokens = self.context.token_budget

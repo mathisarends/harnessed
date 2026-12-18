@@ -29,13 +29,6 @@ from .records import ParentLink
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryEntry:
-    """One message of the conversation; ``position`` counts the messages before it.
-
-    ``summary`` marks the system message that compaction wrote in place of the
-    messages it summarized. It leads the conversation the model sees. A message
-    ID never decides this, so an application may choose any ID for its messages.
-    """
-
     position: Annotated[int, Field(ge=0)]
     message: Message
     turn_id: str | None = None
@@ -54,8 +47,6 @@ class HistoryTurn:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class HistoryStep:
-    """A completed model/tool batch retained independently of execution buffers."""
-
     turn_id: str
     start: Annotated[int, Field(ge=0)]
     boundary: Annotated[int, Field(ge=1)]
@@ -79,17 +70,11 @@ def resource_refs(entries: Iterable[HistoryEntry]) -> Iterator[SpillRef]:
 
 
 def validate_conversation_message_id(message_id: str) -> None:
-    """Keep the system prompt's ID out of the conversation.
-
-    Requests carry the system prompt as ``SystemMessage(id="system")``, and
-    messages are matched by ID, so no conversation message may reuse it.
-    """
     if message_id == "system":
         raise ValueError(f"Message ID {message_id!r} is reserved for the system prompt")
 
 
 def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
-    """Require conversation-only messages whose tool calls are answered in order."""
     pending: set[str] = set()
     for entry in history:
         message = entry.message
@@ -111,12 +96,6 @@ def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class SessionState(StoredValue):
-    """An immutable conversation that excludes any unfinished tool batch.
-
-    Configuration, permissions, queued work and live resources belong to the
-    new session. Importing this value never executes historical tools.
-    """
-
     __hash__ = None
     _document_name: ClassVar[str] = "conversation state"
 
@@ -143,7 +122,6 @@ class SessionState(StoredValue):
 
     @property
     def next_position(self) -> int:
-        """The position of the next message after this conversation."""
         return max(
             0,
             self.compacted_through,
@@ -156,15 +134,6 @@ class SessionState(StoredValue):
     def from_messages(
         cls, messages: Iterable[Message], *, assets: Iterable[AssetValue] = ()
     ) -> Self:
-        """Start a conversation from application-owned messages, oldest first.
-
-        The messages become retained history outside any recorded turn or step.
-        Compaction can summarize this prefix before the first model call.
-        ``assets`` supplies the bytes
-        of every ``ImageReference`` in the messages and nothing else. Agent
-        configuration stays out of history, so a ``SystemMessage`` is rejected,
-        and so is a tool call without its result: importing never executes tools.
-        """
         retained = tuple(messages)
         if any(isinstance(message, SystemMessage) for message in retained):
             raise SessionFormatError(
@@ -182,7 +151,6 @@ class SessionState(StoredValue):
 
     @classmethod
     def from_json(cls, payload: str | bytes) -> Self:
-        """Read a conversation, including summaries exported by Harnessed 0.37."""
         state = super().from_json(payload)
         candidates = [i for i, entry in enumerate(state.history) if _could_be_summary(entry)]
         if not candidates:
@@ -254,11 +222,6 @@ class SessionState(StoredValue):
 
 
 def renumbered(state: SessionState) -> SessionState:
-    """Number the messages 0, 1, 2 and move every boundary with them.
-
-    A state can lack messages that were dropped from what the model sees, such as
-    turn-scoped messages. A session that continues it stores its messages without gaps.
-    """
     if state.next_position == len(state.history):
         return state
     positions = sorted(entry.position for entry in state.history)
@@ -290,7 +253,6 @@ def _could_be_summary(entry: HistoryEntry) -> bool:
 
 
 def _validation_reason(error: ValidationError | ValueError | TypeError) -> str:
-    """Name the violated invariant instead of the wrapped validation report."""
     if isinstance(error, ValidationError):
         return "; ".join(
             str(detail["msg"]).removeprefix("Value error, ") for detail in error.errors()

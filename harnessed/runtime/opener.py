@@ -32,7 +32,6 @@ async def open_session(
     commit_timeout_seconds: float | None = None,
     id: str | None = None,
 ) -> Session:
-    """Open fresh runtime resources around an application-owned conversation value."""
     _check_options(state, id, store=store, commit_timeout_seconds=commit_timeout_seconds)
     child = scope.get(ChildSessionRequest)
     stored: StoredConversation | None = None
@@ -91,7 +90,6 @@ async def open_session(
 
 
 async def _settle_interrupted(log: SessionLog, child: ChildSessionRequest | None) -> None:
-    """Hold interrupted work for ``resume()``; a child's follow-up run replaces it instead."""
     if child is None:
         await log.hold_interrupted()
     else:
@@ -118,7 +116,6 @@ def _check_options(
 async def _read_stored(
     store: SessionStore, session_id: str, state: SessionState | None
 ) -> StoredConversation | None:
-    """Decode what the store holds for ``session_id``; a new session starts from ``state``."""
     stored = await store.read(session_id)
     if stored is None:
         return None

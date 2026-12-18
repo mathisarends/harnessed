@@ -43,12 +43,10 @@ class Workspace(PluginConfig):
         *,
         exclude: tuple[str, ...] = (".git", ".venv", ".env", ".env.*"),
     ) -> Self:
-        """Copy regular files; links and special files are rejected, never followed."""
         return cls(path=Path(path), exclude=exclude)
 
     @classmethod
     def mount(cls, path: str | Path, *, readonly: bool = True) -> Self:
-        """Expose the selected host directory directly, including its contents."""
         return cls(path=Path(path), mode=WorkspaceMode.MOUNT, readonly=readonly, exclude=())
 
 
@@ -115,7 +113,6 @@ def environment(values: Mapping[str, str]) -> dict[str, str]:
 
 
 def workspace_path(path: str) -> PurePosixPath:
-    """Accept portable workspace-relative paths, independent of the host OS."""
     value = PurePosixPath(path)
     if "\0" in path or "\\" in path or ":" in path or value.is_absolute() or ".." in value.parts:
         raise ValueError(f"Expected a workspace-relative path: {path}")

@@ -31,13 +31,6 @@ class _Command(PluginConfig):
 
 
 class LocalShell:
-    """Own descendants and drain bounded stdout/stderr throughout execution.
-
-    Half the capture budget is reserved for each stream so noisy stdout cannot
-    hide stderr diagnostics. Commands inherit the host environment unless env
-    is explicitly supplied. This is process ownership, not a filesystem sandbox.
-    """
-
     def __init__(
         self,
         *,
@@ -74,7 +67,6 @@ class LocalShell:
         return ProcResult(result.returncode, result.stdout, result.stderr)
 
     async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ShellProcess:
-        """Start an owned command with live capture and piped UTF-8 stdin."""
         return await self._start(argv, cwd=cwd, timeout_seconds=timeout_seconds, interactive=True)
 
     async def _start(

@@ -11,7 +11,7 @@ from .hooks import SessionAborting
 
 
 class StopAtBoundary(Exception):
-    """Internal control flow: a complete step must end its turn."""
+    pass
 
 
 _TRANSITIONS = {
@@ -24,12 +24,6 @@ _TRANSITIONS = {
 
 
 class SessionControl:
-    """Own the runner and acknowledge controls only at their defined boundaries.
-
-    Plugins can depend on this narrow service without depending on the driver.
-    Cancelling a control caller never cancels a step that is finishing gracefully.
-    """
-
     def __init__(
         self,
         log: SessionLog,
@@ -63,7 +57,6 @@ class SessionControl:
         self._changed = asyncio.Event()
 
     def fail(self, error: Exception) -> None:
-        """Stop admitting work and cancel the driver after an owned service fails."""
         self.error = error
         self.ready = False
         if self.task is not None and not self.task.done():
@@ -159,7 +152,6 @@ class SessionControl:
 
     @asynccontextmanager
     async def maintenance(self) -> AsyncGenerator[None]:
-        """Reserve an idle/paused boundary while permitting queued input."""
         self._check_external()
         task = asyncio.current_task()
         if self._maintenance_owner is task:
@@ -201,7 +193,6 @@ class SessionControl:
         await self._terminate(immediate=True, keep_inbox=keep_inbox)
 
     async def cancel_turn(self, turn_id: str) -> None:
-        """Abort only this turn; a completion race cannot abort its successor."""
         await self._terminate(immediate=True, keep_inbox=True, turn_id=turn_id)
         self.wake()
 
@@ -213,11 +204,6 @@ class SessionControl:
         self.notify()
 
     async def finish_failure(self, error: Exception) -> None:
-        """Repair after a driver failure and discard the queued runs it settles as failed.
-
-        A failed commit keeps its queue: the log rejects appends until the
-        application reopens the session from what its store holds.
-        """
         self.error = error
         await self.finish_termination(discard_inbox=not self.log.persistence_failed)
 
@@ -230,7 +216,6 @@ class SessionControl:
         self.synchronize()
 
     async def join(self) -> None:
-        """Wait for the current driver, including when it leaves deferred inputs pending."""
         self._check_external()
         while self.task is not None and not self.task.done():
             await asyncio.shield(self.task)
@@ -306,7 +291,6 @@ class SessionControl:
         return turn is not None and turn.id == turn_id
 
     def _running_task(self) -> asyncio.Task[None] | None:
-        """The run task that termination must still wait for, if any."""
         task = self.task
         if task is not None and (task.done() or self._finishing):
             return None
@@ -320,7 +304,6 @@ class SessionControl:
         keep_inbox: bool,
         turn_id: str | None,
     ) -> bool:
-        """Record the stop or abort request; False when the target turn already ended."""
         state = self.log.control.state
         requested = ControlState.ABORTING if immediate else ControlState.STOPPING
         if state in (requested, ControlState.ABORTING):

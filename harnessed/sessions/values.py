@@ -20,8 +20,6 @@ logger = logging.getLogger(__name__)
 
 
 class PluginValues:
-    """Commit plugin values to the session log; the log's history owns the current values."""
-
     def __init__(self, log: SessionLog) -> None:
         self._log = log
         self._lock = asyncio.Lock()
@@ -32,7 +30,6 @@ class PluginValues:
         return key in values, values.get(key)
 
     def unreadable(self, key: str) -> None:
-        """Warn once per session that a stored value is read as its default."""
         if key not in self._unreadable:
             self._unreadable.add(key)
             logger.warning(
@@ -44,7 +41,6 @@ class PluginValues:
     async def commit(
         self, key: str, value: JSONValue, *, on_committed: Callable[[], None] | None = None
     ) -> None:
-        """Append an encoded change unless the committed value is already equal."""
         event = PluginValueChangedEvent(key, value)
         present, current = self.raw(key)
         if present and current == event.value:
@@ -54,7 +50,6 @@ class PluginValues:
         await self._log.append(event, on_committed=on_committed)
 
     async def change[T](self, declaration: SessionValue[T], candidate: Callable[[], T]) -> T:
-        """Serialize changes through commit, then allow observers to write values too."""
         with ExitStack() as guard:
             await self._lock.acquire()
             guard.callback(self._lock.release)
@@ -65,24 +60,12 @@ class PluginValues:
 
 
 def _value_adapter(schema: Any, *, nullable: bool) -> TypeAdapter[Any]:
-    """Validate the declared schema, admitting None when the value has no default."""
     if nullable:
         return TypeAdapter(schema | None)
     return TypeAdapter(schema)
 
 
 class SessionValue[T](ServiceView[PluginValues, "BoundSessionValue[T]"]):
-    """Declare a typed plugin value that is persisted with the session under a stable key.
-
-    The value survives compaction, plugin restarts, session snapshots and stores.
-    Every instance of a plugin class shares the key, and child sessions start
-    without values. Reads return the committed value or the default; writes are
-    awaited because they append a ``plugin.value.changed`` event. Keep the key
-    stable: renaming it orphans values in stored sessions. A stored value that
-    no longer matches the declared type reads as the default, with a warning,
-    until the next write replaces it.
-    """
-
     @overload
     def __init__[V](self: SessionValue[V | None], schema: type[V], *, key: str) -> None: ...
 
@@ -100,7 +83,6 @@ class SessionValue[T](ServiceView[PluginValues, "BoundSessionValue[T]"]):
 
     @property
     def default(self) -> T:
-        """Return a fresh value from the declaration's default snapshot."""
         return self.decode(self._default)
 
     def encode(self, value: T) -> JSONValue:
@@ -122,14 +104,11 @@ class SessionValue[T](ServiceView[PluginValues, "BoundSessionValue[T]"]):
 
 
 class BoundSessionValue[T]:
-    """One activation's view of a declared SessionValue."""
-
     def __init__(self, store: PluginValues, declaration: SessionValue[T]) -> None:
         self._store = store
         self._declaration = declaration
 
     def get(self) -> T:
-        """Return the committed value, or the default if none is stored or it no longer fits."""
         present, raw = self._store.raw(self._declaration.key)
         if not present:
             return self._declaration.default
@@ -140,13 +119,7 @@ class BoundSessionValue[T]:
             return self._declaration.default
 
     async def set(self, value: T) -> None:
-        """Commit a new value; equal values append nothing.
-
-        Cancellation after the log accepted the change still leaves it committed,
-        so read the value again instead of assuming the previous one.
-        """
         await self._store.change(self._declaration, lambda: value)
 
     async def update(self, change: Callable[[T], T]) -> T:
-        """Apply a synchronous change to the current value and commit the result atomically."""
         return await self._store.change(self._declaration, lambda: change(self.get()))

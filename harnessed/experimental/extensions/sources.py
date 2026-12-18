@@ -16,8 +16,6 @@ class ModuleSource:
 
 
 class ExtensionSources:
-    """Capture local Python imports once so a tool's lazy imports use the loaded revision."""
-
     def __init__(self, path: Path, roots: tuple[Path, ...]) -> None:
         entry = ModuleSource(path, path.read_bytes())
         self.modules = {path.stem: entry}

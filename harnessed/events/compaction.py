@@ -23,18 +23,6 @@ class CompactionOutcome(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class CompactionAppliedEvent(RecordedEvent):
-    """Replace a prefix ending at imported history, a closed turn or a completed step.
-
-    ``through`` counts the messages in the prefix to summarize. Positions
-    start at zero. preserve_turns pins full turns.
-    retained_turns is temporary sliding retention. preserve_inputs holds the
-    positions of task and context inputs kept verbatim.
-    Occupancy ratios measure the whole input request, excluding output reserve.
-    accepted_note_keys identifies the plugin notes included in the summary.
-    This is an applied history change, not a notification for every attempted
-    summary; failed or non-reducing summaries do not produce this record.
-    """
-
     __hash__ = None
 
     type: Literal[EventKind.COMPACTION_APPLIED] = field(
@@ -79,8 +67,6 @@ class CompactionAppliedEvent(RecordedEvent):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class CompactionStartedEvent(TransientEvent):
-    """Start a summarization attempt, paired with CompactionFinishedEvent."""
-
     type: Literal[EventKind.COMPACTION_STARTED] = field(
         default=EventKind.COMPACTION_STARTED, kw_only=True
     )
@@ -97,11 +83,6 @@ class CompactionStartedEvent(TransientEvent):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class CompactionFinishedEvent(TransientEvent):
-    """Close a compaction attempt, including discarded or failed summaries.
-
-    A successful CompactionAppliedEvent with the same id precedes this event.
-    """
-
     type: Literal[EventKind.COMPACTION_FINISHED] = field(
         default=EventKind.COMPACTION_FINISHED, kw_only=True
     )

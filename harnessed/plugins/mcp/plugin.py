@@ -69,15 +69,6 @@ class MCPConfig(PluginConfig):
 
 
 class MCP(Plugin[MCPConfig]):
-    """Consume one external MCP server's tools through the Harnessed runtime.
-
-    Construction performs no I/O. Each session or runtime mount owns a fresh
-    connection and a fixed tool catalog. Server annotations never grant local
-    readonly status; configure trusted tools explicitly with readonly_tools.
-    ``deferred=True`` declares every tool of the server without its schema until
-    ``ToolSearch`` reveals it.
-    """
-
     registry = needs(ToolRegistry)
 
     def __init__(
@@ -135,7 +126,6 @@ class MCP(Plugin[MCPConfig]):
         parallel: bool = False,
         deferred: bool = False,
     ) -> Self:
-        """Consume an installed stdio server through a client-owned subprocess."""
         if isinstance(args, str):
             raise TypeError("MCP process args must be a collection, not a command string")
         transport = Stdio(
@@ -180,7 +170,6 @@ class MCP(Plugin[MCPConfig]):
         parallel: bool = False,
         deferred: bool = False,
     ) -> Self:
-        """Connect over HTTP with FastMCP bearer, OAuth or custom httpx2 authentication."""
         parsed = httpx2.URL(url)
         if parsed.scheme not in ("http", "https") or not parsed.host:
             raise ValueError("MCP HTTP URL must have an http(s) scheme and host")
@@ -204,7 +193,6 @@ class MCP(Plugin[MCPConfig]):
         await self.register_mcp_tools(scope, self.registry)
 
     async def register_mcp_tools(self, scope: PluginScope, registry: ToolRegistry) -> None:
-        """Open an independent connection whose tools share the contributing plugin's lifetime."""
         connection = Connection(
             self.transport,
             self.config.server_name,

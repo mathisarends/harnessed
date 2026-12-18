@@ -13,8 +13,6 @@ from .models import ScriptedModel
 
 @pytest.fixture
 def harnessed_session():
-    """Open a real session using a script and the configured public plugins."""
-
     def open_session(
         agent: Agent | None = None,
         *,

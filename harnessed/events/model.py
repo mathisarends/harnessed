@@ -29,13 +29,6 @@ class ModelRequestOutcome(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelRequestedEvent(RecordedEvent):
-    """Commit one Harnessed model invocation's final request snapshot.
-
-    The request_id correlates its usage and exactly one assistant message or
-    request failure. Provider-internal transport retries retain this identity.
-    Retry metadata here describes runtime recovery, not provider SDK counters.
-    """
-
     __hash__ = None
 
     type: Literal[EventKind.MODEL_REQUESTED] = field(
@@ -52,8 +45,6 @@ class ModelRequestedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelRequestFailedEvent(RecordedEvent):
-    """Close a request without an assistant message; not a turn completion."""
-
     __hash__ = None
 
     type: Literal[EventKind.MODEL_REQUEST_FAILED] = field(
@@ -66,12 +57,6 @@ class ModelRequestFailedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelUsageRecordedEvent(RecordedEvent):
-    """Record the usage of one model request with the cost it had when recorded.
-
-    ``model`` names the model that served the request; it is ``None`` for
-    summarizers that do not report their model.
-    """
-
     __hash__ = None
 
     type: Literal[EventKind.MODEL_USAGE_RECORDED] = field(
@@ -99,12 +84,6 @@ class ModelCacheMetricsEvent(RecordedEvent):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ModelAttemptStartedEvent(ModelAttemptStarted, TransientEvent):
-    """Start an observed provider attempt or a runtime recovery request.
-
-    retry_kind separates provider attempts from context and output retries;
-    their counters have different scopes and must not be combined.
-    """
-
     type: Literal[EventKind.MODEL_ATTEMPT_STARTED] = field(
         default=EventKind.MODEL_ATTEMPT_STARTED, kw_only=True
     )
@@ -115,12 +94,6 @@ class ModelAttemptStartedEvent(ModelAttemptStarted, TransientEvent):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ModelAttemptFinishedEvent(ModelAttemptFinished, TransientEvent):
-    """Report an attempt outcome within retry_kind, not the turn's outcome.
-
-    Missing provider telemetry permits a finish with unknown counters and no
-    preceding start notification. RETRYING closes this attempt, not its group.
-    """
-
     type: Literal[EventKind.MODEL_ATTEMPT_FINISHED] = field(
         default=EventKind.MODEL_ATTEMPT_FINISHED, kw_only=True
     )
@@ -131,11 +104,6 @@ class ModelAttemptFinishedEvent(ModelAttemptFinished, TransientEvent):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ModelRetryScheduledEvent(ModelRetryScheduled, TransientEvent):
-    """Plan a successor to the reported attempt without advancing its counters.
-
-    The planned attempt may never start, for example on cancellation in backoff.
-    """
-
     type: Literal[EventKind.MODEL_RETRY_SCHEDULED] = field(
         default=EventKind.MODEL_RETRY_SCHEDULED, kw_only=True
     )

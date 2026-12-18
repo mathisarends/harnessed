@@ -17,8 +17,6 @@ from .stepper import StepRunner
 
 
 class TurnRunner:
-    """Hand each turn of a session to the loop in its scope and trace it."""
-
     def __init__(
         self,
         scope: Scope,
@@ -36,12 +34,10 @@ class TurnRunner:
         self._trace: tuple[str, Span] | None = None
 
     def record_turn(self, turn: Turn) -> None:
-        """Capture a turn before publication releases its execution buffers."""
         if self._trace is not None and self._trace[0] == turn.id:
             self._trace[1].set_attribute("turn", turn)
 
     async def run(self) -> None:
-        """Drive the queued turn, or continue the open one, to its recorded end."""
         previous = self.log.open_turn
         turn_id = previous.id if previous is not None else uuid4().hex
         loop = self.scope[Loop]
@@ -93,7 +89,6 @@ class TurnRunner:
             raise RuntimeError(f"{type(loop).__name__}.run_turn() returned without ending the turn")
 
     def _allowance_seconds(self) -> float | None:
-        """The active time of the open turn as it started, or that of a new turn."""
         opened = self.log.open_turn
         if opened is not None:
             return opened.start.limits.timeout_seconds

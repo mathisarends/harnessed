@@ -64,14 +64,6 @@ logger = logging.getLogger(__name__)
 
 
 class ChildParent:
-    """The parent-session operations that child supervision needs.
-
-    Plugins never receive the application Session. This view records child
-    events, routes approvals, steers notifications into the parent inbox and
-    fails the parent after an owned child driver breaks; it cannot run turns,
-    mount plugins or close the parent.
-    """
-
     def __init__(
         self, session: SessionContext, control: SessionControl, scope: Scope | PluginScope
     ) -> None:
@@ -91,12 +83,10 @@ class ChildParent:
 
     @property
     def link(self) -> ParentLink | None:
-        """The parent's own delegation link when it is itself a child session."""
         return self.log.parent
 
     @property
     def preview_limit(self) -> int:
-        """Notification preview size, following the currently selected output limit."""
         return min(4096, self._scope[ToolOutputLimit].max_chars // 2)
 
     async def record(self, event: RecordedEvent) -> None:
@@ -152,8 +142,6 @@ class StatusRequest:
 
 
 class ChildExecution:
-    """One session-owned driver, with correlated reports and bounded observation."""
-
     def __init__(
         self,
         parent: ChildParent,
@@ -364,7 +352,6 @@ class ChildExecution:
         await self.parent.record(SubagentUpdatedEvent(self.started.child_session_id, runtime))
 
     async def _admit(self) -> None:
-        """Record the start receipt and release the caller waiting for admission."""
         log = self.parent.log
         await log.append(self.started)
         await log.flush()
@@ -426,7 +413,6 @@ class ChildExecution:
         return sum_usage((child.usage, *descendants))
 
     async def _deliver_queued(self) -> None:
-        """Steer messages sent before the child run existed, stopping at the first rejection."""
         if self._accepting:
             for message in self._messages:
                 try:
@@ -457,7 +443,6 @@ class ChildExecution:
         await self._update(state)
 
     def _advance(self, record: RecordedEvent) -> ChildRuntimeState | None:
-        """Track a child record; None when it does not change the observed runtime."""
         state = self.runtime
         match record:
             case TurnStartedEvent(limits=limits):

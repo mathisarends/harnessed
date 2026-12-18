@@ -21,14 +21,6 @@ else:
 
 
 class Pricing(Plugin):
-    """Set the cost of usage that has none from the current genai-prices data.
-
-    A cost the model reports, or that another ``PriceUsage`` hook sets, stays
-    unchanged. Usage of a model that genai-prices does not know keeps
-    ``cost=None`` and is logged at debug level; pricing never fails a request.
-    The cost is fixed when the usage is recorded.
-    """
-
     def __init__(self) -> None:
         _require_genai_prices()
         super().__init__()
@@ -46,12 +38,6 @@ class Pricing(Plugin):
 
 @contextmanager
 def live_prices() -> Generator[None]:
-    """Refresh genai-prices data hourly in a background thread while open.
-
-    Enter it once for the lifetime of an application. Fetches never block a
-    request, and a failed fetch keeps the last prices. Nested and concurrent uses
-    share one thread. Costs that PydanticAI models report use the same data.
-    """
     _require_genai_prices()
     with genai_prices.UpdatePrices():
         yield

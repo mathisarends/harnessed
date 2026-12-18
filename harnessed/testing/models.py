@@ -23,20 +23,14 @@ from harnessed.tools.references import ToolReference, call_arguments, tool_refer
 
 
 class ScriptExhausted(HarnessedError, RuntimeError):
-    """A ScriptedModel received more requests than it has scripted responses."""
+    pass
 
 
 class ScriptMismatch(HarnessedError, AssertionError):
-    """A scripted response breaks the tool requirement of the request it answers."""
+    pass
 
 
 class ScriptedModel:
-    """A structural Model with deterministic responses and recorded requests.
-
-    Each response must meet its request's ``tool_requirement`` the way a
-    provider would; otherwise the request fails with ``ScriptMismatch``.
-    """
-
     def __init__(
         self,
         responses: Iterable[str | ModelResponse | Iterable[ModelChunk]],
@@ -70,8 +64,6 @@ class ScriptedModel:
 
 
 class CallbackModel:
-    """Build a test Model from a controlled asynchronous chunk generator."""
-
     def __init__(
         self,
         callback: Callable[[ModelRequest], AsyncIterator[ModelChunk]],
@@ -204,7 +196,6 @@ def _check_requirement(requirement: ToolRequirement, calls: tuple[ToolCall, ...]
 
 
 def reply(text: str, *, reasoning: str = "", usage: ModelUsage | None = None) -> ModelResponse:
-    """Script a completed assistant response."""
     return ModelResponse(
         AssistantMessage(text, reasoning=reasoning),
         usage if usage is not None else ModelUsage(0),
@@ -214,11 +205,6 @@ def reply(text: str, *, reasoning: str = "", usage: ModelUsage | None = None) ->
 def call(  # smelt: ignore[typing/implicit-keyword-contract] -- The scripted tool names them.
     name: str | Callable[..., Any] | ToolReference, /, **arguments
 ) -> ModelResponse:
-    """Script one model tool call; keyword arguments are its model-supplied form.
-
-    A ``@tool`` method validates the arguments against its parameters. A plain
-    name scripts the wire call as a model would send it, including unknown names.
-    """
     if not isinstance(name, str):
         reference = tool_reference(name)
         arguments = call_arguments(reference, arguments)

@@ -25,20 +25,6 @@ from harnessed.skills.tools import SkillTools
 
 
 class Agent:
-    """A reusable definition that opens independent sessions.
-
-    Each argument places one plugin: ``model`` fills the ``model`` slot,
-    ``instructions`` the ``prompt`` slot, and ``approvals``, ``context``, optional ``limits`` and
-    ``loop`` their own. An agent also lists ``TokenEstimates()`` for the token
-    counter and ``SkillTools()`` in the ``skill_tools`` slot. All of them mount
-    before ``plugins``, and model names are resolved through PydanticAI.
-    ``agent.plugins`` and ``agent.describe()`` show the resulting list.
-
-    Every session mounts its own plugin activations. The application owns what
-    several sessions share, such as a connection pool, and lists it as a
-    ``Service`` in each agent that needs it.
-    """
-
     def __init__(
         self,
         *,
@@ -84,12 +70,10 @@ class Agent:
 
     @property
     def plugins(self) -> tuple[Plugin, ...]:
-        """Every plugin a session mounts, in mount order."""
         return self._definition.plugins
 
     @property
     def prompt(self) -> PromptComposition:
-        """The application's instructions followed by those of the plugins."""
         return self._definition.prompt
 
     @property
@@ -97,7 +81,6 @@ class Agent:
         return self._definition.plugin_validation
 
     def describe(self) -> CompositionDescription:
-        """Inspect the configured plugins and their service declarations without mounting."""
         return self._definition.description
 
     @asynccontextmanager
@@ -110,19 +93,6 @@ class Agent:
         commit_timeout_seconds: float | None = None,
         restore_outputs: Iterable[type[Any]] = (),
     ) -> AsyncGenerator[Session]:
-        """Open a live conversation, optionally continuing an application-owned value.
-
-        With a ``store``, the session persists itself: opening with an ``id``
-        reopens what the store holds for it, or starts the session fresh, and
-        every ``SessionCommit`` of this session and of its child sessions is
-        written at durability barriers. Harnessed does not store conversations
-        itself. A store's ``write`` must not write to or flush its own session.
-        ``commit_timeout_seconds`` bounds each write; an expired one fails the
-        commit with ``CommitTimeout``. Child sessions share the deadline.
-
-        ``state`` starts from a conversation value, such as ``session.state()`` of
-        another session. With a store, the session must not be stored yet.
-        """
         opening = SessionOpening(
             state=state,
             id=id,
@@ -135,7 +105,6 @@ class Agent:
 
     @asynccontextmanager
     async def child_session(self, request: ChildSessionRequest) -> AsyncGenerator[Session]:
-        """Open the isolated child conversation for its initial run or a follow-up."""
         opening = SessionOpening(
             id=request.session_id,
             state=request.state,
@@ -174,7 +143,6 @@ class Agent:
         output: type[Any] | None = None,
         **options: Unpack[RunOptions],
     ) -> RunResult[Any]:
-        """Run one task in a new session."""
         async with self.session(state=state) as session:
             return await session.run(content, output=output, **options)
 
@@ -190,7 +158,6 @@ def _resolve_model(value: Model | str | None) -> Model | None:
 
 
 def _with_resolved_models(context: ContextStrategy) -> ContextStrategy:
-    """Replace a summarization model name with its model; other settings are kept."""
     if not isinstance(context, Context):
         return context
     compaction = context.summary_policy

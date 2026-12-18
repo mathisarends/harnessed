@@ -52,7 +52,6 @@ def _event_adapter(kind: type[RecordedEvent]) -> TypeAdapter[RecordedEvent]:
 
 
 def _result_event(value: Any, info: ValidationInfo) -> RecordedEvent:
-    """Read a result event back; application events need their catalog as context."""
     if isinstance(value, RecordedEvent):
         return value
     tag = value.get("type") if isinstance(value, dict) else None
@@ -78,8 +77,6 @@ type ResultEvent = Annotated[
 
 @dataclass(frozen=True)
 class RunResult[T]:
-    """The final answer and effects of one turn, including its typed output."""
-
     __hash__ = None
     text: str
     events: tuple[ResultEvent, ...]
@@ -94,22 +91,15 @@ class RunResult[T]:
 
     @property
     def completed(self) -> bool:
-        """Whether the turn ended with a final answer rather than a limit, stop or discard."""
         return self.stop_reason is StopReason.END
 
     @property
     def output(self) -> T:
-        """Return the validated value; interrupted structured turns may have none."""
         if isinstance(self._output, _NoOutput):
             raise OutputUnavailable("This turn ended without a validated structured answer")
         return self._output
 
     def require_output(self) -> T:
-        """Return the output only after successful completion, or explain its absence.
-
-        Unstructured completed runs return None. Use text and stop_reason to
-        inspect partial answers without asserting successful completion.
-        """
         if not self.completed or isinstance(self._output, _NoOutput):
             raise OutputUnavailable(
                 f"Turn ended with {self.stop_reason.value}; a completed output is unavailable"
@@ -138,7 +128,6 @@ class RunResult[T]:
 def _result_from_events(
     events: tuple[RecordedEvent, ...], *, output: Any = None, state: SessionState | None = None
 ) -> RunResult[Any]:
-    """Build a turn-scoped result, giving explicit termination precedence."""
     final = next((e for e in reversed(events) if isinstance(e, AssistantMessageEvent)), None)
     turn = next((e for e in events if isinstance(e, TurnEndedEvent)), None)
     if turn is None:
@@ -173,8 +162,6 @@ def _result_from_events(
 
 
 class RunResults:
-    """Materialize turn answers using the application's registered output contracts."""
-
     def __init__(self, outputs: OutputTypes, values: OutputValues) -> None:
         self.outputs = outputs
         self.values = values

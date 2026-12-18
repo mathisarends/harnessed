@@ -54,7 +54,6 @@ def read_skill(root: Traversable, *, body: bool = False) -> tuple[SkillInfo, str
 
 
 def skill_root(source: Traversable) -> Traversable:
-    """Locate a source directory; a filesystem path resolves to its real location."""
     try:
         root = source.expanduser().resolve(strict=True) if isinstance(source, Path) else source
         if not root.is_dir():
@@ -65,7 +64,6 @@ def skill_root(source: Traversable) -> Traversable:
 
 
 def skill_directories(root: Traversable) -> list[Traversable]:
-    """The direct child directories of a located folder that declare a skill."""
     if not isinstance(root, Path):
         children = sorted(root.iterdir(), key=lambda child: child.name)
         return [child for child in children if (child / "SKILL.md").is_file()]
@@ -83,7 +81,6 @@ def skill_directories(root: Traversable) -> list[Traversable]:
 
 
 def skill_files(root: Traversable) -> list[str]:
-    """Every resource of a skill as a path relative to its directory."""
     if not isinstance(root, Path):
         return sorted(_packaged_files(root, ""))
     result = []
@@ -140,7 +137,6 @@ def _metadata(text: str) -> dict:
 
 
 def _resource(root: Traversable, relative: str) -> Traversable:
-    """The regular file a relative path names inside a skill's directory."""
     parts = _relative_parts(relative)
     if isinstance(root, Path):
         return _inside(root, parts)

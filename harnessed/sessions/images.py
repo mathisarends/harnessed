@@ -27,13 +27,6 @@ from harnessed.models.assets import AssetRef, AssetStore
 
 
 class SessionImages:
-    """Keep binary data out of history and resolve only selected request images.
-
-    The LRU holds at most cache_bytes of ASCII data URLs, not an unbounded count
-    of screenshots, with at most 256 entries to bound metadata overhead too.
-    Large images bypass it. No cache entry retains a request.
-    """
-
     def __init__(self, store: AssetStore, *, cache_bytes: int = 16 * 1024 * 1024) -> None:
         if type(cache_bytes) is not int or cache_bytes < 0:
             raise ValueError("Image cache size must be a non-negative integer")
@@ -128,7 +121,6 @@ class SessionImages:
         return event
 
     async def resolve(self, request: ModelRequest) -> ModelRequest:
-        """Materialize transport images without placing their bytes in the log."""
         references: set[AssetRef] = set()
         for message in request.messages:
             content = message.content

@@ -13,11 +13,6 @@ from .base import RecordedEvent, TransientEvent
 
 @dataclass_transform(frozen_default=True, field_specifiers=(field,))
 def event[T: RecordedEvent | TransientEvent](tag: StrEnum) -> Callable[[type[T]], type[T]]:
-    """Define a frozen plugin event with a stable, namespaced discriminator.
-
-    Place the decorated class in Plugin.emits to register it for a session.
-    The Python class and plugin names can change independently of the tag.
-    """
     if not isinstance(tag, StrEnum):
         raise TypeError("An event tag must be a StrEnum member")
     if "." not in tag or not all(tag.split(".")):

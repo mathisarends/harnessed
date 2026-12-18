@@ -2,11 +2,6 @@ from importlib.resources import files
 
 
 def worker_source() -> str:
-    """Bundle the standard-library worker for an isolated ``python -c`` process.
-
-    Modules load from the supplied source in memory. Neither the workspace nor a
-    writable temporary directory participates in worker import resolution.
-    """
     root = files("harnessed.integrations.sandbox.worker")
     sources = {
         name: root.joinpath(f"{name}.py").read_text(encoding="utf-8")

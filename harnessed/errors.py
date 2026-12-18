@@ -10,7 +10,7 @@ class ConfigError(HarnessedError, ValueError):
 
 
 class SandboxError(HarnessedError, RuntimeError):
-    """A sandbox could not enforce its configuration or complete an operation."""
+    pass
 
 
 class PluginConflict(ConfigError):
@@ -18,16 +18,12 @@ class PluginConflict(ConfigError):
 
 
 class PluginDependencyError(ConfigError):
-    """The agent's settled composition still contains waiting plugins."""
-
     def __init__(self, issues: tuple[PluginDependencyIssue, ...]) -> None:
         self.issues = issues
         super().__init__(_plugin_dependency_message(issues))
 
 
 class PluginDependencyWarning(UserWarning):
-    """An explicitly permissive agent starts with unresolved plugins."""
-
     def __init__(self, issues: tuple[PluginDependencyIssue, ...]) -> None:
         self.issues = issues
         super().__init__(_plugin_dependency_message(issues))
@@ -46,36 +42,34 @@ def _dependency_line(issue: PluginDependencyIssue) -> str:
 
 
 class ToolNameConflict(ConfigError):
-    """Two live registrations claim the same name without an explicit override."""
+    pass
 
 
 class SessionStateError(HarnessedError, RuntimeError):
-    """An operation is not valid in the session's current state."""
+    pass
 
 
 class SessionClosed(SessionStateError):
-    """An operation requires an open live session."""
+    pass
 
 
 class RunUnavailable(SessionStateError):
-    """A targeted run has already advanced beyond the requested operation."""
+    pass
 
 
 class CommitTimeout(HarnessedError, TimeoutError):
-    """A session store's ``write`` exceeded the session's commit deadline."""
+    pass
 
 
 class SessionFormatError(HarnessedError, ValueError):
-    """A session state, stored message or checkpoint cannot be read."""
+    pass
 
 
 class OutputTokenLimit(HarnessedError, RuntimeError):
-    """The model stopped at its output token limit under ``on_max_tokens=FAIL``."""
+    pass
 
 
 class StreamOverflow(HarnessedError, RuntimeError):
-    """A live consumer exceeded its buffer; historical capture belongs to the application."""
-
     def __init__(self, capacity: int) -> None:
         self.capacity = capacity
         super().__init__(
@@ -85,8 +79,6 @@ class StreamOverflow(HarnessedError, RuntimeError):
 
 
 class ContextBudgetExceeded(HarnessedError, RuntimeError):
-    """The next request exceeds the configured context budget."""
-
     def __init__(self, input_tokens: int, reserve_tokens: int, limit: int) -> None:
         self.input_tokens = input_tokens
         self.reserve_tokens = reserve_tokens
@@ -98,15 +90,15 @@ class ContextBudgetExceeded(HarnessedError, RuntimeError):
 
 
 class OutputValidationError(HarnessedError, ValueError):
-    """The model exhausted its correction budget without producing the declared type."""
+    pass
 
 
 class OutputUnavailable(HarnessedError, RuntimeError):
-    """A stopped or aborted structured run has no validated output to read."""
+    pass
 
 
 class ApprovalUnavailable(HarnessedError, RuntimeError):
-    """No responder could produce a usable, acknowledged approval decision."""
+    pass
 
 
 class ProviderError(HarnessedError, RuntimeError):

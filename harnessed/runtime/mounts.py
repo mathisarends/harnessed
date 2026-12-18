@@ -10,8 +10,6 @@ from harnessed.tools import ToolRegistry
 
 
 class PluginMount:
-    """A single activation request. Context exit releases the handle it acquired."""
-
     def __init__(self, scope: Scope, registry: EventRegistry, plugin: Plugin) -> None:
         if not isinstance(plugin, Plugin):
             raise TypeError("Expected a Plugin instance")
@@ -62,14 +60,6 @@ class PluginMount:
 
 
 class SessionMounts:
-    """Named mounts that a plugin adds to and removes from the session it runs in.
-
-    Plugins receive this service instead of the Session. The session owns every
-    mount, so closing the session removes those a plugin left behind. A mount
-    behaves like ``session.mount(plugin)``: its tools reach the next model request
-    and its instructions join the system prompt.
-    """
-
     def __init__(self, scope: Scope, registry: EventRegistry) -> None:
         self._scope = scope
         self._registry = registry
@@ -84,7 +74,6 @@ class SessionMounts:
         return iter(tuple(self._handles))
 
     async def mount(self, name: str, plugin: Plugin) -> PluginHandle:
-        """Mount ``plugin`` under an unused name; a failed setup leaves nothing mounted."""
         async with self._changing:
             if name in self._handles:
                 raise ValueError(f"A plugin is already mounted as {name!r}")
@@ -94,10 +83,6 @@ class SessionMounts:
             return handle
 
     async def unmount(self, name: str) -> None:
-        """Remove the named mount with its tools, hooks, services, instructions and events.
-
-        Its event tags become free, so a new version of the plugin can declare them.
-        """
         async with self._changing:
             handle = self._handles.pop(name, None)
             if handle is None:

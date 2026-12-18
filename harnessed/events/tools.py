@@ -13,12 +13,6 @@ from .kinds import EventKind
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolPolicyAppliedEvent(RecordedEvent):
-    """Record the final policy decision for one call.
-
-    ``reason`` holds what a ``Denial`` told the model; a denial without one
-    leaves it None.
-    """
-
     __hash__ = None
 
     type: Literal[EventKind.TOOL_POLICY_APPLIED] = field(
@@ -45,18 +39,10 @@ class ToolExecutionStartedEvent(RecordedEvent):
     )
     call_id: Identifier
     retryable: bool = False
-    """Whether the tool, as bound when it started, may run again if its outcome is lost."""
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolExecutionFinishedEvent(RecordedEvent):
-    """The unreviewed execution receipt, saved before ordered result review.
-
-    Text respects the captured output limit. This is audit data, not a
-    model-visible result. Recovery must never bypass ReviewToolResult by
-    publishing this receipt as ToolCallFinishedEvent.
-    """
-
     __hash__ = None
     type: Literal[EventKind.TOOL_EXECUTION_FINISHED] = field(
         default=EventKind.TOOL_EXECUTION_FINISHED, kw_only=True
@@ -67,8 +53,6 @@ class ToolExecutionFinishedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolCallRequestedEvent(RecordedEvent):
-    """A complete call accepted for scheduling, before policy or execution."""
-
     __hash__ = None
 
     type: Literal[EventKind.TOOL_CALL_REQUESTED] = field(
@@ -83,12 +67,6 @@ class ToolCallRequestedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolCallFinishedEvent(RecordedEvent):
-    """The final reviewed and limited result, committed in model call order.
-
-    Shared by the session log and UI stream, including calls denied before
-    execution and synthetic recovery errors. Raw execution receipts are separate.
-    """
-
     __hash__ = None
 
     type: Literal[EventKind.TOOL_CALL_FINISHED] = field(
@@ -113,8 +91,6 @@ class ToolProgressEvent(RecordedEvent):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ToolCallGenerationStartedEvent(TransientEvent):
-    """The model began generating a call preview; no tool has been scheduled."""
-
     type: Literal[EventKind.TOOL_CALL_GENERATION_STARTED] = field(
         default=EventKind.TOOL_CALL_GENERATION_STARTED, kw_only=True
     )

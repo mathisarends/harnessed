@@ -84,8 +84,6 @@ from .turn_time import TurnTime
 
 
 class SessionLog:
-    """Own live conversation state and the current turn's execution events."""
-
     def __init__(
         self,
         session_id: str,
@@ -160,17 +158,14 @@ class SessionLog:
         return self._commits is not None and self._commits.failed
 
     def check_persistence(self) -> None:
-        """Raise the stored delivery error before acknowledging a projected change."""
         if self._commits is not None:
             self._commits.check()
 
     @property
     def commit_timeout_seconds(self) -> float | None:
-        """The deadline for each commit delivery, if any."""
         return self._commits.timeout_seconds if self._commits is not None else None
 
     async def flush(self) -> None:
-        """Deliver pending changes, draining a delivery even if the waiter is cancelled."""
         if self._commits is None:
             return
         self._commits.check_reentry()
@@ -186,7 +181,6 @@ class SessionLog:
             raise asyncio.CancelledError
 
     async def close_persistence(self) -> None:
-        """Deliver remaining changes and commit later teardown changes immediately."""
         if self._commits is not None:
             self._commits.close()
             if not self._commits.failed:
@@ -205,11 +199,6 @@ class SessionLog:
         *,
         output_schema: Callable[[str], OutputSchema],
     ) -> None:
-        """Continue a stored session in this fresh log without dispatching hooks.
-
-        ``output_schema`` returns the schema of the output type registered under
-        a stored key and raises if the application did not register one.
-        """
         checkpoint = conversation.checkpoint
         self._user_instructions = list(conversation.user_instructions)
         self._history.restore(conversation)
@@ -247,7 +236,6 @@ class SessionLog:
         self._retain_resources()
 
     def checkpoint(self) -> SessionCheckpoint:
-        """The session's current state besides its messages."""
         recorder = self._recorder
         if recorder is None:
             raise SessionStateError("Only a session with a store has a checkpoint")
@@ -327,38 +315,26 @@ class SessionLog:
 
     @property
     def assets(self) -> AssetStore:
-        """The asset backend paired with this log; ownership cannot be replaced."""
         return self._assets
 
     async def resolve_request(self, request: ModelRequest) -> ModelRequest:
-        """Resolve stored images for manual model replay without changing the log.
-
-        Only images in this request are read. Missing or corrupt assets fail
-        explicitly. The returned transport copy can hold large image payloads;
-        callers should release it after use.
-        """
         return await self._images.resolve(request)
 
     async def retain_message[M: Message](self, message: M) -> M:
-        """Move inline image payloads of a new message into this log's assets."""
         return await self._images.retain_message(message)
 
     async def retain_request(self, request: ModelRequest) -> ModelRequest:
-        """Move inline image payloads of a model request into this log's assets."""
         return await self._images.retain_request(request)
 
     @property
     def completed_steps(self) -> tuple[HistoryStep, ...]:
-        """Closed steps of the working history, oldest first."""
         return tuple(self._history.completed_steps)
 
     @property
     def imported_history_boundary(self) -> int:
-        """First position after the initial imported messages, or zero without them."""
         return self._history.imported_boundary
 
     def review_instructions(self) -> tuple[str, ...]:
-        """Original admitted user text, including steering already addressed to this turn."""
         pending = self.inbox.next_step
         return (
             *self._user_instructions,
@@ -366,12 +342,10 @@ class SessionLog:
         )
 
     def history_entries(self) -> tuple[HistoryEntry, ...]:
-        """Entries of the working history in conversation order."""
         return self._history.items()
 
     @property
     def events(self) -> tuple[RecordedEvent, ...]:
-        """The open turn's events; a reopened session lists only those since it opened."""
         if self._snapshot is None:
             self._snapshot = tuple(self._events)
         return self._snapshot
@@ -382,7 +356,6 @@ class SessionLog:
 
     @property
     def plugin_values(self) -> dict[str, JSONValue]:
-        """Committed plugin values by key; each value is frozen JSON."""
         return self._history.plugin_values.copy()
 
     @property
@@ -390,7 +363,6 @@ class SessionLog:
         return tuple(dict.fromkeys(resource_refs(self._history.items())))
 
     def fork_conversation(self, call_id: str) -> SessionState:
-        """Capture the retained conversation before the batch containing this delegation."""
         history = self._history.fork_entries(call_id)
         keys = {ref.path for ref in resource_refs(history)}
         return SessionState(
@@ -400,7 +372,6 @@ class SessionLog:
         )
 
     def state(self) -> SessionState:
-        """The conversation so far, without queued input or unfinished tool calls."""
         turn = self.open_turn
         entries = self._history.settled()
         keys = {ref.path for ref in resource_refs(entries)}
@@ -446,38 +417,31 @@ class SessionLog:
 
     @property
     def parent(self) -> ParentLink | None:
-        """Where this child session came from, or ``None`` for a top-level session."""
         return self._children.parent
 
     @property
     def tree_usage(self) -> ModelUsage:
-        """Local usage plus recorded child receipts, including their descendants."""
         return sum_usage((self.usage, *(run.usage for run in delegation_runs(self.children))))
 
     @property
     def active_budget(self) -> TokenLedger | None:
-        """Manual compaction between turns never spends the previous turn's allowance."""
         if self.open_turn is None or self.budget.snapshot is None:
             return None
         return self.budget
 
     def spend_tokens(self, tokens: int) -> None:
-        """Charge tokens to the budget of the running turn."""
         self.budget.record(tokens)
 
     def conclude_budget(self) -> None:
-        """End the running turn's budget; it reserves nothing more."""
         self.budget.conclude()
 
     def bind_notification(self, message_id: str, budget: TokenLedger) -> None:
-        """An idle wakeup continues the budget of the run that spawned the child."""
         self._notification_budgets[message_id] = budget
 
     def notification_budget(self, message_id: str | None) -> TokenLedger | None:
         return self._notification_budgets.get(message_id) if message_id is not None else None
 
     def _release_turn(self) -> None:
-        """Release execution buffers after publishing the terminal result."""
         self._events.clear()
         self.activity = InterruptedActivity()
         self._snapshot = None
@@ -500,14 +464,12 @@ class SessionLog:
     def subscribe(
         self, *, transient: bool = False, buffer_size: int = 256
     ) -> AsyncIterator[RecordedEvent | TransientEvent]:
-        """Observe acknowledged records; optionally include live notifications."""
         return self._observers.subscribe(transient=transient, buffer_size=buffer_size)
 
     def __len__(self) -> int:
         return self._sequence
 
     def finish_subscriptions(self) -> None:
-        """Finish audit subscriptions after dependent plugins have torn down."""
         self._observers.finish()
 
     @property
@@ -515,12 +477,10 @@ class SessionLog:
         return self._uncompacted_turns
 
     def last[E: RecordedEvent](self, kind: type[E]) -> E | None:
-        """Return the last event of an exact registered kind in constant time."""
         indexed = self._last.get(kind)
         return cast(E, indexed[1]) if indexed is not None else None
 
     def since[E: RecordedEvent](self, kind: type[E]) -> tuple[RecordedEvent, ...]:
-        """Return the suffix after the last event of this exact kind."""
         indexed = self._last.get(kind)
         start = indexed[0] + 1 - (self._sequence - len(self._events)) if indexed else 0
         return tuple(self._events[max(0, start) :])
@@ -534,19 +494,15 @@ class SessionLog:
         return self._requests.requests
 
     def request(self, request_id: str) -> ModelRequest | None:
-        """Look up the final submitted request by its identity within the current turn."""
         return self._requests.request(request_id)
 
     def included_observations(self, request: ModelRequest) -> tuple[IncludedObservation, ...]:
-        """Return provenance of observation messages retained in this request."""
         return self._history.included_observations(request.messages)
 
     def request_finished(self, request_id: str) -> bool:
-        """Whether a reply or failure has closed this current-turn request."""
         return self._requests.finished(request_id)
 
     def execution_pending(self, call_id: str) -> bool:
-        """Whether a tool execution start is still missing its receipt."""
         return self.activity.execution_pending(call_id)
 
     @property
@@ -558,7 +514,6 @@ class SessionLog:
         return self._turns.open_turn
 
     def current_turn(self) -> Turn:
-        """Return the open turn that runtime steps require."""
         turn = self._turns.open_turn
         if turn is None:
             raise SessionStateError("No turn is open")
@@ -602,11 +557,6 @@ class SessionLog:
         expected_turn: str | None = None,
         expected_input: InboxAddedEvent | None = None,
     ) -> None:
-        """Admit an event and commit it before notifying observers.
-
-        Expected turn/input conditions are checked under the admission lock;
-        a stale target raises RunUnavailable without recording the event.
-        """
         self.registry.validate(event)
         if self._commits is not None:
             self._commits.check_reentry()
@@ -737,7 +687,6 @@ class SessionLog:
             self._observers.notify(item.event)
 
     async def publish(self, event: TransientEvent) -> None:
-        """Deliver a live event without persistence or projection changes."""
         if not isinstance(event, TransientEvent):
             raise TypeError("publish requires a TransientEvent")
         self.registry.validate(event)
@@ -747,7 +696,6 @@ class SessionLog:
             await self.scope.dispatch(event)
 
     async def emit(self, event: RecordedEvent | TransientEvent) -> None:
-        """Admit an execution record or publish a live notification through the same catalog."""
         if isinstance(event, RecordedEvent):
             await self.append(event)
         elif isinstance(event, TransientEvent):
@@ -762,22 +710,12 @@ class SessionLog:
         discard_inbox: bool = False,
         outcome: TurnOutcome | None = None,
     ) -> None:
-        """Close unfinished activity and answer tool calls after cancellation or resume.
-
-        discard_inbox also discards every queued input, as after a driver failure.
-        """
         async with self._repair_lock:
             await self._repair_interrupted(
                 children=children, discard_inbox=discard_inbox, outcome=outcome
             )
 
     async def hold_interrupted(self) -> None:
-        """Pause a reopened session that still has work, so only ``resume()`` continues it.
-
-        A step with a recorded answer stays open, and resuming settles its tool
-        calls. A step without one is closed as interrupted, and resuming asks the
-        model again. A stop or abort that was already requested is completed.
-        """
         control = self.control
         if control.stopped:
             await self.repair_interrupted()
@@ -923,7 +861,6 @@ class SessionLog:
             await self.append(SessionControlChangedEvent(ControlState.ACTIVE))
 
     async def _close_waits(self, *, children: bool) -> None:
-        """Close the children, model requests and approvals that nobody waits for anymore."""
         for child in self.children:
             if children and child.latest.status is SubagentStatus.RUNNING:
                 await self.append(

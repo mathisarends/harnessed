@@ -12,7 +12,6 @@ if TYPE_CHECKING:
 def assert_tool_called(  # smelt: ignore[typing/implicit-keyword-contract] -- Tools name them.
     result: RunResult, name: str, /, **arguments
 ) -> tuple[ToolCall, ToolResult]:
-    """Return a matching call/result pair or report the observed calls."""
     arguments = freeze(arguments)
     for tool_call, tool_result in result.tool_calls:
         if tool_call.name == name and all(

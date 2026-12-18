@@ -66,8 +66,6 @@ class HTTP:
 
 @dataclass(frozen=True, kw_only=True)
 class MCPInputHandlers:
-    """Application callbacks for MCP input. Each supplied handler opts in to its kind."""
-
     elicitation: ElicitationHandler | None = None
     sampling: SamplingHandler | None = None
     roots: RootsHandler | None = None

@@ -126,8 +126,6 @@ type ToolReport = Annotated[
 
 
 class Introspection(Plugin):
-    """Offer bounded, read-only diagnostics for this session to the model."""
-
     inspection = needs(SessionInspection)
 
     @tool(

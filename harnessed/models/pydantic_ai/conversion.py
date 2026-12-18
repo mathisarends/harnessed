@@ -56,7 +56,6 @@ if TYPE_CHECKING:
 
 
 def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
-    """The system messages that open a request, which hold the session's system prompt."""
     opening: list[Message] = []
     for message in request.messages:
         if message.role != Role.SYSTEM:
@@ -66,7 +65,6 @@ def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
 
 
 def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> list[NativeMessage]:
-    """Translate the request's messages into PydanticAI's history."""
     from pydantic_ai import messages as native
 
     history: list[NativeMessage] = []
@@ -111,7 +109,6 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
 
 
 def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) -> ModelRequest:
-    """Budget only the stateless window that Responses will replay after compaction."""
     from pydantic_ai import messages as native
 
     for index in reversed(range(len(request.messages))):
@@ -142,7 +139,6 @@ def request_parameters(
     native_output: bool = False,
     native_tools: Sequence[AbstractNativeTool] = (),
 ) -> ModelRequestParameters:
-    """Translate tools and the output contract into PydanticAI's request parameters."""
     from pydantic_ai import ToolDefinition as NativeToolDefinition
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.output import OutputObjectDefinition
@@ -265,7 +261,6 @@ def model_usage(usage: NativeUsage) -> ModelUsage:
 
 
 def provider_error(error: Exception) -> ProviderError | None:
-    """Classify a failed provider request by its native type or HTTP status."""
     from pydantic_ai import exceptions as native
 
     if not isinstance(error, native.ModelAPIError):
@@ -321,7 +316,6 @@ def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
 
 
 def _searches_tools(request: ModelRequest) -> bool:
-    """Whether the request defers tools behind the search tool PydanticAI knows by name."""
     search = request.tool_search
     return search is not None and search.name == _SEARCH_TOOLS
 
@@ -331,14 +325,6 @@ def _tool_search_parameters(
     tools: Sequence[ToolDefinition],
     native_tools: Sequence[AbstractNativeTool],
 ) -> ModelRequestParameters:
-    """Declare deferred tools behind the provider's tool search, revealed through the history.
-
-    Harnessed runs the search itself, so the native tool uses PydanticAI's custom
-    strategy. Deferred tools keep their declaration order behind the visible ones.
-    Providers that withhold schemas then receive the same tools on every request,
-    and providers that add a tool when it is revealed receive a deterministic list
-    that stays the same until the next reveal.
-    """
     from pydantic_ai.capabilities import ToolSearch
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
@@ -370,7 +356,6 @@ def _visible_tool(tool: ToolDefinition) -> NativeToolDefinition:
 
 
 def _replayable(state: ProviderState, info: ModelInfo) -> bool:
-    """Whether this model wrote the state; another model continues from the neutral message."""
     return (
         state.format == "pydantic-ai.response"
         and state.version in (1, 2)
@@ -382,7 +367,6 @@ def _replayable(state: ProviderState, info: ModelInfo) -> bool:
 def _restored_response(
     message: AssistantMessage, state: ProviderState, info: ModelInfo, *, responses_api: bool
 ) -> NativeResponse:
-    """Replay the original signed response, rejecting edits."""
     from pydantic_ai import messages as native
 
     restored = native.ModelMessagesTypeAdapter.validate_json(
@@ -473,7 +457,6 @@ def _tool_return(
 def _search_return(
     message: ToolMessage, *, outcome: Literal["denied", "failed", "success"]
 ) -> NativeSearchReturn:
-    """Carry a search result as the provider's reveal; the names alone unhide the schemas."""
     from pydantic_ai import messages as native
 
     revealed = message.revealed_tools if outcome == "success" else ()

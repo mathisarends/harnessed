@@ -25,8 +25,6 @@ class SubagentStatus(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class SubagentLinkedEvent(RecordedEvent):
-    """A child's immutable origin; recorded before any child work starts."""
-
     type: Literal[EventKind.SUBAGENT_LINKED] = field(
         default=EventKind.SUBAGENT_LINKED, kw_only=True
     )
@@ -57,8 +55,6 @@ class SubagentStartedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class SubagentUpdatedEvent(RecordedEvent):
-    """A bounded runtime projection, including explicitly requested status reports."""
-
     type: Literal[EventKind.SUBAGENT_UPDATED] = field(
         default=EventKind.SUBAGENT_UPDATED, kw_only=True
     )
@@ -77,8 +73,6 @@ class SubagentMessageSentEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class SubagentFinishedEvent(RecordedEvent):
-    """A child receipt; usage includes its descendants, never parent model usage."""
-
     type: Literal[EventKind.SUBAGENT_FINISHED] = field(
         default=EventKind.SUBAGENT_FINISHED, kw_only=True
     )
@@ -97,8 +91,6 @@ class SubagentFinishedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class SubagentApprovalRequestedEvent(RecordedEvent):
-    """Correlate a parent approval with the original request in a child log."""
-
     type: Literal[EventKind.SUBAGENT_APPROVAL_REQUESTED] = field(
         default=EventKind.SUBAGENT_APPROVAL_REQUESTED, kw_only=True
     )

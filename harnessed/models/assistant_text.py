@@ -10,8 +10,6 @@ class _Fragments:
 
 
 class AssistantTextBuffer:
-    """Collect indexed deltas in first-seen part order, including interrupted streams."""
-
     def __init__(self) -> None:
         self._parts: dict[int, _Fragments] = {}
 

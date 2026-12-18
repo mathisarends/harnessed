@@ -66,23 +66,6 @@ def tool(
     envelope: tuple[type[BaseModel], ...] = (),
     deferred: bool = False,
 ):
-    """Declare a tool, optionally binding its arguments to a Pydantic params model.
-
-    ``description`` is the only model-facing description; the method's
-    docstring stays developer documentation and never reaches the model.
-
-    ``when`` is a synchronous predicate evaluated once per activation, after
-    setup; a false result keeps the tool out of model requests and rejects calls.
-
-    ``idempotent`` promises that repeating the same call, with its downstream
-    effects, is safe. A call of such a tool whose outcome a crash lost runs
-    again on ``resume()``; it still needs the approvals of a write.
-
-    ``envelope`` adds call-level Pydantic models whose fields the model supplies
-    alongside the tool's arguments; the method never receives them. ``deferred``
-    keeps the tool's schema from the model until a tool search reveals it.
-    """
-
     resources = resource_spec(resources)
     spec = ToolSpec(
         name=name,
@@ -109,8 +92,6 @@ def tool(
 
 
 def declare_tool[F: Callable[..., Any]](spec: ToolSpec) -> Callable[[F], F]:
-    """Declare a plugin method from a complete spec, including fields ``@tool`` keeps internal."""
-
     def decorate(callback: F) -> F:
         vars(callback)["_harnessed_tool"] = spec
         return registration(spec)(callback)

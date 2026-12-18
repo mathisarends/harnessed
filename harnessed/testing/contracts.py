@@ -158,7 +158,6 @@ def _assert_turn(result: RunResult[None], *outcomes: TurnOutcome) -> TurnStarted
 
 
 async def _wait_for_request(run: RunHandle[None], started: asyncio.Event) -> None:
-    """Surface early loop failures instead of waiting for a model that will never run."""
     ready = asyncio.create_task(started.wait())
     finished = asyncio.create_task(run.result())
     try:
@@ -173,8 +172,6 @@ async def _wait_for_request(run: RunHandle[None], started: asyncio.Event) -> Non
 
 
 class _MemoryStore(SessionStore):
-    """Keep one session between its two openings."""
-
     def __init__(self) -> None:
         self._messages: list[str] = []
         self._session_id: str | None = None
@@ -198,8 +195,6 @@ class _Tools(Plugin):
 
 
 class _BlockedModel(CallbackModel):
-    """Hold the first stream until cancellation or a pause request at the step boundary."""
-
     def __init__(self) -> None:
         super().__init__(self._chunks)
         self.started = asyncio.Event()

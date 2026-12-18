@@ -25,7 +25,6 @@ async def admit_request(
     final_step: bool,
     token_summary: bool,
 ) -> AdmittedRequest | None:
-    """Reserve after compaction and hook transforms, before publishing a model request."""
     counter = scope.get(TokenCounter)
     if counter is None:
         counter = ApproximateTokenCounter()
@@ -60,7 +59,6 @@ def summary_request(request: ModelRequest, *, token_summary: bool) -> ModelReque
 
 
 def summary_policy(request: ModelRequest) -> ModelRequest:
-    """Keep application tool definitions in the cacheable prefix and disable calls."""
     tools = request.tools
     if request.output_schema is not None and request.output_schema.mode is OutputMode.TOOL:
         tools = tuple(tool for tool in tools if tool.name != FINAL_ANSWER)

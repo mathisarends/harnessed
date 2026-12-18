@@ -83,7 +83,7 @@ package-specific settings under `overrides`. Rule selectors use full
 | Severity | Policy |
 | --- | --- |
 | Error | Architecture: import cycles, cross-feature imports, unclassified or uncovered modules, unused allowances and suppressions, rules missing their policy, package import fan-out, deep re-exports, re-export-only modules, re-export spelling and foreign private access. |
-| Error | Source: comments, module docstrings, test docstrings outside interfaces, unused definitions and public surface, definition order, logger placement, explicit enum values, duration units, YAML filenames, named inline calculations, inline generic parameters, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most three positional parameters, at most twelve private top-level definitions per module, reasons on every tool suppression, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
+| Error | Source: comments, docstrings outside Protocols and abstract methods, unused definitions and public surface, definition order, logger placement, explicit enum values, duration units, YAML filenames, named inline calculations, inline generic parameters, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most three positional parameters, at most twelve private top-level definitions per module, reasons on every tool suppression, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
 | Error | Design: attribute depth, one loop per comprehension, method calls on inline constructors, field mutation outside stateful dataclasses, mutable fields in frozen dataclasses, loop-invariant collections, reflective access to declared attributes, anonymous tuple and dictionary records, literal unions that repeat an enum and secrets typed as plain strings. |
 | Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, awaited mocks, deterministic data, tracked skip reasons, independent case loops, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
 | Error | Agent instructions: `AGENTS.md` stays within 2300 words. A new check replaces the prose it enforces. |
@@ -148,9 +148,12 @@ their reason inline after ` -- `; a Smelt suppression cannot hide a forbidden
 comment. A broad `except Exception` raises again, logs the traceback or names its
 reason in `# noqa: BLE001 -- reason`, which Ruff checks.
 
-Modules carry no docstring. The `sdk-docstrings` override keeps class and
-function docstrings in the published SDK, because editors show them as its API
-reference. Tests document only interfaces. The tools in
+Only interfaces carry docstrings: a Protocol with its members and an abstract
+class with its abstract methods state the contract their implementations
+fulfil. Modules, implementations and tests have none; the guides and the SDK
+reference document public behavior. Text the model reads is explicit data, such as
+`@tool(description=...)`, `Field(description=...)` or the schema description in
+`ReviewAssessment.model_config`, never a docstring. The tools in
 `tests/core/tools/test_registry.py` keep their docstrings to prove that none
 reaches the model as a tool description.
 

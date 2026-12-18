@@ -26,12 +26,6 @@ from .handles import RunEvents, RunHandle, RunStream, SubmittedRun
 
 
 class RunSubmissions:
-    """Own submitted runs from inbox admission until their handle completes.
-
-    A run is keyed by its input id while queued and by its turn id once a turn
-    claims it. Only this component completes a handle, exactly once.
-    """
-
     def __init__(
         self,
         log: SessionLog,
@@ -117,11 +111,6 @@ class RunSubmissions:
         return submitted.handle
 
     def observe(self, event: RecordedEvent, *, boundary: SessionState) -> None:
-        """Advance the run this committed record claims, discards or finishes.
-
-        boundary is the conversation state at the latest closed turn; it backs
-        results while a turn is open or has just ended.
-        """
         submitted = None
         if isinstance(event, TurnStartedEvent):
             submitted = self._queued.pop(event.input_id, None)

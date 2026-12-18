@@ -78,7 +78,7 @@ _TIMEOUT = TypeAdapter(
 
 
 class ToolError(Exception):
-    """An intentional, safe error message that may be shown to the model."""
+    pass
 
 
 type ParameterFields = Callable[[Any], Mapping[str, FieldInfo]]
@@ -87,8 +87,6 @@ type ToolTimeout = float | Callable[[Any], float | None] | None
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """A tool method declaration installed for one plugin lifetime."""
-
     name: str | None = None
     description: str = ""
     when: ToolCondition | None = None
@@ -187,8 +185,6 @@ class _CachedLayout(NamedTuple):
 
 @dataclass(eq=False)
 class _RegisteredTool:
-    """A registration; `definition` holds the tool's parameters before any envelope."""
-
     definition: ToolDefinition
     callback: Callable
     owner_name: str
@@ -202,11 +198,9 @@ class _RegisteredTool:
     reachable: Callable[[], bool] | None = field(default=None, kw_only=True)
 
     def serves(self) -> bool:
-        """Whether this activation enabled the tool and its source still serves it."""
         return self.enabled and (self.reachable is None or self.reachable())
 
     def unavailable(self, name: str) -> ToolResult | None:
-        """Reject a call to a tool disabled for this activation or whose source is gone."""
         if not self.enabled:
             return ToolResult.unavailable(f"Tool {name} is disabled")
         if not self.serves():
@@ -257,8 +251,6 @@ type _Tool = _PythonTool | _ExternalTool
 
 @dataclass(frozen=True, eq=False)
 class _Binding:
-    """The registration and envelope layout one scheduled call was planned against."""
-
     tool: _Tool
     layout: EnvelopeLayout
     execution: ExecutionContext | None
@@ -279,7 +271,6 @@ class ToolRegistry:
         self._envelopes: list[_RegistryEnvelope] = []
 
     def mount_declared(self, spec: ToolSpec, callback: Callable, *, owner: Scope) -> Disposer:
-        """Mount a declared method with its activation-specific parameter fields."""
         fields = None
         if spec.parameter_fields is not None:
             if not isinstance(callback, MethodType):
@@ -306,7 +297,6 @@ class ToolRegistry:
         *,
         owner: Scope | PluginScope | None = None,
     ) -> Disposer:
-        """Own a converter for a feature's result value for the plugin lifetime."""
         owner = owner if owner is not None else Scope.current() or self._ctx
 
         def install(registration: RegistrationState):
@@ -332,15 +322,6 @@ class ToolRegistry:
         position: EnvelopePosition = EnvelopePosition.LEADING,
         owner: Scope | PluginScope | None = None,
     ) -> Disposer:
-        """Add a call envelope to every selected tool for the owner's lifetime.
-
-        Applies to tools registered before or after it, including external tools of
-        other plugins. `select` receives each tool's declared `ToolInfo` and must be
-        deterministic, since layouts are cached until the set of active envelopes
-        changes. `position` places the fields before or after the tool's parameters.
-        A conflict with a Python tool raises ValueError here or when that tool
-        registers; a conflicting external tool is skipped with a warning.
-        """
         (model,) = envelope_models((model,))
         select = envelope_selector(select)
         on_invalid = InvalidEnvelope(on_invalid)
@@ -369,7 +350,6 @@ class ToolRegistry:
         return tuple(entry for entry in self._envelopes if entry.registration.active)
 
     def _layout(self, tool: _Tool) -> EnvelopeLayout:
-        """Resolve the tool's envelopes against the registry-wide set active right now."""
         envelopes = self._active_envelopes()
         if tool.cached is not None and tool.cached.envelopes == envelopes:
             return tool.cached.layout
@@ -593,15 +573,6 @@ class ToolRegistry:
         spec: ToolSpec | None = None,
         reachable: Callable[[], bool] | None = None,
     ) -> Disposer:
-        """Own a schema-defined tool on the normal execution and policy pipeline.
-
-        The handler validates the external schema before performing any action.
-        It receives JSON arguments without Python coercion and the call context.
-        Ordinary Python tools continue to use decorated Plugin methods.
-        ``reachable`` reports whether the external source still serves the tool;
-        the registry checks it whenever it lists or calls the tool, so an
-        integration can hide the tools of a closed connection.
-        """
         spec = spec or ToolSpec()
         if spec.name is not None and spec.name != definition.name:
             raise ValueError("External tool spec name must match its definition")
@@ -649,12 +620,10 @@ class ToolRegistry:
         return tool is not None and tool.spec.readonly
 
     def retries_safely(self, name: str) -> bool:
-        """Whether the tool bound to ``name`` now is readonly or idempotent."""
         tool = self._visible(self._tools.get(name, []))
         return tool is not None and (tool.spec.readonly or tool.spec.idempotent)
 
     def ownership(self, mounts: tuple[MountInfo, ...]) -> ToolOwnership:
-        """Join declarations to current owners without evaluating availability readers."""
         declared = {
             mount.mount_id: tuple(
                 item.name for item in mount.registrations if issubclass(item.kind, ToolSpec)
@@ -678,7 +647,6 @@ class ToolRegistry:
     def explain(
         self, name: str | Callable[..., object] | ToolReference, *, scope: Scope | PluginScope
     ) -> ToolExplanation:
-        """Inspect the current binding, including registrations hidden from the model."""
         if isinstance(name, str):
             wire_name = name
             tool = self._visible(self._tools.get(name, []))
@@ -716,7 +684,6 @@ class ToolRegistry:
         )
 
     def resolve(self, selector: ToolSelector, *, scope: Scope | PluginScope) -> ToolInfo | None:
-        """Describe the registration visible to the model that a selector names, if any."""
         selected = tool_selector(selector)
         for entries in self._tools.values():
             tool = self._visible(entries)
@@ -764,14 +731,12 @@ class ToolRegistry:
         return tuple(definitions)
 
     def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
-        """Whether a model request carries the tool's definition."""
         return tool.serves() and self._available(tool, scope)
 
     def _visible(self, entries: list[_Tool]) -> _Tool | None:
         return next((tool for tool in reversed(entries) if tool.registration.active), None)
 
     def check_enabled(self, plan: PreparedToolCall) -> ToolResult | None:
-        """Reject disabled calls before policy/approval without following a replaced binding."""
         tool = self._visible(self._tools.get(plan.call.name, []))
         bound = plan.binding.tool if isinstance(plan.binding, _Binding) else plan.binding
         if tool is not bound:
@@ -828,11 +793,6 @@ class ToolRegistry:
         error_formatter: ErrorFormatter | None = None,
         default_timeout_seconds: float | None = None,
     ) -> ToolResult:
-        """Run one call; a tool's own timeout wins over the caller's default.
-
-        A planned call keeps the envelope layout the model was shown, even when a
-        registry-wide envelope unmounts before it runs.
-        """
         planned = _expected.layout if isinstance(_expected, _Binding) else None
         expected = _expected.tool if isinstance(_expected, _Binding) else _expected
         tool = self._resolve(call, expected)
@@ -867,7 +827,6 @@ class ToolRegistry:
             return ToolResult.error(format_tool_error(call, exc, error_formatter))
 
     def _resolve(self, call: ToolCall, expected: object) -> _Tool | ToolResult:
-        """The visible tool for a call, or the error result that prevents running it."""
         if call.malformed is not None:
             return ToolResult.error("Tool arguments must be a valid JSON object")
         tool = self._visible(self._tools.get(call.name, []))
@@ -899,7 +858,6 @@ class ToolRegistry:
         layout: EnvelopeLayout | None,
         default_timeout_seconds: float | None,
     ) -> ToolResult:
-        """Invoke the tool within its activation and timeout budget."""
         with tool.registration.activate():
             async with ToolExecutionBudget(
                 tool.timeout_seconds
@@ -962,7 +920,6 @@ def _layout_for(
     envelopes: Iterable[_RegistryEnvelope],
     skip_conflicts: bool = False,
 ) -> EnvelopeLayout:
-    """Merge the registry-wide envelopes whose selector accepts the declared tool."""
     info = _tool_info(spec, declared, callback=callback)
     shared = tuple(
         EnvelopePart(entry.model, entry.on_invalid, entry.position)

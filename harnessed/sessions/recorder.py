@@ -38,8 +38,6 @@ from .state import HistoryEntry, image_refs, images
 
 
 class TurnRecorder:
-    """Keep the open turn's checkpoint current, one event at a time."""
-
     def __init__(self, checkpoint: TurnCheckpoint | None = None) -> None:
         self._turn: TurnCheckpoint | None = None
         self._earlier: list[EarlierStep] = []
@@ -58,7 +56,6 @@ class TurnRecorder:
         )
 
     def content(self) -> Iterable[Content]:
-        """Tool results that no stored message holds yet."""
         return [
             call.receipt.content
             for call in self._calls.values()
@@ -145,8 +142,6 @@ class TurnRecorder:
 
 
 class SessionRecorder:
-    """Collect the messages a store does not hold yet and follow the open turn."""
-
     def __init__(self, assets: MemoryAssets, files: MemoryFiles) -> None:
         self.turn = TurnRecorder()
         self.imported_instructions: tuple[str, ...] = ()
@@ -158,11 +153,9 @@ class SessionRecorder:
 
     @property
     def pending(self) -> tuple[StoredMessage, ...]:
-        """Messages to append with the next commit."""
         return tuple(self._pending)
 
     def restore(self, checkpoint: SessionCheckpoint, stored: Iterable[StoredMessage]) -> None:
-        """Continue after messages the store already holds."""
         self.turn = TurnRecorder(checkpoint.turn)
         self.imported_instructions = checkpoint.user_instructions
         for message in stored:
@@ -170,11 +163,6 @@ class SessionRecorder:
             self._known_files.update(value.key for value in message.files)
 
     def add(self, entry: HistoryEntry, *, instruction: str | None = None) -> None:
-        """Queue a message with the resources it is the first to use.
-
-        The resources are captured at once: compaction can release them before
-        the message reaches the store.
-        """
         refs = image_refs((entry,)) - self._known_assets
         keys = {ref.path for ref in entry.resources} - self._known_files
         self._known_assets |= refs
@@ -196,7 +184,6 @@ class SessionRecorder:
         )
 
     def written(self) -> None:
-        """Forget the queued messages once the store holds them."""
         self._pending.clear()
 
     def observe_turn(self, event: RecordedEvent, position: int) -> None:
@@ -206,5 +193,4 @@ class SessionRecorder:
         return images(self.turn.content())
 
     def unstored_images(self, queued: Iterable[Content]) -> set[AssetRef]:
-        """Images of queued input and unreviewed results, which no stored message holds."""
         return images((*queued, *self.turn.content())) - self._known_assets

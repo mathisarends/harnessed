@@ -36,13 +36,6 @@ class _Loaded(BaseModel):
 
 
 class SkillTools(Plugin, slot="skill_tools"):
-    """Let the model load the instructions and resources of the session's skills.
-
-    ``Agent`` lists it. Its tools stay declared while the catalog is empty, so
-    runtime mounts can add skills without changing the tool catalog; until then
-    they refuse each call.
-    """
-
     _catalog = needs(SkillCatalog)
     _log = needs(SessionLog)
     _retained = SessionValue(dict[str, str], key="harnessed.skills.loaded", default={})

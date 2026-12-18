@@ -37,8 +37,6 @@ _REVIEW_INSTRUCTIONS = (
 
 
 class AutoReview:
-    """Review each pending approval in an isolated agent session."""
-
     def __init__(
         self,
         *,
@@ -49,7 +47,6 @@ class AutoReview:
         | None = None,
         context: Callable[[ApprovalReviewRequest, str], str] | None = None,
     ) -> None:
-        """Apply a Python policy to a risk assessment, or give the model a policy in words."""
         self._max_risk = _risk_ceiling(max_risk, instructions)
         self._assess_risk = instructions is None
         self._policy = policy
@@ -61,7 +58,6 @@ class AutoReview:
         self._context = context
 
     async def review(self, request: ApprovalReviewRequest) -> ApprovalResponse | None:
-        """Return a one-call decision, or defer to another responder."""
         if (
             self._context is None
             and sum(map(len, request.user_instructions)) > _MAX_AUTHORIZATION_CHARS

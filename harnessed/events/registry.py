@@ -14,13 +14,6 @@ type EventClass = type[RecordedEvent | TransientEvent]
 
 
 class EventRegistry:
-    """A session-local event catalog: which class each event tag belongs to.
-
-    Different classes may never share a tag while both are registered. A plugin
-    that is unmounted releases its classes, so a new version of the class, such
-    as one from a reloaded extension, can take the tag.
-    """
-
     def __init__(self, kinds: Iterable[EventClass] = ()) -> None:
         self._types: dict[str, type] = {**SESSION_EVENT_TYPES, **LIVE_EVENT_TYPES}
         self._builtin_types = frozenset(self._types.values())
@@ -31,7 +24,6 @@ class EventRegistry:
         return type(self)(self._registrations_per_class)
 
     def register(self, kinds: Iterable[EventClass]) -> None:
-        """Add application event classes; nothing is added if one of them is invalid."""
         proposed = dict(self._types)
         added: Counter[EventClass] = Counter()
         for kind in kinds:
@@ -47,7 +39,6 @@ class EventRegistry:
         self._registrations_per_class.update(added)
 
     def release(self, kinds: Iterable[EventClass]) -> None:
-        """Undo one registration of each class and free the tags no longer held."""
         for kind in kinds:
             if self._registrations_per_class[kind] == 0:
                 continue
@@ -57,11 +48,9 @@ class EventRegistry:
                 del self._types[_tag(kind)]
 
     def kind(self, tag: str) -> type | None:
-        """Return the event class registered for ``tag``, if any."""
         return self._types.get(tag)
 
     def validate(self, event: RecordedEvent | TransientEvent) -> None:
-        """Require an instance of the class registered for the event's tag."""
         if self._types.get(event.type) is not type(event):
             raise TypeError("Only registered frozen event instances may be emitted")
 

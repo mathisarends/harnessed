@@ -17,7 +17,6 @@ def source_root(workspace: Workspace) -> Path:
 
 
 def seed_archive(workspace: Workspace, maximum: int) -> bytes:
-    """Build a bounded archive without following links, junctions or special files."""
     root = source_root(workspace)
     output = io.BytesIO()
     total = 0
@@ -65,7 +64,6 @@ def seed_archive(workspace: Workspace, maximum: int) -> bytes:
 
 
 def export_file(destination: Path, data: bytes) -> None:
-    """Replace exactly the application-selected destination; never extract an archive."""
     destination = destination.absolute()
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None

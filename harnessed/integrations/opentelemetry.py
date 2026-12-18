@@ -76,19 +76,6 @@ async def otlp_provider(
     resource_attributes: Mapping[str, AttributeValue] | None = None,
     max_span_attributes: int | None = None,
 ) -> AsyncGenerator[TracerProvider]:
-    """Own a batched OTLP/HTTP provider for an application's async lifespan.
-
-    Open once around all agent sessions and other instrumentation sharing this
-    provider. Standard OpenTelemetry environment variables configure the exporter,
-    resource and sampler; explicit arguments take precedence. ``service_name``
-    overrides any resource attribute with the same name. ``max_span_attributes``
-    overrides ``OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT``; pass the same value to the
-    tracer plugin so it budgets content for this limit.
-
-    The global provider is unchanged. Exiting shuts down this provider outside
-    the event loop, including when setup or application work raises. Shutdown
-    attempts to export pending batches; it does not confirm backend ingestion.
-    """
     _require_otel()
     attributes = dict(resource_attributes) if resource_attributes is not None else {}
     if service_name is not None:
@@ -127,13 +114,6 @@ class TraceContentKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TraceContent:
-    """Portable export content, detached from the agent's messages and tool values.
-
-    Filters may edit the copied JSON containers or return a replacement value.
-    Exception messages must remain strings. Kind and tool identity describe the
-    original field and cannot be changed by a filter.
-    """
-
     kind: TraceContentKind
     value: JsonValue
     tool_name: str | None = None
@@ -153,24 +133,11 @@ class SecretText(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ContentCapture:
-    """Capture portable conversation and tool content with exact-value redaction.
-
-    Secret values are snapshotted when the policy is created. Matching is literal
-    and case-sensitive, including substrings and JSON object keys. Encoded or
-    transformed copies and unknown secrets require application filtering.
-    """
-
     include_exception_messages: bool = False
     _pattern: re.Pattern[str] | None = field(default=None, repr=False)
 
     @classmethod
     def redacted(cls, *secrets: str | SecretText, include_exception_messages: bool = False) -> Self:
-        """Register nonempty secret values without inspecting application settings.
-
-        Wrappers are unwrapped once. Empty values and invalid wrapper results
-        raise without including their values in the error message. Recreate the
-        policy when credentials rotate. The policy's repr omits secret values.
-        """
         values: set[str] = set()
         for secret in secrets:
             if isinstance(secret, str):
@@ -243,32 +210,6 @@ class OpenTelemetryConfig(PluginConfig):
 
 
 class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
-    """Export runtime spans through an application-owned OpenTelemetry provider.
-
-    Import this module explicitly after installing ``harnessed[otel]``. The
-    application configures exporters, batching and sampling and owns provider
-    shutdown. Omitting the provider uses OpenTelemetry's global provider without
-    replacing it.
-
-    Content capture is opt-in. Model spans carry OpenInference message
-    attributes: each text part and tool argument is limited to
-    ``max_content_length`` characters, and each distinct image is exported once
-    per session, up to ``max_image_bytes``. By default a model span lists only
-    the messages that earlier model spans of the session did not show;
-    ``full_input_messages`` exports the whole request instead. Turn and tool
-    spans export one JSON value per field, bounded by ``max_content_length``.
-
-    The OpenTelemetry SDK loses attributes beyond a span's attribute count limit:
-    from version 1.46 it drops new ones, before that it evicted the oldest. Model
-    spans therefore export only the newest input messages that fit within
-    ``max_span_attributes``, omitting older messages whole and marking the input
-    as truncated. The limit defaults to the SDK's environment-configured span
-    limit (``OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT``, otherwise 128); set it when the
-    provider uses explicit ``SpanLimits``. Correlation attributes such as
-    ``harnessed.step`` and ``harnessed.request_id`` survive either policy if a
-    span still overflows.
-    """
-
     def __init__(
         self,
         *,
@@ -378,12 +319,6 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
 
 
 class OTLPTracing(OpenTelemetryTracer):
-    """Export spans through a batched OTLP/HTTP provider owned by each session.
-
-    With no arguments the OpenTelemetry SDK configures the service and exporter
-    from the environment. Each activation drains its own batch queue on exit.
-    """
-
     def __init__(
         self,
         *,
@@ -447,7 +382,6 @@ class _Span:
         self._conversation = conversation if conversation is not None else ConversationExport()
 
     def identify(self, attributes: Mapping[str, Any]) -> None:
-        """Set the span's kind and correlation attributes and remember them for ``finish()``."""
         self._identifying = True
         try:
             for name, value in attributes.items():
@@ -456,13 +390,6 @@ class _Span:
             self._identifying = False
 
     def finish(self) -> None:
-        """Restore identity attributes the SDK may have evicted, just before the span ends.
-
-        The provider's actual limit is not public and may be below the configured
-        budget, so identity is restored whenever the span grew past its identity.
-        Identity is set first, which keeps it when the SDK drops new attributes
-        (OpenTelemetry 1.46 and later).
-        """
         if not self._native.is_recording() or len(self._keys) == len(self._identity):
             return
         for name, value in self._identity.items():
@@ -607,7 +534,6 @@ class _Span:
         *,
         images: dict[str, TraceImage],
     ) -> None:
-        """Export filtered messages as OpenInference attributes, all or nothing."""
         captured = self._capture(kind, value, field=direction)
         if captured is None:
             return
@@ -660,7 +586,6 @@ class _Span:
             self._set(f"harnessed.{field}.truncated", True)
 
     def _scalar(self, name: str, value: AttributeValue) -> None:
-        """Record a scalar under its harnessed name and the conventional aliases."""
         keys = [name if "." in name else f"harnessed.{name}"]
         if name == "session_id":
             keys.append("session.id")
@@ -678,7 +603,6 @@ class _Span:
         self._native.set_attribute(name, value)
 
     def _message_budget(self) -> int | None:
-        """Attributes left for input messages after this span's other attributes."""
         if self._attribute_limit is None:
             return None
         return max(0, self._attribute_limit - len(self._keys) - _LATE_MODEL_ATTRIBUTES)
@@ -778,7 +702,6 @@ def _trace_value(value: Any) -> Any:
 
 
 def _limit_json(value: JsonValue, budget: int) -> tuple[str, int]:
-    """Share the budget across siblings, keeping later conversation items visible."""
     serialized = json.dumps(value, ensure_ascii=False, allow_nan=False)
     if len(serialized) <= budget:
         return serialized, 0
@@ -796,7 +719,6 @@ def _limit_json(value: JsonValue, budget: int) -> tuple[str, int]:
 
 
 def _limit_string(value: str, budget: int) -> str:
-    """The longest JSON string prefix that fits the budget."""
     low = 0
     high = min(len(value), budget - 2)
     while low < high:
@@ -809,7 +731,6 @@ def _limit_string(value: str, budget: int) -> str:
 
 
 def _limit_list(value: list[JsonValue], budget: int) -> tuple[str, int]:
-    """Keep the latest items that fit and share the remaining budget between them."""
     selected: list[JsonValue] = []
     available = budget - 2
     for item in reversed(value):
@@ -836,7 +757,6 @@ def _limit_list(value: list[JsonValue], budget: int) -> tuple[str, int]:
 
 
 def _limit_object(value: dict[str, JsonValue], budget: int) -> tuple[str, int]:
-    """Keep the keys that fit and share the remaining budget between their values."""
     entries: list[tuple[str, JsonValue]] = []
     available = budget - 2
     for key, item in value.items():

@@ -11,11 +11,6 @@ from harnessed.sessions.checkpoint import TurnCheckpoint
 
 
 class RequestProjection:
-    """Track current-turn model requests and session usage.
-
-    Requests are released with their turn; usage persists.
-    """
-
     def __init__(self) -> None:
         self._requests: list[ModelRequest] = []
         self._by_id: dict[str, ModelRequest | None] = {}

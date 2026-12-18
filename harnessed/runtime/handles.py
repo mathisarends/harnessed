@@ -14,12 +14,6 @@ type RunEvents[T] = Callable[
 
 
 class RunHandle[T]:
-    """One acknowledged run with an independent result and explicit cancellation.
-
-    Cancelling a result waiter never cancels the session-owned run. Live event
-    observation belongs to RunStream, opened by session.stream().
-    """
-
     def __init__(
         self,
         input_id: str,
@@ -42,11 +36,6 @@ class RunHandle[T]:
         return value
 
     async def cancel(self) -> None:
-        """Discard this queued run or abort its active turn, preserving other runs.
-
-        Completed runs are unaffected. A queued cancellation returns DISCARDED;
-        an interrupted active turn returns ABORTED through result().
-        """
         if self._cancellation is None:
             if self.done():
                 return
@@ -64,12 +53,6 @@ class RunHandle[T]:
 
 
 class RunStream[T](RunHandle[T]):
-    """One run with a single-consumer live observation owned by session.stream().
-
-    Closing observation never cancels execution; cancel() does. The run's result
-    remains available independently of event consumption and context exit.
-    """
-
     def __init__(
         self,
         input_id: str,
@@ -88,14 +71,11 @@ class RunStream[T](RunHandle[T]):
         return await anext(self._events)
 
     async def aclose(self) -> None:
-        """Close event observation without cancelling this run."""
         await self._events.aclose()
 
 
 @dataclass
 class SubmittedRun:
-    """Session-side state of one submitted run; only it completes the handle."""
-
     input: InboxAddedEvent
     schema: OutputSchema | None
     cancel: Callable[[RunHandle[Any]], Awaitable[None]]

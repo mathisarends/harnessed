@@ -45,7 +45,6 @@ class ReviewTranscript:
         return retained == instructions
 
     def as_text(self) -> str:
-        """Render the transcript supplied to written policies and application callbacks."""
         lines = [f"{entry.role}: {entry.text}" for entry in self.entries]
         if self.omitted_entries:
             lines.append("[Some conversation entries were omitted.]")

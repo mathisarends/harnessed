@@ -69,8 +69,6 @@ DEFAULT_COMPACTION_PROMPT = (
 
 @dataclass(frozen=True)
 class DeferCompaction(Bail[bool]):
-    """Return True to give a checkpoint one ordinary model step before summarization."""
-
     state: ContextState
 
 
@@ -94,19 +92,12 @@ class CompactionRequest:
 
 @dataclass(frozen=True)
 class Summary:
-    """A summary with its usage and, when known, the model that wrote it.
-
-    ``model`` attributes the usage and lets ``PriceUsage`` hooks price it.
-    """
-
     text: str
     usage: ModelUsage | None = None
     model: ModelInfo | None = field(default=None, kw_only=True)
 
 
 class SummaryError(ValueError):
-    """An invalid summarizer response that still incurred provider usage."""
-
     def __init__(
         self,
         message: str,
@@ -129,13 +120,6 @@ class Summarizer(Protocol):
 
 
 class ModelSummarizer:
-    """Text references omit image bytes; custom summarizers receive typed content.
-
-    All reference sections remain present, and each request is budgeted before
-    transport. Large imported histories can be summarized as a rolling handoff.
-    Images are represented by an explicit marker.
-    """
-
     def __init__(
         self,
         model: Model,
@@ -325,8 +309,6 @@ class CompactionPolicy:
 
 
 class CompactionManager:
-    """Serialize bounded attempts and commit only smaller, complete projections."""
-
     def __init__(self, scope: Scope, session_log: SessionLog) -> None:
         self.scope = scope
         self._session_log = session_log
@@ -356,7 +338,6 @@ class CompactionManager:
         return compacted
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
-        """Recover from provider overflow using the full request captured for this step."""
         if self._recovery_request is not None:
             request = self._recovery_request
             self._recovery_request = None
@@ -590,7 +571,6 @@ class CompactionManager:
         trace: Span,
         usage: ModelUsage | None,
     ) -> tuple[str | None, ModelUsage | None]:
-        """Run one summary attempt; no text when the generation was truncated."""
         prepaid = isinstance(summarizer, ModelSummarizer) and summarizer.budget is not None
         try:
             summary = await summarizer.summarize(request)
@@ -626,7 +606,6 @@ class CompactionManager:
         total: ModelUsage | None,
         prepaid: bool,
     ) -> ModelUsage:
-        """Price one summary's usage, record it and return the attempt's running total."""
         purpose = UsagePurpose.COMPACTION
         priced = await self.scope.dispatch(PriceUsage(usage, model, purpose), default=lambda: usage)
         ledger = self._session_log.active_budget
@@ -640,7 +619,6 @@ class CompactionManager:
         return total
 
     def _backing_off(self, plan: _CompactionPlan) -> bool:
-        """Whether an unproductive compaction still waits for conversation progress."""
         if self._session_log.closed_turn_count >= self._retry_after_turns:
             return False
         current = self._session_log.open_turn
@@ -669,13 +647,6 @@ class CompactionManager:
 
 @dataclass(frozen=True)
 class _CompactionPlan:
-    """What one compaction replaces.
-
-    ``summary_ids`` names the summaries the conversation already holds, by the
-    history's own record of them. A request carries messages without that
-    record, so the plan names them for the request.
-    """
-
     through: int
     message_ids: frozenset[str]
     summary_ids: frozenset[str]
@@ -770,7 +741,6 @@ def _transcript(messages: tuple[Message, ...]) -> str:
 def _merge_compacted(
     request: ModelRequest, plan: _CompactionPlan, summary: SystemMessage
 ) -> tuple[Message, ...]:
-    """The request with ``summary`` in place of the messages and summaries the plan replaces."""
     original_ids = {message.id for message in plan.original}
     retained = plan.retained
     retained_ids = {message.id for message in retained}
@@ -830,7 +800,6 @@ def _compaction_context(
     state: ContextState,
     target: int | None,
 ) -> CompactionContext:
-    """Split the request into compacted, retained and system messages for the summarizer."""
     summaries = plan.summary_ids | {summary_id}
     return CompactionContext(
         tuple(message for message in request.messages if message.id in plan.message_ids),
@@ -857,7 +826,6 @@ def _summary_budget(
     base_tokens: int,
     target: int | None,
 ) -> _SummaryBudget:
-    """The tightest summary token ceiling and whether the target remains reachable."""
     hard_room = (
         state.context_window - state.reserve_tokens - base_tokens
         if state.context_window is not None
@@ -887,7 +855,6 @@ def _summary_budget(
 
 
 def _with_summary(request: ModelRequest, applied: CompactionAppliedEvent) -> ModelRequest:
-    """Replace the projected summary placeholder with the applied summary text."""
     summary_id = f"compaction:{applied.id}"
     messages: list[Message] = []
     for message in request.messages:

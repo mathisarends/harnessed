@@ -35,13 +35,6 @@ class SessionOpening:
 
 
 class AgentDefinition:
-    """The plugins an agent resolved to, shared by every session it opens.
-
-    Nested lists and tuples are flattened in the supplied order. The list holds
-    one ``PromptRenderer``; the plugins' instructions and skills follow its
-    document. Each opened session mounts its own activations.
-    """
-
     def __init__(
         self,
         plugins: Iterable[PluginEntry],
@@ -68,7 +61,6 @@ class AgentDefinition:
 
     @asynccontextmanager
     async def session(self, opening: SessionOpening) -> AsyncGenerator[Session]:
-        """Mount the plugins in a scope of their own and close it with the session."""
         async with Scope() as scope:
             yield await self._open(scope, opening)
 

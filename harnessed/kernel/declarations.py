@@ -42,13 +42,6 @@ class Registration(Protocol):
 
 
 def registration[F: Callable[..., Any]](recipe: Registration) -> Callable[[F], F]:
-    """Attach an activation registration without wrapping the declared callable.
-
-    Dependencies come from ``recipe.needs``. Each activation passes its freshly
-    bound method to ``mount``; registrations own cleanup through the supplied Scope.
-    Existing declarations are retained without mutating another callable's metadata.
-    """
-
     def declare(callback: F) -> F:
         vars(callback)["_harnessed_registrations"] = [
             *getattr(callback, "_harnessed_registrations", ()),
@@ -109,13 +102,6 @@ class Bundle:
 
 
 class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable kernel facade name.
-    """Reusable recipe reconstructed from explicit constructor inputs per activation.
-
-    Constructors must only describe configuration and capabilities. Inputs retain
-    their identity; constructor-created values and PluginState are fresh per mount.
-    Acquire resources in setup and register their cleanup on its Scope.
-    """
-
     needs: tuple[ServiceKey[Any], ...] = ()
 
     _recipe: Self | None = None
@@ -180,21 +166,14 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
 
     @property
     def is_active(self) -> bool:
-        """Whether runtime values are available, including activation cleanup."""
         return self._mount_state is not None
 
     @property
     def recipe(self) -> Self:
-        """The configured recipe which owns this activation, or this recipe itself."""
         return self._recipe if self._recipe is not None else self
 
     @property
     def scope(self) -> PluginScope:
-        """The view ``setup`` receives, readable from tools and hooks.
-
-        It stays available through teardown and owned cleanup. Each activation has
-        its own view, so a recipe or finished activation raises ``RuntimeError``.
-        """
         if self._mount_scope is None:
             raise RuntimeError(
                 f"{type(self).__name__}.scope is available only on a mounted plugin, "
@@ -209,12 +188,6 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         pass
 
     def create_instance(self) -> Self:
-        """Create an unmounted instance from this recipe.
-
-        Replay the original constructor with its explicit inputs, without copying
-        arbitrary attributes or resources. Custom factories must return a fresh
-        instance of exactly this class. Constructors may run more than once.
-        """
         return type(self)(*self._constructor_args, **self._constructor_kwargs)
 
     def _registration_entries(self):
@@ -343,7 +316,6 @@ def _reject_class_injections(cls: type) -> None:
 
 
 def _record_constructor_inputs(cls: type[PluginBase]) -> None:
-    """Wrap a class's own constructor so its recipe can replay the explicit inputs."""
     constructor = cls.__dict__.get("__init__")
     if constructor is None:
         return
@@ -372,7 +344,6 @@ def _member_registrations(
 
 
 async def _connect(instance: PluginBase, scope: Scope, members: dict[str, object]) -> None:
-    """Subscribe an activation's hooks and mount its registrations in declaration order."""
     for event, callback, priority in _hooks(instance.hooks):
         scope.on(event, callback, priority=priority)
     for registration, callback in instance._registration_entries():

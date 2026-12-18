@@ -14,7 +14,6 @@ from harnessed.kernel import (
     Priority,
     Scope,
     as_plugin_spec,
-    hook,
 )
 from harnessed.testing import ScriptedModel, call
 
@@ -103,7 +102,6 @@ async def test_direct_listener_registration_returns_an_idempotent_disposer():
         await remove()
         await scope.dispatch(Changed())
     assert seen == [True]
-    assert "Lower priorities" in hook.__doc__
 
 
 async def test_custom_instance_factory_preserves_bound_tool_references_and_isolates_sessions():

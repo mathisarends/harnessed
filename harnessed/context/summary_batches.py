@@ -9,14 +9,10 @@ from .tokens import TokenCounter, count_request
 
 
 class SummaryBudgetExhausted(Exception):
-    """Keep the original history and account for any completed batches."""
-
     usage: ModelUsage | None = None
 
 
 class SummaryBatches:
-    """Pack chronological transcript slices alongside a rolling handoff."""
-
     def __init__(
         self,
         transcript: str,
@@ -37,7 +33,6 @@ class SummaryBatches:
         return self._position < len(self._transcript)
 
     async def output_allowance(self, requested: int) -> int:
-        """Leave space for both the previous handoff and new history on each call."""
         base = self._render("", "")
         used = await count_request(self._counter, base)
         return min(requested, max(1, (self._window - used) // 3))
@@ -49,7 +44,6 @@ class SummaryBatches:
         allowance: int,
         summarize: Callable[[ModelRequest], Awaitable[T]],
     ) -> T:
-        """Advance only after a successful summary, shrinking on provider overflow."""
         base = self._render("", previous)
         used = await count_request(self._counter, base)
         room = self._window - allowance - used

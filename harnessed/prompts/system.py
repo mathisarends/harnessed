@@ -17,8 +17,6 @@ class _Snapshot:
 
 
 class SystemPromptStore:
-    """The session's system text: one fixed snapshot followed by mounted sections."""
-
     def __init__(self, scope: Scope | PluginScope) -> None:
         self._ctx = scope
         self._snapshots: list[_Snapshot] = []
@@ -31,11 +29,6 @@ class SystemPromptStore:
         format: PromptFormat = PromptFormat.PLAIN,
         owner: Scope | PluginScope | None = None,
     ) -> Disposer:
-        """Own an immutable session snapshot; disposal restores the previous owner.
-
-        ``format`` records how the text was rendered, so sections mounted later
-        can be rendered the same way.
-        """
         owner = owner if owner is not None else Scope.current() or self._ctx
         text = _TEXT.validate_python(text)
         rendering = PromptFormat(format)
@@ -48,11 +41,6 @@ class SystemPromptStore:
         return owner.register(install)
 
     def section(self, text: str, *, owner: Scope | PluginScope) -> Disposer:
-        """Append rendered guidance after the fixed text while its owner is active.
-
-        Sections follow the fixed snapshot in mount order. The text of a waiting,
-        suspended or disposed owner leaves the system prompt with its tools.
-        """
         text = _TEXT.validate_python(text)
 
         def install(registration: RegistrationState):
@@ -64,7 +52,6 @@ class SystemPromptStore:
 
     @property
     def format(self) -> PromptFormat:
-        """The rendering of the active fixed snapshot; plain while there is none."""
         active = self._active()
         return active.format if active is not None else PromptFormat.PLAIN
 

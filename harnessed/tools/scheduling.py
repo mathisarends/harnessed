@@ -21,8 +21,6 @@ def _distinct(keys: tuple[str, ...]) -> tuple[str, ...]:
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolScheduling:
-    """Whether a tool may run in parallel and the named resources it locks."""
-
     parallel: bool = False
     resources: Annotated[tuple[NonEmptyText, ...], AfterValidator(_distinct)] = ()
 

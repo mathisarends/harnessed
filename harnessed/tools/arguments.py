@@ -99,7 +99,6 @@ class ToolArguments:
         *,
         scope: Scope | PluginScope,
     ) -> Self:
-        """Freeze parameter availability against this registration's mounted scope."""
         disabled: set[str] = set()
         for parameter in self.conditions:
             if not evaluate_condition(parameter.condition.when, callback, owner, scope=scope):
@@ -171,7 +170,6 @@ def tool_result_content(value: Any) -> str:
 
 
 def _unwrap(annotation: Any) -> Any:
-    """Strip type aliases and Annotated metadata down to the underlying type expression."""
     while isinstance(annotation, TypeAliasType) or get_origin(annotation) is Annotated:
         if isinstance(annotation, TypeAliasType):
             annotation = annotation.__value__
@@ -198,7 +196,6 @@ def _reject_uninjected_context(
 def _model_parameters(
     signature: inspect.Signature, *, injected: Mapping[str, Dependency]
 ) -> list[inspect.Parameter]:
-    """The named parameters the model supplies, excluding framework injections."""
     parameters: list[inspect.Parameter] = []
     for parameter in signature.parameters.values():
         if parameter.kind not in (
@@ -218,7 +215,6 @@ def _field_definition(
     hints: Mapping[str, Any],
     parameter_fields: Mapping[str, FieldInfo],
 ) -> tuple[Any, FieldInfo]:
-    """Build the Pydantic annotation and aliased field for one model parameter."""
     annotation = hints.get(parameter.name, parameter.annotation)
     if annotation is inspect.Parameter.empty:
         raise TypeError(f"Tool parameter {parameter.name} requires a type annotation")

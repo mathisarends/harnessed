@@ -24,8 +24,6 @@ _DEFAULTS = BudgetHintsConfig()
 
 
 class BudgetHints(Plugin[BudgetHintsConfig], slot="budget_hints"):
-    """Warn on low tokens and reserve the last fraction for a tool-free answer."""
-
     def __init__(
         self,
         *,

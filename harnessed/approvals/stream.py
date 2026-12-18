@@ -4,8 +4,6 @@ from .session import LiveResponder
 
 
 class StreamApprovals(LiveResponder):
-    """Only the stream owning this inbox item can answer its turn's approvals."""
-
     input_id: str | None = None
 
     async def __aexit__(self, *exc: object) -> None:

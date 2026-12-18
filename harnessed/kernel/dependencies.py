@@ -10,12 +10,6 @@ if TYPE_CHECKING:
 
 
 class ServiceView[S, V]:
-    """A read-only class attribute that presents an injected service as a view.
-
-    The kernel treats every ``ServiceView`` as a dependency of its plugin class.
-    Subclasses define ``present`` to wrap the bound service for one activation.
-    """
-
     def __init__(self, key: ServiceKey[S], *, optional: bool = False) -> None:
         if not isinstance(key, type | Key):
             raise TypeError("Service bindings require a service class, Protocol or named Key")
@@ -45,31 +39,18 @@ class ServiceView[S, V]:
         raise AttributeError("Dependency bindings are read-only for the entire activation")
 
     def present(self, service: S) -> V:
-        """Return what plugin code sees for the bound service."""
         raise NotImplementedError
 
 
 class DependencyField[T](ServiceView[T, T]):
-    """A stable, read-only service binding owned by one plugin activation."""
-
     @override
     def present(self, service: T) -> T:
         return service
 
 
 def needs[T](key: ServiceKey[T]) -> DependencyField[T]:
-    """Require a service for activation and bind it before setup.
-
-    The binding stays stable through cleanup. Provider loss ends the activation;
-    replacement or restoration creates a fresh instance and state.
-    """
     return DependencyField(key)
 
 
 def observes[T](key: ServiceKey[T]) -> DependencyField[T | None]:
-    """Bind a service or None without making its presence an activation requirement.
-
-    Appearance, disappearance and replacement create a fresh activation and state.
-    Mutations within the same service object do not restart the plugin.
-    """
     return DependencyField(key, optional=True)

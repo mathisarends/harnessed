@@ -82,8 +82,6 @@ class SessionFiles(Protocol):
 
 
 class MemoryFiles:
-    """Text resources owned by one live conversation."""
-
     def __init__(self, values: tuple[TextValue, ...] = ()) -> None:
         self._values: dict[str, tuple[str, int]] = {
             value.key: (value.text, value.modified_ns) for value in values
@@ -116,7 +114,6 @@ class MemoryFiles:
         self._values.pop(_validate_file_key(key), None)
 
     def clear(self) -> None:
-        """Release the live session's text resources."""
         self._values.clear()
 
     async def entries(self) -> tuple[StoredFile, ...]:

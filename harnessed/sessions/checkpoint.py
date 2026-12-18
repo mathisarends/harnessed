@@ -42,13 +42,6 @@ type Position = Annotated[int, Field(ge=0)]
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class StoredMessage(HistoryEntry, StoredValue):
-    """One conversation message at its position, written once and never changed.
-
-    ``assets`` and ``files`` hold the images and spilled tool output that this
-    message was the first to use. ``user_instruction`` is the text the user sent
-    when hooks or attachments changed the message itself.
-    """
-
     __hash__ = None
     _document_name: ClassVar[str] = "stored message"
 
@@ -59,16 +52,12 @@ class StoredMessage(HistoryEntry, StoredValue):
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class StepSpan:
-    """The positions of one completed model and tool batch."""
-
     start: Position
     boundary: Position
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class TurnSpan:
-    """Where a turn ends in the conversation; an open turn has no boundary yet."""
-
     id: str
     boundary: int | None = None
     steps: tuple[StepSpan, ...] = ()
@@ -76,8 +65,6 @@ class TurnSpan:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class EarlierStep:
-    """A closed step of the open turn. Its messages are stored separately."""
-
     start: Position
     outcome: StepOutcome
     answered: bool
@@ -85,8 +72,6 @@ class EarlierStep:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class RequestCheckpoint:
-    """What finishing an answered step still needs to know about its model request."""
-
     id: str
     model: ModelInfo
     final: bool = False
@@ -120,13 +105,6 @@ class ReplyCheckpoint:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class CallCheckpoint:
-    """How far one tool call of the latest step got.
-
-    ``receipt`` is the unreviewed execution result. A started call without one
-    may or may not have acted; ``retryable`` records whether its tool allowed
-    running it again when it started.
-    """
-
     id: str
     requested: bool = False
     started: bool = False
@@ -138,8 +116,6 @@ class CallCheckpoint:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class StepCheckpoint:
-    """The latest step of the open turn, in enough detail to finish it."""
-
     number: int
     start: int
     outcome: StepOutcome | None = None
@@ -152,12 +128,6 @@ class StepCheckpoint:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class TurnCheckpoint:
-    """The open turn: how it started, what it has spent and where it stopped.
-
-    ``active_seconds`` is the time the turn ran up to this commit, without
-    pauses and without the time the session was closed.
-    """
-
     start: TurnStart
     usage: ModelUsage | None = None
     model_requests: int = 0
@@ -169,17 +139,6 @@ class TurnCheckpoint:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class SessionCheckpoint(StoredValue):
-    """Everything a session needs to continue besides its messages.
-
-    Each commit replaces the previous checkpoint. It holds the current state:
-    which stored messages the model still sees, queued input, pending approvals,
-    remembered grants, plugin values, subagents and the open turn. It does not
-    repeat messages, so it stays small while the conversation grows.
-
-    Reading is tolerant. Unknown fields are ignored, and a part that cannot be
-    read is dropped with a warning, so the conversation still opens.
-    """
-
     __hash__ = None
     _document_name: ClassVar[str] = "session checkpoint"
 
@@ -189,28 +148,23 @@ class SessionCheckpoint(StoredValue):
     turns_since_compaction: int = 0
     compacted_through: Position = 0
     retained: tuple[Position, ...] = ()
-    """Messages before ``compacted_through`` that compaction kept for the model."""
     preserved_turns: tuple[str, ...] = ()
     observation_limit: Annotated[int, Field(ge=1)] | None = None
     expired_files: tuple[str, ...] = ()
     user_instructions: tuple[str, ...] = ()
-    """User instructions that arrived with an imported ``SessionState``."""
     plugin_values: JSONMapping = field(default_factory=dict)
     control: ControlState = ControlState.ACTIVE
     keep_inbox: bool = False
     inbox: tuple[QueuedInput, ...] = ()
     pending_approvals: tuple[PendingApproval, ...] = ()
     grants: tuple[ApprovalGrant, ...] = ()
-    """Remembered approvals that are still active, without their call arguments."""
     children: tuple[ChildSession, ...] = ()
     parent: ParentLink | None = None
     turn: TurnCheckpoint | None = None
     assets: tuple[AssetValue, ...] = ()
-    """Images of queued input and unreviewed tool results, which no message holds yet."""
 
     @classmethod
     def salvage(cls, document: StoredDocument, *, session_id: str) -> Self:
-        """Read what is readable of a stored checkpoint and drop the rest with a warning."""
         fields = _fields(document)
         if fields is None:
             logger.warning("The checkpoint of session %r is unreadable", session_id)
@@ -256,7 +210,6 @@ def _readable_fields(
 
 
 def _reject_journal(fields: dict[str, JSONValue]) -> None:
-    """A snapshot from 0.37 would otherwise open as an empty conversation."""
     if "state" in fields and "sequence" in fields:
         raise SessionFormatError(
             "This session was stored by Harnessed 0.37 or earlier and cannot be reopened"

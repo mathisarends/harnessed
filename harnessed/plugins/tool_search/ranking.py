@@ -27,11 +27,6 @@ _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
 def rank_tools(queries: Sequence[str], tools: Sequence[ToolDefinition]) -> list[str]:
-    """Rank tools for each query on its own and interleave the rankings.
-
-    Interleaving gives every query its best matches before any query its second
-    best, so one broad query cannot crowd out a narrow one under a result limit.
-    """
     index = KeywordIndex(tools)
     rankings = [index.rank(query) for query in queries]
     depth = max((len(ranking) for ranking in rankings), default=0)
@@ -44,13 +39,6 @@ def rank_tools(queries: Sequence[str], tools: Sequence[ToolDefinition]) -> list[
 
 
 class KeywordIndex:
-    """Okapi BM25 over tools, with name, description and parameters weighted as fields.
-
-    Terms are split at non-alphanumeric characters and camelCase boundaries,
-    lowercased and folded from common English plurals. Rare terms weigh more than
-    terms most tools share, and a term repeated in a long description saturates.
-    """
-
     def __init__(self, tools: Sequence[ToolDefinition]) -> None:
         self._documents = tuple(_Document.of(tool) for tool in tools)
         lengths = [document.length for document in self._documents]
@@ -58,11 +46,6 @@ class KeywordIndex:
         self._weights = self._term_weights()
 
     def rank(self, query: str) -> list[str]:
-        """Return the names of the tools matching a query, best first.
-
-        Ties keep the order of the tools, and matches far below the best one are
-        left out.
-        """
         terms = set(_terms_of(query))
         scores = [self._score(document, terms) for document in self._documents]
         best = max(scores, default=0.0)
@@ -76,7 +59,6 @@ class KeywordIndex:
         return [self._documents[position].name for _, position in ranked]
 
     def _term_weights(self) -> dict[str, float]:
-        """Inverse document frequency, kept positive for terms every tool shares."""
         counts: dict[str, int] = {}
         for document in self._documents:
             for term in document.frequencies:
@@ -88,7 +70,6 @@ class KeywordIndex:
         }
 
     def _score(self, document: _Document, terms: set[str]) -> float:
-        """The BM25 score of one tool for a set of query terms."""
         relative_length = document.length / self._average_length if self._average_length else 1.0
         saturation = _K1 * (1 - _B + _B * relative_length)
         total = 0.0
@@ -100,7 +81,6 @@ class KeywordIndex:
 
 
 def _terms_of(text: str) -> list[str]:
-    """Split text into the normalized terms both tools and queries are indexed by."""
     terms: list[str] = []
     for word in _WORD.findall(text):
         for part in _CAMEL_BOUNDARY.split(word):
@@ -131,7 +111,6 @@ class _Document(NamedTuple):
 
     @staticmethod
     def parameter_text(schema: Mapping[str, object]) -> str:
-        """The names and descriptions of a JSON schema's top-level properties."""
         properties = schema.get("properties")
         if not isinstance(properties, Mapping):
             return ""
@@ -145,7 +124,6 @@ class _Document(NamedTuple):
 
 
 def _stem(word: str) -> str:
-    """Fold common English plurals, so that ``files`` matches ``file``."""
     if len(word) > 4 and word.endswith("ies"):
         return f"{word[:-3]}y"
     if word.endswith("sses"):

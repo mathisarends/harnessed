@@ -9,8 +9,6 @@ from .contracts import ChildStatusReporter
 
 
 class ChildReports(Plugin):
-    """Mounted only for parent-owned children; replies never complete their task."""
-
     def __init__(self, reporter: ChildStatusReporter) -> None:
         super().__init__()
         self.reporter = reporter

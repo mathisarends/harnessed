@@ -19,8 +19,6 @@ class ToolChain(StrEnum):
 
 @validated_dataclass(frozen=True, config=ConfigDict(strict=True, extra="forbid"))
 class ToolAnnotations:
-    """Descriptive hints; these never grant local execution or approval permissions."""
-
     read_only_hint: bool | None = None
     destructive_hint: bool | None = None
     idempotent_hint: bool | None = None
@@ -29,8 +27,6 @@ class ToolAnnotations:
 
 @validated_dataclass(frozen=True, config=ConfigDict(strict=True, extra="forbid"))
 class ToolIcon:
-    """An application-rendered icon reference; Harnessed does not fetch its source."""
-
     src: str
     mime_type: str | None = None
     sizes: tuple[str, ...] = ()
@@ -39,8 +35,6 @@ class ToolIcon:
 
 @dataclass(frozen=True, init=False)
 class ToolPresentation:
-    """Immutable display and integration metadata, separate from model arguments."""
-
     title: str | None
     tags: frozenset[str]
     icons: tuple[ToolIcon, ...]
@@ -79,12 +73,6 @@ class ToolPresentation:
 
 @dataclass(frozen=True)
 class ToolMetadata:
-    """Process-local tool annotations, keyed by exact type.
-
-    The collection is immutable; applications must also keep its values immutable.
-    Values are neither sent to the model nor persisted automatically.
-    """
-
     values: tuple[object, ...] = ()
 
     def __post_init__(self) -> None:
@@ -103,13 +91,6 @@ class ToolMetadata:
 
 @dataclass(frozen=True)
 class ToolEnvelope:
-    """Validated envelope values the model supplied for one call, keyed by exact type.
-
-    Envelope fields describe the call rather than the tool's input: they are merged
-    into the tool's model-facing schema, validated separately and removed before the
-    tool callback or external handler runs.
-    """
-
     values: tuple[BaseModel, ...] = ()
 
     def __post_init__(self) -> None:
@@ -130,8 +111,6 @@ class ToolEnvelope:
 
 @dataclass(frozen=True)
 class ToolInfo:
-    """Public description of the registration captured for a scheduled call."""
-
     definition: ToolDefinition
     metadata: ToolMetadata
     readonly: bool
@@ -139,7 +118,6 @@ class ToolInfo:
     chain: ToolChain
     presentation: ToolPresentation = ToolPresentation()
     idempotent: bool = field(default=False, kw_only=True)
-    """Whether repeating the same call is safe, so it may run again after a crash."""
     action: StrEnum | None = field(default=None, kw_only=True)
     envelope: tuple[type[BaseModel], ...] = field(default=(), kw_only=True)
     callback: Callable[..., object] | None = field(
@@ -147,10 +125,6 @@ class ToolInfo:
     )
 
     def matches(self, selector: ToolSelector) -> bool:
-        """Whether this registration declares the selected action or runs the selected method.
-
-        External tools have no Python method and match only by action.
-        """
         selected = tool_selector(selector)
         if isinstance(selected, ToolReference):
             return self.callback is not None and selected.matches(self.callback)

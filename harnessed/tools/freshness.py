@@ -29,7 +29,6 @@ _checks: ContextVar[list[ReviewValidity] | None] = ContextVar("review_validity",
 
 @contextmanager
 def review_scope(*, inherit: bool = False) -> Generator[None]:
-    """Carry parent and local approvals with this scheduled call through dispatch."""
     if inherit and _checks.get() is not None:
         yield
         return

@@ -39,8 +39,6 @@ class ProcessState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ProcessSnapshot:
-    """A bounded, repeatable snapshot; reading never consumes process output."""
-
     state: ProcessState
     returncode: int | None
     stdout: str

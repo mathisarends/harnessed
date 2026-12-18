@@ -48,14 +48,10 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class _HumanRequest(Bail[ApprovalResponse]):
-    """Reach live UI responders without dispatching generic automation hooks."""
-
     request: ApprovalRequestedEvent
 
 
 class LiveApproval:
-    """A live approval handle; answer() waits for its decision's in-memory admission."""
-
     def __init__(self, request: ApprovalRequestedEvent) -> None:
         self.human = request.human
         self.request_id = request.request_id
@@ -82,7 +78,6 @@ class LiveApproval:
             raise failure
 
     async def decision(self) -> ApprovalResponse | None:
-        """Wait for an answer; None means the approval closed without one."""
         return await self._decision
 
     def close(self, failure: Exception | None = None) -> None:
@@ -93,12 +88,6 @@ class LiveApproval:
 
 
 class LiveApprovals:
-    """Approvals a live responder can answer, shared by the session and its responders.
-
-    It also records which inputs an open stream owns and which session-scoped
-    responders are attached, so a closing stream can hand its questions over.
-    """
-
     def __init__(self) -> None:
         self._items: dict[str, LiveApproval] = {}
         self._owned: dict[str, int] = {}
@@ -113,7 +102,6 @@ class LiveApprovals:
             self._owned[input_id] = remaining
 
     def owns(self, input_id: str) -> bool:
-        """Whether an open stream answers the turn started by this input."""
         return input_id in self._owned
 
     def attach(self, responder: LiveResponder) -> None:
@@ -123,7 +111,6 @@ class LiveApprovals:
         self._responders.remove(responder)
 
     def successor(self, leaving: LiveResponder) -> LiveResponder | None:
-        """The most recently attached session responder other than the leaving one."""
         return next(
             (responder for responder in reversed(self._responders) if responder is not leaving),
             None,
@@ -144,12 +131,6 @@ class LiveApprovals:
 
 
 class LiveResponder:
-    """Announce approval requests and hold them until an answer is acknowledged.
-
-    Subclasses decide which requests they answer; ``_ack`` settles a held
-    request once its durable resolution is recorded.
-    """
-
     def __init__(self, scope: Scope, log: SessionLog, live: LiveApprovals) -> None:
         self.scope = scope
         self.log = log
@@ -170,7 +151,6 @@ class LiveResponder:
         await self._remove_ack()
 
     def adopt(self, request: LiveApproval) -> None:
-        """Hold a request that another responder announced and can no longer answer."""
         self.pending[request.request_id] = request
 
     def open_turn_input(self) -> str | None:
@@ -178,11 +158,9 @@ class LiveResponder:
         return turn.start.input_id if turn is not None else None
 
     def answers(self) -> bool:
-        """Whether this responder holds the open turn's requests; placeholder for subclasses."""
         raise NotImplementedError
 
     def hand_over(self, message: str) -> None:
-        """Pass held requests to an attached session responder, or close them."""
         successor = self._live.successor(self)
         for request in self.pending.values():
             if successor is not None:
@@ -229,8 +207,6 @@ class LiveResponder:
 
 
 class _Route:
-    """Snapshot one question's responders before any observers can change the policy."""
-
     def __init__(
         self, parent: Approver | None, reviewer: ApprovalReviewer | None, approver: Approver | None
     ) -> None:
@@ -259,12 +235,6 @@ _NO_RESPONDER = "No approval responder answered the request"
 
 
 class SessionResponder(LiveResponder):
-    """Hold the session's approval requests that no open stream owns.
-
-    It answers requests of turns started by ``steer()``, ``submit()`` or a
-    subagent notification, and requests asked while no turn is open.
-    """
-
     async def __aenter__(self) -> Self:
         await super().__aenter__()
         self._live.attach(self)
@@ -281,8 +251,6 @@ class SessionResponder(LiveResponder):
 
 
 class SessionApprovals:
-    """Approval snapshots and acknowledged responses addressed by request ID."""
-
     def __init__(
         self,
         scope: Scope,
@@ -297,20 +265,13 @@ class SessionApprovals:
 
     @property
     def pending(self) -> tuple[PendingApproval, ...]:
-        """Requests waiting for an answer, oldest first."""
         return self.log.approvals.pending_records
 
     @property
     def grants(self) -> tuple[ApprovalGrant, ...]:
-        """Remembered permissions that are not revoked, oldest first."""
         return self.log.approvals.grant_records
 
     def grant_for(self, tool: str, *, scope: str) -> ApprovalGrant | None:
-        """The latest grant for this tool name and scope.
-
-        It matches by name only and cannot predict whether new arguments are
-        authorized.
-        """
         return next(
             (
                 grant
@@ -322,23 +283,14 @@ class SessionApprovals:
 
     @asynccontextmanager
     async def responder(self) -> AsyncGenerator[None]:
-        """Keep approval requests answerable while this context is open.
-
-        Requests of turns that no ``session.stream()`` owns stay pending, are
-        announced as ``ApprovalNeededEvent`` on ``session.subscribe(transient=True)``
-        and wait for ``allow()`` or ``deny()`` until their timeout. A stream that
-        closes hands its pending requests over to an open responder.
-        """
         self.control.check_open()
         async with SessionResponder(self.scope, self.log, self._live):
             yield
 
     async def allow(self, request_id: str, *, remember: bool = False) -> None:
-        """Approve this request, optionally retaining its grant for the current session."""
         await self._answer(request_id, ApprovalResponse(Decision.ALLOW, remember=remember))
 
     async def deny(self, request_id: str) -> None:
-        """Decline this request and acknowledge its durable resolution."""
         await self._answer(request_id, ApprovalResponse(Decision.DENY))
 
     async def request(
@@ -353,12 +305,6 @@ class SessionApprovals:
         approver: Approver | None = None,
         timeout_seconds: float | None = None,
     ) -> Decision:
-        """Ask for approval using a response timeout in seconds.
-
-        ``None`` inherits ``Approvals(timeout_seconds=...)``. A finite positive override
-        replaces that default for this question, even when it is longer.
-        Missing responders and expired questions raise ``ApprovalUnavailable``.
-        """
         response = await self.request_response(
             call,
             reason,
@@ -383,7 +329,6 @@ class SessionApprovals:
         approver: Approver | None = None,
         timeout_seconds: float | None = None,
     ) -> ApprovalResponse:
-        """Use the same approval lifecycle as request(), returning the full answer."""
         self.control.check_open()
         if timeout_seconds is None:
             timeout_seconds = self.scope.get(ApprovalsConfig, DEFAULT_APPROVALS).timeout_seconds
