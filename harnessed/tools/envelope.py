@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, Self
 from pydantic import BaseModel, RootModel
 
 from harnessed.models import ToolCall, ToolDefinition
-from harnessed.models.values import freeze, to_dict
+from harnessed.models.values import JSONValue, freeze, to_dict
 
 from .info import ToolEnvelope, ToolInfo
 
@@ -151,7 +151,9 @@ class EnvelopeLayout:
             reserved_names,
         )
 
-    def split(self, arguments: Mapping[str, object]) -> tuple[ToolEnvelope, Mapping[str, object]]:
+    def split(
+        self, arguments: Mapping[str, JSONValue]
+    ) -> tuple[ToolEnvelope, Mapping[str, JSONValue]]:
         if not self.bindings:
             return ToolEnvelope(), arguments
         values: list[BaseModel] = []
@@ -205,8 +207,8 @@ class _Claims:
         return None
 
 
-def _merged_schema(parts: Iterable[EnvelopePart]) -> tuple[dict[str, Any], list[str]]:
-    properties: dict[str, Any] = {}
+def _merged_schema(parts: Iterable[EnvelopePart]) -> tuple[dict[str, JSONValue], list[str]]:
+    properties: dict[str, JSONValue] = {}
     required: list[str] = []
     for part in parts:
         schema = _envelope_schema(part.model)
@@ -240,9 +242,9 @@ def _validate[T: BaseModel](
 
 @dataclass(frozen=True)
 class _EnvelopeSchema:
-    properties: Mapping[str, Any]
+    properties: Mapping[str, JSONValue]
     required: tuple[str, ...]
-    definitions: Mapping[str, Any]
+    definitions: Mapping[str, JSONValue]
 
 
 @cache

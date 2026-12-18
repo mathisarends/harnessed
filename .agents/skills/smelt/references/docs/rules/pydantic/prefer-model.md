@@ -1,8 +1,8 @@
-# frameworks/prefer-pydantic-model
+# pydantic/prefer-model
 
 A package that prefers validated models declares a TypedDict.
 
-- **Category:** frameworks
+- **Category:** pydantic
 - **Activation:** explicit — Enable by rule setting or --select.
 - **Severity when active:** hint
 - **Automatic fix:** none; repair by hand
@@ -45,4 +45,4 @@ Use the project's Pydantic base and validate incoming data at the boundary. Revi
 - `rules`
 - `overrides`
 
-Explain it in the terminal with `smelt explain frameworks/prefer-pydantic-model`.
+Explain it in the terminal with `smelt explain pydantic/prefer-model`.

@@ -1,9 +1,8 @@
-from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources.abc import Traversable
 from os import PathLike
 from pathlib import Path
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Protocol
 from unicodedata import normalize
 
 from pydantic import (
@@ -16,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from harnessed.models.values import freeze, to_dict
+from harnessed.models.values import JSONMapping, JSONValue, to_dict
 
 
 def _skill_name(value: str) -> str:
@@ -47,20 +46,16 @@ class SkillInfo(BaseModel):
     __hash__ = None
     name: SkillName
     description: Description
-    metadata: Mapping[str, Any] = Field(default_factory=dict)
+    metadata: JSONMapping = Field(default_factory=dict, validate_default=True)
 
     @model_validator(mode="after")
-    def _immutable(self):
+    def _check_description(self):
         if not self.description.strip():
             raise ValueError("Skill descriptions cannot be blank")
-        try:
-            object.__setattr__(self, "metadata", freeze(self.metadata))
-        except TypeError as error:
-            raise ValueError("Skill metadata must contain finite JSON values") from error
         return self
 
     @field_serializer("metadata")
-    def _serialize_metadata(self, value: Mapping[str, Any]) -> dict[str, Any]:
+    def _serialize_metadata(self, value: JSONMapping) -> dict[str, JSONValue]:
         return to_dict(value)
 
 

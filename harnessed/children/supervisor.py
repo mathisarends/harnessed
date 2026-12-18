@@ -244,7 +244,8 @@ class ChildSessionSupervisor:
             pending = tuple(self._drivers)
             if not pending:
                 return
-            drained = asyncio.gather(*(item.cancel(notify=False) for item in pending))
+            cancellations = [item.cancel(notify=False) for item in pending]
+            drained = asyncio.gather(*cancellations)
             cancelled = False
             while not drained.done():
                 try:

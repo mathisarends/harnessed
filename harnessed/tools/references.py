@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Any
 
 from harnessed.kernel import PluginBase, binding_plan
+from harnessed.models.values import JSONValue
 
 from .arguments import ToolArguments
 
@@ -56,7 +57,9 @@ def tool_name(value: Callable | ToolReference) -> str:
     return tool_reference(value).name
 
 
-def call_arguments(reference: ToolReference, arguments: dict) -> dict:
+def call_arguments(
+    reference: ToolReference, arguments: dict[str, JSONValue]
+) -> dict[str, JSONValue]:
     form = _declared_arguments(reference)
     form.parse(arguments)
     return arguments

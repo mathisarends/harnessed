@@ -274,6 +274,7 @@ def _registration_names(
     )
 
 
+# smelt: ignore-next[typing/untyped-dict-return] -- A class namespace holds arbitrary members.
 def _class_members(cls: type) -> dict[str, object]:
     members: dict[str, object] = {}
     for base in reversed(cls.__mro__):

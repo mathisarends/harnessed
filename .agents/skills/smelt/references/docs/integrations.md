@@ -52,7 +52,7 @@ repos:
         name: smelt (new staged findings)
         entry: smelt check --staged --fail-on warning
         language: python
-        additional_dependencies: [smelt-cli==0.26.0]
+        additional_dependencies: [smelt-cli==0.27.0]
         pass_filenames: false
         always_run: true
         require_serial: true
@@ -83,12 +83,12 @@ belongs in the same environment. Add it next to the Smelt pin:
 
 ```yaml
         additional_dependencies:
-          - smelt-cli==0.26.0
+          - smelt-cli==0.27.0
           - house-policy @ git+https://github.com/acme/house-policy@v3
 ```
 
 In CI, pass it with `uvx --with`:
-`uvx --with "house-policy @ git+https://github.com/acme/house-policy@v3" --from smelt-cli==0.26.0 smelt check`.
+`uvx --with "house-policy @ git+https://github.com/acme/house-policy@v3" --from smelt-cli==0.27.0 smelt check`.
 
 Projects already depending on Smelt can instead use a local `language: system`
 hook with `entry: uv run --locked smelt check --staged --fail-on warning`.
@@ -96,7 +96,7 @@ Use the project environment when `style.third_party_reexports` lists packages
 for api/prefer-facade-import. Smelt can inspect only the packages available to its interpreter.
 
 To install from source, use `repo: https://github.com/mathisarends/smelt`,
-`rev: v0.26.0` and `id: smelt-staged` (or `id: smelt` for full checks). This source
+`rev: v0.27.0` and `id: smelt-staged` (or `id: smelt` for full checks). This source
 installation requires Rust 1.98+ and a platform linker. Use the release's
 matching `v`-prefixed Git tag. See the [agent workflow](https://github.com/mathisarends/smelt/blob/main/docs/agent-workflow.md) for
 performance and limitations.
@@ -117,9 +117,9 @@ Install prek in the CI environment before running it (or use `uvx prek run`).
 ```yaml
 - uses: astral-sh/setup-uv@v7
 - run: prek run --all-files --show-diff-on-failure
-- run: uvx --from smelt-cli==0.26.0 smelt check --format github
+- run: uvx --from smelt-cli==0.27.0 smelt check --format github
 # optional: code scanning
-- run: uvx --from smelt-cli==0.26.0 smelt check --format sarif > smelt.sarif || true
+- run: uvx --from smelt-cli==0.27.0 smelt check --format sarif > smelt.sarif || true
 - uses: github/codeql-action/upload-sarif@v3
   with:
     sarif_file: smelt.sarif

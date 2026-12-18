@@ -1,7 +1,7 @@
 import asyncio
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 from harnessed.errors import HarnessedError
@@ -57,10 +57,7 @@ class ScriptedModel:
             await stream.aclose()
 
     async def request(self, request: ModelRequest) -> ModelResponse:
-        async with self.stream(request) as stream:
-            async for _ in stream:
-                pass
-            return stream.response()
+        return await _collect(self.stream(request))
 
 
 class CallbackModel:
@@ -86,10 +83,7 @@ class CallbackModel:
             await stream.aclose()
 
     async def request(self, request: ModelRequest) -> ModelResponse:
-        async with self.stream(request) as stream:
-            async for _ in stream:
-                pass
-            return stream.response()
+        return await _collect(self.stream(request))
 
 
 def _response_chunks(response: ModelResponse) -> Iterable[ModelChunk]:
@@ -179,6 +173,13 @@ class _Stream:
             await close_async()
         elif close := getattr(self._chunks, "close", None):
             close()
+
+
+async def _collect(streaming: AbstractAsyncContextManager[_Stream]) -> ModelResponse:
+    async with streaming as stream:
+        async for _ in stream:
+            pass
+        return stream.response()
 
 
 def _check_requirement(requirement: ToolRequirement, calls: tuple[ToolCall, ...]) -> None:

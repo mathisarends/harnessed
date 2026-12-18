@@ -86,7 +86,7 @@ repos:
         name: smelt
         entry: smelt check --staged --fail-on warning
         language: python
-        additional_dependencies: [smelt-cli==0.26.0]
+        additional_dependencies: [smelt-cli==0.27.0]
         pass_filenames: false
         always_run: true
         require_serial: true

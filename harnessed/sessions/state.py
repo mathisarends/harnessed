@@ -122,13 +122,11 @@ class SessionState(StoredValue):
 
     @property
     def next_position(self) -> int:
-        return max(
-            0,
-            self.compacted_through,
-            *(entry.position + 1 for entry in self.history),
-            *(turn.boundary for turn in self.turns),
-            *(step.boundary for step in self.steps),
-        )
+        positions = [0, self.compacted_through]
+        positions.extend(entry.position + 1 for entry in self.history)
+        positions.extend(turn.boundary for turn in self.turns)
+        positions.extend(step.boundary for step in self.steps)
+        return max(positions)
 
     @classmethod
     def from_messages(

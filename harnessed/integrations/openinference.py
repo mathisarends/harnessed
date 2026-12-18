@@ -3,11 +3,12 @@ import binascii
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import NamedTuple, NotRequired, TypedDict
 
 from pydantic import JsonValue
 
 from harnessed.models import ContentPart, ImagePart, ImageReference, Message, TextPart
+from harnessed.models.values import JSONMapping, JSONValue
 
 type AttributeScalar = str | bool | int | float
 
@@ -16,6 +17,20 @@ class TraceImage(NamedTuple):
     url: str | None
     size_bytes: int
     redacted: bool = False
+
+
+class PortableToolCall(TypedDict):
+    id: str
+    name: str
+    arguments: JSONMapping
+
+
+class PortableMessage(TypedDict):
+    role: str
+    content: str | list[dict[str, str]]
+    tool_calls: NotRequired[list[PortableToolCall]]
+    tool_call_id: NotRequired[str]
+    validated_output: NotRequired[JSONValue]
 
 
 class LimitedText(NamedTuple):
@@ -39,12 +54,13 @@ def limit_text(value: str, limit: int) -> LimitedText:
     )
 
 
-def portable_message(message: Message, images: dict[str, TraceImage]) -> dict[str, Any]:
-    value: dict[str, Any] = {"role": message.role.value}
+def portable_message(message: Message, images: dict[str, TraceImage]) -> PortableMessage:
+    content: str | list[dict[str, str]]
     if isinstance(message.content, str):
-        value["content"] = message.content
+        content = message.content
     else:
-        value["content"] = [portable_part(part, images) for part in message.content]
+        content = [portable_part(part, images) for part in message.content]
+    value: PortableMessage = {"role": message.role.value, "content": content}
     if message.tool_calls:
         value["tool_calls"] = [
             {"id": call.id, "name": call.name, "arguments": call.arguments}

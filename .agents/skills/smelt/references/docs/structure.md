@@ -338,6 +338,12 @@ rules:
   typing/prefer-unquoted-annotations: hint
   modeling/anonymous-tuple-record: hint
   modeling/anonymous-dict-return: hint
+overrides:
+  reports:
+    match: app.reports
+    rules:
+      typing/untyped-dict-return: warning
+      typing/untyped-dict-field: warning
 ```
 
 [visibility/redundant-private-delegate](rules/visibility/redundant-private-delegate.md) reviews methods that only forward unchanged arguments
@@ -367,6 +373,19 @@ The check stops at control flow and direct mutations. Serializers such as
 change the threshold for a project or package. Keep dynamic lookups such as
 `dict[UserId, User]` and preserve external representations.
 
+[typing/untyped-dict-return](rules/typing/untyped-dict-return.md) reads the
+declared result instead of the literal: `dict[str, Any]`, `dict[str, object]` or
+a bare `dict`, also inside a list or union and behind a project alias. JSON and
+schema code returns such dictionaries by nature, so enable the rule in the
+`overrides` of packages that should work with named records. Parameters are not
+reported.
+
+[typing/untyped-dict-field](rules/typing/untyped-dict-field.md) reports the same
+types in the fields of dataclasses, Pydantic models and other records, so that a
+dictionary does not move from a result into a field. Declare JSON whose keys
+someone else decides, such as the arguments of a tool call, as
+`dict[str, JsonValue]`.
+
 These rules skip tests and perform no automatic rewrite. Read each rule's
 scope and valid counterexamples before deciding on a repair.
 
@@ -375,7 +394,7 @@ scope and valid counterexamples before deciding on a repair.
 Choose a frozen dataclass for an internal value, a Pydantic model for input
 validation or a `TypedDict` for an API that requires a mapping. A package that
 owns validated inputs can review explicit `TypedDict` declarations with
-[frameworks/prefer-pydantic-model](rules/frameworks/prefer-pydantic-model.md). It works with both class and functional declarations.
+[pydantic/prefer-model](rules/pydantic/prefer-model.md). It works with both class and functional declarations.
 Use [modeling/prefer-project-base-class](rules/modeling/prefer-project-base-class.md) separately to enforce a project model base.
 
 ```yaml
@@ -386,15 +405,20 @@ overrides:
   validated-inputs:
     match: app.inputs
     rules:
-      frameworks/prefer-pydantic-model: hint
+      pydantic/prefer-model: hint
 ```
 
 - [typing/implicit-keyword-contract](rules/typing/implicit-keyword-contract.md) reviews signatures with an unannotated `**kwargs`
   or a value type of `Any` or `object`. Prefer keyword-only parameters or
   a named options model. The same rule reviews a local dictionary such as
   `options = {"retries": 3}` used only in the following `connect(**options)`.
-  Prefer `connect(retries=3)`. Typed forwarding, pure wrappers and shared or
-  dynamic mappings stay quiet. Ruff PIE804 covers literals passed directly with `**`.
+  Prefer `connect(retries=3)`. It also reports any other `**` into a project
+  function or class that declares all its parameters, such as
+  `Entry(**text.model_dump())` or `Request(**json.loads(line))`: pass the fields
+  by keyword or validate raw data with `model_validate`. A mapping typed as a
+  `TypedDict`, library callees, callables chosen at run time and callees with
+  an open `**kwargs` of their own stay quiet. Ruff PIE804 covers literals
+  passed directly with `**`.
 - [idioms/conditional-dict-unpacking](rules/idioms/conditional-dict-unpacking.md)
   reports a dictionary containing `**(fields if enabled else {})` once. Preserve
   the difference between missing fields and falsy values. Ordinary

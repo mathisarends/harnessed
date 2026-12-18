@@ -1,8 +1,8 @@
-# frameworks/prefer-secret-type
+# pydantic/prefer-secret-type
 
 A secret-named settings field accepts an unwrapped str or bytes value.
 
-- **Category:** frameworks
+- **Category:** pydantic
 - **Activation:** explicit — Enable by rule setting or --select.
 - **Severity when active:** warning
 - **Automatic fix:** none; repair by hand
@@ -35,11 +35,11 @@ class Settings(BaseSettings):
 
 ## How to fix
 
-Use SecretStr for textual credentials or SecretBytes for binary credentials. Update deliberate plaintext consumers to unwrap explicitly and verify serialization. Keep nonsecret fields unchanged or suppress a misleading field name with a reason. No type annotations or consumers are rewritten automatically. Enable rules: {frameworks/prefer-secret-type: warning}; package overrides can restrict adoption.
+Use SecretStr for textual credentials or SecretBytes for binary credentials. Update deliberate plaintext consumers to unwrap explicitly and verify serialization. Keep nonsecret fields unchanged or suppress a misleading field name with a reason. No type annotations or consumers are rewritten automatically. Enable rules: {pydantic/prefer-secret-type: warning}; package overrides can restrict adoption.
 
 ## Config
 
 - `rules`
 - `overrides`
 
-Explain it in the terminal with `smelt explain frameworks/prefer-secret-type`.
+Explain it in the terminal with `smelt explain pydantic/prefer-secret-type`.

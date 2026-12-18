@@ -337,6 +337,7 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
             stale = await execute(session, "read_command", command_id=command_id)
             assert stale.is_error and "Unknown command_id" in stale.text
         before = heartbeat.read_bytes()
+        # smelt: ignore-next[tests/real-time-wait] -- A stopped process signals nothing to await.
         await asyncio.sleep(0.15)
         assert heartbeat.read_bytes() == before
 

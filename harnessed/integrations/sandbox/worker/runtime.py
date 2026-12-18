@@ -11,7 +11,7 @@ from dataclasses import asdict
 from pathlib import PurePosixPath
 
 from . import filesystem
-from .models import PROTOCOL_VERSION, CommandResult, Operation, Request
+from .models import PROTOCOL_VERSION, CommandResult, Operation, Request, RequestDocument
 
 
 def command(request: Request) -> CommandResult:
@@ -80,7 +80,7 @@ def command(request: Request) -> CommandResult:
 
 def response(payload: str) -> str:
     try:
-        data = json.loads(payload)
+        data: RequestDocument = json.loads(payload)
         if data.get("version", PROTOCOL_VERSION) != PROTOCOL_VERSION:
             raise ValueError("Unsupported sandbox protocol version")
         data["operation"] = Operation(data["operation"])
@@ -89,7 +89,7 @@ def response(payload: str) -> str:
         response = {"value": value, "error": None, "error_type": None}
     except (OSError, ValueError, UnicodeError) as error:
         response = {"value": None, "error": str(error), "error_type": type(error).__name__}
-    return json.dumps(response, ensure_ascii=True)
+    return json.dumps(response, ensure_ascii=True, default=asdict)
 
 
 def main() -> None:
@@ -112,10 +112,6 @@ def _dispatch(request: Request) -> object:
     return handler(request)
 
 
-def _run(request: Request) -> dict[str, object]:
-    return asdict(command(request))
-
-
 def _write(request: Request) -> None:
     filesystem.write(request.path, request.text, request.max_transfer_bytes)
 
@@ -125,7 +121,7 @@ def _stat(request: Request) -> filesystem.EntryMetadata:
 
 
 _HANDLERS: dict[Operation, Callable[[Request], object]] = {
-    Operation.RUN: _run,
+    Operation.RUN: command,
     Operation.READ: filesystem.read,
     Operation.WRITE: _write,
     Operation.REPLACE: filesystem.replace,

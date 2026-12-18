@@ -15,8 +15,10 @@ rules:
 
 ## Families
 
-Every rule name starts with its family. Enable an individual rule by canonical
-full name. The value `on` uses its catalog severity.
+Every rule name starts with its family. A rule that only reviews code written
+against one library belongs to the family of that library, such as
+`fastapi/missing-route-contract` or `pydantic/prefer-secret-type`. Enable an
+individual rule by canonical full name. The value `on` uses its catalog severity.
 
 Use `smelt check --select typing` or `smelt check --select ALL` to explore the
 catalog. In YAML, families and `ALL` can turn rules `off` or cap the
