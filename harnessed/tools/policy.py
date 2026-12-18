@@ -5,8 +5,6 @@ from pydantic import ConfigDict, Field, TypeAdapter
 
 
 class OutputLimit(Enum):
-    """Use the session's default unless a tool explicitly overrides or disables it."""
-
     INHERIT = "inherit"
 
 

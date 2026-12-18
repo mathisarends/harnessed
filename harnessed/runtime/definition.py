@@ -21,7 +21,6 @@ from .opener import open_session
 from .services import RuntimeServices
 from .session import Session
 
-# A covariant sequence lets lists of concrete plugin types be nested.
 type PluginEntry = Plugin | Sequence[PluginEntry]
 
 
@@ -36,13 +35,6 @@ class SessionOpening:
 
 
 class AgentDefinition:
-    """The plugins an agent resolved to, shared by every session it opens.
-
-    Nested lists and tuples are flattened in the supplied order. The list holds
-    one ``PromptRenderer``; the plugins' instructions and skills follow its
-    document. Each opened session mounts its own activations.
-    """
-
     def __init__(
         self,
         plugins: Iterable[PluginEntry],
@@ -69,7 +61,6 @@ class AgentDefinition:
 
     @asynccontextmanager
     async def session(self, opening: SessionOpening) -> AsyncGenerator[Session]:
-        """Mount the plugins in a scope of their own and close it with the session."""
         async with Scope() as scope:
             yield await self._open(scope, opening)
 
@@ -78,12 +69,10 @@ class AgentDefinition:
             scope.provide(ChildSessionRequest, opening.child)
             scope.provide(PARENT_APPROVER, opening.child.approver)
         scope.provide(EventRegistry, self._events.copy())
-        # Validators are per session, so dynamic output types never leak between them.
         outputs = OutputTypes()
         for output in opening.restore_outputs:
             outputs.register(output)
         scope.provide(OutputTypes, outputs)
-        # A context policy in the list publishes its own limit over this default.
         scope.provide(ToolOutputLimit, ToolOutputLimit())
         scope.provide(PromptComposition, self.prompt)
         skills = SkillRegistry(configured=self._skills)

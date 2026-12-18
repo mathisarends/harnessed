@@ -8,8 +8,6 @@ from harnessed.models.values import to_dict
 
 
 class ExtractiveSummarizer:
-    """Offline fallback: budgeted message excerpts, without an extra model request."""
-
     def __init__(self, counter: TokenCounter | None = None) -> None:
         self.counter = counter if counter is not None else ApproximateTokenCounter()
 

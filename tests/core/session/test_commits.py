@@ -61,12 +61,10 @@ async def test_token_deltas_are_live_without_entering_commits():
         handle = await session.submit("Stream")
         with release_on_exit(release):
             await asyncio.wait_for(entered.wait(), timeout=5)
-            # Settle request/observation metadata before measuring token-only traffic.
             await session.flush()
             start.set()
             await asyncio.wait_for(ready.wait(), timeout=5)
             assert len(live) == 3000
-            # Give a stray delivery time to happen while only the live draft changes.
             await asyncio.sleep(0.05)
             assert len(store.commits) == before_tokens[0]
             assert not any(

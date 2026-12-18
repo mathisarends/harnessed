@@ -6,9 +6,6 @@ from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field, PlainSerializer, PlainValidator
 
-# Shared by every validated value object: no coercion, no unknown fields and
-# no non-finite numbers. Decoding applies the same rules to JSON input.
-# Defaults are validated too, so default JSON containers are frozen as well.
 VALUE_CONFIG = ConfigDict(
     strict=True,
     extra="forbid",
@@ -19,7 +16,6 @@ VALUE_CONFIG = ConfigDict(
 
 
 def freeze(value: Any) -> Any:
-    """Return a lossless JSON value as nested tuples and read-only mappings."""
     match value:
         case None | str() | bool() | int():
             return value
@@ -47,7 +43,6 @@ def to_dict(value: Any) -> Any:
 
 
 def unique[T](values: tuple[T, ...]) -> tuple[T, ...]:
-    """Return values unchanged, or raise ValueError when any value repeats."""
     if len(set(values)) != len(values):
         raise ValueError("Values must be unique")
     return values
@@ -57,7 +52,6 @@ def _frozen_json(value: object) -> Any:
     try:
         return freeze(value)
     except TypeError as error:
-        # Pydantic reports ValueError as a validation failure; TypeError would escape.
         raise ValueError(str(error)) from error
 
 
@@ -67,13 +61,11 @@ def _frozen_json_object(value: object) -> Mapping[str, Any]:
     return _frozen_json(value)
 
 
-# A JSON object, frozen into tuples and read-only mappings on validation.
 type JSONMapping = Annotated[
     Mapping[str, Any],
     PlainValidator(_frozen_json_object, json_schema_input_type=dict[str, Any]),
     PlainSerializer(to_dict, return_type=dict[str, Any], when_used="json"),
 ]
-# Any JSON value, frozen into tuples and read-only mappings on validation.
 type JSONValue = Annotated[
     Any,
     PlainValidator(_frozen_json, json_schema_input_type=Any),

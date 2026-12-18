@@ -23,8 +23,6 @@ from .packages import Recipe
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class InstallableInfo:
-    """The complete model-facing identity of one package requirement."""
-
     manager: NonEmptyText
     name: NonEmptyText
     version: NonEmptyText | None
@@ -45,7 +43,6 @@ class _Entry(NamedTuple):
 
     @property
     def key(self) -> _Destination:
-        # Both sources publish to the same executable directory.
         manager = self.info.manager
         return _Destination("binary" if manager == "bundled" else manager, self.info.name)
 
@@ -61,8 +58,6 @@ class _Action(StrEnum):
 
 
 class Installables(Plugin[_Config], slot="installables", provides=True):
-    """Manage sandbox packages for active plugins. Automatic installation is opt-in."""
-
     _shell = needs(SANDBOX_SHELL)
     _declarations = PluginState[dict[RegistrationState, tuple[_Entry, ...]]](dict)
     _allowed = PluginState[dict[InstallableInfo, Recipe]](dict)
@@ -114,7 +109,6 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
     async def register(
         self, items: Sequence[InstallableSpec], *, owner: PluginScope, plugin: type[Plugin]
     ) -> None:
-        """Validate the entire batch before running commands or publishing declarations."""
         recipes: list[Recipe] = []
         for item in items:
             if not isinstance(item, Installable):
@@ -129,7 +123,6 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
                     if entry.info not in active:
                         await self._ensure(entry)
         else:
-            # A declaration alone must not wait for a running installation.
             entries = self._prepare(recipes)
 
         declarations = self._declarations
@@ -163,7 +156,6 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
     ) -> str:
         requested = InstallableInfo(manager, name, version)
         async with self._lock:
-            # A waiting call must not follow a replacement to a different requirement.
             entry = self._available().get(requested)
             if entry is None:
                 raise ToolError(f"{requested} is not available. Check list_installables.")
@@ -177,7 +169,6 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
         for item in items:
             info = _identity(item)
             recipe = item if self.config.allow is None else self._allowed.get(info)
-            # For custom callbacks run the application's implementation of that identity.
             if recipe is None or (info.manager != "custom" and recipe != item):
                 if self.config.on_mount:
                     raise ToolError(f"Installation of {info} is not allowed")

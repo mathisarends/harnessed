@@ -71,8 +71,6 @@ _driving: ContextVar[Session | None] = ContextVar("harnessed_driving", default=N
 
 
 class Turns:
-    """Submit work to the session that activated a plugin."""
-
     def __init__(self, session: Session) -> None:
         self._session = session
 
@@ -97,15 +95,12 @@ class Turns:
         output: type[Any] | None = None,
         **options: Unpack[RunOptions],
     ) -> RunHandle[Any]:
-        """Queue a separate turn and return its handle as soon as the input is admitted."""
         return await self._session.submit(
             UserMessage(content) if isinstance(content, str) else content, output=output, **options
         )
 
 
 class Session:
-    """A live conversation with in-memory inputs, turn-scoped results and controls."""
-
     def __init__(self, scope: Scope, session: SessionLog) -> None:
         self.scope = scope
         registry = scope[ToolRegistry]
@@ -117,7 +112,6 @@ class Session:
         self.id = session.id
         scope.provide(TraceSession, TraceSession(self.id))
         self._boundary_state = session.state()
-        # The built-in context strategy summarizes with it; the session itself never does.
         scope.provide(CompactionManager, CompactionManager(scope, session))
         scope.provide(ContextMeter, ContextMeter(scope, session))
         self.control = SessionControl(session, self._drive, lambda: _driving.get() is self)
@@ -153,20 +147,13 @@ class Session:
 
     @property
     def plugin_context(self) -> SessionContext:
-        """The restricted view that plugins and hooks receive instead of this Session.
-
-        It reads state, contributes context, emits events and requests approvals,
-        but it cannot start turns, mount plugins or close the session.
-        """
         return self._context
 
     @property
     def tools(self) -> SessionTools:
-        """Inspect currently visible tools without changing their registrations."""
         return self._tools_view
 
     def _step_runner(self, settings: StepSettings) -> StepRunner:
-        """Build the steps of one turn from the settings of the loop driving it."""
         return StepRunner(
             self.scope,
             self.log,
@@ -191,12 +178,6 @@ class Session:
     def plugin[P: Plugin](self, plugin: P) -> P: ...
 
     def plugin(self, plugin: type[Plugin] | Plugin) -> Plugin:
-        """Return the current activation of a plugin class or mounted recipe.
-
-        A restart creates a new activation with fresh state, so read it when needed
-        instead of keeping it across turns. Raises ``LookupError`` unless exactly one
-        activation matches, and ``SessionClosed`` once the session has closed.
-        """
         self.control.check_open()
         if isinstance(plugin, Plugin):
             kind = type(plugin)
@@ -227,7 +208,6 @@ class Session:
 
     @property
     def model_request_count(self) -> int:
-        """Count local ModelRequestedEvent records, including failed invocations."""
         return self.log.model_request_count
 
     @property
@@ -236,12 +216,10 @@ class Session:
 
     @property
     def tree_usage(self) -> ModelUsage:
-        """Local usage plus acknowledged child receipts; active children may lag."""
         return self.log.tree_usage
 
     @property
     def token_budget(self) -> TokenBudget | None:
-        """Latest budget snapshot, including reservations by active descendants."""
         return self._context.token_budget
 
     @property
@@ -250,7 +228,6 @@ class Session:
 
     @property
     def parent(self) -> ParentLink | None:
-        """Where this child session came from, or ``None`` for a top-level session."""
         return self.log.parent
 
     @property
@@ -261,12 +238,6 @@ class Session:
         return self.log.last(kind)
 
     def state(self) -> SessionState:
-        """Export the conversation as a value, at any time and without doing I/O.
-
-        While a turn is open, the value ends before the first tool batch that
-        still lacks a result. Queued input, approvals and the open turn's
-        progress stay behind; a ``SessionStore`` keeps those.
-        """
         self.control.check_open()
         return self.log.state()
 
@@ -274,29 +245,20 @@ class Session:
         await self._context.emit(event)
 
     async def flush(self) -> None:
-        """Write pending changes to the session store; does nothing without one."""
         self.control.check_open()
         await self.log.flush()
 
     async def subscribe(
         self, *, transient: bool = False, buffer_size: int = 256
     ) -> AsyncIterator[RecordedEvent | TransientEvent]:
-        """Observe the raw log independently of any individual run/stream call."""
         async for event in self.log.subscribe(transient=transient, buffer_size=buffer_size):
             yield event
 
     def mount(self, plugin: Plugin) -> PluginMount:
-        """Mount a capability using async with, or await a manually owned handle.
-
-        The plugin behaves like one listed when constructing the agent: its tools
-        reach the next model request and its instructions join the system prompt
-        until it is removed.
-        """
         return PluginMount(self.scope, self.log.registry, plugin)
 
     @property
     def assets(self) -> AssetStore:
-        """Read and write assets owned by this session's configured backend."""
         return self.log.assets
 
     @property
@@ -309,57 +271,26 @@ class Session:
     async def steer(
         self, content: str | UserMessage, *, attachments: Iterable[Attachment] = ()
     ) -> InboxItem:
-        """Add input to the running turn's next step, or start a turn while idle."""
         return await self.inbox.steer(
             user(content) if isinstance(content, str) else content, attachments=attachments
         )
 
     async def append_message(self, message: UserMessage) -> None:
-        """Append a user message to history without starting a turn.
-
-        Each call appends to conversation history, including repeated messages.
-        It follows ordinary history retention and may be summarized by compaction.
-        Await this method before starting work that must see the contribution.
-        A configured session store has written the contribution when this returns.
-        A message ID still queued in the inbox raises ValueError without changing
-        history or the queued run; use a fresh UserMessage for additive input.
-        """
         await self._context.append_message(message)
 
     def observe(self, message: UserMessage, *, source: str, refs: Iterable[str] = ()) -> None:
-        """Buffer a text/image snapshot per source for the next step.
-
-        A newer pending snapshot replaces the same source before recording.
-        Recorded snapshots remain unchanged until compaction or an explicit
-        observation retention policy removes them from model history.
-        """
         self._context.observe(message, source=source, refs=refs)
 
     async def pause(self) -> None:
-        """Wait until the current model call and all its tools are committed."""
         await self.control.pause()
 
     async def resume(self) -> None:
-        """Continue a paused or interrupted conversation; safe to call repeatedly.
-
-        A reopened session that still has work waits for this call. Recorded
-        tool results are reused and calls that never started run now. A call
-        with an unknown outcome runs again only if its tool was readonly or
-        idempotent when it started and still is; otherwise its result has
-        ``ToolStatus.UNKNOWN``.
-        """
         await self.control.resume()
 
     async def wait_until_idle(self) -> None:
-        """Wait for the session to become idle with an empty inbox."""
         await self.control.wait_until_idle()
 
     async def compact(self) -> CompactionAppliedEvent | None:
-        """Let the context strategy reduce history while idle or paused; return its record.
-
-        ``Context`` summarizes completed history. ``None`` means nothing was
-        reduced, which is always the case without a context strategy.
-        """
         with bind_tracer(self.scope):
             return await self._compact()
 
@@ -429,11 +360,6 @@ class Session:
         token_budget: int | None = None,
         output: type[Any] | None = None,
     ) -> RunResult[Any]:
-        """Run one turn and wait for its result.
-
-        A paused session raises ``SessionStateError`` because the result could
-        not arrive before ``resume()``; ``submit()`` still queues input there.
-        """
         if self.status is SessionStatus.PAUSED:
             raise SessionStateError(
                 "The session is paused; call resume() before run(), or queue input with submit()"
@@ -472,7 +398,6 @@ class Session:
         token_budget: int | None = None,
         output: type[Any] | None = None,
     ) -> RunHandle[Any]:
-        """Admit a turn to the in-memory inbox and return its session-owned completion handle."""
         self.control.check_open()
         limits = TurnLimits(max_steps, token_budget)
         compiled = self.scope[OutputTypes].register(output) if output is not None else None
@@ -517,12 +442,6 @@ class Session:
         output: type[Any] | None = None,
         buffer_size: int = 256,
     ) -> AsyncGenerator[RunStream[Any]]:
-        """Queue one turn and own its live event observation for this context.
-
-        Iterate the RunStream for UI and declared application events, or await its
-        result independently. Context exit removes its approval responder and
-        observation without aborting work; handle.cancel() targets only this run.
-        """
         self.control.check_open()
         limits = TurnLimits(max_steps, token_budget)
         compiled = self.scope[OutputTypes].register(output) if output is not None else None
@@ -555,15 +474,12 @@ class Session:
                 self._streams.detach(queue)
 
     async def stop(self, *, keep_inbox: bool = False) -> None:
-        """Finish the current step, end its turn and return to idle."""
         await self.control.stop(keep_inbox=keep_inbox)
 
     async def abort(self, *, keep_inbox: bool = False) -> None:
-        """Cancel current activity, repair its log and return to idle."""
         await self.control.abort(keep_inbox=keep_inbox)
 
     async def aclose(self) -> None:
-        """Close once; concurrent callers share cleanup, independently of cancellation."""
         if _driving.get() is self or asyncio.current_task() is self._close_task:
             raise SessionStateError("A driver or closing hook cannot wait for its own closure")
         if self._close_task is None:
@@ -594,15 +510,12 @@ class Session:
             try:
                 if not self.control.suspending:
                     await self.control.finish_termination()
-            except Exception as exc:
-                # Record any repair failure so cancelled drivers still publish their terminal state.
+            except Exception as exc:  # noqa: BLE001 -- A cancelled driver still publishes its terminal state.
                 self.control.error = exc
-        except Exception as exc:
-            # Retain arbitrary model and plugin failures for session consumers.
+        except Exception as exc:  # noqa: BLE001 -- Session consumers receive every driver failure.
             try:
                 await self.control.finish_failure(exc)
-            except Exception as repair_error:
-                # Keep both failures when termination repair also fails after a driver error.
+            except Exception as repair_error:  # noqa: BLE001 -- Both failures are kept.
                 if repair_error is not exc:
                     self.control.error = ExceptionGroup(
                         "Driver and session repair failed", [exc, repair_error]
@@ -610,8 +523,7 @@ class Session:
         finally:
             try:
                 await self.control.finish_driver()
-            except Exception as exc:
-                # Surface any cleanup failure before publishing driver completion.
+            except Exception as exc:  # noqa: BLE001 -- Cleanup failures surface before completion.
                 self.control.error = exc
             _driving.reset(token)
             self._publish(None)

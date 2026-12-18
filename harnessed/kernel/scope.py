@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable, Generator, Iterable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, Self, cast, overload
 from uuid import uuid4
 from weakref import ref
@@ -41,15 +42,12 @@ class _Scope:
 
 
 class RegistrationState:
-    """Visibility of an owned registration throughout plugin startup and disposal."""
-
     def __init__(self, owner: Scope) -> None:
         self._owner = owner
         self._disposed = False
 
     @property
     def mount_id(self) -> str | None:
-        """The owning mount, or None for a registration made directly on a scope."""
         handle = self._owner._handle
         return handle.mount_id if handle is not None else None
 
@@ -59,19 +57,11 @@ class RegistrationState:
 
     @contextmanager
     def activate(self) -> Generator[None, None, None]:
-        """Invoke an owned callback in its registration's ambient scope."""
         with self._owner.activate():
             yield
 
 
 class PluginScope:
-    """Resource and registration operations for one owner.
-
-    Class-plugin lifecycle methods receive this view of their activation's Scope.
-    It shares the owner's services, event bus and cleanup stack, while composition
-    and closure remain with the framework. It is not a separate service container.
-    """
-
     def __init__(self, owner: Scope) -> None:
         self._owner = owner
 
@@ -88,32 +78,22 @@ class PluginScope:
     def get[T, D](self, key: ServiceKey[T], default: D) -> T | D: ...
 
     def get(self, key: ServiceKey[Any], default: Any = None) -> Any:
-        """Return the visible service for ``key``, or ``default`` when none is provided."""
         return self._owner.get(key, default)
 
     @property
     def owner_name(self) -> str:
-        """The activation name used in registration diagnostics."""
         return self._owner.owner_name
 
     async def enter[T](self, manager: AbstractAsyncContextManager[T]) -> T:
-        """Acquire an async resource and close it with this owner, including rollback."""
         return await self._owner.enter(manager)
 
     def effect(self, cleanup: Callable[[], object]) -> Disposer:
-        """Own a sync or async cleanup callback without calling it now.
-
-        Cleanup runs at most once, in reverse acquisition order, even after failed
-        setup. The returned async disposer can release it earlier.
-        """
         return self._owner.effect(cleanup)
 
     def provide[T](self, key: ServiceKey[T], implementation: T) -> Disposer:
-        """Publish a service for this activation; other plugins see it once active."""
         return self._owner.provide(key, implementation)
 
     def register(self, install: Callable[[RegistrationState], Callable[[], object]]) -> Disposer:
-        """Install synchronously with owned visibility and idempotent cleanup."""
         return self._owner.register(install)
 
     @overload
@@ -139,24 +119,15 @@ class PluginScope:
         prepend: bool = False,
         priority: int = 0,
     ) -> Any:
-        """Register a typed hook owned by this activation, directly or as a decorator."""
         return self._owner.on(event, fn, prepend=prepend, priority=priority)
 
     async def dispatch[R](
         self, event: Event[R], *, default: Callable[[], R | Awaitable[R]] | None = None
     ) -> R:
-        """Invoke kernel hooks; persistence and stream publication belong to session emit."""
         return await self._owner.dispatch(event, default=default)
 
 
 class Scope:
-    """A service/event scope with an AsyncExitStack for every owner.
-
-    Plugins share their mount's service scope. ``extend()`` creates an isolated
-    child which inherits parent services and listeners, with local overrides.
-    Extended scopes share one plugin runtime. A fork reconciles its own plugins.
-    """
-
     def __init__(self) -> None:
         self._scope = _Scope()
         self._runtime = PluginRuntime()
@@ -167,16 +138,13 @@ class Scope:
 
     @property
     def plugin_scope(self) -> PluginScope:
-        """The stable plugin-facing view sharing this owner's lifetime and registrations."""
         return self._plugin_scope
 
     @classmethod
     def current(cls) -> Scope | None:
-        """The owner of registrations in the current asynchronous call chain."""
         return _current.get()
 
     def _new_owner(self, scope: _Scope | None = None) -> Self:
-        """Give the owner its own cleanup stack in this tree's runtime."""
         owner = type(self)()
         owner._scope = self._scope if scope is None else scope
         owner._runtime = self._runtime
@@ -240,7 +208,6 @@ class Scope:
     def get[T, D](self, key: ServiceKey[T], default: D) -> T | D: ...
 
     def get(self, key: ServiceKey[Any], default: Any = None) -> Any:
-        """Return the visible service for ``key``, or ``default`` when none is provided."""
         try:
             return self[key]
         except MissingService:
@@ -253,16 +220,10 @@ class Scope:
         return dispose
 
     async def enter[T](self, manager: AbstractAsyncContextManager[T]) -> T:
-        """Enter an async context manager and exit it when this scope closes."""
         self._check_open()
         return await self._stack.enter_async_context(manager)
 
     def register(self, install: Callable[[RegistrationState], Callable[[], Any]]) -> Disposer:
-        """Install synchronously while open, then own cleanup and visibility together.
-
-        The installer must return cleanup; it must unwind its own changes if it raises.
-        The returned disposer is idempotent, including when the context later closes.
-        """
         self._check_open()
         registration = RegistrationState(self)
         cleanup = install(registration)
@@ -276,7 +237,6 @@ class Scope:
 
     @property
     def owner_name(self) -> str:
-        """A diagnostic name for registrations owned by this context."""
         return self._handle.name if self._handle is not None else f"Scope@{id(self):x}"
 
     def provide[T](self, key: ServiceKey[T], implementation: T) -> Disposer:
@@ -306,11 +266,6 @@ class Scope:
         return child
 
     def fork(self) -> Self:
-        """Create a caller-owned child with inherited services and listeners.
-
-        Its plugin activations, diagnostics and reconciliation failures are local.
-        Close the fork before its parent; short-lived forks own their cleanup.
-        """
         self._check_open()
         child = type(self)()
         child._scope = _Scope(parent=self._scope, event_bus=EventBus(self._scope.event_bus))
@@ -349,7 +304,7 @@ class Scope:
         prepend: bool = False,
         priority: int = 0,
     ) -> Disposer:
-        return self._scope.event_bus.on(self, event, callback, prepend=prepend, priority=priority)
+        return self._event_bus.on(self, event, callback, prepend=prepend, priority=priority)
 
     @overload
     def hook[H](
@@ -367,16 +322,12 @@ class Scope:
     ) -> Disposer: ...
 
     def hook(self, event, fn=None, *, prepend=False, priority=0):
-        """Register an owned hook; direct calls return a disposer."""
         return self.on(event, fn, prepend=prepend, priority=priority)
-
-    def _listeners(self, event):
-        return self._scope.event_bus.matching(event)
 
     async def dispatch[R](
         self, event: Event[R], *, default: Callable[[], R | Awaitable[R]] | None = None
     ) -> R:
-        return await self._scope.event_bus.dispatch(self, event, default=default)
+        return await self._event_bus.dispatch(self, event, default=default)
 
     async def __aenter__(self):
         self._check_open()
@@ -386,15 +337,12 @@ class Scope:
         await self.aclose()
 
     async def plugin(self, spec: PluginLike) -> PluginHandle:
-        """Retain a plugin recipe; activate it while its declared needs are available."""
         self._check_open()
         spec = as_plugin_spec(spec)
         handle = self._runtime.retain(spec, self)
         retained = ref(handle)
 
         async def close_handle() -> None:
-            # Runtime ownership keeps live handles alive; the exit stack must
-            # not retain handles already removed by an explicit aclose().
             current = retained()
             if current is not None:
                 await current.aclose()
@@ -415,10 +363,6 @@ class Scope:
         strict: bool = False,
         settle: bool = False,
     ) -> tuple[PluginHandle, ...]:
-        """Retain each recipe once, optionally waiting for composition to settle.
-
-        Missing dependencies remain waiting unless ``strict`` is true.
-        """
         specs = tuple(as_plugin_spec(value) for value in plugins)
         if strict:
             _check_declared_dependencies(specs, self)
@@ -444,37 +388,23 @@ class Scope:
         return tuple(mounted)
 
     def inspect_plugins(self) -> ScopeSnapshot:
-        """Read retained mounts in this runtime and services visible here.
-
-        Extended scopes share the runtime. Forks include inherited bindings but
-        keep their mounts separate. Call settle() first for reconciled state.
-        """
         return inspect_scope(self)
 
     def plugin_diagnostics(self) -> tuple[PluginDependencyIssue, ...]:
-        """Snapshot waiting plugins in the shared runtime, including extended scopes.
-
-        Call ``await settle()`` first to observe completed dependency reconciliation.
-        Each issue resolves services in the waiting plugin's own mount scope.
-        Inspection neither activates plugins nor rejects deferred dependencies.
-        """
         return self._runtime.diagnostics()
 
     async def install_available(self, plugins: Iterable[PluginLike]) -> tuple[PluginSpec, ...]:
-        """Mount ready recipes and return the remainder for a later installation phase.
-
-        A declared provider in the batch takes precedence over its observer even
-        when the provider needs a service that the next phase will supply.
-        """
         _, pending = await self._install_ready(plugins, partial=True)
         return tuple(pending)
 
+    @property
+    def _event_bus(self) -> EventBus:
+        return self._scope.event_bus
+
     def active_plugins[P: PluginBase](self, kind: type[P]) -> tuple[P, ...]:
-        """Snapshot active plugins of ``kind`` in the shared runtime, including extended scopes."""
         return self._runtime.activations(kind)
 
     async def settle(self) -> None:
-        """Wait for scheduled dependency teardown/rebuild; report background setup failures."""
         runtime = self._runtime
         if asyncio.current_task() is runtime.task:
             return
@@ -514,7 +444,6 @@ class Scope:
                     continue
                 if partial:
                     break
-                # Only observed providers remain ahead of these recipes, so one must go first.
                 unblocked = next((spec for spec in pending if self._needs_met(spec)), None)
                 if unblocked is None:
                     break
@@ -531,22 +460,17 @@ class Scope:
 
 
 def _check_declared_dependencies(specs: tuple[PluginSpec, ...], scope: Scope) -> None:
-    """Reject a closed dependency cycle before running any setup callbacks.
-
-    Undeclared providers (function plugins and manual scope.provide) still require
-    the normal runtime check. Do not infer their outputs from their class names.
-    """
     pending = list(specs)
-    available = {key for spec in specs for key in spec.needs if key in scope}
+    available = {key for key in chain.from_iterable(spec.needs for spec in specs) if key in scope}
     while pending:
         ready = [spec for spec in pending if set(spec.needs) <= available]
         if not ready:
-            promised = {key for spec in pending for key in spec.provides}
-            if all(key in available or key in promised for spec in pending for key in spec.needs):
+            promised = set(chain.from_iterable(spec.provides for spec in pending))
+            needed = chain.from_iterable(spec.needs for spec in pending)
+            if all(key in available or key in promised for key in needed):
                 names = ", ".join(spec.name for spec in pending)
                 raise RuntimeError(f"Unresolved plugin dependencies (cyclic): {names}")
             return
-        # A ready manual provider may satisfy arbitrary keys at runtime.
         if any(not spec.provides for spec in ready):
             return
         for spec in ready:

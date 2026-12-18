@@ -16,12 +16,9 @@ _LOADS = count(1)
 
 
 class ExtensionImports(PathEntryFinder):
-    """Own one load's private package and resolve its modules from the source snapshot."""
-
     def __init__(self, path: Path, sources: ExtensionSources) -> None:
         self._sources = sources
         self._name = f"_harnessed_extension_{path.stem}_{next(_LOADS)}"
-        # An absolute, private path entry survives importlib.invalidate_caches().
         self._entry = str(path.resolve() / self._name)
         self._builtins = {**vars(builtins), "__import__": self._import}
 

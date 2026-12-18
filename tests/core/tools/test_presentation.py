@@ -47,7 +47,6 @@ async def test_decorator_captures_immutable_presentation_without_changing_model_
     tags.add("later")
     meta["ui"]["labels"].append("later")
     model = ScriptedModel([call(Tools.inspect, path="document"), "done"])
-    # The hint cannot bypass approval; allow execution explicitly for this test.
     async with Agent(
         model=model,
         approvals=Approvals(default=Decision.ASK, approver=lambda request: True),

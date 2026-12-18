@@ -61,8 +61,6 @@ class Inbox:
 
 
 class InboxProjection:
-    """Index queued input by message id and cache its immutable Inbox snapshot."""
-
     def __init__(self) -> None:
         self._pending: dict[str, InboxAddedEvent] = {}
         self._step_pending: set[str] = set()

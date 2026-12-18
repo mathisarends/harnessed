@@ -36,7 +36,6 @@ def _synchronous(callback):
 
 
 type RuleText = Annotated[str, StringConstraints(min_length=1, pattern=r"\S")]
-# Selectors hold arbitrary callables; normalization rejects plain tool names.
 type RuleTool = Annotated[Any, AfterValidator(tool_selector)]
 type ExitCondition = Annotated[Callable[[int], bool], AfterValidator(_synchronous)]
 type ResultCondition = Annotated[
@@ -74,7 +73,6 @@ class Rule:
         return self._action(RuleAction.NOTE, text)
 
     def context(self, text: str) -> Rule:
-        """Keep a named context fact while the rule condition remains active."""
         return self._action(RuleAction.CONTEXT, text)
 
     def steer(self, text: str) -> Rule:
@@ -99,7 +97,6 @@ class Rule:
         return self.predicate is None or _condition(self.predicate, call, result)
 
     def selects(self, tool: ToolInfo | None) -> bool:
-        """Whether the rule applies to a call of this registration; no tools selects all."""
         if not self.tools:
             return True
         return tool is not None and any(tool.matches(selector) for selector in self.tools)
@@ -117,7 +114,6 @@ def when(
     result_tokens_over: int | None = None,
     predicate: Callable[[ToolCall, ToolResult], bool] | None = None,
 ) -> Rule:
-    """Start a rule; `tool` takes action enum members or decorated `@tool` methods."""
     if tool is None:
         tools = ()
     elif isinstance(tool, str | ToolReference) or callable(tool):
@@ -131,7 +127,6 @@ class Rules(Plugin):
     session = needs(SessionLog)
     counter = needs(TokenCounter)
     inbox = needs(SessionInbox)
-    # Active context facts keyed by "<plugin name>:<rule index>", shared by Rules instances.
     context = SessionValue(dict[str, str], key="harnessed.rules.context", default={})
 
     emits = (events.RuleTriggeredEvent,)
@@ -146,7 +141,6 @@ class Rules(Plugin):
             raise ValueError("Each rule needs at least one note, context or steer action")
 
     def create_instance(self) -> Self:
-        """Retain the validated immutable rule tuple, including one-shot source iterables."""
         instance = super().create_instance()
         instance.rules = self.rules
         return instance

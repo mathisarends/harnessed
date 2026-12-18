@@ -17,8 +17,6 @@ from .stepper import StepRunner
 
 
 class TurnRunner:
-    """Hand each turn of a session to the loop in its scope and trace it."""
-
     def __init__(
         self,
         scope: Scope,
@@ -36,15 +34,12 @@ class TurnRunner:
         self._trace: tuple[str, Span] | None = None
 
     def record_turn(self, turn: Turn) -> None:
-        """Capture a turn before publication releases its execution buffers."""
         if self._trace is not None and self._trace[0] == turn.id:
             self._trace[1].set_attribute("turn", turn)
 
     async def run(self) -> None:
-        """Drive the queued turn, or continue the open one, to its recorded end."""
         previous = self.log.open_turn
         turn_id = previous.id if previous is not None else uuid4().hex
-        # Read for every turn, so a loop mounted in between drives the next one.
         loop = self.scope[Loop]
         turn = ActiveTurn(
             self.scope,
@@ -75,7 +70,6 @@ class TurnRunner:
             clock.restore(0.0)
         remaining = clock.remaining_seconds(allowance)
         if remaining is not None and remaining <= 0:
-            # The allowance ran out before the session closed; no further work starts.
             await self._time_out(turn)
             return
         deadline = asyncio.timeout(None)
@@ -92,11 +86,9 @@ class TurnRunner:
             await self._time_out(turn)
             return
         if not turn.ended:
-            # An open turn would be handed to the loop again without end.
             raise RuntimeError(f"{type(loop).__name__}.run_turn() returned without ending the turn")
 
     def _allowance_seconds(self) -> float | None:
-        """The active time of the open turn as it started, or that of a new turn."""
         opened = self.log.open_turn
         if opened is not None:
             return opened.start.limits.timeout_seconds

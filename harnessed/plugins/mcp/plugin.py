@@ -69,15 +69,6 @@ class MCPConfig(PluginConfig):
 
 
 class MCP(Plugin[MCPConfig]):
-    """Consume one external MCP server's tools through the Harnessed runtime.
-
-    Construction performs no I/O. Each session or runtime mount owns a fresh
-    connection and a fixed tool catalog. Server annotations never grant local
-    readonly status; configure trusted tools explicitly with readonly_tools.
-    ``deferred=True`` declares every tool of the server without its schema until
-    ``ToolSearch`` reveals it.
-    """
-
     registry = needs(ToolRegistry)
 
     def __init__(
@@ -135,7 +126,6 @@ class MCP(Plugin[MCPConfig]):
         parallel: bool = False,
         deferred: bool = False,
     ) -> Self:
-        """Consume an installed stdio server through a client-owned subprocess."""
         if isinstance(args, str):
             raise TypeError("MCP process args must be a collection, not a command string")
         transport = Stdio(
@@ -180,7 +170,6 @@ class MCP(Plugin[MCPConfig]):
         parallel: bool = False,
         deferred: bool = False,
     ) -> Self:
-        """Connect over HTTP with FastMCP bearer, OAuth or custom httpx2 authentication."""
         parsed = httpx2.URL(url)
         if parsed.scheme not in ("http", "https") or not parsed.host:
             raise ValueError("MCP HTTP URL must have an http(s) scheme and host")
@@ -204,7 +193,6 @@ class MCP(Plugin[MCPConfig]):
         await self.register_mcp_tools(scope, self.registry)
 
     async def register_mcp_tools(self, scope: PluginScope, registry: ToolRegistry) -> None:
-        """Open an independent connection whose tools share the contributing plugin's lifetime."""
         connection = Connection(
             self.transport,
             self.config.server_name,
@@ -234,7 +222,6 @@ class MCP(Plugin[MCPConfig]):
         requested = set(selected or ()) | set(self.config.readonly_tools) | self.actions.keys()
         if missing := requested - catalog.keys():
             raise ValueError(f"MCP server omitted configured tools: {sorted(missing)}")
-        # The server chooses between a foreground result and a task after submission.
         timeout_seconds = self.config.call_timeout_seconds + self.config.task_timeout_seconds
         for name, tool in catalog.items():
             if selected is not None and name not in selected:
@@ -301,7 +288,6 @@ def _no_remote_schema(uri: str) -> NoReturn:
 
 
 def _validator(schema: Mapping[str, object]) -> Validator:
-    # Schema validation must never fetch URLs supplied by a remote server.
     value = to_dict(schema)
     try:
         with warnings.catch_warnings():
@@ -357,7 +343,6 @@ def _result(result: CallToolResult) -> ToolResult:
         else:
             raise ToolError(f"Unsupported MCP result content: {block.type}")
     if result.structured_content is not None:
-        # Keep server JSON even when the server also supplies a textual summary.
         text = json.dumps(result.structured_content, ensure_ascii=False, allow_nan=False)
         if not any(isinstance(part, TextPart) and part.text == text for part in parts):
             parts.append(TextPart(text))
@@ -399,7 +384,6 @@ class _RemoteTool:
             await self.connection.aclose()
             raise ToolError("MCP server returned an invalid tool response") from error
         except (asyncio.CancelledError, Exception):
-            # A cancelled request or broken protocol also invalidates parallel waiters.
             await self.connection.aclose()
             raise
         if not result.is_error and self.output_validator is not None:

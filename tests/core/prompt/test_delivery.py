@@ -256,7 +256,6 @@ async def test_named_mounts_are_owned_by_the_session_and_reject_duplicates():
         await session.run("Extend yourself")
         mounts = session.scope[SessionMounts]
         assert list(mounts) == ["feature"] and "feature" in mounts
-        # The step after the mount sees the new tool and its instructions.
         assert [definition.name for definition in own_tools(model.requests[1].tools)] == [
             "extend",
             "shrink",

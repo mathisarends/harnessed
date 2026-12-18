@@ -26,8 +26,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class InjectMarker:
-    """Mark an injected value, optionally selecting a named service key."""
-
     key: ServiceKey[Any] | None = None
 
 
@@ -73,8 +71,6 @@ def _marked(annotation, marker: InjectMarker) -> Dependency:
 
 @dataclass(frozen=True)
 class BindingPlan:
-    """A callable's signature and DI markers, compiled once without holding its owner."""
-
     signature: inspect.Signature
     hints: Mapping[str, Any]
     dependencies: Mapping[str, Dependency]
@@ -97,7 +93,6 @@ _plans: WeakKeyDictionary[Callable, BindingPlan] = WeakKeyDictionary()
 
 
 def binding_plan(callback: Callable) -> BindingPlan:
-    """Compile reflection once; weak keys do not retain disposed plugin instances."""
     try:
         cached = _plans.get(callback)
     except TypeError:
@@ -113,7 +108,6 @@ def binding_plan(callback: Callable) -> BindingPlan:
     plan = BindingPlan(
         inspect.signature(callback), MappingProxyType(hints), MappingProxyType(dependencies)
     )
-    # Unhashable or non-weakref callables can retain the returned plan themselves.
     with suppress(TypeError):
         _plans[callback] = plan
     return plan

@@ -55,7 +55,6 @@ async def project_stream_events(
     *,
     completion: Callable[[], Awaitable[RunResult[Any]]],
 ) -> AsyncGenerator[StreamItem[Any], None]:
-    """Project UI events, yielding one terminal result after normal exhaustion."""
     calls: set[str] = set()
     control_calls: set[str] = set()
     previous_status: SessionStatus | None = None
@@ -110,7 +109,6 @@ async def project_stream_events(
                     yield event
                     calls.discard(call_id)
                 case TurnStartedEvent() | SessionControlChangedEvent():
-                    # A subsequent turn may already be running when this consumer resumes.
                     status = _stream_status(event)
                     if status != previous_status:
                         previous_status = status
@@ -122,11 +120,6 @@ async def project_stream_events(
 
 
 class TurnStreams:
-    """Fan session events out to open stream() buffers and follow one run per buffer.
-
-    A buffer that overflows is detached; the run continues without it.
-    """
-
     def __init__(self, control: SessionControl, inbox: SessionInbox) -> None:
         self._control = control
         self._inbox = inbox
@@ -146,7 +139,6 @@ class TurnStreams:
         self._queues.discard(queue)
 
     def publish(self, event: RecordedEvent | TransientEvent | None) -> None:
-        """Deliver an event, or None when the driver stops, to every attached buffer."""
         for queue in tuple(self._queues):
             if not queue.put(event):
                 self._queues.discard(queue)
@@ -154,7 +146,6 @@ class TurnStreams:
     async def follow(
         self, queue: EventBuffer[RecordedEvent | TransientEvent | None], input_id: str
     ) -> AsyncGenerator[RecordedEvent | TransientEvent, None]:
-        """Yield one run's records from its admission until its turn ends or is discarded."""
         try:
             turn_id = None
             while True:

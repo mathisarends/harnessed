@@ -1,5 +1,3 @@
-"""Provider-independent model contracts; optional integrations live in harnessed.models."""
-
 from collections.abc import AsyncIterator, Iterable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import field, replace
@@ -16,12 +14,6 @@ from .values import VALUE_CONFIG, JSONMapping, NonEmptyText
 
 @dataclass(frozen=True, slots=True, kw_only=True, config=VALUE_CONFIG)
 class GenerationSettings:
-    """Immutable model defaults or per-turn overrides; None inherits a default.
-
-    Provider-specific JSON options are an explicit integration boundary. Common
-    fields have one canonical location and cannot also appear in provider_options.
-    """
-
     __hash__ = None
     max_tokens: Annotated[int, Field(ge=1)] | None = None
     temperature: Annotated[float, Field(ge=0)] | None = None
@@ -32,7 +24,6 @@ class GenerationSettings:
             raise ValueError("Use the typed generation fields for max_tokens and temperature")
 
     def override(self, settings: Self | None) -> Self:
-        """Merge explicitly supplied values without mutating either configuration."""
         if settings is None:
             return self
         return replace(
@@ -76,21 +67,12 @@ class UsagePurpose(StrEnum):
 
 
 class ToolKind(StrEnum):
-    """What a tool definition is to the model transport, independent of its name."""
-
     FUNCTION = "function"
     TOOL_SEARCH = "tool_search"
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ToolDefinition:
-    """One tool as the model sees it.
-
-    ``deferred`` asks the transport to declare the tool without its schema until
-    a tool search result reveals it. It only takes effect in a request that also
-    carries a ``TOOL_SEARCH`` definition; otherwise the tool is sent in full.
-    """
-
     __hash__ = None
     name: NonEmptyText
     description: str
@@ -101,8 +83,6 @@ class ToolDefinition:
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class OutputSchema:
-    """A serializable response contract; Python output types stay in the host."""
-
     __hash__ = None
     id: NonEmptyText
     name: NonEmptyText
@@ -120,18 +100,6 @@ class ToolRequirementMode(StrEnum):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ToolRequirement:
-    """Whether the response to one request must call a tool, independent of the provider.
-
-    ``auto()`` leaves the choice to the model. ``any_tool()`` requires a call to
-    one of the request's tools and rules out plain text and the final answer of
-    an output type. ``no_tool()`` rules out tool calls; the final answer of an
-    output type stays possible. ``tool(name)`` requires a call to that tool.
-
-    Model adapters translate the requirement into the provider's tool choice and
-    send the request's tools unchanged, so the tool definitions stay in the
-    cached prompt prefix.
-    """
-
     mode: ToolRequirementMode = ToolRequirementMode.AUTO
     name: NonEmptyText | None = None
 
@@ -170,19 +138,12 @@ class ModelRequest:
 
     @property
     def tool_search(self) -> ToolDefinition | None:
-        """The tool search definition when this request defers any tool, else None."""
         if not any(tool.deferred for tool in self.tools):
             return None
         return next((tool for tool in self.tools if tool.kind is ToolKind.TOOL_SEARCH), None)
 
     @property
     def revealed_tools(self) -> tuple[str, ...]:
-        """Deferred tools that tool search results in these messages revealed.
-
-        Names keep the order of their first reveal and are limited to deferred
-        definitions of this request. The value follows from the messages alone,
-        so a compaction that summarizes a search result hides its tools again.
-        """
         search = self.tool_search
         if search is None:
             return ()
@@ -201,15 +162,10 @@ class ModelRequest:
         return tuple(revealed)
 
     def append_message(self, message: Message) -> Self:
-        """Return a request with one more message, retaining all other fields.
-
-        This does not mutate this request or append to the session's history.
-        """
         return replace(self, messages=(*self.messages, message))
 
 
 def _check_requirement(requirement: ToolRequirement, tools: tuple[ToolDefinition, ...]) -> None:
-    """Reject a requirement that no response to these tools could meet."""
     if requirement.mode is ToolRequirementMode.ANY and not tools:
         raise ValueError("A request that requires a tool call needs tools")
     if requirement.mode is ToolRequirementMode.TOOL and all(
@@ -219,20 +175,11 @@ def _check_requirement(requirement: ToolRequirement, tools: tuple[ToolDefinition
 
 
 def resolve_request_settings(request: ModelRequest, defaults: GenerationSettings) -> ModelRequest:
-    """Resolve defaults before compaction, budgeting, audit and execution."""
     return replace(request, settings=defaults.override(request.settings))
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ModelUsage:
-    """Provider-neutral counters of one or more model requests.
-
-    ``input_tokens`` counts all input, including cache reads and writes; the cache
-    counters are subsets of it, and ``cache_write_1h_tokens`` is the part of
-    ``cache_write_tokens`` written with a one-hour lifetime. ``cost`` is in US
-    dollars. ``None`` marks a counter or cost that is unknown.
-    """
-
     input_tokens: Annotated[int, Field(ge=0)]
     output_tokens: Annotated[int, Field(ge=0)] = 0
     cache_read_tokens: Annotated[int, Field(ge=0)] | None = None
@@ -292,8 +239,6 @@ class ToolArgumentsMode(StrEnum):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ToolCallStart:
-    """Start or replace a preview at a response-local part index."""
-
     index: Annotated[int, Field(ge=0)]
     name: str
     call_id: str | None = None
@@ -301,12 +246,6 @@ class ToolCallStart:
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ToolCallDelta:
-    """Unvalidated argument text, with the current name and provider call ID.
-
-    APPEND adds a JSON fragment; REPLACE supplies a complete snapshot, used for
-    providers that stream object patches. Neither form authorizes execution.
-    """
-
     index: Annotated[int, Field(ge=0)]
     arguments: str
     name: str

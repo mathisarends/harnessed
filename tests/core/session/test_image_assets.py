@@ -61,9 +61,7 @@ async def test_compaction_does_not_load_images_removed_from_the_request(tmp_path
         await session.run("inspect")
         await session.run("kept")
         old = session.last(ObservationRecordedEvent).message.content[1].asset
-        # Cold-cache compaction must not load discarded images.
         session.log._images.clear()
-        # Neither the text-only summarizer nor the following request needs this file.
         assert await session.compact() is not None
         with pytest.raises(FileNotFoundError):
             await session.assets.read(old)
@@ -90,7 +88,7 @@ async def test_request_hook_inline_images_are_stored_before_recording(tmp_path):
         stored = session.last(ModelRequestedEvent).request
         assert isinstance(stored.messages[-1].content[0], ImageReference)
         assert model.requests[-1].messages[-1].content == (inline(b"hook"),)
-        assert not session.state().assets  # Hook-owned images are supplied by the hook again.
+        assert not session.state().assets
 
 
 @pytest.mark.parametrize("sha", ["../escape", "A" * 64, "x" * 64, "a" * 63])
@@ -119,5 +117,4 @@ async def test_a_plain_turn_does_not_rehash_retained_images_to_build_snapshots(m
         await session.run("next")
         session.state()
         monkeypatch.undo()
-    # Resolving the model request reads each retained image once; snapshots do not hash.
     assert sorted(digests) == sorted(data[:1] for data in images)

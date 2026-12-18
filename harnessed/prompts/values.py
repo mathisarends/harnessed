@@ -19,8 +19,6 @@ class PromptFormat(StrEnum):
 
 @dataclass(frozen=True, slots=True, eq=False, kw_only=True)
 class Instructions:
-    """Prompt content supplied as text, a file, or a session-scoped factory."""
-
     text: str = ""
     title: str | None = None
     description: str = ""
@@ -57,7 +55,6 @@ class Instructions:
         title: str | None = None,
         description: str = "",
     ) -> Self:
-        """Evaluate once per session with a PluginScope for owned resources and registrations."""
         if not callable(factory):
             raise TypeError("System section factories must be callable")
         section = cls(title=title, description=description)
@@ -97,8 +94,6 @@ type PromptPart = str | Instructions | SystemPrompt
 
 @dataclass(frozen=True, slots=True, init=False)
 class SystemPrompt:
-    """An ordered document of instructions. Nested sections inherit the outer format."""
-
     sections: tuple[PromptPart, ...]
     format: PromptFormat
 
@@ -127,8 +122,6 @@ class PromptEntry:
 
 
 class PromptComposition:
-    """Append each selected plugin's instructions after the application document."""
-
     def __init__(
         self,
         prompt: SystemPrompt | None = None,

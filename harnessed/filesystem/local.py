@@ -12,10 +12,9 @@ from .search import search_files
 
 
 class LocalFilesystem:
-    """Threaded UTF-8 filesystem with workspace containment and atomic writes."""
-
     def __init__(self, root: str | Path) -> None:
-        self.root = Path(root).resolve()
+        path = Path(root)
+        self.root = path.resolve()
 
     def filesystem_execution(self) -> FilesystemExecution:
         return FilesystemExecution(environment="local", workspace_root=str(self.root))
@@ -37,7 +36,6 @@ class LocalFilesystem:
         return await run_sync(read)
 
     async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
-        """Read at most limit bytes, or the complete file when no limit is set."""
         if limit is not None and limit < 0:
             raise ValueError("File ranges must be non-negative")
 

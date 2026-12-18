@@ -35,7 +35,6 @@ class ToolStatus(StrEnum):
     TIMEOUT = "timeout"
     SKIPPED = "skipped"
     UNKNOWN = "unknown"
-    """The tool started, but the process stopped before its outcome was recorded."""
 
 
 class DenialSource(StrEnum):
@@ -64,8 +63,6 @@ class ImageDetail(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class MalformedArguments:
-    """Lossless provider input that could not be parsed as a JSON object."""
-
     text: str
 
 
@@ -118,7 +115,6 @@ class Decision(StrEnum):
     HUMAN = "human"
 
     def restrict(self, other: Self) -> Self:
-        """Combine independent requirements without weakening either one."""
         if not isinstance(other, Decision):
             raise TypeError("Approval restrictions must return a Decision")
         order = (Decision.ALLOW, Decision.ASK, Decision.HUMAN, Decision.DENY)
@@ -141,8 +137,6 @@ class UserAuthorization(StrEnum):
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ReviewOutcome:
-    """The reviewer's recommendation before a possible handoff to a person."""
-
     decision: Decision
     reason: NonEmptyText
     risk: RiskLevel | None = None
@@ -150,16 +144,12 @@ class ReviewOutcome:
 
 
 class ApprovalSource(StrEnum):
-    """Who supplied the final answer to an approval request."""
-
     USER = "user"
     REVIEWER = "reviewer"
 
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
 class ApprovalResponse:
-    """A final answer with its origin, optional rationale and grant preference."""
-
     decision: Decision
     remember: bool = field(default=False, kw_only=True)
     source: ApprovalSource = field(default=ApprovalSource.USER, kw_only=True)
@@ -183,8 +173,6 @@ class TextPart:
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class TextPartRef:
-    """Identity within one assistant message and the purpose supplied by its model."""
-
     index: NonNegativeInt
     purpose: TextPurpose | None = None
 
@@ -203,8 +191,6 @@ class ImagePart:
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ImageReference:
-    """A stored image; resolved only for the model transport."""
-
     asset: Annotated[AssetRef, AfterValidator(AssetRef.require_image)]
     detail: ImageDetail = ImageDetail.AUTO
     type: Literal[ContentKind.IMAGE_REFERENCE] = ContentKind.IMAGE_REFERENCE
@@ -233,7 +219,6 @@ class ToolResult:
     rule_matches: tuple[tuple[str, bool], ...] = ()
     break_chain: bool = field(default=False, kw_only=True)
     revealed_tools: tuple[NonEmptyText, ...] = field(default=(), kw_only=True)
-    """Deferred tools a tool search result reveals to the model from the next step on."""
 
     def __post_init__(self) -> None:
         names = {name for name, _ in self.rule_matches}
@@ -266,7 +251,6 @@ class ToolResult:
         return content_text(self.content)
 
     def with_text(self, text: str) -> Self:
-        """Replace textual content while retaining every image in its original order."""
         if isinstance(self.content, str):
             return replace(self, content=text)
         parts: list[ContentPart] = []
@@ -285,8 +269,6 @@ class ToolResult:
 
 @dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
 class ProviderState:
-    """Versioned adapter-owned replay data, tied to its originating provider/model."""
-
     __hash__ = None
     format: NonEmptyText
     version: PositiveInt
@@ -335,11 +317,6 @@ class SystemMessage(_PlainMessage, _NoCallID):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class UserMessage(_PlainMessage, _NoCallID):
-    """Model input containing text or images, including application-supplied facts.
-
-    The user role does not imply that a human authored the content.
-    """
-
     __hash__ = None
     content: Content = ""
     id: str = field(default_factory=lambda: uuid4().hex, kw_only=True)
@@ -359,7 +336,6 @@ class AssistantMessage(_MessageText, _NoCallID):
 
     @property
     def answer_text(self) -> str:
-        """Explicit answers, or unclassified text when the model supplied no answer label."""
         if isinstance(self.content, str):
             return self.content
         purpose = (

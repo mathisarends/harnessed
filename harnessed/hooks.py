@@ -1,9 +1,3 @@
-"""Hook points of the agent loop, and the public catalog of every hook point.
-
-Sessions, tools, models, approvals and compaction define their own hook points
-beside their types; this module re-exports them.
-"""
-
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -29,19 +23,11 @@ class StepDecision:
 
     @classmethod
     def reject(cls) -> Self:
-        """End this turn and permanently remove its pending step inputs."""
         return cls(accepted=False)
 
 
 @dataclass(frozen=True)
 class StepBudget:
-    """Where the current step stands within its turn's step allowance.
-
-    ``max_steps`` is the effective limit of the turn. Under
-    ``FinalStepPolicy.SUMMARIZE`` the last step is reserved for a text summary
-    without tool execution, so the last step that can run tools comes one step earlier.
-    """
-
     turn_id: str
     step: int
     max_steps: int
@@ -49,7 +35,6 @@ class StepBudget:
 
     @classmethod
     def for_step(cls, start: TurnStart, step: int) -> Self | None:
-        """Read the recorded allowance, including when a turn resumes."""
         limit = start.limits.max_steps
         if limit is None:
             return None
@@ -57,22 +42,18 @@ class StepBudget:
 
     @property
     def remaining_steps(self) -> int:
-        """Remaining step allowance, including the current step."""
         return max(0, self.max_steps - self.step + 1)
 
     @property
     def is_last_step(self) -> bool:
-        """Whether no further step follows this one."""
         return self.remaining_steps == 1
 
     @property
     def is_final_step(self) -> bool:
-        """Whether this is the reserved summary step, which blocks tool execution."""
         return self.final_step is FinalStepPolicy.SUMMARIZE and self.step == self.max_steps
 
     @property
     def last_tool_step(self) -> int:
-        """The last step of this turn that can run tools."""
         if self.final_step is FinalStepPolicy.SUMMARIZE:
             return self.max_steps - 1
         return self.max_steps
@@ -80,8 +61,6 @@ class StepBudget:
 
 @dataclass(frozen=True)
 class BeforeNextStep(Bail[TurnOutcome]):
-    """Return an outcome to end a started turn before another step runs."""
-
     session: SessionContext
     step: int
     budget: StepBudget | None
@@ -108,12 +87,6 @@ class PreStep(Waterfall[StepDecision]):
 
 @dataclass(frozen=True)
 class PrepareRequest(Waterfall[ModelRequest]):
-    """Transform an assembled request before output constraints and token checks.
-
-    Compose with the request returned by next_(); request is the original input
-    to this hook chain, rather than another hook's returned value.
-    """
-
     session: SessionContext
     request: ModelRequest
     step: int
@@ -127,14 +100,6 @@ class OutputDecision(StrEnum):
 
 @dataclass(frozen=True)
 class PrepareOutput(Waterfall[OutputDecision]):
-    """Decide whether this step enforces the turn's declared output contract.
-
-    Dispatched after PrepareRequest and before native output preparation, token
-    checks and model dispatch. DEFER permits ordinary text without consuming
-    output correction attempts. The declared turn contract remains unchanged.
-    Reserved final-summary steps bypass this hook and remain unstructured.
-    """
-
     session: SessionContext
     request: ModelRequest
     schema: OutputSchema | None
@@ -142,17 +107,6 @@ class PrepareOutput(Waterfall[OutputDecision]):
 
 @dataclass(frozen=True)
 class StreamModel(Waterfall[AbstractAsyncContextManager[ModelStream]]):
-    """Wrap or replace one agent-loop stream after request admission and resolution.
-
-    Return an unentered context manager; the runtime owns entry, consumption and
-    exit. next_() returns the downstream manager, defaulting to model.stream(request).
-    Place @hook(StreamModel) above @asynccontextmanager for a Model.stream-style
-    method that yields the stream directly.
-    The request contains resolved assets and effective settings. Request transforms
-    belong in PrepareRequest so audit, output constraints and budgets see them.
-    Standalone model calls and compaction requests do not dispatch this hook.
-    """
-
     session: SessionContext
     request: ModelRequest
     model: Model

@@ -32,8 +32,6 @@ class Verdict(BaseModel):
 
 
 class RecordedStarts(ReActLoop):
-    """Keep what ``turn.start()`` returns to the loop."""
-
     async def run_turn(self, turn: ActiveTurn) -> None:
         recorded_starts.append(await turn.start())
         await super().run_turn(turn)

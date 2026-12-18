@@ -121,7 +121,6 @@ class WorkerClient:
         )
 
     def _file_request(self, operation: Operation, path: PurePath, **values: JsonValue) -> Request:
-        # Keyword construction is the typed worker-protocol boundary.
         data = {
             "operation": operation,
             "path": path.as_posix(),

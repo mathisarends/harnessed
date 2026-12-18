@@ -29,8 +29,6 @@ from .background import BackgroundCommands, CommandInfo, CommandResult, command_
 
 
 class ShellAction(StrEnum):
-    """Stable approval keys for the built-in shell tools."""
-
     EXECUTE = "execute"
     START = "start"
     READ_OUTPUT = "read_output"
@@ -40,7 +38,6 @@ class ShellAction(StrEnum):
 
 
 def proc_result(value: ProcResult) -> ToolResult:
-    """Preserve process failure semantics without a shell dependency in core."""
     return ToolResult(
         result_content(to_dict(value)),
         ToolStatus.OK if value.returncode == 0 else ToolStatus.ERROR,
@@ -87,15 +84,6 @@ class ShellConfig(PluginConfig):
 
 
 class Shell(Plugin[ShellConfig], slot="shell"):
-    """Let the model run commands in the mounted workspace.
-
-    ``background=True`` adds tools for session-owned commands that keep running
-    while the agent works on something else. It requires a workspace whose shell
-    is a ``BackgroundShellBackend``. A background command may run for
-    ``background_timeout_seconds``, by default ``max_timeout_seconds``, and one
-    mount retains up to ``max_background_commands``, by default 32.
-    """
-
     backend = needs(ShellBackend)
 
     def __init__(

@@ -1,8 +1,8 @@
 # Smelt policy and review guidance
 
-Harnessed pins `smelt-cli` 0.25.0 in the development group. The executable
+Harnessed pins `smelt-cli` 0.26.0 in the development group. The executable
 policy in `smelt.yaml` complements Ruff, ty, runtime tests and the architecture
-suite. [Smelt 0.25.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.25.0)
+suite. [Smelt 0.26.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.26.0)
 
 ## Architecture policy
 
@@ -43,7 +43,8 @@ The tool package bundles the exported tool types. Its fan-out rule warns when a
 consumer reaches into three or more tool modules and prefers the facade for
 fully exported names. The internal runtime package has an empty initializer.
 
-A layer's third-party allowlist covers transitive use, so it cannot say which
+`default_third_party: deny` makes each layer list the third-party packages it
+may use. A layer's third-party allowlist covers transitive use, so it cannot say which
 module of the layer may import a dependency. `architecture.importers` names that
 owner for PydanticAI, YAML, the MCP client packages, OpenTelemetry and
 genai-prices. It also reserves `harnessed.runtime.session` for the composition
@@ -57,8 +58,10 @@ implicit parent packages or calls, so the subprocess tests and
 `scripts/check_wheel.py` still prove that a plain import leaves the extras
 unloaded. Add an entry point here when it must work without an extra.
 
-The architecture tests enforce what the policy cannot express, such as plugin
-independence: Smelt rejects a features root that overlaps explicit layer modules.
+`architecture.features` makes every module and package under `harnessed.plugins`
+a feature, so a plugin that imports another plugin or the `harnessed.plugins`
+facade fails `architecture/cross-feature-import`. The architecture tests enforce
+what the policy cannot express, such as an event vocabulary without runtime imports.
 The root SDK directly re-exports application types. Importing any subpackage
 loads Pydantic through the SDK root. Optional SDKs remain behind their integrations.
 
@@ -79,14 +82,15 @@ package-specific settings under `overrides`. Rule selectors use full
 
 | Severity | Policy |
 | --- | --- |
-| Error | Import cycles, foreign private access, unused public surface and source conventions such as explicit enum values, duration units, YAML filenames, named inline calculations, no mutable collection fields in frozen dataclasses, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most twelve private top-level definitions per module, reasons on every tool suppression and no comments or docstrings that only restate a name, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
-| Error | Test quality checks cover private access, patch targets, observable outcomes, bounded waits, awaited mocks, deterministic data and tracked skip reasons. At most three patches per test. Architecture and executable example tests run without mocks. |
-| Error (package policy) | `complexity/excess-comprehension-steps` allows one loop and `complexity/excess-constructor-decisions` allows two decisions in `models.pydantic_ai`, `plugins.mcp` and `integrations.sandbox.worker`. |
-| Warning | `api/excess-package-import-paths`, parameters beyond the third positional one, unused inline suppressions, logger placement, package re-export spelling and re-exports that bypass an immediate subpackage's initializer. |
-| Hint | Facade gaps, re-export-only modules, inline generic parameters, attribute depth, method calls on inline constructors, mutation in stateful dataclasses, loop-invariant collections, independent test cases, repeated parameter groups, reflective access to declared attributes, and comprehension and constructor complexity outside the stricter packages. |
+| Error | Architecture: import cycles, cross-feature imports, unclassified or uncovered modules, unused allowances and suppressions, rules missing their policy, package import fan-out, deep re-exports, re-export-only modules, re-export spelling and foreign private access. |
+| Error | Source: comments, docstrings outside Protocols and abstract methods, unused definitions and public surface, definition order, logger placement, explicit enum values, duration units, YAML filenames, named inline calculations, inline generic parameters, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most three positional parameters, at most twelve private top-level definitions per module, reasons on every tool suppression, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
+| Error | Design: attribute depth, one loop per comprehension, method calls on inline constructors, field mutation outside stateful dataclasses, mutable fields in frozen dataclasses, loop-invariant collections, reflective access to declared attributes, anonymous tuple and dictionary records, literal unions that repeat an enum and secrets typed as plain strings. |
+| Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, awaited mocks, deterministic data, tracked skip reasons, independent case loops, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
+| Error | Agent instructions: `AGENTS.md` stays within 2300 words. A new check replaces the prose it enforces. |
+| Error (package policy) | `complexity/excess-constructor-decisions` allows two decisions in `models.pydantic_ai`, `plugins.mcp` and `integrations.sandbox.worker`. |
+| Hint | Facade gaps, foreign re-exports, long constructor signatures, constructor decisions outside the stricter packages, repeated parameter groups and test branches that depend on parameters. |
 
-Hooks and CI use `--fail-on warning`, so metadata warnings such as unused
-suppressions fail too. Optional defaults select a fallback only for `None`;
+Hooks and CI use `--fail-on warning`. Optional defaults select a fallback only for `None`;
 intentional empty-value behavior must be explicit. Future annotations remain
 necessary for deferred names under the supported Python 3.12 minimum.
 
@@ -123,18 +127,35 @@ The catalog review leaves these rules inactive for the current project.
 
 | Rules | Project policy |
 | --- | --- |
-| `architecture/cross-feature-import`, `architecture/composition-root-leak`, `meta/unused-allowance` | The layer map and architecture tests cover plugin independence and internal imports from the SDK. The project has no feature-layer map or standalone composition root. |
+| `architecture/composition-root-leak` | The layer map covers internal imports from the SDK. The project has no standalone composition root. |
 | `architecture/member-boundary`, `architecture/undeclared-member-dependency`, `layout/workspace-layout-convention` | Harnessed is a single uv project. |
 | `api/forbidden-symbol-import` | Every consumer of a facade may use all of its exports. |
-| `architecture/unclassified-module` | Strict coverage already requires an architectural assignment for production source. |
-| `complexity/excess-module-imports` | Layer boundaries and the tool package's fan-out threshold cover import coupling where the expected dependency is known. |
-| `layout/module-docstring-convention` | Docstrings describe useful module contracts. `style.private_modules` stays unset because private module names distinguish implementation modules such as the sandbox worker client. |
+| `complexity/excess-module-imports` | Layer boundaries and the tool package's fan-out threshold cover import coupling where the expected dependency is known. `harnessed.runtime.session` composes the services of a session. |
+| `style.private_modules` | Private module names distinguish implementation modules such as the sandbox worker client. |
 | `layout/callee-before-caller` | Methods are grouped by lifecycle and protocol. Definition order covers the outer structure. |
 | `idioms/prefer-callable-instance` | Approvers, summarizers and responders have named protocol methods. |
 | `modeling/missing-dataclass-option`, `modeling/prefer-project-base-class`, `modeling/prefer-domain-exception` | Dataclass options follow ownership and runtime requirements. Plugin configs, provider data, and kernel and SDK exceptions have distinct contracts. |
-| `frameworks/prefer-pydantic-model` | Both `TypedDict` declarations type keyword arguments inside the SDK. Neither is an input boundary. |
+| `frameworks/prefer-pydantic-model` | `RunOptions` types keyword arguments inside the SDK. The sandbox worker runs on the standard library alone and types its JSON entries with a `TypedDict`. |
 | Other `frameworks` rules | The project has no Pydantic Settings models, Dishka providers or FastAPI routers. |
 | `tests/misplaced-test`, `tests/missing-mirror-test` | Tests are grouped by behavior, with separate consumer typing contracts, rather than mirrored module paths. |
+
+## Comments and docstrings
+
+`style.comments: forbid` reports every comment as `layout/forbidden-comment`.
+Names, types, tests and this policy carry what a comment would. Tool directives
+(`noqa`, `type: ignore`, `pylint: disable` and Smelt suppressions) stay and give
+their reason inline after ` -- `; a Smelt suppression cannot hide a forbidden
+comment. A broad `except Exception` raises again, logs the traceback or names its
+reason in `# noqa: BLE001 -- reason`, which Ruff checks.
+
+Only interfaces carry docstrings: a Protocol with its members and an abstract
+class with its abstract methods state the contract their implementations
+fulfil. Modules, implementations and tests have none; the guides and the SDK
+reference document public behavior. Text the model reads is explicit data, such as
+`@tool(description=...)`, `Field(description=...)` or the schema description in
+`ReviewAssessment.model_config`, never a docstring. The tools in
+`tests/core/tools/test_registry.py` keep their docstrings to prove that none
+reaches the model as a tool description.
 
 ## Reviewed exceptions
 
@@ -143,9 +164,10 @@ The import fan-out exception is described under the architecture policy. Another
 `tests/core/session/test_image_cache.py`, whose purpose is to measure byte and
 entry limits, eviction and reuse. Public asset behavior remains in separate tests.
 
-The inline exceptions cover the decorator exported by the SDK, subscription
-buffer ownership, deterministic lock contention, cgroup enforcement and private
-worker transport tests. `call` and `assert_tool_called` in `harnessed.testing`
+The inline exceptions cover the decorator exported by the SDK, plugins that skip
+the base initializer, the invariant result type of kernel events, subscription
+buffer ownership, deterministic lock contention, cgroup enforcement, POSIX-only
+worker file walks and private worker transport tests. `call` and `assert_tool_called` in `harnessed.testing`
 accept open keywords because the scripted tool names them. These exceptions
 preserve important invariants without publishing implementation details as
 supported APIs. The remote-image regression exercises
@@ -154,13 +176,16 @@ exceptions need equally specific evidence.
 
 Name one full `family/finding` rule on the reported statement or its multiline
 header. Include the reason after `--`; without it the finding stays visible.
+When the statement has no room for the reason, `ignore-next` on the line above
+suppresses the next statement.
 
 ```python
 async with log._lock:  # smelt: ignore[tests/private-access] -- Force admission contention.
     ...
-```
 
-A preceding standalone comment does not suppress the following statement.
+# smelt: ignore-next[idioms/redundant-getattr] -- Subclasses may skip __init__.
+name = getattr(self, "name", type(self).__name__)
+```
 
 ## Working loop
 
@@ -196,24 +221,24 @@ For offline editing, generate a local copy with
 `uv run smelt config schema > .smelt.schema.json` and associate it with
 `smelt.yaml` in your editor.
 
-## Review advisory findings
+## Resolve design findings
 
 Check each finding against the behavior its owner must preserve. Keep the
 public API stable when a suggested change would affect callers.
 
-| Rules | What to review |
+| Rules | How to resolve |
 | --- | --- |
-| `tests/duplicate-test-double`, `tests/missing-mock-spec`, `tests/fixture-shadowing` | Look for repeated test doubles, mocks without a spec and fixtures that shadow shared setup. |
-| `tests/parameter-dependent-branch` | Pass expected outcomes as parameters when cases share a scenario. |
-| `tests/inline-cleanup` | Reported once at least three tests of a module repeat the same cleanup. Move that lifecycle into a fixture. Keep cleanup that belongs to one scenario, such as releasing a gate, in the test. |
-| `modeling/anonymous-dict-return`, `typing/literal-duplicates-enum` | Consider a named record for fixed dictionary keys and reuse an existing enum when a literal union repeats its values. Preserve serialized payloads. |
-| `complexity/excess-constructor-parameters` | Review long constructor signatures for related options while preserving public keyword arguments. |
-| `api/foreign-reexport` | Check ownership before adding a cross-package re-export. Existing SDK import paths are compatibility commitments. |
-| `complexity/excess-attribute-depth`, `complexity/duplicate-parameter-group` | Check ownership before shortening access paths. Session control, parent logs and child inboxes have distinct lifetimes. Keep the shared public options of `run`, `submit` and `stream` consistent. |
+| `complexity/excess-attribute-depth` | Give the collaborator an operation for what the caller needs. Session control, parent logs and child inboxes have distinct lifetimes, so check ownership before moving state. |
 | `complexity/excess-comprehension-steps`, `complexity/excess-constructor-decisions` | Extract cohesive work while preserving generator laziness, constructor validation and optional imports. |
 | `modeling/dataclass-field-mutation`, `modeling/mutable-field-in-frozen-dataclass` | Distinguish a stateful owner from an immutable snapshot. Copy shared collections into read-only values for snapshots. |
 | `idioms/loop-invariant-collection`, `idioms/redundant-getattr` | Preserve guards and empty-loop behavior when moving calculations. Use direct attribute access for guaranteed fields. |
+| `modeling/anonymous-dict-return`, `modeling/anonymous-tuple-record`, `typing/literal-duplicates-enum` | Name fixed dictionary keys and tuple fields with a record and reuse an existing enum when a literal union repeats its values. Preserve serialized payloads. |
+| `tests/duplicate-test-double`, `tests/missing-mock-spec`, `tests/fixture-shadowing` | Share repeated test doubles, give mocks a spec and rename fixtures that shadow shared setup. |
+| `tests/inline-cleanup` | Reported once at least three tests of a module repeat the same cleanup. Move that lifecycle into a fixture. Keep cleanup that belongs to one scenario, such as releasing a gate, in the test. |
 | `tests/independent-case-loop` | Parameterize independent cases. Keep ordered state transitions together when later assertions depend on earlier actions. |
+| `tests/parameter-dependent-branch` | Pass expected outcomes as parameters when cases share a scenario. |
+| `complexity/excess-constructor-parameters`, `complexity/duplicate-parameter-group` | Review long signatures for related options while preserving public keyword arguments. Keep the shared public options of `run`, `submit` and `stream` consistent. |
+| `api/foreign-reexport` | Check ownership before adding a cross-package re-export. Existing SDK import paths are compatibility commitments. |
 
 Prefer tests through public behavior. Exercise the model adapter through
 requests, the sandbox worker through its JSON boundary and skill reads through

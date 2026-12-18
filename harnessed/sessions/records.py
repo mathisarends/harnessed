@@ -1,12 +1,3 @@
-"""Records of the session state that a checkpoint keeps and queries return.
-
-Events are the live vocabulary of streams and hooks and may change with it.
-These records hold only what a session needs to continue, so changing an
-event does not change what stores hold. A live and a reopened session answer
-``session.parent``, ``turn.start`` and the approval queries with the same
-records.
-"""
-
 from dataclasses import field, replace
 from typing import Annotated, Self
 
@@ -42,13 +33,6 @@ from .documents import STORAGE_CONFIG
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class QueuedInput:
-    """Input that waits for the next turn or step.
-
-    A structured request stores only the key of its output type. Reopening
-    looks the key up among the types the application registers, so the schema
-    sent to the model and the validation are those of the type as it is now.
-    """
-
     __hash__ = None
 
     message: UserMessage
@@ -60,8 +44,6 @@ class QueuedInput:
     limits: TurnLimits = field(default_factory=TurnLimits)
 
     def __post_init__(self) -> None:
-        # Building the event applies its routing rules, so a stored item that
-        # breaks them is unreadable instead of failing when the session opens.
         if self.output_type is not None and self.mode is not InboxMode.FOLLOWUP:
             raise ValueError("Only a new turn can declare an output type")
         _ = self.event(None)
@@ -79,7 +61,6 @@ class QueuedInput:
         )
 
     def event(self, output_schema: OutputSchema | None) -> InboxAddedEvent:
-        """The queued event, with the schema registered now for ``output_type``."""
         queued = InboxAddedEvent.create(
             self.message,
             self.mode,
@@ -93,13 +74,6 @@ class QueuedInput:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class TurnStart:
-    """How a turn was started: its input, settings, output type and ceilings.
-
-    ``output_type`` is the key of the structured output type, or ``None``
-    for a text turn. ``prior_tokens`` counts the tokens that the run had
-    spent before this turn, when it continues the budget of earlier work.
-    """
-
     __hash__ = None
 
     turn_id: Identifier
@@ -123,7 +97,6 @@ class TurnStart:
         )
 
     def event(self, output_schema: OutputSchema | None) -> TurnStartedEvent:
-        """The start event, with the schema registered now for ``output_type``."""
         return TurnStartedEvent(
             self.turn_id,
             self.input_id,
@@ -136,14 +109,11 @@ class TurnStart:
 
 
 def _output_key(schema: OutputSchema | None) -> str | None:
-    """The key a stored record keeps instead of the schema itself."""
     return schema.id if schema is not None else None
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class AcceptedOutput:
-    """A structured answer of the latest step that passed validation."""
-
     __hash__ = None
 
     id: Identifier
@@ -159,8 +129,6 @@ class AcceptedOutput:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class RejectedOutput:
-    """A structured answer of the latest step that failed validation."""
-
     schema_id: Identifier
     message_id: Identifier
     attempt: StepNumber
@@ -174,13 +142,6 @@ class RejectedOutput:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class ParentLink:
-    """Where a child session came from: its parent's session, turn and delegation call.
-
-    ``agent`` names the specialist that runs the child. ``depth`` counts the
-    delegations above it, from one, and ``depth_limit`` is the deepest a
-    delegation below it may reach.
-    """
-
     session_id: Identifier
     turn_id: Identifier
     call_id: Identifier
@@ -207,12 +168,6 @@ class ParentLink:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class PendingApproval:
-    """An approval request that waits for its answer.
-
-    It keeps the call and everything shown to the person who decides. A
-    reopened session closes it as interrupted, and the call asks again.
-    """
-
     __hash__ = None
 
     request_id: Identifier
@@ -255,14 +210,6 @@ class PendingApproval:
 
 @dataclass(frozen=True, config=STORAGE_CONFIG)
 class ApprovalGrant:
-    """A remembered permission: the tool or identity it allows within its scope.
-
-    A grant holds no arguments of the call it answered. It matches later calls
-    by scope and by ``identity``, or by ``tool`` when it has no identity, and is
-    revoked by ``request_id``. Revoked and one-off decisions are never stored.
-    ``call_id`` and ``reason`` describe the call that was answered.
-    """
-
     request_id: Identifier
     tool: str
     scope: Identifier

@@ -55,8 +55,6 @@ def test_one_hour_cache_writes_are_part_of_cache_writes_and_add_up():
 
 
 class FlatRate(Plugin):
-    """Price the house model at one cent per request, as an application price source would."""
-
     @hook(PriceUsage)
     async def price(self, event: PriceUsage, next_: Next[ModelUsage]) -> ModelUsage:
         usage = await next_()

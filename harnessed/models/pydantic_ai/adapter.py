@@ -47,25 +47,6 @@ if TYPE_CHECKING:
 
 
 class PydanticAIModel:
-    """Translate the Direct API without implementing providers, HTTP or retries.
-
-    Strings are resolved by PydanticAI. Both resolved and supplied native models
-    enter their resource context for sessions and standalone requests. PydanticAI
-    manages nested scopes and preserves caller-supplied clients. Provider response
-    state is persisted with assistant messages so signatures and reasoning survive
-    tool rounds/replay.
-
-    ``native_tools`` forwards PydanticAI's provider-executed tools, such as
-    ``WebSearchTool`` or ``CodeExecutionTool``, with every request. The provider
-    runs them inside one response; their calls and results stay in the provider
-    state for replay and never become harnessed tool calls.
-
-    A request's ``tool_requirement`` becomes PydanticAI's ``tool_choice`` with
-    the tool list unchanged. When PydanticAI or the provider rejects a request
-    with a requirement, because the model cannot force a call, the request goes
-    out once more without it and a warning is logged.
-    """
-
     def __init__(
         self,
         model: str | NativeModel,
@@ -111,7 +92,6 @@ class PydanticAIModel:
     def prepare_server_compaction(
         self, request: ModelRequest, *, threshold_tokens: int
     ) -> ModelRequest:
-        """Ask OpenAI Responses to compact during generation, leaving model defaults intact."""
         if not self.supports_server_compaction:
             raise ConfigError("ServerSideCompaction requires a compatible OpenAI Responses model")
         options = request.settings.provider_options
@@ -143,7 +123,6 @@ class PydanticAIModel:
             raise
 
     async def _respond(self, request: ModelRequest) -> NativeResponse:
-        """Send a request, once more without its tool requirement if the model refuses it."""
         from pydantic_ai import ModelAPIError, UserError
 
         try:
@@ -204,7 +183,6 @@ class PydanticAIModel:
             raise
 
     async def _open_stream(self, stack: AsyncExitStack, request: ModelRequest) -> StreamedResponse:
-        """Open a stream, once more without its tool requirement if the model refuses it."""
         from pydantic_ai import ModelAPIError, UserError
 
         try:
@@ -241,7 +219,6 @@ def _resolve_model(model: str | NativeModel) -> NativeModel:
             f"Install the provider extra: uv add 'harnessed[{_extra(model)}]'"
         ) from exc
     except Exception as exc:
-        # Native provider construction can fail in arbitrary SDK/application code.
         raise ConfigError(f"Unable to configure model: {exc}") from exc
 
 
@@ -254,7 +231,6 @@ def _openai_responses(model: NativeModel) -> OpenAIResponsesModel | None:
     try:
         from pydantic_ai.models.openai import OpenAIResponsesModel
     except ImportError:
-        # A model for another provider can run without the OpenAI extra.
         return None
     return model if isinstance(model, OpenAIResponsesModel) else None
 
@@ -281,11 +257,12 @@ def _generation_settings(
         for key, value in native_settings.items()
         if key not in ("max_tokens", "temperature")
     }
-    return GenerationSettings(
+    configured = GenerationSettings(
         max_tokens=defaults.get("max_tokens"),
         temperature=defaults.get("temperature"),
         provider_options=provider_options,
-    ).override(settings)
+    )
+    return configured.override(settings)
 
 
 def _model_info(model: NativeModel, *, context_window: int | None) -> ModelInfo:
@@ -381,7 +358,6 @@ def _start_chunks(
 ) -> Iterator[ModelChunk]:
     from pydantic_ai import messages as native
 
-    # A start replaces whatever part previously used this index.
     previews.pop(event.index, None)
     part = event.part
     match part:
@@ -426,8 +402,6 @@ def _delta_chunks(
         case native.ThinkingPartDelta() if delta.content_delta:
             yield ModelChunk(reasoning=delta.content_delta)
         case native.ToolCallPartDelta():
-            # Provider-executed native calls share this delta type but are
-            # not previewed; the final response decides whether they are valid.
             preview = previews.get(event.index)
             if preview is None:
                 return
@@ -435,8 +409,6 @@ def _delta_chunks(
             if delta.tool_call_id is not None:
                 preview.call_id = delta.tool_call_id
             if isinstance(delta.args_delta, dict):
-                # Each patch re-sends the full snapshot: payload grows with the
-                # number of patches. Fine while providers send few of them.
                 preview.arguments = {**(preview.arguments or {}), **delta.args_delta}
                 arguments = json.dumps(preview.arguments, ensure_ascii=False)
                 mode = ToolArgumentsMode.REPLACE

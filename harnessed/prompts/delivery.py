@@ -11,11 +11,6 @@ from .values import PromptComposition, PromptContribution, SystemPrompt
 
 
 def runtime_sections(plugin: PluginLike, contribution: PromptContribution) -> PluginSpec:
-    """Attach a mounted capability's instructions to its own activation and rollback.
-
-    The instructions join the system prompt in the session's prompt format, so a
-    mounted plugin reads like one listed when constructing the agent.
-    """
     spec = as_plugin_spec(plugin)
     if contribution.instructions is None:
         return spec

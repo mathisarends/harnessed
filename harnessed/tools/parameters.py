@@ -9,18 +9,11 @@ from .conditions import ToolCondition, validate_condition
 
 
 class DisabledToolParameterError(ValueError):
-    """A call explicitly supplied a parameter disabled for this activation."""
+    pass
 
 
 @dataclass(frozen=True, kw_only=True)
 class ToolParameter:
-    """Configure a signature parameter's availability for one tool activation.
-
-    ``when`` follows the whole-tool ``@tool(when=...)`` conventions and is
-    evaluated once per activation, after setup. Conditional parameters require a
-    default even while their condition holds.
-    """
-
     when: ToolCondition | None = None
 
     def __post_init__(self) -> None:
@@ -28,7 +21,6 @@ class ToolParameter:
 
 
 def parameter_condition(annotation: Any) -> ToolParameter | None:
-    """Read outer Annotated metadata, including reusable type aliases."""
     conditions: list[ToolParameter] = []
     injected = False
     while isinstance(annotation, TypeAliasType) or get_origin(annotation) is Annotated:
@@ -53,7 +45,6 @@ def parameter_condition(annotation: Any) -> ToolParameter | None:
 
 
 def reject_model_conditions(model: type[BaseModel]) -> None:
-    """Reject markers in params models instead of dropping model validation semantics."""
     _reject_nested_conditions(
         model,
         set(),

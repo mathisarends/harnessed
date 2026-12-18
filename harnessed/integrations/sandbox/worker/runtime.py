@@ -120,7 +120,7 @@ def _write(request: Request) -> None:
     filesystem.write(request.path, request.text, request.max_transfer_bytes)
 
 
-def _stat(request: Request) -> dict[str, str | int | float | bool]:
+def _stat(request: Request) -> filesystem.EntryMetadata:
     return filesystem.metadata(request.path)
 
 

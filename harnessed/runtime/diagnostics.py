@@ -18,8 +18,6 @@ from harnessed.sessions.log import SessionLog
 
 
 class RequestDiagnostics:
-    """Correlate only observed provider attempts; never estimate hidden retries."""
-
     def __init__(self, log: SessionLog, request_id: str) -> None:
         self.log = log
         self.request_id = request_id
@@ -41,7 +39,6 @@ class RequestDiagnostics:
                 if diagnostic.attempt != (self.attempt or 0) + 1:
                     raise ValueError("Observed provider attempts must start consecutively from one")
                 if self.open:
-                    # A public SDK hook may expose starts without exposing retry decisions.
                     await self.finish(ModelAttemptOutcome.RETRYING)
                 self.attempt = diagnostic.attempt
                 self.max_retries = diagnostic.max_retries

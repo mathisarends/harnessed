@@ -45,7 +45,6 @@ class ReviewTranscript:
         return retained == instructions
 
     def as_text(self) -> str:
-        """Render the transcript supplied to written policies and application callbacks."""
         lines = [f"{entry.role}: {entry.text}" for entry in self.entries]
         if self.omitted_entries:
             lines.append("[Some conversation entries were omitted.]")
@@ -98,8 +97,7 @@ def _select_entries(
     selected: set[int] = set()
     for index in priorities:
         entry = entries[index]
-        # Account for the role label, its separator and the newline in the text form.
-        cost = len(entry.role) + len(entry.text) + 3
+        cost = len(f"{entry.role}: {entry.text}\n")
         if cost <= budget:
             selected.add(index)
             budget -= cost

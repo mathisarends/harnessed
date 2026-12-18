@@ -43,8 +43,6 @@ type Description = Annotated[str, StringConstraints(min_length=1, max_length=102
 
 
 class SkillInfo(BaseModel):
-    """Frozen catalog metadata; instructions are disclosed separately on demand."""
-
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True, hide_input_in_errors=True)
     __hash__ = None
     name: SkillName
@@ -68,41 +66,24 @@ class SkillInfo(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class SkillDirectory:
-    """One skill: a directory with its ``SKILL.md`` and resource files.
-
-    ``root`` is a filesystem path or a package resource such as
-    ``importlib.resources.files(__package__) / "skills" / "triage"``. It is read
-    when a session opens.
-    """
-
     root: Traversable
 
 
 @dataclass(frozen=True, slots=True)
 class SkillCollection:
-    """A folder whose direct child directories with a ``SKILL.md`` are skills.
-
-    ``root`` is a filesystem path or a package resource. It is read when a
-    session opens.
-    """
-
     root: Traversable
 
 
 class Skill(SkillInfo):
-    """A skill written inline; ``from_dir()`` and ``scan()`` describe skill folders."""
-
     __hash__ = None
     instructions: str
 
     @classmethod
     def from_dir(cls, root: str | PathLike[str] | Traversable) -> SkillDirectory:
-        """Describe one skill directory without reading it before session startup."""
         return SkillDirectory(_location(root))
 
     @classmethod
     def scan(cls, root: str | PathLike[str] | Traversable) -> SkillCollection:
-        """Describe a folder of skill directories without reading it before session startup."""
         return SkillCollection(_location(root))
 
 
@@ -127,12 +108,6 @@ class SkillReader(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class SkillEntry:
-    """One selected skill, the plugin contributing it and the later sources it shadows.
-
-    ``source`` is the inline skill, its own directory or an asynchronous reader
-    for resources discovered during activation.
-    """
-
     __hash__ = None
     info: SkillInfo
     plugin: str
@@ -141,13 +116,6 @@ class SkillEntry:
 
 
 class LoadedSkill(BaseModel):
-    """The complete typed result of loading instructions and discovering resources.
-
-    ``files`` are relative to the skill's directory and are read with
-    ``read_skill_file``. ``directory`` is set only for a directory on the
-    filesystem, not for an inline skill or a resource inside an archive.
-    """
-
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     name: SkillName
     instructions: str

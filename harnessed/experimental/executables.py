@@ -21,7 +21,6 @@ _COMMAND = TypeAdapter(
     Annotated[str, Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$", max_length=128)]
 )
 _DIGEST = TypeAdapter(Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")])
-# Keep each base64 argument below the process command-line limit, even on Windows test hosts.
 _CHUNK_BYTES = 16 * 1024
 _MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 _WHICH = """\

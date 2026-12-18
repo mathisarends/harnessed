@@ -16,8 +16,6 @@ from harnessed.tools import tool
 
 
 class FilesystemAction(StrEnum):
-    """Stable approval keys for the built-in filesystem tools."""
-
     READ = "read"
     WRITE = "write"
     LIST = "list"
@@ -41,8 +39,6 @@ _INSTRUCTIONS = Instructions(
 
 
 class Filesystem(Plugin[PluginConfig], slot="filesystem"):
-    """Let the model work on the files of the mounted workspace."""
-
     files = needs(FilesystemBackend)
 
     def review_execution(self, action: StrEnum | None) -> FilesystemExecution | None:

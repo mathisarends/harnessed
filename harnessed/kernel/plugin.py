@@ -31,8 +31,6 @@ class PluginStatus(StrEnum):
 
 
 class PluginHandle:
-    """An owned recipe. Dependency loss suspends it; aclose permanently removes it."""
-
     def __init__(self, spec: PluginSpec, mount: Scope) -> None:
         self._mount_id = uuid4().hex
         self.name = spec.name
@@ -60,17 +58,14 @@ class PluginHandle:
 
     @property
     def mount_id(self) -> str:
-        """Opaque identity retained across reactivations of this mount."""
         return self._mount_id
 
     @property
     def instance(self) -> PluginBase | None:
-        """The current class-plugin activation, or None while waiting or disposed."""
         return self._instance
 
     @property
     def missing_services(self) -> tuple[ServiceKey[Any], ...]:
-        """Required keys unavailable under the same visibility rules as activation."""
         missing: list[ServiceKey[Any]] = []
         for key in self.spec.needs:
             try:
@@ -215,7 +210,6 @@ class PluginHandle:
                 child.effect(lambda p=provider: p._dependents.discard(self))
 
     async def _start(self, child: Scope) -> AsyncGenerator[Any]:
-        """Run the plugin factory in its activation scope up to its single yield."""
         spec = self.spec
         with child.activate():
             bound = bind_injected(spec.factory, child, (child, *spec.args), kwargs=spec.kwargs)
@@ -239,7 +233,6 @@ class PluginHandle:
             try:
                 await self._mount.dispatch(PluginFailed(self.name, self.error))
             except Exception:
-                # Dispose the activation even when a user observer fails.
                 logger.exception("PluginFailed observer failed for %s", self.name)
 
     async def _suspend(self, visited: set | None = None) -> None:
@@ -291,7 +284,6 @@ class PluginRuntime:
         )
 
     def activations[P: PluginBase](self, kind: type[P]) -> tuple[P, ...]:
-        """Current class-plugin activations of ``kind`` in mount order."""
         return tuple(
             instance
             for handle in self._handles
@@ -300,7 +292,6 @@ class PluginRuntime:
         )
 
     def follow_changes(self, runtime: PluginRuntime) -> Callable[[], None]:
-        """Notify a fork about inherited binding changes for as long as it is open."""
         self._followers.add(runtime)
         return lambda: self._followers.discard(runtime)
 
@@ -338,19 +329,15 @@ class PluginRuntime:
                 try:
                     if await self._reconcile_handle(handle, blocked) and deferred is None:
                         deferred = handle
-                except Exception as exc:
-                    # Collect arbitrary failures so other plugins can reconcile.
+                except Exception as exc:  # noqa: BLE001 -- Other plugins still reconcile.
                     self.errors.append(exc)
             if deferred is not None and not self.dirty:
-                # No provider made progress, so the observer stops waiting for one.
                 try:
                     await deferred._activate()
-                except Exception as exc:
-                    # Collect arbitrary failures so other plugins can reconcile.
+                except Exception as exc:  # noqa: BLE001 -- Other plugins still reconcile.
                     self.errors.append(exc)
 
     async def _reconcile_handle(self, handle: PluginHandle, blocked: set[PluginHandle]) -> bool:
-        """Bring one handle up to date; True when it waits for an observed provider."""
         signature = handle._signature()
         cycle = handle._cycle(signature)
         if cycle:
@@ -372,7 +359,6 @@ class PluginRuntime:
         return False
 
     def _awaits_provider(self, handle: PluginHandle) -> bool:
-        """Whether a provider of a service this handle observes is still about to start."""
         mount = handle._mount
         waiting = [
             other.spec

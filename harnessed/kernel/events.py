@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 _Result = TypeVar("_Result")
 
 
+# smelt: ignore-next[typing/prefer-inline-type-parameters] -- Results stay invariant.
 class Event(Generic[_Result]):  # noqa: UP046 -- Invariance keeps the result contract fixed.
     @classmethod
     def _callback(cls, callback: Any) -> Any:
@@ -41,16 +42,12 @@ class Event(Generic[_Result]):  # noqa: UP046 -- Invariance keeps the result con
 
 
 class Priority(IntEnum):
-    """Lower priorities run first; equal priorities retain registration order."""
-
     GUARD = -100
     DEFAULT = 0
     OBSERVE = 100
 
 
 class Emit(Event[None]):
-    """Await observers by ascending priority, then registration order."""
-
     @classmethod
     def _callback(cls, callback: ObserverCallback[Self, None]) -> ObserverCallback[Self, None]:
         return callback
@@ -62,22 +59,16 @@ class Emit(Event[None]):
 
 @dataclass(frozen=True)
 class PluginFailed(Emit):
-    """A plugin setup failed; the original error is also reported by settle()."""
-
     plugin: str
     error: Exception
 
 
 @dataclass(frozen=True)
 class PluginActivated(Emit):
-    """A retained recipe became active, including after dependency replacement."""
-
     handle: PluginHandle
 
 
 class Bail[R](Event[R | None]):
-    """Return the first result which is not None, including False and zero."""
-
     @classmethod
     def _callback(
         cls, callback: ObserverCallback[Self, R | None]
@@ -90,8 +81,6 @@ class Bail[R](Event[R | None]):
 
 
 class Waterfall[R](Event[R]):
-    """Middleware with a single-use continuation."""
-
     @classmethod
     def _callback(cls, callback: WaterfallCallback[Self, R]) -> WaterfallCallback[Self, R]:
         return callback
@@ -102,8 +91,6 @@ class Waterfall[R](Event[R]):
 
 
 class Parallel(Event[None]):
-    """TaskGroup observers; failure cancels siblings."""
-
     @classmethod
     def _callback(cls, callback: ObserverCallback[Self, None]) -> ObserverCallback[Self, None]:
         return callback
@@ -115,8 +102,6 @@ class Parallel(Event[None]):
 
 @dataclass(frozen=True)
 class HookInvocation:
-    """Identity of one invoked listener; event payloads are deliberately absent."""
-
     event: type[Event[Any]]
     registered_event: type[Event[Any]]
     callback: Callable[..., object]
@@ -244,8 +229,6 @@ async def _waterfall(
     *,
     default: Callable[[], Any] | None,
 ) -> Any:
-    """Run each live listener with a single-use continuation to the next one."""
-
     async def chain(index: int) -> Any:
         while index < len(listeners) and not _listening(listeners[index]):
             index += 1
@@ -297,11 +280,6 @@ def on(
     prepend: bool = False,
     priority: int = 0,
 ) -> object:
-    """Declare a callback for each event, like stacked single-event decorators.
-
-    Lower priorities run first; equal priorities retain registration order.
-    Each key creates an independent listener, including repeated or overlapping keys.
-    """
     if not isinstance(priority, int) or isinstance(priority, bool):
         raise TypeError("Listener priority must be an integer")
 

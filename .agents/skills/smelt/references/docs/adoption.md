@@ -8,8 +8,9 @@ Settle each edge once: fix the code, or record an intended dependency as policy,
 JSON also lists `groups`, sorted by size: a `facade` group collects the indirect
 findings one module relays (its count is what narrowing that facade's exports would
 address), an `edge` group counts `direct` and `transitive` findings of one dependency, a
-`cycle` group carries the witness import path, and a `test_move` group the tests/misplaced-test files
-moving between the same directories. Groups cite findings by their `id`; every finding
+`cycle` group carries the witness import path, a `cause` group joins a direct import
+finding (`cause`) with the indirect findings whose chain runs through that import, and
+a `test_move` group the tests/misplaced-test files moving between the same directories. Groups cite findings by their `id`; every finding
 stays in `violations`, so a group is one decision, not one more defect.
 
 Accept what remains with a baseline:
@@ -17,6 +18,9 @@ Accept what remains with a baseline:
 `smelt debt` records today's violations in `.smelt/debt.json` and sets `debt:` in
 `smelt.yml`. `smelt check` then fails only on new violations, and meta/resolved-debt reports entries
 that were fixed and can leave the file (`smelt debt --prune`).
+A first baseline is summarized by rule. When `smelt debt` replaces a baseline, it lists
+each rule and path with new findings (`+`) and with resolved entries (`-`), so a newly
+accepted violation is visible in the command output as well as in the diff.
 Existing debt files remain readable. Run `smelt debt --prune` once before editing imports
 covered by an older baseline to upgrade their fingerprints; pruning accepts no new debt.
 New import fingerprints survive comments, aliases and formatting changes.
@@ -30,8 +34,10 @@ member. The closest member baseline takes precedence over root debt; root debt
 covers the remaining files. An entry copied to another member's file cannot
 suppress that member's finding.
 
-`smelt debt` at the root records one baseline per Python member plus a root
-baseline. From a member directory, or with its config selected, it records only
+`smelt debt` at the root records one baseline per Python member with findings
+plus a root baseline. A member without findings and without a baseline gets
+neither a file nor a `debt` key; one that already has a baseline is still
+updated, even when it becomes empty. From a member directory, or with its config selected, it records only
 that member's debt and adds the member-relative `debt` key there. Missing member
 configs are created as policy fragments inheriting the root. This remains an
 explicit acceptance operation; it never records hints or strict-coverage gaps.
@@ -119,9 +125,29 @@ exception use a reasoned `ignore` entry with `paths` in the YAML policy.
 Comments within a logical statement cover that statement,
 including its continuation lines, so formatting a long call or signature does
 not invalidate the exception. The scope ends before the next statement; a
-comment on a function signature does not cover its body. Comments beside an
-individual name inside a multiline import stay local to that name's line, so
-neighboring private imports still receive review.
+comment on a function signature does not cover its body.
+
+In a multiline import, a comment on the first line or beside the closing
+parenthesis covers the whole statement. A comment beside a name covers the
+findings on that line and the findings about the import itself, such as an
+import of a private module. Neighboring names keep their own findings.
+
+When the reason does not fit beside the code, put the directive on its own line
+directly above the statement:
+
+```python
+# smelt: ignore-next[complexity/excess-positional-parameters] -- Python supplies all five import arguments positionally.
+@functools.wraps(original)
+def _import(name, globals_=None, locals_=None, fromlist=(), level=0):
+    ...
+```
+
+`ignore-next` covers what an `ignore` at the end of the next line of code would
+cover. Before a decorator it also covers the decorated definition's header, but
+never its body. Other comment lines may stand between the directive and the
+statement, so several directives can stack; a blank line ends it. A plain
+`ignore` on its own line covers only that line, and the unused-suppression
+finding names the line of the finding it missed.
 
 Every rule has a page under [docs/rules](https://github.com/mathisarends/smelt/blob/main/docs/rules). The config `smelt init` writes
 names an editor schema with completion, validation and bad/good hover examples

@@ -27,8 +27,6 @@ from .contracts import FINAL_ANSWER, OutputTypes, OutputValues, validation_note
 
 
 class OutputHandler:
-    """Prepare and validate one turn's structured output under the loop's step settings."""
-
     def __init__(
         self,
         scope: Scope,
@@ -52,7 +50,6 @@ class OutputHandler:
         model: Model,
         enforce: bool = True,
     ) -> ModelRequest:
-        """Expose either native JSON output or one reserved, side-effect-free answer tool."""
         if schema is None:
             return request
         if any(tool.name == FINAL_ANSWER for tool in request.tools):
@@ -76,7 +73,6 @@ class OutputHandler:
     async def validate(
         self, response: AssistantMessage, schema: OutputSchema | None
     ) -> tuple[dict[str, ToolResult], str | None]:
-        """Commit the verdict before control-call pairs; return a bounded terminal failure."""
         if schema is None:
             return {}, None
         current = self.log.current_turn()
@@ -106,8 +102,7 @@ class OutputHandler:
             value, data = compiled.parse(
                 dict(outputs[0].arguments) if outputs else response.answer_text
             )
-        except Exception as error:
-            # Feed arbitrary application-validator failures into output correction.
+        except Exception as error:  # noqa: BLE001 -- Application validators may raise anything; it becomes a correction.
             note = str(error) if ordinary or len(outputs) > 1 else validation_note(error)
             attempt = current.output_failures + 1
             for call in outputs or [None]:
@@ -135,7 +130,6 @@ class OutputHandler:
         try:
             await self.log.append(proof)
         finally:
-            # Persistence acknowledges before listener delivery, even if the caller is cancelled.
             if self.log.last(OutputValidatedEvent) is proof:
                 self.values.put(proof.id, schema.id, value)
         return {call.id: ToolResult(_ACCEPTED) for call in outputs}, None
@@ -143,7 +137,6 @@ class OutputHandler:
     def recorded(
         self, response: AssistantMessage
     ) -> tuple[dict[str, ToolResult], str | None] | None:
-        """Return the verdict committed before the session closed, so it counts only once."""
         step = self.log.current_turn().steps[-1]
         verdicts = [
             verdict

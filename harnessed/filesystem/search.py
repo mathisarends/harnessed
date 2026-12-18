@@ -4,11 +4,6 @@ from .contracts import FilesystemBackend, SearchResult
 async def search_files(
     fs: FilesystemBackend, query: str, *, pattern: str = "**/*", limit: int = 100
 ) -> SearchResult:
-    """Implement the bounded literal-search contract using individual filesystem calls.
-
-    Remote backends should implement grep in their runtime to avoid round trips
-    per file. This fallback propagates read errors except invalid UTF-8.
-    """
     if not query or not 1 <= limit <= 500:
         raise ValueError("Search requires a non-empty query and a limit in [1, 500]")
     hits: list[str] = []

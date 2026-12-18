@@ -8,8 +8,6 @@ from .keys import ServiceKey
 
 @dataclass(frozen=True, slots=True)
 class RegistrationName:
-    """A declared registration without its callback or configuration."""
-
     kind: type
     name: str
 
@@ -41,8 +39,6 @@ class PluginSpec:
 
 @dataclass(frozen=True)
 class PluginDependencyIssue:
-    """A waiting recipe and the service identities unavailable to its mount."""
-
     plugin: PluginSpec
     missing: tuple[ServiceKey[Any], ...]
 
@@ -52,18 +48,12 @@ def awaits_provider(
     waiting: Sequence[PluginSpec],
     available: Callable[[ServiceKey[Any]], bool] | None,
 ) -> bool:
-    """Whether a waiting recipe declares a service ``spec`` observes and can start first.
-
-    Mounting that provider first spares the observer a restart. A provider that
-    can only start after ``spec`` does not count, so ``observes`` never blocks.
-    """
     providers = (
         other
         for other in waiting
         if other is not spec and any(key in other.provides for key in spec.observes)
     )
     if available is None:
-        # During staged installation, another phase can supply missing services.
         return any(providers)
     return any(_can_start(provider, waiting, available, path=(spec,)) for provider in providers)
 

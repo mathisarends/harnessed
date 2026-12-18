@@ -10,7 +10,7 @@ A shared or central module imports a feature module.
 
 ## Why
 
-Shared code and central layers such as a platform package are importable by every feature. If they depend on a feature, every feature transitively depends on that feature and the slices collapse. With architecture.import_graph.transitive, paths through arbitrary project helpers and facades are checked and reported with a shortest import chain.
+Shared code and central layers such as a platform package are importable by every feature. If they depend on a feature, every feature transitively depends on that feature and the slices collapse. With architecture.import_graph.transitive, paths through arbitrary project helpers and facades are checked and reported with a shortest import chain. The features root's initializer may re-export its features.
 
 ## Bad
 
@@ -32,6 +32,7 @@ Move the needed concept into shared, or move the shared code into the feature.
 
 ## Config
 
+- `architecture.features.root`
 - `architecture.shared`
 - `architecture.layers.<layer>.modules`
 - `architecture.import_graph.transitive`

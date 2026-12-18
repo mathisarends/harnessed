@@ -59,7 +59,8 @@ smelt init                  # draft smelt.yml from your layout
 smelt check                 # enforce it
 ```
 
-Upgrading to 0.25.0? It needs YAML version 3. See the [upgrade guide](docs/upgrading.md#upgrade-to-yaml-version-3).
+`smelt init` writes [YAML version 4](docs/upgrading.md#upgrade-to-yaml-version-4).
+Version 3 files still work. For older files, see the [version 3 migration](docs/upgrading.md#upgrade-to-yaml-version-3).
 
 | You want to… | Command |
 | --- | --- |
@@ -85,7 +86,7 @@ repos:
         name: smelt
         entry: smelt check --staged --fail-on warning
         language: python
-        additional_dependencies: [smelt-cli==0.25.0]
+        additional_dependencies: [smelt-cli==0.26.0]
         pass_filenames: false
         always_run: true
         require_serial: true
@@ -109,4 +110,4 @@ Reference: [configuration](docs/configuration.md), [rule catalog](docs/rules/REA
 [contributing](https://github.com/mathisarends/smelt/blob/main/CONTRIBUTING.md).
 
 Smelt analyzes source statically and never runs your code. Use it alongside
-tests, a type checker and Ruff. See [scope and limits](https://github.com/mathisarends/smelt/blob/main/docs/vision.md).
+tests, a type checker and Ruff. See [scope and limits](https://github.com/mathisarends/smelt/blob/main/VISION.md).

@@ -32,8 +32,6 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
 
 
 class InMemoryFS:
-    """An observable in-memory filesystem for CustomWorkspace."""
-
     def __init__(self, files: Mapping[str, str] | None = None) -> None:
         self.files = {
             _path(path): text for path, text in (files if files is not None else {}).items()
@@ -126,8 +124,6 @@ class CommandCall:
 
 
 class FakeShell:
-    """Record argv calls and return scripted responses without starting a process."""
-
     def __init__(self, responses: Mapping[str, str | ProcResult] | None = None) -> None:
         self.responses = dict(responses if responses is not None else {})
         self.calls: list[CommandCall] = []

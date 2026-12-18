@@ -42,12 +42,6 @@ class _Registered:
 
 
 class SkillRegistry:
-    """Own a session's skills for the lifetime of the plugins contributing them.
-
-    ``configured`` contributions are read once and join the agent's fixed system
-    prompt. Skills of a plugin mounted later add a section of their own.
-    """
-
     def __init__(self, *, configured: Iterable[SkillContribution] = ()) -> None:
         self._contributions = tuple(configured)
         self._configured: tuple[_RecipeSkills, ...] | None = None
@@ -55,15 +49,13 @@ class SkillRegistry:
 
     @property
     def entries(self) -> tuple[SkillEntry, ...]:
-        return tuple(
-            entry
-            for registered in self._registered
-            if registered.registration.active
-            for entry in registered.skills.entries
-        )
+        entries: list[SkillEntry] = []
+        for registered in self._registered:
+            if registered.registration.active:
+                entries.extend(registered.skills.entries)
+        return tuple(entries)
 
     async def activate(self, recipe: SkillContributor, *, owner: Scope) -> None:
-        """Publish the recipe's skills until ``owner`` closes."""
         configured = await self._read_configured()
         skills = next((item for item in configured if item.recipe is recipe), None)
         if skills is None:
@@ -76,7 +68,6 @@ class SkillRegistry:
     async def register_discovered(
         self, entries: tuple[SkillEntry, ...], *, owner: Scope | PluginScope
     ) -> None:
-        """Publish a catalog discovered during activation as an owned prompt section."""
         if not entries:
             return
         await self._read_configured()
@@ -85,7 +76,6 @@ class SkillRegistry:
         owner[SystemPromptStore].section(text, owner=owner)
 
     async def render_configured(self) -> str:
-        """Render the catalog of the configured plugins for the fixed system prompt."""
         configured = await self._read_configured()
         return _catalog(tuple(chain.from_iterable(item.entries for item in configured)))
 
@@ -103,7 +93,6 @@ class SkillRegistry:
         self, skills: _RecipeSkills
     ) -> Callable[[RegistrationState], Callable[[], object]]:
         def install(registration: RegistrationState) -> Callable[[], object]:
-            # A configured plugin keeps its names while it waits for its dependencies.
             others = [item for item in self._configured or () if item is not skills]
             others.extend(registered.skills for registered in self._registered)
             distinct = dict.fromkeys(others)
@@ -116,7 +105,6 @@ class SkillRegistry:
 
 
 def skill_prompt(configured: Iterable[SkillContribution]) -> PromptContribution:
-    """Contribute the configured plugins' catalog to an agent's system prompt."""
     sources = [str(contribution) for contribution in configured]
     section = Instructions.from_factory(
         factory=_render_configured,
@@ -131,7 +119,6 @@ async def _render_configured(scope: PluginScope) -> str:
 
 
 async def _section(entries: tuple[SkillEntry, ...], scope: Scope | PluginScope) -> str:
-    """Render a later mount's skills in the session's prompt format."""
     instructions = Instructions(title="Skills", text=_catalog(entries))
     document = SystemPrompt(instructions, format=scope[SystemPromptStore].format)
     composition = PromptComposition(document)

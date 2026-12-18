@@ -26,8 +26,6 @@ class ChildReportState(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ChildReport:
-    """A correlated, explicit child answer, separate from its task result."""
-
     request_id: Annotated[str, Field(min_length=1)]
     state: ChildReportState
     text: Annotated[str, Field(max_length=8192)] = ""
@@ -35,8 +33,6 @@ class ChildReport:
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class ChildRuntimeState:
-    """Bounded observation of a child; contains neither history nor reasoning."""
-
     activity: ChildActivity = ChildActivity.QUEUED
     steps_completed: Annotated[int, Field(ge=0)] = 0
     step_limit: Annotated[int, Field(ge=0)] = 0

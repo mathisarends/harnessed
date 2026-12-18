@@ -34,7 +34,6 @@ class ChildLimits:
     token_budget: int | None
 
     def for_run(self, token_budget: int | None) -> Self:
-        """A coordinator can only tighten the configured budget for one child turn."""
         if token_budget is None or (
             self.token_budget is not None and token_budget >= self.token_budget
         ):
@@ -44,8 +43,6 @@ class ChildLimits:
 
 @dataclass(frozen=True, kw_only=True)
 class DelegationRequest:
-    """Run arguments as supplied by the coordinator, before applying plugin limits."""
-
     call_id: str
     task: str
     token_budget: int | None
@@ -54,14 +51,6 @@ class DelegationRequest:
 
 @dataclass(frozen=True)
 class ChildSessionRequest:
-    """Application boundary for opening an isolated, parent-owned session.
-
-    ``store`` is the parent's session store, so one application store receives
-    the commits of a whole delegation tree under the parent's
-    ``commit_timeout_seconds``. Seed a fork from ``state``. For ``resume``, open
-    the existing child from the store or supplied state and verify its parent link.
-    """
-
     session_id: str
     link: SubagentLinkedEvent
     approver: Approver

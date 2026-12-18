@@ -22,8 +22,6 @@ class ToolDisabledReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ToolOwnership:
-    """Names declared by mount ID and current registration owners by tool name."""
-
     declared: Mapping[str, tuple[str, ...]]
     registered: Mapping[str, str | None]
 
@@ -34,12 +32,6 @@ class ToolOwnership:
 
 @dataclass(frozen=True)
 class ToolExplanation:
-    """An availability snapshot of the current registration, without authorizing a call.
-
-    NOT_REGISTERED also covers tools whose plugin has not activated. No dormant
-    plugin declarations are inferred from the registry.
-    """
-
     name: str
     availability: ToolAvailability
     definition: ToolDefinition | None = None

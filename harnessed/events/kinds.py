@@ -2,8 +2,6 @@ from enum import StrEnum
 
 
 class EventKind(StrEnum):
-    """Stable built-in tags; application events may use their own enums."""
-
     SESSION_CONTROL_CHANGED = "session.control.changed"
     APPROVAL_REQUESTED = "approval.requested"
     APPROVAL_RESOLVED = "approval.resolved"

@@ -110,9 +110,10 @@ async def test_explicit_tracing_owner_overrides_ambient_context_and_restores_aft
 
 async def test_traced_preserves_sync_async_signatures_and_works_without_a_tracer():
     def source(value: int, *, offset: int = 1) -> int:
-        """Add an offset."""
         record(value=value)
         return value + offset
+
+    source.__doc__ = "Add an offset."
 
     async def async_source(value: str, *, suffix: str = "!") -> str:
         record(length=len(value))

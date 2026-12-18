@@ -16,12 +16,6 @@ _DEFAULTS = ToolOutputLimitConfig()
 
 
 class ToolOutputLimit:
-    """Bound final tool results before they enter the session log and model history.
-
-    The session-wide limit is ``Context(max_tool_output_chars=...)``; tools may
-    declare their own limit for individual results.
-    """
-
     def __init__(self, max_chars: int = _DEFAULTS.max_chars) -> None:
         self.max_chars = ToolOutputLimitConfig(max_chars=max_chars).max_chars
 

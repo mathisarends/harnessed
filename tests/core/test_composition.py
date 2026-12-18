@@ -18,7 +18,6 @@ class Extra(Plugin):
     pass
 
 
-# Agent places a context policy, a prompt renderer, approvals and a loop before plugins=.
 _PLACED = len(Agent().plugins)
 
 

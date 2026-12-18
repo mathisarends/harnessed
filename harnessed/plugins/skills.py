@@ -10,13 +10,6 @@ from harnessed.skills.files import require_yaml
 
 
 class Skills(Plugin):
-    """Contribute an application's own skills; plugins bring theirs through ``skills()``.
-
-    A location given as it is names a folder of skills, like ``Skill.scan()``.
-    Relative filesystem paths resolve from the working directory in which the
-    agent is built.
-    """
-
     def __init__(self, *sources: str | PathLike[str] | Traversable | SkillSource) -> None:
         super().__init__()
         self.sources = _sources(sources)
@@ -49,7 +42,6 @@ def _source(source: str | PathLike[str] | Traversable | SkillSource) -> SkillSou
 
 
 def _anchored(source: SkillSource) -> SkillSource:
-    """Anchor an application's relative folders at its working directory."""
     match source:
         case Skill():
             return source

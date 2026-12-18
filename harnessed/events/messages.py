@@ -48,8 +48,6 @@ class MessageAppendedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class PluginValueChangedEvent(RecordedEvent):
-    """Record the JSON value a plugin committed under its stable session key."""
-
     __hash__ = None
 
     type: Literal[EventKind.PLUGIN_VALUE_CHANGED] = field(
@@ -62,12 +60,6 @@ class PluginValueChangedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class AssistantMessageEvent(RecordedEvent):
-    """Close a model request with its accepted or interrupted partial message.
-
-    An interrupted message is terminal for its request_id and is not followed
-    by a ModelRequestFailedEvent for that same request.
-    """
-
     __hash__ = None
 
     type: Literal[EventKind.ASSISTANT_MESSAGE] = field(

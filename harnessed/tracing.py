@@ -31,24 +31,14 @@ class Tracer(Protocol):
 
 @dataclass(frozen=True)
 class TraceSession:
-    """Live session correlation, independent of conversation storage and exporters."""
-
     session_id: str
 
 
 def current() -> Tracer:
-    """Return the execution context's tracer, or a no-op outside traced work."""
     return _current.get()
 
 
 def traced[F: Callable[..., Any]](fn: F) -> F:
-    """Trace a sync function or coroutine with its qualified name and source.
-
-    Metadata is captured once at decoration; arguments and return values are not
-    captured. The wrapper preserves the function's signature and coroutine kind.
-    Apply below classmethod/staticmethod. Generator functions must use span()
-    inside their body so tracing follows their iteration lifetime.
-    """
     if not (inspect.isfunction(fn) or inspect.ismethod(fn)):
         raise TypeError("traced expects a Python function or method")
     if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
@@ -69,8 +59,6 @@ def traced[F: Callable[..., Any]](fn: F) -> F:
             with span(name, scope=None, **location):
                 return await fn(*args, **kwargs)
 
-        # The variadic decorator boundary preserves the original callable's
-        # parameter and return types for both sync and coroutine branches.
         return cast(F, run_async)
 
     @functools.wraps(fn)
@@ -85,11 +73,6 @@ def traced[F: Callable[..., Any]](fn: F) -> F:
 
 
 def record(**attributes: str | bool | int | float) -> None:
-    """Add explicit diagnostic attributes to the innermost Harnessed span.
-
-    Without an active span this is a no-op. Attributes are metadata, outside the
-    content capture/filter policy; callers choose which values to record.
-    """
     active = _active_span.get()
     if active is not None:
         for key, value in attributes.items():
@@ -100,11 +83,6 @@ def record(**attributes: str | bool | int | float) -> None:
 def span(
     name: str, *, scope: Scope | PluginScope | None = None, **attributes: Any
 ) -> Generator[Span]:
-    """Open a span across synchronous or asynchronous work.
-
-    An explicit owner takes precedence over ambient context, including when it
-    has no tracer. The chosen tracer stays fixed until the span exits.
-    """
     tracer = _select(scope) if scope is not None else current()
     session_id = _session(scope) if scope is not None else _session_id.get()
     if session_id is not None:
@@ -119,14 +97,11 @@ def span(
 
 @contextmanager
 def bind_tracer(scope: Scope | PluginScope) -> Generator[None]:
-    """Bind an owner's tracer without opening a span or changing its lifetime."""
     with _using(_select(scope), _session(scope)):
         yield
 
 
 class HookTracing:
-    """Bridge optional kernel invocation instrumentation to the selected tracer."""
-
     def __init__(self, *, trace_hooks: bool = False) -> None:
         self.trace_hooks = trace_hooks
 
@@ -137,8 +112,6 @@ class HookTracing:
                 yield
                 return
             callback = invocation.callback
-            # Callable objects need not expose function metadata. Reflection here
-            # describes a heterogeneous hook registry, never application content.
             name = getattr(callback, "__qualname__", type(callback).__qualname__)
             module = getattr(callback, "__module__", type(callback).__module__)
             event = invocation.event

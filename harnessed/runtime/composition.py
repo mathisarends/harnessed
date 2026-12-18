@@ -18,8 +18,6 @@ _LOOP_SLOT = "loop"
 
 @dataclass(frozen=True, slots=True)
 class PluginDescription:
-    """A configured recipe's static declarations."""
-
     name: str
     slot: str | None
     needs: tuple[ServiceKey[Any], ...]
@@ -29,13 +27,6 @@ class PluginDescription:
 
 @dataclass(frozen=True, slots=True)
 class CompositionDescription:
-    """The configured plugins in mount order, independent of live mount state.
-
-    ``model`` and ``loop`` summarize the plugins in those slots; either is None
-    while its slot is empty. ``fixed`` holds what a session mounts before the
-    listed plugins.
-    """
-
     model: str | None
     loop: str | None
     plugins: tuple[PluginDescription, ...]
@@ -59,12 +50,6 @@ class CompositionDescription:
 def compose_plugins(
     plugins: Iterable[Plugin], *, fixed: Iterable[Plugin] = ()
 ) -> CompositionDescription:
-    """Describe the supplied recipes in order; a slot may be claimed only once.
-
-    Nothing is replaced or removed implicitly: two recipes claiming the same
-    slot raise ``PluginConflict`` naming both. ``fixed`` recipes are described
-    separately and claim no slot.
-    """
     descriptions: list[PluginDescription] = []
     claimed: dict[str, str] = {}
     model: str | None = None
@@ -108,14 +93,11 @@ def _described(plugin: PluginDescription) -> list[str]:
 
 
 class PluginValidation(StrEnum):
-    """How an agent handles plugins still waiting at session startup."""
-
     ERROR = "error"
     WARN = "warn"
 
 
 def validate_plugins(scope: Scope, policy: PluginValidation) -> None:
-    """Check a settled session scope before starting its runtime."""
     issues = scope.plugin_diagnostics()
     if not issues:
         return

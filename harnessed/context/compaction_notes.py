@@ -51,14 +51,6 @@ class CompactionNotes:
 
 
 class PrepareCompaction(Emit):
-    """Collect optional handover notes before generating compaction candidates.
-
-    The request is the effective agent request whose history will be compacted.
-    Hooks run once per compaction in priority and registration order. Notes may
-    be skipped on any candidate. Observe CompactionAppliedEvent to learn which
-    keys were committed.
-    """
-
     def __init__(self, request: ModelRequest, *, notes: CompactionNotes) -> None:
         self._request = request
         self._notes = notes
@@ -68,5 +60,4 @@ class PrepareCompaction(Emit):
         return self._request
 
     def add_note(self, *, key: str, text: str, min_summary_tokens: int = 1) -> None:
-        """Offer a prefix with a unique key and a minimum budget for generated text."""
         self._notes.add(key=key, text=text, min_summary_tokens=min_summary_tokens)

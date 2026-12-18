@@ -7,12 +7,6 @@ from typing import Self
 
 
 class ToolExecutionBudget:
-    """A tool's execution deadline, suspended while its task awaits approval.
-
-    Child tasks inherit context variables, but cannot suspend their parent's
-    budget: the parent may still be doing work concurrently.
-    """
-
     def __init__(self, timeout_seconds: float | None) -> None:
         self._timer = asyncio.timeout(timeout_seconds)
         self._pause_depth = 0
@@ -58,7 +52,6 @@ class ToolExecutionBudget:
 
 @contextmanager
 def suspend_tool_execution() -> Generator[None]:
-    """Exclude an approval wait from the current task's tool execution budget."""
     budget = _CURRENT_BUDGET.get()
     if budget is None:
         yield

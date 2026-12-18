@@ -11,13 +11,6 @@ from .tokens import CalibratedTokenCounter, TokenCounter
 
 
 class TokenEstimates(Plugin):
-    """Provide the session's token counter: local estimates, calibrated per session.
-
-    Every reported input token count corrects the estimates that follow.
-    ``Agent`` lists this plugin. ``Service(TokenCounter, value)`` listed after
-    it replaces the counter, for example with a provider's exact one.
-    """
-
     @override
     async def setup(self, scope: PluginScope) -> None:
         self._counter = CalibratedTokenCounter()

@@ -56,7 +56,6 @@ if TYPE_CHECKING:
 
 
 def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
-    """The system messages that open a request, which hold the session's system prompt."""
     opening: list[Message] = []
     for message in request.messages:
         if message.role != Role.SYSTEM:
@@ -66,7 +65,6 @@ def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
 
 
 def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> list[NativeMessage]:
-    """Translate the request's messages into PydanticAI's history."""
     from pydantic_ai import messages as native
 
     history: list[NativeMessage] = []
@@ -75,7 +73,6 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
         opening = opening_instructions(request)
         messages = messages[len(opening) :]
         if opening:
-            # Responses keeps only the first native request's system parts across compaction.
             parts = [native.SystemPromptPart(message.text) for message in opening]
             history.append(native.ModelRequest(parts))
     calls: dict[str, str] = {}
@@ -112,7 +109,6 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
 
 
 def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) -> ModelRequest:
-    """Budget only the stateless window that Responses will replay after compaction."""
     from pydantic_ai import messages as native
 
     for index in reversed(range(len(request.messages))):
@@ -132,7 +128,6 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
                 and part.provider_details.get("encrypted_content")
                 and model.accepts_stateless_artifacts(response, part)
             ):
-                # Keep the entire signed response. PydanticAI trims within it on the wire.
                 messages = (*opening_instructions(request), *request.messages[index:])
                 return replace(request, messages=messages)
     return request
@@ -144,7 +139,6 @@ def request_parameters(
     native_output: bool = False,
     native_tools: Sequence[AbstractNativeTool] = (),
 ) -> ModelRequestParameters:
-    """Translate tools and the output contract into PydanticAI's request parameters."""
     from pydantic_ai import ToolDefinition as NativeToolDefinition
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.output import OutputObjectDefinition
@@ -219,10 +213,8 @@ def model_response(
             case native.ToolCallPart():
                 calls.append(_tool_call(part))
             case native.NativeToolCallPart() | native.NativeToolReturnPart():
-                # The provider already executed these; provider_state keeps them for replay.
                 continue
             case native.CompactionPart() if responses_api:
-                # The encrypted item belongs only in provider_state, never in answer text.
                 if not part.provider_details or not part.provider_details.get("encrypted_content"):
                     raise ProviderError("Incomplete OpenAI Responses compaction item")
                 continue
@@ -248,7 +240,6 @@ def model_response(
         response.finish_reason or "", StopReason.TOOL_CALLS if calls else StopReason.END
     )
     if reason is StopReason.TOOL_CALLS and not calls:
-        # Native calls finish inside the response; nothing is left to execute.
         reason = StopReason.END
     return ModelResponse(
         message,
@@ -270,7 +261,6 @@ def model_usage(usage: NativeUsage) -> ModelUsage:
 
 
 def provider_error(error: Exception) -> ProviderError | None:
-    """Classify a failed provider request by its native type or HTTP status."""
     from pydantic_ai import exceptions as native
 
     if not isinstance(error, native.ModelAPIError):
@@ -326,7 +316,6 @@ def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
 
 
 def _searches_tools(request: ModelRequest) -> bool:
-    """Whether the request defers tools behind the search tool PydanticAI knows by name."""
     search = request.tool_search
     return search is not None and search.name == _SEARCH_TOOLS
 
@@ -336,20 +325,10 @@ def _tool_search_parameters(
     tools: Sequence[ToolDefinition],
     native_tools: Sequence[AbstractNativeTool],
 ) -> ModelRequestParameters:
-    """Declare deferred tools behind the provider's tool search, revealed through the history.
-
-    Harnessed runs the search itself, so the native tool uses PydanticAI's custom
-    strategy. Deferred tools keep their declaration order behind the visible ones.
-    Providers that withhold schemas then receive the same tools on every request,
-    and providers that add a tool when it is revealed receive a deterministic list
-    that stays the same until the next reveal.
-    """
     from pydantic_ai.capabilities import ToolSearch
     from pydantic_ai.models import ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
 
-    # The capability's client-executed strategy is the public way to obtain the
-    # framework's native tool search entry; its search function never runs here.
     search_tools = [
         tool
         for tool in ToolSearch(strategy="keywords").get_native_tools()
@@ -377,7 +356,6 @@ def _visible_tool(tool: ToolDefinition) -> NativeToolDefinition:
 
 
 def _replayable(state: ProviderState, info: ModelInfo) -> bool:
-    """Whether this model wrote the state; another model continues from the neutral message."""
     return (
         state.format == "pydantic-ai.response"
         and state.version in (1, 2)
@@ -389,7 +367,6 @@ def _replayable(state: ProviderState, info: ModelInfo) -> bool:
 def _restored_response(
     message: AssistantMessage, state: ProviderState, info: ModelInfo, *, responses_api: bool
 ) -> NativeResponse:
-    """Replay the original signed response, rejecting edits."""
     from pydantic_ai import messages as native
 
     restored = native.ModelMessagesTypeAdapter.validate_json(
@@ -400,7 +377,6 @@ def _restored_response(
     original = model_response(restored, info, responses_api=responses_api).message
     content = original.content
     if state.version == 1 and not isinstance(content, str):
-        # Older sessions stored only the concatenation of the native text parts.
         content = "".join(part.text for part in content)
     if (
         message.content != content
@@ -420,8 +396,6 @@ def _unsigned_response(
     from pydantic_ai import messages as native
 
     parts: list[native.ModelResponsePart] = []
-    # Only native state carries the provider's reasoning signatures. Neutral
-    # partial/synthetic reasoning remains in the audit log, never replayed unsigned.
     if isinstance(message.content, str):
         if message.content:
             parts.append(native.TextPart(message.content))
@@ -465,8 +439,6 @@ def _tool_return(
         outcome = "failed"
     else:
         outcome = "success"
-    # Responses pairs a native search call with a native search output even on error.
-    # Other providers keep the ordinary error result, which preserves their error signaling.
     if message.tool_call_id in searches and (outcome == "success" or responses_api):
         returned = _search_return(message, outcome=outcome)
         return native.ModelRequest([returned])
@@ -485,7 +457,6 @@ def _tool_return(
 def _search_return(
     message: ToolMessage, *, outcome: Literal["denied", "failed", "success"]
 ) -> NativeSearchReturn:
-    """Carry a search result as the provider's reveal; the names alone unhide the schemas."""
     from pydantic_ai import messages as native
 
     revealed = message.revealed_tools if outcome == "success" else ()
@@ -523,8 +494,6 @@ def _content(content: str | tuple[ContentPart, ...]) -> str | list[str | NativeI
 
 
 def _tool_call(part: NativeToolCall) -> ToolCall:
-    # Native convenience serializers may wrap invalid JSON in an ordinary
-    # object. Validate the original payload so it cannot become executable.
     raw = part.args if isinstance(part.args, str) else repr(part.args)
     try:
         if not isinstance(part.args, str):

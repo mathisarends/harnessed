@@ -21,15 +21,6 @@ _DEFAULTS = CurrentStateConfig()
 
 
 class CurrentState(BudgetedContext[CurrentStateConfig]):
-    """Send the active turn's inputs and only this step's observations.
-
-    Include up to ``past_steps`` completed model steps from this turn, keeping
-    each assistant message with all its tool results. An output correction also
-    sees the rejected answer with its validation feedback. The session retains
-    the full history. A source must supply a self-contained snapshot each
-    step that needs it.
-    """
-
     _log = needs(SessionLog)
 
     def __init__(
@@ -55,7 +46,6 @@ class CurrentState(BudgetedContext[CurrentStateConfig]):
 
     @override
     async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
-        """Select history without undoing request hooks or changing the session."""
         step = self._log.current_turn().steps[-1]
         past = self._log.completed_steps[-self.past_steps :] if self.past_steps else ()
         entries = self._log.history_entries()
@@ -69,7 +59,6 @@ class CurrentState(BudgetedContext[CurrentStateConfig]):
         return replace(request, messages=messages)
 
     def _rejected_answer(self, request: ModelRequest) -> str | None:
-        """The message ID of the answer this request corrects, if it is an output correction."""
         if request.output_schema is None:
             return None
         earlier = self._log.current_turn().steps[:-1]
@@ -81,14 +70,12 @@ class CurrentState(BudgetedContext[CurrentStateConfig]):
 def _answer_with_results(
     entries: tuple[HistoryEntry, ...], message_id: str | None, *, turn: str
 ) -> frozenset[int]:
-    """Positions of an assistant message in this turn and of all its tool results."""
     positions: set[int] = set()
     calls: set[str] = set()
     for entry in entries:
         message = entry.message
         if entry.turn_id != turn:
             continue
-        # Tool results follow their assistant message in conversation order.
         if isinstance(message, AssistantMessage) and message.id == message_id:
             positions.add(entry.position)
             calls.update(call.id for call in message.tool_calls)

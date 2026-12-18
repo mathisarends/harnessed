@@ -13,20 +13,6 @@ from harnessed.tools import (
 
 
 class CallEnvelope(Plugin):
-    """Ask the model for an envelope model's fields on every selected tool call.
-
-    The fields are merged into the definitions of tools owned by any plugin, MCP
-    server or external integration, registered before or after this plugin, and
-    are removed before the tool runs. Hooks read the validated values through
-    `event.envelope.get(model)`; event consumers use `envelope_value(call, model)`.
-    The fields disappear from definitions on the next request after unmount.
-
-    `select` receives each tool's declared `ToolInfo`; the default selects every
-    tool. With the default `InvalidEnvelope.DROP`, a call that omits or malforms
-    the fields still runs without the envelope value. `position` places the fields
-    before (`LEADING`, the default) or after (`TRAILING`) the tool's parameters.
-    """
-
     registry = needs(ToolRegistry)
 
     def __init__(

@@ -105,7 +105,6 @@ def shutdown_threads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 def exported_messages(attributes, direction: str = "input") -> list[dict[str, object]]:
-    """Group flat OpenInference message attributes by message, keyed below `.message.`."""
     prefix = f"llm.{direction}_messages."
     messages: dict[int, dict[str, object]] = {}
     for key, value in attributes.items():
@@ -300,7 +299,6 @@ async def test_model_request_details_and_validated_turn_output_are_filterable(te
     class Work(Plugin):
         @tool(readonly=True)
         def lookup(self, key: str) -> str:
-            """Look up an application record."""
             return key
 
     def filter_settings(content: TraceContent) -> TraceContent | None:
@@ -419,7 +417,6 @@ def limited_telemetry(limit: int) -> tuple[TracerProvider, InMemorySpanExporter]
 
 
 def long_history(count: int) -> tuple[UserMessage | AssistantMessage, ...]:
-    """Alternate observations and answers, ending with the latest observation."""
     messages: list[UserMessage | AssistantMessage] = []
     for index in range(count):
         if index % 2 == 0:
@@ -470,7 +467,6 @@ async def test_history_beyond_the_attribute_budget_omits_older_messages_whole():
     messages = exported_messages(captured.attributes)
     assert messages[-1] == {"role": "user", "content": "latest observation"}
     assert messages[-2] == {"role": "assistant", "content": "answer 99"}
-    # Every exported message is complete, and the omitted ones are the oldest.
     assert all(set(message) == {"role", "content"} for message in messages)
     omitted = captured.attributes["harnessed.input_messages.omitted"]
     assert omitted == 101 - len(messages)
@@ -564,15 +560,12 @@ async def test_otlp_provider_applies_the_span_attribute_limit():
 
 
 class Screens(Plugin):
-    """Return the next scripted screenshot from each call."""
-
     def __init__(self, *screens: bytes) -> None:
         super().__init__()
         self.screens = list(screens)
 
     @tool(readonly=True)
     def screenshot(self) -> ToolResult:
-        """Capture the screen."""
         return ToolResult((TextPart("screen"), inline(self.screens.pop(0))))
 
 
@@ -582,7 +575,6 @@ def screenshot_script(count: int) -> ScriptedModel:
 
 
 def image_parts(span) -> list[tuple[str, str]]:
-    """List (url or placeholder text, type) for every image-derived content part."""
     parts = []
     for message in exported_messages(span.attributes):
         index = 0
@@ -624,7 +616,6 @@ async def test_tool_screenshots_are_exported_once_per_session(telemetry):
     assert tool_message["contents.0.message_content.text"] == "screen"
     assert tool_message["tool_call_id"]
     for index, span in enumerate(models):
-        # Each request repeats the previous request and its visible assistant output.
         assert span.attributes["harnessed.input_messages.inherited"] == 2 * index
         roles = [message["role"] for message in exported_messages(span.attributes)]
         assert roles == (["user"] if index == 0 else ["tool"])
@@ -939,7 +930,6 @@ async def test_traced_tools_record_nested_attributes_and_cached_source_metadata(
 
     @traced
     def extract(value: str, *, offset: int = 0) -> int:
-        """Count an observation."""
         record(elements=len(value))
         return len(value) + offset
 
@@ -1117,8 +1107,6 @@ async def test_content_is_explicit_bounded_and_excludes_opaque_state(telemetry):
             format="test.response", version=1, provider="test", model="test", data={"key": "opaque"}
         ),
     )
-    # Scripted streams retain response text; exercise the portable serializer
-    # directly as well to check exclusion of opaque provider state.
     plugin = OpenTelemetryTracer(tracer_provider=provider, capture_content=True)
     async with Agent(model=ScriptedModel(["answer"]), plugins=[plugin]).session() as session:
         await session.run("secret prompt")

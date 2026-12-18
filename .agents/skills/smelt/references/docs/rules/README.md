@@ -37,6 +37,8 @@
 | [complexity/forbidden-nested-conditional](complexity/forbidden-nested-conditional.md) | complexity | explicit | hint |
 | [complexity/inline-call-argument](complexity/inline-call-argument.md) | complexity | explicit | hint |
 | [complexity/inline-constructor-receiver](complexity/inline-constructor-receiver.md) | complexity | explicit | hint |
+| [complexity/unused-definition](complexity/unused-definition.md) | complexity | explicit | warning |
+| [docs/excess-instruction-words](docs/excess-instruction-words.md) | docs | policy | error |
 | [frameworks/fastapi-canon-contract-in-router](frameworks/fastapi-canon-contract-in-router.md) | frameworks | explicit | warning |
 | [frameworks/forbidden-settings-default](frameworks/forbidden-settings-default.md) | frameworks | explicit | warning |
 | [frameworks/prefer-pydantic-model](frameworks/prefer-pydantic-model.md) | frameworks | explicit | hint |
@@ -47,7 +49,6 @@
 | [idioms/duplicate-narrowing-assert](idioms/duplicate-narrowing-assert.md) | idioms | explicit | warning |
 | [idioms/fallback-on-falsy-value](idioms/fallback-on-falsy-value.md) | idioms | explicit | warning |
 | [idioms/loop-invariant-collection](idioms/loop-invariant-collection.md) | idioms | explicit | hint |
-| [idioms/missing-broad-except-reason](idioms/missing-broad-except-reason.md) | idioms | explicit | hint |
 | [idioms/prefer-callable-instance](idioms/prefer-callable-instance.md) | idioms | explicit | hint |
 | [idioms/prefer-match-type-dispatch](idioms/prefer-match-type-dispatch.md) | idioms | policy | hint |
 | [idioms/redundant-getattr](idioms/redundant-getattr.md) | idioms | explicit | hint |
@@ -55,6 +56,8 @@
 | [layout/callee-before-caller](layout/callee-before-caller.md) | layout | explicit | hint |
 | [layout/definition-order](layout/definition-order.md) | layout | explicit | error |
 | [layout/file-name-convention](layout/file-name-convention.md) | layout | policy | error |
+| [layout/forbidden-comment](layout/forbidden-comment.md) | layout | policy | error |
+| [layout/forbidden-docstring](layout/forbidden-docstring.md) | layout | policy | error |
 | [layout/import-style-convention](layout/import-style-convention.md) | layout | policy | error |
 | [layout/misplaced-module-logger](layout/misplaced-module-logger.md) | layout | explicit | warning |
 | [layout/misplaced-private-constant](layout/misplaced-private-constant.md) | layout | explicit | warning |
@@ -88,6 +91,7 @@
 | [modeling/redundant-str-enum-value](modeling/redundant-str-enum-value.md) | modeling | explicit | hint |
 | [modeling/str-enum-value-convention](modeling/str-enum-value-convention.md) | modeling | policy | hint |
 | [tests/duplicate-test-double](tests/duplicate-test-double.md) | tests | explicit | hint |
+| [tests/echoed-expectation](tests/echoed-expectation.md) | tests | explicit | warning |
 | [tests/excess-patches](tests/excess-patches.md) | tests | policy | error |
 | [tests/fixture-shadowing](tests/fixture-shadowing.md) | tests | explicit | hint |
 | [tests/forbidden-mock](tests/forbidden-mock.md) | tests | policy | error |
@@ -95,7 +99,6 @@
 | [tests/inline-cleanup](tests/inline-cleanup.md) | tests | policy | hint |
 | [tests/misplaced-test](tests/misplaced-test.md) | tests | policy | error |
 | [tests/missing-await-assertion](tests/missing-await-assertion.md) | tests | explicit | warning |
-| [tests/missing-mirror-test](tests/missing-mirror-test.md) | tests | explicit | warning |
 | [tests/missing-mock-spec](tests/missing-mock-spec.md) | tests | explicit | hint |
 | [tests/missing-outcome-check](tests/missing-outcome-check.md) | tests | explicit | warning |
 | [tests/missing-skip-reason](tests/missing-skip-reason.md) | tests | explicit | warning |
@@ -103,6 +106,7 @@
 | [tests/parameter-dependent-branch](tests/parameter-dependent-branch.md) | tests | explicit | hint |
 | [tests/private-access](tests/private-access.md) | tests | explicit | error |
 | [tests/string-patch-target](tests/string-patch-target.md) | tests | explicit | error |
+| [tests/stubbed-subject](tests/stubbed-subject.md) | tests | explicit | warning |
 | [tests/unbounded-wait](tests/unbounded-wait.md) | tests | explicit | warning |
 | [tests/vacuous-assertion](tests/vacuous-assertion.md) | tests | explicit | warning |
 | [typing/deprecated-async-contextmanager-return](typing/deprecated-async-contextmanager-return.md) | typing | explicit | warning |

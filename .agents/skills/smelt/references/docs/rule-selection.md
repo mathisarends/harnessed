@@ -54,6 +54,19 @@ smelt check --select visibility/prefer-private-symbol
 The static checker cannot prove a rename is safe. Preserve deliberate public
 interfaces and review external consumers before editing them.
 
+## Dead code
+
+Use `complexity/unused-definition` to find functions, methods, classes,
+constants and type aliases that nothing in the analyzed code uses, public or
+private. It recommends deleting them. `visibility/prefer-private-symbol` leaves
+these definitions to it, so one definition never gets both a rename and a
+removal. Keep a definition that a framework, plugin host or outside consumer
+loads by name with a reasoned exception naming that consumer.
+
+```sh
+smelt check --select complexity/unused-definition
+```
+
 ## Workspace members
 
 In a [uv workspace](configuration.md#uv-workspaces), a member's `smelt.yml` is
@@ -150,8 +163,10 @@ rule with a required policy reports nothing where that policy is missing.
 Project `rules.<name>: off` disables that rule even under explicit selection.
 Package overrides use the same rule names, and the closest package entry wins;
 they can disable a global rule, change severity or enable it locally. CLI ignores
-apply across the run. Duplicate rule entries and conflicting settings for
-the same concrete package are config errors.
+apply across the run. Duplicate keys in a single rules map are errors.
+Version 3 rejects conflicting overrides for the same concrete package.
+In version 4, the pattern with more literal segments wins for each rule,
+then the later declaration. See [package overrides](configuration.md#version-4).
 
 `architecture/uncovered-source` is a guard. Enable it with
 `rules: {architecture/uncovered-source: error}` in the root config, or for one

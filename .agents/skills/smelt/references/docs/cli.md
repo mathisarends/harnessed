@@ -120,7 +120,8 @@ name it and `--no-debt` lists it.
 
 A rule without `Smell` and `No smell` text shows its summary and each finding's
 message. `--verbose` prints the usual report with the evidence of every finding
-and lists hints. `--format concise`, `--statistics`, the machine formats and a
+and lists hints and the indirect import findings that the usual report counts
+under their direct cause. `--format concise`, `--statistics`, the machine formats and a
 selection of several rules are unchanged.
 
 Exit codes: `0` clean, `1` violations at or above `--fail-on`, `2` config or usage error.
@@ -135,7 +136,8 @@ A stored JSON report explains itself: `scope.mode` is `full`, `changed` or `stag
 that commit", not as a clean inventory. JSON check reports use `schema_version: 3`.
 By default `coverage` contains only the mode, completeness, counts, policy hash,
 architecture presence, discovery errors and omitted workspace members. Use
-`--show-coverage` for the full policy and per-file inventory. These details include the source and test roots,
+`--show-coverage` for the full policy, the per-file inventory and the findings each
+YAML `ignore` entry hid (`coverage.ignores`). These details include the source and test roots,
 workspace members that are not analyzed, module counts per classification, the
 composition-root and wiring exemptions, third-party policies per layer, the import
 settings (`type_checking`, `transitive`, `cycles`), cross-feature allowances as fields,
@@ -153,8 +155,13 @@ allowances and hash. `style` describes effective source conventions for the
 target. `rule_details` describes resolved rules, including their severity,
 activation source and any exception reason. For production targets, the text
 view focuses on the source policy. It presents package APIs separately from
-style settings. Use `smelt config show --sources` to trace inheritance and
-review the root and member files together.
+style settings. Of the dependency policies it lists only those that concern the
+target: the `architecture.importers` entries whose `only` list matches it, the
+`architecture.optional_imports` extras that name it as an entry, and the entry
+points that load it at startup, with the extras they must not load. One line
+counts the others; `--format json` lists them all and adds `loaded_at_startup_by`.
+Use `smelt config show --sources` to trace inheritance and review the root and
+member files together.
 
 `smelt context TARGET --guide` turns the same policy into instructions for
 writing the target, without analyzing the project. Each active rule contributes

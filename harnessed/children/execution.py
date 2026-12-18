@@ -49,6 +49,7 @@ from harnessed.models.values import to_dict
 from harnessed.sessions import ParentLink
 from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.hooks import SessionAppended
+from harnessed.sessions.projections import delegation_runs
 from harnessed.tools import ToolError
 
 from .contracts import ChildLimits, ChildRuntime, ChildSessionFactory, ChildSessionRequest
@@ -57,19 +58,12 @@ if TYPE_CHECKING:
     from harnessed.kernel import PluginScope, Scope
     from harnessed.sessions import ChildSession, SessionContext, SessionState
     from harnessed.sessions.control import SessionControl
+    from harnessed.sessions.inbox import SessionInbox
 
 logger = logging.getLogger(__name__)
 
 
 class ChildParent:
-    """The parent-session operations that child supervision needs.
-
-    Plugins never receive the application Session. This view records child
-    events, routes approvals, steers notifications into the parent inbox and
-    fails the parent after an owned child driver breaks; it cannot run turns,
-    mount plugins or close the parent.
-    """
-
     def __init__(
         self, session: SessionContext, control: SessionControl, scope: Scope | PluginScope
     ) -> None:
@@ -89,13 +83,23 @@ class ChildParent:
 
     @property
     def link(self) -> ParentLink | None:
-        """The parent's own delegation link when it is itself a child session."""
         return self.log.parent
 
     @property
     def preview_limit(self) -> int:
-        """Notification preview size, following the currently selected output limit."""
         return min(4096, self._scope[ToolOutputLimit].max_chars // 2)
+
+    async def record(self, event: RecordedEvent) -> None:
+        await self.log.append(event)
+
+    async def flush(self) -> None:
+        await self.log.flush()
+
+    def fail(self, error: Exception) -> None:
+        self.control.fail(error)
+
+    def fork_conversation(self, call_id: str) -> SessionState:
+        return self.log.fork_conversation(call_id)
 
     async def steer(self, content: str, budget: TokenLedger) -> None:
         message = UserMessage(content, origin=InputOrigin.SUBAGENT)
@@ -106,6 +110,7 @@ class ChildParent:
 class ParentApprover:
     def __init__(self, parent: ChildParent, child_id: str, agent: str) -> None:
         self.parent = parent
+        self._approvals = parent.approvals
         self._child_id = child_id
         self.agent = agent
 
@@ -115,10 +120,10 @@ class ParentApprover:
             request.call.arguments,
             id=f"{self._child_id}-{request.request_id}",
         )
-        await self.parent.log.append(
+        await self.parent.record(
             SubagentApprovalRequestedEvent(self._child_id, request.request_id, call.id)
         )
-        response = await self.parent.approvals.request_response(
+        response = await self._approvals.request_response(
             call,
             f"Subagent {self.agent} ({self._child_id}): {request.reason}",
             scope=f"subagent:{self._child_id}:{request.scope}",
@@ -126,7 +131,6 @@ class ParentApprover:
             human=request.human,
             execution=request.execution,
         )
-        # Grants remain parent-owned so revocation takes effect on the next request.
         return replace(response, remember=False)
 
 
@@ -138,8 +142,6 @@ class StatusRequest:
 
 
 class ChildExecution:
-    """One session-owned driver, with correlated reports and bounded observation."""
-
     def __init__(
         self,
         parent: ChildParent,
@@ -153,7 +155,6 @@ class ChildExecution:
     ) -> None:
         self.parent = parent
         self.factory = factory
-        # A queued child can open after its parent has already begun a new turn.
         self._parent_budget = parent.log.budget
         self.started = started
         self.limits = limits
@@ -166,6 +167,7 @@ class ChildExecution:
         self.completion: asyncio.Future[SubagentFinishedEvent | Exception] = loop.create_future()
         self.task: asyncio.Task[None] | None = None
         self.child: ChildRuntime | None = None
+        self._child_inbox: SessionInbox | None = None
         self.runtime = ChildRuntimeState(
             step_limit=limits.max_steps, token_budget=limits.token_budget
         )
@@ -199,13 +201,11 @@ class ChildExecution:
             self._stop_reason = StopReason.TIMEOUT
             text = "Delegation timed out"
         except Exception as exc:
-            # Report arbitrary model or plugin failures in the child's terminal receipt.
             logger.exception("Subagent %s failed", self.started.agent)
             status = SubagentStatus.FAILED
             text = f"Subagent failed: {type(exc).__name__}"
         finally:
             self._accepting = False
-            # Receipt persistence is owned work too; cancellation must not strand its waiters.
             finishing = asyncio.create_task(self._finish(status, text, self.child))
             while not finishing.done():
                 with contextlib.suppress(asyncio.CancelledError):
@@ -220,7 +220,6 @@ class ChildExecution:
             return
         if self._running and not task.done() and not task.cancelling():
             task.cancel()
-        # A queued task must enter run() before it can record its cancellation.
         cancelled = False
         while not task.done():
             try:
@@ -234,10 +233,8 @@ class ChildExecution:
     async def send(self, message: UserMessage) -> None:
         if not self._accepting:
             raise ToolError("Child task has finished; use followup to start another run")
-        await self.parent.log.append(
-            SubagentMessageSentEvent(self.started.child_session_id, message)
-        )
-        await self.parent.log.flush()
+        await self.parent.record(SubagentMessageSentEvent(self.started.child_session_id, message))
+        await self.parent.flush()
         await self._deliver(message)
 
     async def status(self, timeout_seconds: float) -> None:
@@ -281,13 +278,12 @@ class ChildExecution:
             raise ToolError("No pending status request with that ID")
         if not text.strip():
             raise ToolError("Status report must not be empty")
-        # Serialize replies so observers cannot admit a duplicate response while persisting.
         report = ChildReport(request_id, ChildReportState.ANSWERED, text)
         async with self._report_lock:
             if request.completion.done():
                 raise ToolError("This status request has already been answered")
             await self._update(replace(self.runtime, report=report))
-            await self.parent.log.flush()
+            await self.parent.flush()
             request.completion.set_result(report)
         if request.notify_late:
             await self._notify_parent("subagent.status", to_dict(report))
@@ -318,31 +314,32 @@ class ChildExecution:
                     run_id=self.started.call_id,
                     stop_reason=self._stop_reason,
                 )
-                await self.parent.log.append(receipt)
-                await self.parent.log.flush()
+                await self.parent.record(receipt)
+                await self.parent.flush()
                 self.completion.set_result(receipt)
                 if self._notify:
                     await self._notify_parent("subagent.finished", to_dict(receipt))
             else:
                 self.completion.set_result(RuntimeError("Child admission failed before start"))
-        except Exception as exc:
-            # Propagate any driver failure to both the pending submission and parent control.
+        except Exception as exc:  # noqa: BLE001 -- The pending submission and the parent control both receive the failure.
             if not self.completion.done():
                 self.completion.set_result(exc)
-            self.parent.control.fail(exc)
+            self.parent.fail(exc)
         finally:
             self.child = None
+            self._child_inbox = None
             self._messages.clear()
             self._tools.clear()
             self._calls.clear()
             self._approvals.clear()
 
     async def _deliver(self, message: UserMessage) -> None:
-        if self._ready and self.child is not None:
+        inbox = self._child_inbox
+        if self._ready and inbox is not None:
             if not self._accepting:
                 raise ToolError("Child task has finished")
             try:
-                await self.child.inbox.steer(message, during_run=self._run_id)
+                await inbox.steer(message, during_run=self._run_id)
             except SessionStateError as exc:
                 raise ToolError(
                     "Child task has finished; use followup to start another run"
@@ -352,10 +349,9 @@ class ChildExecution:
 
     async def _update(self, runtime: ChildRuntimeState) -> None:
         self.runtime = runtime
-        await self.parent.log.append(SubagentUpdatedEvent(self.started.child_session_id, runtime))
+        await self.parent.record(SubagentUpdatedEvent(self.started.child_session_id, runtime))
 
     async def _admit(self) -> None:
-        """Record the start receipt and release the caller waiting for admission."""
         log = self.parent.log
         await log.append(self.started)
         await log.flush()
@@ -378,15 +374,15 @@ class ChildExecution:
             parallelism=self.limits.max_parallel,
         )
         async with self.factory.child_session(request) as child:
-            self._previous_runs = {run.call_id for item in child.children for run in item.runs}
+            self._previous_runs = {run.call_id for run in delegation_runs(child.children)}
             self.child = child
+            self._child_inbox = child.inbox
             remove = child.scope.on(SessionAppended, self._observe)
             try:
                 return await self._delegate(child)
             finally:
                 self._accepting = False
                 await remove()
-                # Cancelling a result waiter alone does not stop the child driver.
                 await child.abort()
                 if self.parent.log.store is None:
                     self.state = child.log.state()
@@ -411,14 +407,12 @@ class ChildExecution:
     def _usage(self, child: ChildRuntime) -> ModelUsage:
         descendants = (
             run.usage
-            for item in child.children
-            for run in item.runs
+            for run in delegation_runs(child.children)
             if run.call_id not in self._previous_runs
         )
         return sum_usage((child.usage, *descendants))
 
     async def _deliver_queued(self) -> None:
-        """Steer messages sent before the child run existed, stopping at the first rejection."""
         if self._accepting:
             for message in self._messages:
                 try:
@@ -432,7 +426,7 @@ class ChildExecution:
             return
         record = event.event
         if isinstance(record, ToolProgressEvent):
-            await self.parent.log.append(
+            await self.parent.record(
                 ToolProgressEvent(
                     self.started.call_id,
                     f"[{self.started.agent} {self.started.child_session_id}] {record.text}",
@@ -449,7 +443,6 @@ class ChildExecution:
         await self._update(state)
 
     def _advance(self, record: RecordedEvent) -> ChildRuntimeState | None:
-        """Track a child record; None when it does not change the observed runtime."""
         state = self.runtime
         match record:
             case TurnStartedEvent(limits=limits):
@@ -497,7 +490,6 @@ class ChildExecution:
             or self.parent.log.control.stopped
         ):
             return
-        # Notifications carry a preview; fetching the full result remains a reviewed tool call.
         payload = dict(payload)
         text = payload.get("text")
         preview_limit = self.parent.preview_limit

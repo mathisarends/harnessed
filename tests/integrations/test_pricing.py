@@ -23,7 +23,6 @@ UPDATER_THREAD = "genai_prices:update"
 
 
 def house_prices(*, input_mtok: str = "2") -> data_snapshot.DataSnapshot:
-    """Offline prices for one model: per million input, output and cache-write tokens."""
     prices = types.ModelPrice(
         input_mtok=Decimal(input_mtok),
         output_mtok=Decimal(10),

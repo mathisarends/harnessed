@@ -18,8 +18,6 @@ from harnessed.tools import ToolContext, tool
 
 
 class SubagentAction(StrEnum):
-    """Stable approval keys for the built-in subagents tools."""
-
     DELEGATE = "delegate"
     SPAWN = "spawn"
     FOLLOWUP = "followup"
@@ -42,8 +40,6 @@ _DEFAULTS = SubagentsConfig()
 
 
 class Subagents(Plugin[SubagentsConfig]):
-    """Delegate explicit tasks to configured agents in isolated child sessions."""
-
     session = needs(SessionContext)
     control = needs(SessionControl)
 

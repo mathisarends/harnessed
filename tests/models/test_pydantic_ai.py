@@ -195,7 +195,6 @@ async def test_native_tool_argument_previews_arrive_while_the_provider_is_still_
 
 async def test_interleaved_native_calls_keep_part_indices_names_and_updated_ids():
     async def chunks(messages, info):
-        # Index 0 exists before it has a name; index 1 starts first.
         yield {0: DeltaToolCall(json_args='{"a":', tool_call_id="first")}
         yield {1: DeltaToolCall("ad", '{"a":2', tool_call_id="early")}
         yield {0: DeltaToolCall("add", '1,"b":2}')}
@@ -898,7 +897,6 @@ async def test_real_sdk_retries_are_counted_only_when_public_http_hooks_report_t
                 if exhausted
                 else events.ModelAttemptOutcome.SUCCEEDED
             )
-            # A transport callback observes actual starts, not SDK retry decisions/delays.
             assert not any(isinstance(e, events.ModelRetryScheduledEvent) for e in notifications)
 
 
@@ -1114,17 +1112,14 @@ async def test_tool_status_is_not_lost_in_native_model_history(status, exit_code
 class Weather(Plugin):
     @tool(readonly=True)
     def local_time(self, city: str) -> str:
-        """Tell the local time of a city."""
         return "noon"
 
     @tool(deferred=True, readonly=True)
     def tide_table(self, harbour: str) -> str:
-        """List the tides of a harbour."""
         return "high"
 
     @tool(deferred=True, readonly=True)
     def weather_forecast(self, city: str) -> str:
-        """Forecast the weather for a city."""
         return "sunny"
 
 
@@ -1448,7 +1443,6 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
                 "fourth",
             ]
 
-    # Compare wire bytes directly. Parsing and re-encoding would hide serializer changes.
     prefix = b'"input":[{"role":"system","content":"Use the calculator."},'
     add = (
         b'{"name":"add","parameters":{"additionalProperties":false,'
@@ -1456,7 +1450,6 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
         b'"required":["a","b"],"type":"object"},"type":"function","description":"",'
         b'"strict":true}'
     )
-    # The catalog, including the skill tools every Agent lists, must not change between requests.
     catalogs = {body[body.index(b'"tools":[') :].partition(b"}]")[0] for body in bodies}
     assert len(catalogs) == 1
     assert len(bodies) == 4

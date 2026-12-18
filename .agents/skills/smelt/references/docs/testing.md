@@ -44,7 +44,7 @@ rules:
 
 | Rule | Checks |
 | --- | --- |
-| tests/private-access | Private production imports, module access and direct known/typed instance reads |
+| tests/private-access | Private production imports, module access, known/typed instance reads (also through same-file helpers, `__new__` and one public attribute) and private names in `monkeypatch.setattr`/`patch.object` |
 | tests/forbidden-mock | Recognized mocking operations in the configured test paths, including conftest fixtures |
 | tests/string-patch-target | Literal string targets of patch, patch.dict, patch.multiple and MonkeyPatch setattr/delattr |
 | tests/excess-patches | Recognized patch calls exceeding the per-test limit, including decorators, patch.object and MonkeyPatch attribute replacement |
@@ -54,10 +54,12 @@ rules:
 | tests/independent-case-loop | Small literal loops containing candidate independent cases (hint) |
 | tests/missing-await-assertion | Call-only assertions on known async mocks without corresponding await evidence (warning) |
 | [tests/duplicate-test-double](rules/tests/duplicate-test-double.md) | Explicit doubles of the same project port across test modules in one workspace member (hint) |
-| [tests/missing-mock-spec](rules/tests/missing-mock-spec.md) | Unspecced mocks used through collaborator attributes (hint) |
+| [tests/missing-mock-spec](rules/tests/missing-mock-spec.md) | Unspecced mocks used through collaborator attributes, also through fixtures, and `SimpleNamespace` stand-ins holding mocks passed to production code (hint) |
+| [tests/stubbed-subject](rules/tests/stubbed-subject.md) | A test replaces a method or private collaborator of the production object it then exercises (warning) |
 | [tests/fixture-shadowing](rules/tests/fixture-shadowing.md) | Module-level fixtures that shadow an ancestor conftest fixture (hint) |
 | [tests/parameter-dependent-branch](rules/tests/parameter-dependent-branch.md) | Parametrized tests that check an outcome only in a branch on their parameters (hint) |
 | [tests/inline-cleanup](rules/tests/inline-cleanup.md) | Cleanup in the `finally` block of a test's own `try` statement (hint) |
+| [tests/echoed-expectation](rules/tests/echoed-expectation.md) | Tests whose every outcome check compares a result with a value the test configured (warning) |
 | visibility/prefer-private-symbol | Public symbols used only internally or exposed only to tests (warning) |
 
 The mock path list activates `tests/forbidden-mock`. A patch limit of `0` is valid. Globs are relative to the
@@ -152,9 +154,26 @@ Enable `tests/duplicate-test-double` to review repeated port doubles.
 to three. Enable `tests/missing-mock-spec` to review unspecced collaborator
 mocks, or `tests/fixture-shadowing` to review shadowing fixtures.
 
+Enable `tests/stubbed-subject` to find tests that replace part of the object they
+test: a method of a project class (`kind: method`, private clocks such as `_now`
+included) or a chain through a private attribute (`kind: private_collaborator`),
+by attribute assignment, `patch.object` or `monkeypatch.setattr`/`delattr`. The
+test must call another method on the same receiver afterwards. Receivers come
+from the instance provenance of tests/private-access. Mock receivers, test
+classes, spies that call the original and non-callable values are not reported.
+Findings group by `seam`, the replaced method or private attribute: inject that
+collaborator through the constructor and assert the observable result.
+
 Enable `tests/parameter-dependent-branch` to review parametrized tests whose
 `if` or `match` on a parameter encloses an outcome check. Branches that only
 prepare input and conditional expressions are not reported.
+
+Enable `tests/echoed-expectation` to find tests that prove nothing: every
+outcome check compares a result with a configured mock return value, or reads
+back an argument the test passed to a project constructor. Such a test stays
+green when the behaviour breaks. Delete it, or assert behaviour that transforms
+the input. A single independent check keeps a test, and mock interaction
+assertions neither keep nor report it.
 
 Enable `tests/inline-cleanup` to review cleanup in a test's own
 `finally` block. Put shared resource setup and teardown in a yield fixture, or
@@ -206,8 +225,17 @@ scope and limits.
 The scope is the discovered `test_*.py`, `*_test.py` and conftest files. Test
 functions use the usual test_ prefix; methods in Test-prefixed classes and direct
 unittest.TestCase/IsolatedAsyncioTestCase subclasses are supported. Custom pytest
-collection settings and inherited tests are not resolved. Helper modules outside
-this inventory and transitive fixture/helper effects are not traversed. A fixture
+collection settings and inherited tests are not resolved.
+
+Every other Python file below `project.test_roots`, such as shared fakes,
+builders and scenario modules, is test support. Its inline exceptions are
+checked like any other, and `api/forbidden-module-import` and
+`api/excess-package-import-paths` judge its imports. The test-quality rules do
+not read it, it never counts as a mirrored test, and `check --show-coverage`
+lists it with the status `test_support`. `project.exclude` removes a file from
+both groups.
+
+Transitive fixture and helper effects are not traversed. A fixture
 in a permitted shared conftest can therefore introduce mocking into a domain test
 without this path policy detecting that dependency. Direct production constructors,
 explicit instance annotations and annotated local/conftest fixture returns support
@@ -295,14 +323,8 @@ workspace each test root mirrors the package of its own member. Deliberately mir
 tests go in `tests.mirror_exclude` (e.g. `["tests/e2e/**"]`); `tests.mirror_suffixes: true`
 also allows `test_invoice_<topic>.py`.
 
-tests/misplaced-test checks the tests that exist. To also review modules that have none, enable
-`tests/missing-mirror-test`. It reports a module that defines a function or
-method with a real body and has no test at its mirrored path (or, with
-`mirror_suffixes`, no topic test). Packages, `__main__.py` and modules declaring only
-data, constants, protocols or abstract stubs are skipped. Mark a module that other
-tests cover deliberately with a reasoned YAML `ignore` entry for that path.
-In an existing project, record the current gaps with `smelt adopt` so that
-`smelt check --changed` reports only modules added without a test.
+tests/misplaced-test checks where existing tests live. It does not ask for a test per module:
+a file at the mirrored path says nothing about what it checks.
 
 Mirroring repeats file names: `auth/presentation/test_router.py` and
 `user/presentation/test_router.py`. pytest's default import mode only tells them apart

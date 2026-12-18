@@ -58,7 +58,6 @@ async def test_search_reveals_deferred_tools_without_changing_the_declarations()
     assert not declared["local_time"].deferred
     assert declared["search_tools"].kind is ToolKind.TOOL_SEARCH
     assert first.revealed_tools == ()
-    # The declarations stay byte-identical; only the history carries the reveal.
     assert after_search.tools == first.tools == after_call.tools
     (found,) = tool_results(after_search)
     assert found.revealed_tools == ("weather_forecast",)

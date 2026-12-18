@@ -37,8 +37,6 @@ class Intent(BaseModel):
 
 
 class Workspace(Plugin):
-    """A plugin whose tools know nothing about envelopes."""
-
     def __init__(self, received: list[Mapping[str, object]]) -> None:
         super().__init__()
         self.received = received
@@ -55,8 +53,6 @@ class Workspace(Plugin):
 
 
 class Recorder(Plugin):
-    """Records the envelope and tool info each tool hook observes."""
-
     def __init__(self, seen: list[tuple[str, ToolEnvelope, ToolInfo | None]]) -> None:
         super().__init__()
         self.seen = seen
@@ -212,7 +208,6 @@ async def test_registry_envelopes_precede_a_tools_own_and_do_not_duplicate_it():
 
     assert tuple(click["properties"]) == ("action_label", "element")
     assert tuple(typed["properties"]) == ("action_label", "rationale", "text")
-    # The tool's own declaration keeps its strict policy for the shared model.
     assert missing.is_error and "ActionLabel" in missing.text
 
 

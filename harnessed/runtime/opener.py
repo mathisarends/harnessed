@@ -32,7 +32,6 @@ async def open_session(
     commit_timeout_seconds: float | None = None,
     id: str | None = None,
 ) -> Session:
-    """Open fresh runtime resources around an application-owned conversation value."""
     _check_options(state, id, store=store, commit_timeout_seconds=commit_timeout_seconds)
     child = scope.get(ChildSessionRequest)
     stored: StoredConversation | None = None
@@ -59,10 +58,8 @@ async def open_session(
         await log.append(child.link)
         await log.flush()
     if stored is not None:
-        # A missing output type fails here, before any stored work runs.
         log.restore(stored, output_schema=scope[OutputTypes].schema)
-    # Require a model before opening the runtime, without caching its metadata.
-    scope[Model]
+    _require_model(scope)
     runtime = Session(scope, log)
     try:
         await scope.install(
@@ -85,7 +82,6 @@ async def open_session(
     validate_plugins(scope, plugin_validation)
     scope[ToolRegistry].validate_references()
     if stored is not None or state is not None:
-        # Every plugin is active here, so all of them observe the records.
         await _settle_interrupted(log, child)
     with bind_tracer(scope):
         await scope.dispatch(SessionOpened(runtime.plugin_context, at=monotonic()))
@@ -94,7 +90,6 @@ async def open_session(
 
 
 async def _settle_interrupted(log: SessionLog, child: ChildSessionRequest | None) -> None:
-    """Hold interrupted work for ``resume()``; a child's follow-up run replaces it instead."""
     if child is None:
         await log.hold_interrupted()
     else:
@@ -121,10 +116,13 @@ def _check_options(
 async def _read_stored(
     store: SessionStore, session_id: str, state: SessionState | None
 ) -> StoredConversation | None:
-    """Decode what the store holds for ``session_id``; a new session starts from ``state``."""
     stored = await store.read(session_id)
     if stored is None:
         return None
     if state is not None:
         raise ConfigError(f"Session {session_id!r} is already stored; open it without state=")
     return stored.load(session_id)
+
+
+def _require_model(scope: Scope) -> None:
+    scope[Model]

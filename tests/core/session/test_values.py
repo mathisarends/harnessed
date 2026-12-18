@@ -29,13 +29,11 @@ class Todos(Plugin):
 
     @tool
     async def add_todo(self, title: str) -> str:
-        """Add an open todo."""
         items = await self.items.update(lambda items: [*items, Todo(title=title)])
         return f"{len(items)} todos"
 
     @tool
     async def write_handoff(self, summary: str, next_step: str) -> str:
-        """Record where the work stands."""
         await self.handoff.set(Handoff(summary=summary, next_step=next_step))
         return "recorded"
 

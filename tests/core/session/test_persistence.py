@@ -312,8 +312,7 @@ async def test_application_ids_need_no_handler_and_invalid_states_are_rejected()
     async with Agent(model=ScriptedModel([])).session(id="conversation-7") as session:
         assert session.id == "conversation-7"
     with pytest.raises(ConfigError, match="SessionState"):
-        # A raw JSON string violates the typed contract on purpose to reach validation.
-        async with Agent(model=ScriptedModel([])).session(state="{}"):  # type: ignore[arg-type]
+        async with Agent(model=ScriptedModel([])).session(state="{}"):  # type: ignore[arg-type] -- Validation sees raw JSON.
             pytest.fail("Serialized documents must be validated by the application")
 
 
@@ -328,7 +327,6 @@ async def test_a_store_reopens_by_id_and_a_state_starts_another_session(recorder
         async with agent.session(id="conversation-7", state=state, store=recorder):
             pytest.fail("An import must not overwrite a stored session")
     async with agent.session(id="imported", state=state, store=recorder) as imported:
-        # Nothing is written until the first durable change.
         assert "imported" not in recorder
         await imported.append_message(UserMessage("again"))
     assert "imported" in recorder

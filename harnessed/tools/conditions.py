@@ -12,7 +12,6 @@ _SYNCHRONOUS = "Tool conditions must be synchronous and return a bool"
 
 
 def validate_condition(condition: Callable[..., object] | None) -> None:
-    """Reject values that cannot serve as a synchronous ``when=`` predicate."""
     if condition is None:
         return
     if not callable(condition):
@@ -28,12 +27,6 @@ def evaluate_condition(
     *,
     scope: Scope | PluginScope,
 ) -> bool:
-    """Evaluate a condition once for the registration that ``owner`` activates.
-
-    An unbound method whose first parameter is ``self`` binds to the plugin
-    instance of a bound ``callback``. A required injection missing from
-    ``scope`` makes the condition false instead of failing the activation.
-    """
     if condition is None:
         return True
     validate_condition(condition)
@@ -59,7 +52,6 @@ def evaluate_condition(
 def _bound_predicate(
     condition: Callable[..., object], callback: Callable[..., object]
 ) -> Callable[..., object]:
-    """Bind a plugin's unbound method to the tool's plugin; call a callable object directly."""
     parameters = tuple(inspect.signature(condition).parameters.values())
     if (
         inspect.isfunction(condition)
@@ -74,7 +66,6 @@ def _bound_predicate(
 
 
 def _injection_plan(predicate: Callable[..., object]) -> BindingPlan:
-    """Plan the predicate's injected services; every parameter must be injected."""
     if _is_asynchronous(predicate):
         raise TypeError(_SYNCHRONOUS)
     plan = binding_plan(predicate)

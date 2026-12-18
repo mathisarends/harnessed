@@ -19,49 +19,26 @@ from .info import ToolEnvelope, ToolInfo
 
 logger = logging.getLogger(__name__)
 
-# Decides from a tool's declared description whether a registry-wide envelope applies.
 type EnvelopeSelector = Callable[[ToolInfo], bool]
 
 
 class InvalidEnvelope(StrEnum):
-    """What a call does when the model omits or malforms one envelope's fields.
-
-    `ERROR` fails the call like any other invalid argument, so the tool does not run.
-    `DROP` strips the fields, leaves the model out of `ToolEnvelope` and runs the tool.
-    """
-
     ERROR = "error"
     DROP = "drop"
 
 
 class EnvelopePosition(StrEnum):
-    """Where a registry-wide envelope's fields sit relative to the tool's parameters.
-
-    Models usually fill arguments in schema order. `LEADING` asks for the fields
-    before the tool's input, such as intent or a rationale stated before acting.
-    `TRAILING` asks for them after it, such as a label summarizing concrete arguments.
-    """
-
     LEADING = "leading"
     TRAILING = "trailing"
 
 
 class EnvelopePart(NamedTuple):
-    """One registry-wide envelope model selected for a tool."""
-
     model: type[BaseModel]
     on_invalid: InvalidEnvelope
     position: EnvelopePosition = EnvelopePosition.LEADING
 
 
 def envelope_value[T: BaseModel](call: ToolCall, model: type[T]) -> T | None:
-    """Read one envelope model from a call's raw arguments without raising.
-
-    Returns None when the call carries none of the model's fields (including calls
-    with malformed arguments) or the values do not validate. Event consumers use
-    this to read labels from `ToolCallRequestedEvent.call` and later events, which
-    keep the raw arguments for replay.
-    """
     names = tuple(_envelope_schema(model).properties)
     if not any(name in call.arguments for name in names):
         return None
@@ -72,14 +49,12 @@ def envelope_value[T: BaseModel](call: ToolCall, model: type[T]) -> T | None:
 
 
 def envelope_selector(select: EnvelopeSelector | None) -> EnvelopeSelector | None:
-    """Validate a registry-wide envelope selector: a synchronous callable or None."""
     if select is not None and (not callable(select) or inspect.iscoroutinefunction(select)):
         raise TypeError("Envelope select must be a synchronous callable receiving ToolInfo")
     return select
 
 
 def envelope_models(models: Iterable[type[BaseModel]]) -> tuple[type[BaseModel], ...]:
-    """Validate an envelope declaration: distinct Pydantic models with object schemas."""
     if isinstance(models, type):
         raise TypeError("envelope must be a tuple of Pydantic models")
     resolved = tuple(models)
@@ -98,19 +73,11 @@ def _validate_envelope_model(model: object) -> None:
         or issubclass(model, RootModel)
     ):
         raise TypeError("Tool envelopes must be Pydantic BaseModel subclasses, not RootModel")
-    _ = _envelope_schema(model)  # Reject models without object properties at declaration.
+    _ = _envelope_schema(model)
 
 
 @dataclass(frozen=True)
 class EnvelopeLayout:
-    """One tool's model-facing definition with the envelope fields of its call merged in.
-
-    Properties are ordered as leading registry-wide envelopes, the tool's own
-    envelopes, the tool's parameters, then trailing registry-wide envelopes; each
-    group keeps registration order. Field names must not collide with the tool's
-    parameters or each other.
-    """
-
     definition: ToolDefinition
     bindings: tuple[_EnvelopeBinding, ...] = ()
     reserved_names: frozenset[str] = frozenset()
@@ -125,12 +92,6 @@ class EnvelopeLayout:
         skip_conflicts: bool = False,
         reserved_names: frozenset[str] = frozenset(),
     ) -> Self:
-        """Merge the tool's own envelopes and the selected registry-wide ones.
-
-        Own envelopes always raise ValueError on a conflict. A conflicting registry-wide
-        envelope raises too, unless `skip_conflicts` leaves it out for this tool.
-        A registry-wide model the tool already declares itself is not added twice.
-        """
         shared = [part for part in _distinct(shared) if part.model not in models]
         if not models and not shared:
             return cls(definition, reserved_names=reserved_names)
@@ -142,7 +103,6 @@ class EnvelopeLayout:
             logger.warning("Skipping registry envelopes: %s", error)
             return cls(definition)
         own: dict[str, Any] = parameters.get("properties", {})
-        # Compare tool and envelope definitions in the same frozen JSON form.
         claims = _Claims(
             definition.name, set(own) | reserved_names, definition.parameters.get("$defs", {})
         )
@@ -192,12 +152,6 @@ class EnvelopeLayout:
         )
 
     def split(self, arguments: Mapping[str, object]) -> tuple[ToolEnvelope, Mapping[str, object]]:
-        """Validate the envelope fields and return the arguments the tool itself receives.
-
-        Raises ValidationError when an `InvalidEnvelope.ERROR` envelope is missing or
-        invalid. `InvalidEnvelope.DROP` envelopes are left out of the result instead.
-        Every envelope's fields are removed from the tool's arguments either way.
-        """
         if not self.bindings:
             return ToolEnvelope(), arguments
         values: list[BaseModel] = []
@@ -221,8 +175,6 @@ class _EnvelopeBinding(NamedTuple):
 
 
 class _Claims:
-    """Field and `$defs` names already used by one tool's merged schema."""
-
     def __init__(self, tool: str, names: set[str], definitions: Mapping[str, Any]) -> None:
         self._tool = tool
         self._parameters = frozenset(names)
@@ -230,7 +182,6 @@ class _Claims:
         self.definitions = dict(definitions)
 
     def admit(self, model: type[BaseModel]) -> str | None:
-        """Claim the model's names, or describe the conflict without claiming anything."""
         schema = _envelope_schema(model)
         for name in schema.properties:
             if name in self._parameters:
@@ -289,8 +240,6 @@ def _validate[T: BaseModel](
 
 @dataclass(frozen=True)
 class _EnvelopeSchema:
-    """Read-only snapshot of the fields and shared definitions owned by one model."""
-
     properties: Mapping[str, Any]
     required: tuple[str, ...]
     definitions: Mapping[str, Any]
@@ -301,7 +250,6 @@ def _envelope_schema(model: type[BaseModel]) -> _EnvelopeSchema:
     schema = model.model_json_schema(by_alias=True)
     definitions: dict[str, Any] = schema.get("$defs", {})
     if "$ref" in schema:
-        # Recursive models put their root object in $defs instead of at the root.
         schema = dict(definitions[schema["$ref"].removeprefix("#/$defs/")])
     properties: dict[str, Any] = schema.get("properties", {})
     if schema.get("type") != "object" or not properties:

@@ -1,14 +1,7 @@
-"""The storage contract between a session and the application that persists it.
-
-The application implements two operations, ``read`` and ``write``, against its
-own database or files. Harnessed owns everything else: when to write, what a
-commit contains, how stored documents are decoded and how a session reopens
-from them. Harnessed itself never stores anything.
-"""
-
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import chain
 from typing import Protocol, runtime_checkable
 
 from harnessed.errors import SessionFormatError
@@ -33,25 +26,22 @@ _LOST_RESULT = (
 
 @dataclass(frozen=True)
 class StoredConversation:
-    """A decoded session: its checkpoint, stored messages and what the model still sees."""
-
     checkpoint: SessionCheckpoint
     stored: tuple[StoredMessage, ...]
     context: tuple[HistoryEntry, ...]
     added: tuple[StoredMessage, ...] = ()
-    """Answers to tool calls of a turn that could not be restored; not stored yet."""
     turn: RestoredTurn | None = None
 
     @property
     def assets(self) -> tuple[AssetValue, ...]:
         return (
             *self.checkpoint.assets,
-            *(value for message in self.stored for value in message.assets),
+            *chain.from_iterable(message.assets for message in self.stored),
         )
 
     @property
     def files(self) -> tuple[TextValue, ...]:
-        return tuple(value for message in self.stored for value in message.files)
+        return tuple(chain.from_iterable(message.files for message in self.stored))
 
     @property
     def user_instructions(self) -> tuple[str, ...]:
@@ -63,8 +53,6 @@ class StoredConversation:
 
 @dataclass(frozen=True)
 class StoredSession:
-    """What a store holds for one session: its messages and its latest checkpoint."""
-
     messages: Sequence[StoredDocument]
     checkpoint: StoredDocument
 
@@ -72,17 +60,13 @@ class StoredSession:
         object.__setattr__(self, "messages", tuple(self.messages))
 
     def load(self, session_id: str) -> StoredConversation:
-        """Decode the documents. An unreadable checkpoint still opens the conversation."""
         checkpoint = SessionCheckpoint.salvage(self.checkpoint, session_id=session_id)
         decoded = _by_position(map(_decode_message, self.messages), session_id)
         stored = tuple(decoded[position] for position in sorted(decoded))
         if checkpoint.next_position:
-            # A store that is not transactional can hold messages whose checkpoint was lost.
             stored = tuple(m for m in stored if m.position < checkpoint.next_position)
         if stored and checkpoint.next_position <= stored[-1].position:
-            # The position itself was unreadable; never reuse one that is taken.
             checkpoint = replace(checkpoint, next_position=stored[-1].position + 1)
-        # Count the suffix without allocating a range from an untrusted checkpoint.
         boundary = checkpoint.compacted_through
         visible = sum(message.position >= boundary for message in stored)
         if (
@@ -133,7 +117,6 @@ def _decode_message(document: StoredDocument) -> StoredMessage:
 
 
 def _by_position(messages: Iterable[StoredMessage], session_id: str) -> dict[int, StoredMessage]:
-    """Index the messages; a position holds one message, even if the copies are equal."""
     decoded: dict[int, StoredMessage] = {}
     for message in messages:
         if message.position in decoded:
@@ -148,14 +131,12 @@ def _by_position(messages: Iterable[StoredMessage], session_id: str) -> dict[int
 def _context(
     checkpoint: SessionCheckpoint, stored: Iterable[StoredMessage]
 ) -> tuple[HistoryEntry, ...]:
-    """The messages the model sees, as compaction and retention left them."""
     open_turn = checkpoint.turn.start.turn_id if checkpoint.turn is not None else None
     expired = set(checkpoint.expired_files)
     visible: list[HistoryEntry] = []
     summary: HistoryEntry | None = None
     for message in stored:
         if message.summary:
-            # Each compaction replaces the summary before it.
             summary = _entry(message, expired)
             continue
         if message.position < checkpoint.compacted_through and (
@@ -199,7 +180,6 @@ def _limit_observations(entries: list[HistoryEntry], limit: int | None) -> list[
 
 
 def _settle(checkpoint: SessionCheckpoint, stored: tuple[StoredMessage, ...]) -> StoredConversation:
-    """Close a turn whose checkpoint was lost, so the conversation can continue."""
     position = checkpoint.next_position
     context = _context(checkpoint, stored)
     calls: dict[str, str | None] = {}

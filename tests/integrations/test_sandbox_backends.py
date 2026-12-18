@@ -193,7 +193,7 @@ async def test_docker_typed_services_handle_connection_loss_without_replaying(
     filesystem = backend.filesystem
     with pytest.raises(SandboxError):
         await shell.run(["possibly-mutating-command"], cwd=Path(), timeout_seconds=1)
-    assert sum("exec" in argv for argv in calls) == 2  # Initialization and exactly one command.
+    assert sum("exec" in argv for argv in calls) == 2
     assert sum("rm" in argv for argv in calls) == 1
     with pytest.raises(SandboxError, match="closed"):
         await filesystem.read(Path("file.txt"))
@@ -270,6 +270,7 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
 
     monkeypatch.setattr(bubblewrap, "WorkerProcess", Channel)
     monkeypatch.setattr(bubblewrap, "run_process", run)
+    # smelt: ignore-next[tests/private-access] -- Control group files exist only on Linux hosts.
     monkeypatch.setattr(bubblewrap, "_verify_limits", lambda group, limits: verified.append(group))
     backend = bubblewrap.BubblewrapBackend(rootfs=tmp_path)
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
@@ -401,7 +402,6 @@ async def test_live_docker_batched_search_and_transfer_failures(tmp_path, monkey
         assert await files.read(Path("large.txt"), limit=1000) == "x" * 1000
         with pytest.raises(UnicodeError):
             await files.read(Path("binary.bin"))
-        # A large text preview stays in the runtime even with a smaller transfer cap.
         assert (await files.grep("needle", pattern="*")).scanned_files == 1
 
 
@@ -450,7 +450,7 @@ async def exercise_live_sandbox(sandbox, tmp_path):
             await files.read(Path("output.bin"))
         search = await files.grep("source", pattern="*")
         assert search.matches == ("input.txt:1: source",)
-        assert search.scanned_files == 1  # Skip the directory and invalid UTF-8 binary.
+        assert search.scanned_files == 1
         assert not (tmp_path / "output.bin").exists()
         with pytest.raises(ValueError):
             await files.read(Path("../outside"))

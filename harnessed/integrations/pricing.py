@@ -1,9 +1,3 @@
-"""Price model usage with genai-prices; install it with the ``pricing`` extra.
-
-PydanticAI models already report costs from genai-prices. ``Pricing`` fills the
-cost of usage that has none, and ``live_prices()`` keeps the price data current.
-"""
-
 import logging
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -27,14 +21,6 @@ else:
 
 
 class Pricing(Plugin):
-    """Set the cost of usage that has none from the current genai-prices data.
-
-    A cost the model reports, or that another ``PriceUsage`` hook sets, stays
-    unchanged. Usage of a model that genai-prices does not know keeps
-    ``cost=None`` and is logged at debug level; pricing never fails a request.
-    The cost is fixed when the usage is recorded.
-    """
-
     def __init__(self) -> None:
         _require_genai_prices()
         super().__init__()
@@ -52,12 +38,6 @@ class Pricing(Plugin):
 
 @contextmanager
 def live_prices() -> Generator[None]:
-    """Refresh genai-prices data hourly in a background thread while open.
-
-    Enter it once for the lifetime of an application. Fetches never block a
-    request, and a failed fetch keeps the last prices. Nested and concurrent uses
-    share one thread. Costs that PydanticAI models report use the same data.
-    """
     _require_genai_prices()
     with genai_prices.UpdatePrices():
         yield
@@ -72,7 +52,6 @@ def _cost(usage: ModelUsage, model: ModelInfo) -> float | None:
     try:
         price = genai_prices.calc_price(usage, model.name, provider_id=model.provider)
     except (LookupError, ValueError) as error:
-        # Unknown models and usage that genai-prices cannot price are expected.
         logger.debug("No price for model %r: %s", model.name, error)
         return None
     return float(price.total_price)

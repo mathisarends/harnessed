@@ -81,7 +81,6 @@ class ModelResponder:
 
         try:
             transport = await self.log.resolve_request(request)
-            # Trace the transport request: stored image references are resolved to data.
             trace.set_attribute("request", transport)
             manager = await self.scope.dispatch(
                 StreamModel(self.context, transport, model, request_id=request_id),
@@ -136,16 +135,14 @@ class ModelResponder:
     async def _record_usage(
         self, usage: ModelUsage, *, model: Model, request_id: str
     ) -> ModelUsage:
-        """Price the usage through PriceUsage hooks and record it with its model."""
         priced = await self.scope.dispatch(PriceUsage(usage, model.info), default=lambda: usage)
-        self.log.budget.record(priced.total_tokens)
+        self.log.spend_tokens(priced.total_tokens)
         await self.log.append(
             ModelUsageRecordedEvent(priced, request_id=request_id, model=model.info)
         )
         return priced
 
     async def _publish_deltas(self, message_id: str, chunk: ModelChunk) -> None:
-        """Publish a chunk's transient text, reasoning and tool-call generation deltas."""
         if chunk.text or chunk.text_part is not None:
             await self.log.publish(
                 TextDeltaEvent(message_id, chunk.text, text_part=chunk.text_part)

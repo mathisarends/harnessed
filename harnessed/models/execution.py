@@ -15,8 +15,6 @@ class ExecutionKind(StrEnum):
 
 @dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True)
 class WorkspaceExecution:
-    """Backend-owned workspace coordinates and enforced limits, when known."""
-
     environment: str
     workspace_root: str | None = None
     network: str | None = None

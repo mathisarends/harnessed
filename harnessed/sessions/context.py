@@ -63,8 +63,6 @@ class PendingObservation(NamedTuple):
 
 
 class PendingObservations:
-    """The latest unrecorded observation per source, drained by the next step."""
-
     def __init__(self) -> None:
         self._items: dict[str, PendingObservation] = {}
 
@@ -86,13 +84,6 @@ class PendingObservations:
 
 
 class SessionContext:
-    """What plugins may do with a live session from inside its loop.
-
-    Hook events and plugin services receive this view instead of the Session.
-    It can read state, contribute context and ask for approvals, but it cannot
-    start turns, mount plugins or close the session it is running in.
-    """
-
     def __init__(
         self,
         log: SessionLog,
@@ -115,7 +106,6 @@ class SessionContext:
 
     @property
     def token_budget(self) -> TokenBudget | None:
-        """Live snapshot of the current turn's tightest token budget."""
         return self.log.budget.snapshot
 
     @property
@@ -130,24 +120,10 @@ class SessionContext:
         return self.log.last(kind)
 
     def observe(self, message: UserMessage, *, source: str, refs: Iterable[str] = ()) -> None:
-        """Buffer a text/image snapshot per source for the next step.
-
-        A newer pending snapshot replaces the same source before recording.
-        Recorded snapshots remain unchanged until compaction or an explicit
-        observation retention policy removes them from model history.
-        """
         self._control.check_open()
         self._observations.add(message, source=source, refs=refs)
 
     async def append_message(self, message: UserMessage) -> None:
-        """Append a user message to history without starting a turn.
-
-        Each call appends to conversation history, including repeated messages.
-        It follows ordinary history retention and may be summarized by compaction.
-        A configured session store has written the contribution when this returns.
-        A message ID still queued in the inbox raises ValueError without changing
-        history or the queued run; use a fresh UserMessage for additive input.
-        """
         self._control.check_open()
         if not isinstance(message, UserMessage):
             raise TypeError("append_message requires a UserMessage")
@@ -155,6 +131,5 @@ class SessionContext:
         await self.log.flush()
 
     async def emit(self, event: RecordedEvent | TransientEvent) -> None:
-        """Admit a declared execution event or publish a transient notification."""
         self._control.check_open()
         await self.log.emit(event)

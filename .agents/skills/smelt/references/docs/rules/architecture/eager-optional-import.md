@@ -41,5 +41,6 @@ Load the SDK inside the optional operation or move the eager re-export out of th
 ## Config
 
 - `architecture.optional_imports`
+- `architecture.optional_import_entries`
 
 Explain it in the terminal with `smelt explain architecture/eager-optional-import`.

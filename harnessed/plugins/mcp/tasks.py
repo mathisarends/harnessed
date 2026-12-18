@@ -44,7 +44,6 @@ _INPUT = TypeAdapter(InputRequest)
 async def tool_deadline(
     context: ToolContext, *, call_timeout_seconds: float, task_timeout_seconds: float
 ) -> AsyncGenerator[None, None]:
-    # The server decides whether a call is tasked only after receiving tools/call.
     async with asyncio.timeout(call_timeout_seconds) as deadline:
         token = _ACTIVE_CALL.set(_ActiveCall(context, deadline, task_timeout_seconds))
         try:
@@ -70,12 +69,10 @@ class TaskResults(ClientExtension):
         try:
             return await self._poll(ctx.session, task, active.context)
         except (Exception, asyncio.CancelledError):
-            # A timeout, protocol failure or interrupted callback can leave the task running.
             try:
                 async with asyncio.timeout(_CANCEL_TIMEOUT_SECONDS):
                     await ctx.session.send_request(CancelTaskRequest(params=params), Result)
             except Exception:
-                # The transport may already be gone. Preserve the original call outcome.
                 logger.debug("Could not cancel MCP task %s", task.task_id, exc_info=True)
             raise
 

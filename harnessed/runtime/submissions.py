@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from typing import Any, overload
 
 from harnessed.errors import RunUnavailable, SessionClosed, SessionStateError
@@ -25,12 +26,6 @@ from .handles import RunEvents, RunHandle, RunStream, SubmittedRun
 
 
 class RunSubmissions:
-    """Own submitted runs from inbox admission until their handle completes.
-
-    A run is keyed by its input id while queued and by its turn id once a turn
-    claims it. Only this component completes a handle, exactly once.
-    """
-
     def __init__(
         self,
         log: SessionLog,
@@ -116,11 +111,6 @@ class RunSubmissions:
         return submitted.handle
 
     def observe(self, event: RecordedEvent, *, boundary: SessionState) -> None:
-        """Advance the run this committed record claims, discards or finishes.
-
-        boundary is the conversation state at the latest closed turn; it backs
-        results while a turn is open or has just ended.
-        """
         submitted = None
         if isinstance(event, TurnStartedEvent):
             submitted = self._queued.pop(event.input_id, None)
@@ -153,8 +143,7 @@ class RunSubmissions:
                         else self._log.state()
                     ),
                 )
-            except Exception as error:
-                # Settle the waiter on any driver or persistence failure.
+            except Exception as error:  # noqa: BLE001 -- The waiter receives any driver or persistence failure.
                 value = error
             self._finish(submitted, value)
 
@@ -167,15 +156,12 @@ class RunSubmissions:
         if submitted is None:
             return
         if submitted.turn_id is None:
-            try:
+            with suppress(RunUnavailable):
                 await self._log.append(
                     InboxRemovedEvent(handle.id, InboxRemovalReason.DISCARDED),
                     expected_input=submitted.input,
                 )
                 return
-            except RunUnavailable:
-                # The driver may have claimed the input while removal waited.
-                pass
         if submitted.turn_id is not None and not handle.done():
             await self._control.cancel_turn(submitted.turn_id)
 

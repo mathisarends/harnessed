@@ -34,13 +34,10 @@ _REJECTED_INPUT_ID = "reject-before-step"
 class Silent(Plugin):
     @tool
     def ping(self) -> str:
-        """Answer a ping."""
         return "pong"
 
 
 class SingleStep(Loop):
-    """Answer with one model step; tool results are not sent back to the model."""
-
     async def run_turn(self, turn: ActiveTurn) -> None:
         await turn.start()
         if await turn.step() is not None:
@@ -48,8 +45,6 @@ class SingleStep(Loop):
 
 
 class Limited(Loop):
-    """Step until the model stops calling tools and record the limit each turn ran with."""
-
     def __init__(self, limits: list[int | None]) -> None:
         super().__init__()
         self.limits = limits

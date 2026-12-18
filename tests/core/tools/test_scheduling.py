@@ -38,7 +38,6 @@ _RUN_TIMEOUT_SECONDS = 5
 
 @asynccontextmanager
 async def blocked_run(session: Session, *gates: asyncio.Event) -> AsyncIterator[RunHandle[None]]:
-    """Release every blocked tool before waiting for the session driver to finish."""
     run = await session.submit("go")
     try:
         with release_on_exit(*gates):

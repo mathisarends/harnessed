@@ -170,7 +170,6 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
         )
         assert rejected.is_error and "ValidationError" in rejected.text
 
-    # A second mount keeps its own constraints; neither mutates the declaration.
     shell_3 = Shell()
     async with Agent(
         model=ScriptedModel([]),

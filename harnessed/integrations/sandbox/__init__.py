@@ -30,20 +30,11 @@ if TYPE_CHECKING:
 
 
 class SandboxServices(NamedTuple):
-    """Ready services owned by one sandbox mount in one session."""
-
     shell: ShellBackend
     filesystem: FilesystemBackend
 
 
 class Sandbox(Plugin[SandboxConfig], slot="workspace"):
-    """Own a fresh backend and publish filesystem/shell services for each mount.
-
-    backend is a synchronous factory, never a running shared resource. It is
-    invoked once per mount and again for a dependency restart. No tool is exposed
-    until the application explicitly installs its tool plugins.
-    """
-
     def __init__(
         self,
         *,
@@ -77,24 +68,19 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
                 await asyncio.shield(startup)
         except BaseException:
             startup.cancel()
-            # Drain failed startup without replacing the original setup error or cancellation.
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 await finish(startup)
             raise
         services = SandboxServices(backend.shell, backend.filesystem)
-        # Every session mount of one recipe shares the recipe's private service key.
-        scope.provide(self.recipe._services_key, services)  # noqa: SLF001
+        scope.provide(self.recipe._services_key, services)  # noqa: SLF001 -- The recipe is a Sandbox.
         scope.provide(ShellBackend, services.shell)
         scope.provide(SANDBOX_SHELL, services.shell)
         scope.provide(FilesystemBackend, services.filesystem)
 
     def services(self, session: Session) -> SandboxServices:
-        """Resolve this recipe's ready shell and filesystem in the selected live session."""
-        # The recipe is another Sandbox instance; its key stays private to this class.
-        return session.scope[self.recipe._services_key]  # noqa: SLF001
+        return session.scope[self.recipe._services_key]  # noqa: SLF001 -- The recipe is a Sandbox.
 
     async def export(self, session: Session, *, source: str, destination: str | Path) -> None:
-        """Export one bounded binary file through this recipe's live session mount."""
         filesystem = self.services(session).filesystem
         workspace_path(Path(source).as_posix())
         data = await filesystem.read_bytes(

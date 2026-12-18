@@ -23,7 +23,7 @@ async def test_cache_is_byte_bounded_reuses_active_images_and_bypasses_large_ima
     request = ModelRequest((UserMessage(first),))
     await images.resolve(request)
     await images.resolve(request)
-    assert store.reads == 0  # Ingestion already populated the encoded cache.
+    assert store.reads == 0
     await images._retain_content((inline(b"b" * 30),))
     assert images._cache_size <= 100 and len(images._cache) == 1
     await images.resolve(request)
@@ -42,7 +42,7 @@ async def test_small_cache_does_not_reread_warm_tail_or_repeated_oversized_image
     first = await images._retain_content((inline(b"a" * 30),))
     second = await images._retain_content((inline(b"b" * 30),))
     await images.resolve(ModelRequest((UserMessage((*first, *second)),)))
-    assert store.reads == 1  # Loading the first image must not lose the warm second.
+    assert store.reads == 1
     large = await images._retain_content((inline(b"c" * 100),))
     wire = await images.resolve(ModelRequest((UserMessage((*large, *large)),)))
     assert store.reads == 2

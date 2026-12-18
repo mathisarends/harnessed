@@ -54,7 +54,6 @@ def read_skill(root: Traversable, *, body: bool = False) -> tuple[SkillInfo, str
 
 
 def skill_root(source: Traversable) -> Traversable:
-    """Locate a source directory; a filesystem path resolves to its real location."""
     try:
         root = source.expanduser().resolve(strict=True) if isinstance(source, Path) else source
         if not root.is_dir():
@@ -65,7 +64,6 @@ def skill_root(source: Traversable) -> Traversable:
 
 
 def skill_directories(root: Traversable) -> list[Traversable]:
-    """The direct child directories of a located folder that declare a skill."""
     if not isinstance(root, Path):
         children = sorted(root.iterdir(), key=lambda child: child.name)
         return [child for child in children if (child / "SKILL.md").is_file()]
@@ -83,7 +81,6 @@ def skill_directories(root: Traversable) -> list[Traversable]:
 
 
 def skill_files(root: Traversable) -> list[str]:
-    """Every resource of a skill as a path relative to its directory."""
     if not isinstance(root, Path):
         return sorted(_packaged_files(root, ""))
     result = []
@@ -120,8 +117,6 @@ def _metadata(text: str) -> dict:
     yaml = require_yaml()
 
     class UniqueLoader(yaml.SafeLoader):
-        # Skill frontmatter scalars are strings, including names such as `on` and `123`.
-        # Keep this local so ordinary SafeLoader users retain their YAML type resolution.
         yaml_implicit_resolvers: ClassVar[dict[str, list[object]]] = {}
 
         @override
@@ -142,7 +137,6 @@ def _metadata(text: str) -> dict:
 
 
 def _resource(root: Traversable, relative: str) -> Traversable:
-    """The regular file a relative path names inside a skill's directory."""
     parts = _relative_parts(relative)
     if isinstance(root, Path):
         return _inside(root, parts)
@@ -161,7 +155,6 @@ def _relative_parts(relative: str) -> tuple[str, ...]:
 
 
 def _inside(root: Path, parts: tuple[str, ...]) -> Path:
-    # A symlink or a moved directory must not lead a read outside the skill.
     if root.resolve() != root:
         raise ValueError("The skill directory changed its resolved location")
     path = root.joinpath(*parts).resolve()
@@ -180,8 +173,6 @@ def _packaged_files(directory: Traversable, prefix: str) -> Iterator[str]:
 
 
 def _open_text(resource: Traversable) -> io.TextIOWrapper:
-    # Both readers keep line endings, so frontmatter and bodies read the same everywhere.
     if isinstance(resource, Path):
         return resource.open(encoding="utf-8", newline="")
-    # Traversable.open() takes no newline option.
     return io.TextIOWrapper(resource.open("rb"), encoding="utf-8", newline="")

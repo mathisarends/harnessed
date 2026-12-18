@@ -73,12 +73,10 @@ class ToolArguments:
         parameters = _model_parameters(signature, injected=injected)
         if params is not None:
             return cls._from_params(params, parameters, hints)
-        # Pydantic accepts runtime type expressions as field definitions.
         fields: dict[str, Any] = {}
         names: dict[str, str] = {}
         conditions: list[_ConditionalParameter] = []
         for parameter in parameters:
-            # Aliases preserve Python parameter names, including BaseModel's reserved names.
             internal = f"argument_{len(fields)}"
             fields[internal] = _field_definition(parameter, hints, parameter_fields)
             names[internal] = parameter.name
@@ -88,7 +86,7 @@ class ToolArguments:
                     raise TypeError(f"Conditional parameter {parameter.name!r} requires a default")
                 conditions.append(_ConditionalParameter(internal, parameter.name, condition))
         model = create_model(f"{name}Arguments", __config__=_CONFIG, **fields)
-        model.model_json_schema()  # Reject annotations without a JSON schema at registration.
+        model.model_json_schema()
         for conditional in conditions:
             if model.model_fields[conditional.internal].is_required():
                 raise TypeError(f"Conditional parameter {conditional.name!r} requires a default")
@@ -101,7 +99,6 @@ class ToolArguments:
         *,
         scope: Scope | PluginScope,
     ) -> Self:
-        """Freeze parameter availability against this registration's mounted scope."""
         disabled: set[str] = set()
         for parameter in self.conditions:
             if not evaluate_condition(parameter.condition.when, callback, owner, scope=scope):
@@ -121,7 +118,6 @@ class ToolArguments:
             else:
                 schema.pop("required", None)
         if self.model_parameter is not None:
-            # Recursive models put their root object in $defs instead of at the root.
             if "$ref" in schema:
                 root = schema["$defs"][schema.pop("$ref").removeprefix("#/$defs/")]
                 schema.update(root)
@@ -163,7 +159,7 @@ class ToolArguments:
         if parameter.default is not inspect.Parameter.empty:
             raise TypeError("The params parameter must not have a default; use model fields")
         arguments = cls(params, {}, parameter.name)
-        _ = arguments.schema  # Reject models without an object JSON schema at registration.
+        _ = arguments.schema
         return arguments
 
 
@@ -174,7 +170,6 @@ def tool_result_content(value: Any) -> str:
 
 
 def _unwrap(annotation: Any) -> Any:
-    """Strip type aliases and Annotated metadata down to the underlying type expression."""
     while isinstance(annotation, TypeAliasType) or get_origin(annotation) is Annotated:
         if isinstance(annotation, TypeAliasType):
             annotation = annotation.__value__
@@ -201,7 +196,6 @@ def _reject_uninjected_context(
 def _model_parameters(
     signature: inspect.Signature, *, injected: Mapping[str, Dependency]
 ) -> list[inspect.Parameter]:
-    """The named parameters the model supplies, excluding framework injections."""
     parameters: list[inspect.Parameter] = []
     for parameter in signature.parameters.values():
         if parameter.kind not in (
@@ -221,7 +215,6 @@ def _field_definition(
     hints: Mapping[str, Any],
     parameter_fields: Mapping[str, FieldInfo],
 ) -> tuple[Any, FieldInfo]:
-    """Build the Pydantic annotation and aliased field for one model parameter."""
     annotation = hints.get(parameter.name, parameter.annotation)
     if annotation is inspect.Parameter.empty:
         raise TypeError(f"Tool parameter {parameter.name} requires a type annotation")

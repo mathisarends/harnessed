@@ -12,8 +12,6 @@ from .values import Skill, SkillCollection, SkillDirectory, SkillEntry, SkillSou
 
 @dataclass(frozen=True, slots=True, eq=False)
 class SkillContribution:
-    """The skill sources one plugin recipe brings into a session."""
-
     recipe: object
     plugin: str
     sources: tuple[SkillSource, ...]
@@ -27,7 +25,6 @@ class SkillContribution:
         return f"{self.plugin}: {'; '.join(labels)}"
 
     async def discover(self) -> tuple[SkillEntry, ...]:
-        """Read the declared skills' metadata; earlier sources win within the plugin."""
         try:
             entries = await run_sync(self._read)
         except ConfigError:
@@ -41,7 +38,6 @@ class SkillContribution:
             case Skill():
                 return
             case SkillDirectory(root) | SkillCollection(root):
-                # A relative path would depend on the application's working directory.
                 if isinstance(root, Path) and not root.is_absolute():
                     raise ConfigError(
                         f"{self.plugin}.skills() paths must be absolute, for example "
@@ -65,7 +61,6 @@ class SkillContribution:
 
 
 def check_unique(entries: Iterable[SkillEntry]) -> None:
-    """Reject skills that share a name; nothing is replaced implicitly between plugins."""
     claimed: dict[str, str] = {}
     for entry in entries:
         name = entry.info.name

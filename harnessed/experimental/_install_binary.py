@@ -1,5 +1,3 @@
-"""Run with python3 -I inside the sandbox. Never fetch or execute a binary on the host."""
-
 import hashlib
 import os
 import shutil
@@ -10,8 +8,6 @@ from urllib.request import BaseHandler, Request, build_opener
 
 
 class _HttpsOnly(BaseHandler):
-    """Reject redirects to the other network schemes supported by urllib."""
-
     def http_request(self, request: Request) -> Request:
         raise ValueError(f"Refusing a redirect to {request.type}")
 
@@ -53,7 +49,6 @@ def _install(name: str, digest: str, token: str, *, payload: list[str]) -> None:
         stage.chmod(0o755)
         stage.replace(target)
     except BaseException:
-        # A failed transfer must leave the previously installed executable intact.
         stage.unlink(missing_ok=True)
         raise
 

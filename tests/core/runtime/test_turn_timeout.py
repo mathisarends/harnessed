@@ -12,13 +12,10 @@ from tests._commits import CommitRecorder
 from tests._crashes import CrashingStore
 
 _ALLOWANCE_SECONDS = 60.0
-# Waits are bounded on the patched clock, so each guard exceeds the time it advances.
 _GUARD_SECONDS = 120.0
 
 
 class Signals:
-    """Events of the running test; each test binds new ones to its event loop."""
-
     entered = asyncio.Event()
     release = asyncio.Event()
 
@@ -32,8 +29,6 @@ class Work(Plugin):
 
 
 class Hold(Plugin):
-    """A write that is still running when the process dies."""
-
     @tool
     async def hold(self) -> str:
         Signals.entered.set()
@@ -47,13 +42,11 @@ async def clock(monkeypatch: pytest.MonkeyPatch) -> AdvancingClock:
     Signals.release = asyncio.Event()
     loop = asyncio.get_running_loop()
     advancing = AdvancingClock(loop)
-    # Deadlines follow the advanced clock; the offset keeps real time moving too.
     monkeypatch.setattr(loop, "time", advancing.time)
     return advancing
 
 
 def _model(clock: AdvancingClock, *steps: tuple[float, ModelChunk]) -> CallbackModel:
-    """Each step advances the clock by its seconds, then answers with its chunk."""
     script = list(steps)
 
     async def respond(request: ModelRequest) -> AsyncIterator[ModelChunk]:
@@ -75,7 +68,6 @@ def _call(name: str) -> ModelChunk:
 
 
 async def _crash_with_spent_time(store: CrashingStore, clock: AdvancingClock) -> None:
-    """Spend 50 seconds of the allowance, commit them and let the process die."""
     first = Agent(
         model=_model(clock, (50, _call("hold"))),
         limits=Limits(timeout_seconds=_ALLOWANCE_SECONDS),
@@ -126,7 +118,6 @@ async def test_a_reopened_turn_continues_with_the_rest_of_its_allowance(clock):
     assert store.checkpoints["case"]["turn"]["active_seconds"] >= 50
 
     model = _model(clock, (20, ModelChunk(text="too late")), (20, ModelChunk(text="next")))
-    # A changed timeout applies to new turns; the open turn keeps the one it started with.
     second = Agent(model=model, limits=Limits(timeout_seconds=600), plugins=[Hold()])
     async with second.session(id="case", store=store) as session:
         await _finish(session)
@@ -140,7 +131,6 @@ async def test_a_reopened_turn_continues_with_the_rest_of_its_allowance(clock):
 async def test_an_exhausted_allowance_ends_the_turn_before_more_work(clock):
     store = CrashingStore()
     await _crash_with_spent_time(store, clock)
-    # A commit can land after the allowance ran out, before the timeout was recorded.
     store.checkpoints["case"]["turn"]["active_seconds"] = 75.0
     model = _model(clock)
     second = Agent(model=model, limits=Limits(timeout_seconds=_ALLOWANCE_SECONDS), plugins=[Hold()])

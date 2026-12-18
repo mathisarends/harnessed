@@ -6,6 +6,7 @@ import json
 import logging
 import math
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from copy import copy
 from dataclasses import dataclass, field, replace
 from typing import Annotated, NamedTuple, Protocol, runtime_checkable
@@ -68,8 +69,6 @@ DEFAULT_COMPACTION_PROMPT = (
 
 @dataclass(frozen=True)
 class DeferCompaction(Bail[bool]):
-    """Return True to give a checkpoint one ordinary model step before summarization."""
-
     state: ContextState
 
 
@@ -93,19 +92,12 @@ class CompactionRequest:
 
 @dataclass(frozen=True)
 class Summary:
-    """A summary with its usage and, when known, the model that wrote it.
-
-    ``model`` attributes the usage and lets ``PriceUsage`` hooks price it.
-    """
-
     text: str
     usage: ModelUsage | None = None
     model: ModelInfo | None = field(default=None, kw_only=True)
 
 
 class SummaryError(ValueError):
-    """An invalid summarizer response that still incurred provider usage."""
-
     def __init__(
         self,
         message: str,
@@ -128,13 +120,6 @@ class Summarizer(Protocol):
 
 
 class ModelSummarizer:
-    """Text references omit image bytes; custom summarizers receive typed content.
-
-    All reference sections remain present, and each request is budgeted before
-    transport. Large imported histories can be summarized as a rolling handoff.
-    Images are represented by an explicit marker.
-    """
-
     def __init__(
         self,
         model: Model,
@@ -171,11 +156,8 @@ class ModelSummarizer:
         window = self.model.info.context_window
         if self._batch_history and history and window is not None:
             if used + allowance <= window:
-                try:
+                with suppress(ContextLengthExceeded):
                     return await self._generate(model_request, allowance=allowance)
-                except ContextLengthExceeded:
-                    # A provider can reject a request that the local counter underestimates.
-                    pass
             return await self._summarize_batches(
                 system,
                 history,
@@ -294,7 +276,6 @@ class ModelSummarizer:
         try:
             settings = replace(request.settings, max_tokens=reservation.max_output)
             response = await self.model.request(replace(request, settings=settings))
-            # Pay each batch immediately, before the next batch can reserve tokens.
             self.budget.record(response.usage.total_tokens)
             return response
         finally:
@@ -328,8 +309,6 @@ class CompactionPolicy:
 
 
 class CompactionManager:
-    """Serialize bounded attempts and commit only smaller, complete projections."""
-
     def __init__(self, scope: Scope, session_log: SessionLog) -> None:
         self.scope = scope
         self._session_log = session_log
@@ -353,15 +332,12 @@ class CompactionManager:
             return await self._prepare_summary(request, model, self.scope[CompactionPolicy])
         state = await self.state(server_request, model=model)
         if state.ratio is None or state.ratio <= 1:
-            # A text summarizer needs the original messages behind an opaque item.
             self._recovery_request = request
             return server_request
-        # The server cannot reduce a request blocked by our own input guard.
         _, compacted = await self.compact(request, model=model)
         return compacted
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
-        """Recover from provider overflow using the full request captured for this step."""
         if self._recovery_request is not None:
             request = self._recovery_request
             self._recovery_request = None
@@ -424,7 +400,6 @@ class CompactionManager:
                 outcome = CompactionOutcome.CANCELLED
                 raise
             finally:
-                # Commit ownership survives observers raising or cancelling after append.
                 committed = self._session_log.last(CompactionAppliedEvent)
                 if committed is not None and committed.id == compaction_id:
                     outcome = CompactionOutcome.APPLIED
@@ -540,7 +515,6 @@ class CompactionManager:
                     usage=usage,
                 )
                 if text is None:
-                    # Reasoning may consume the first generation allowance.
                     if attempt == 0 and isinstance(summarizer, ModelSummarizer):
                         summarizer = _model_summarizer(
                             selected,
@@ -597,7 +571,6 @@ class CompactionManager:
         trace: Span,
         usage: ModelUsage | None,
     ) -> tuple[str | None, ModelUsage | None]:
-        """Run one summary attempt; no text when the generation was truncated."""
         prepaid = isinstance(summarizer, ModelSummarizer) and summarizer.budget is not None
         try:
             summary = await summarizer.summarize(request)
@@ -633,7 +606,6 @@ class CompactionManager:
         total: ModelUsage | None,
         prepaid: bool,
     ) -> ModelUsage:
-        """Price one summary's usage, record it and return the attempt's running total."""
         purpose = UsagePurpose.COMPACTION
         priced = await self.scope.dispatch(PriceUsage(usage, model, purpose), default=lambda: usage)
         ledger = self._session_log.active_budget
@@ -647,7 +619,6 @@ class CompactionManager:
         return total
 
     def _backing_off(self, plan: _CompactionPlan) -> bool:
-        """Whether an unproductive compaction still waits for conversation progress."""
         if self._session_log.closed_turn_count >= self._retry_after_turns:
             return False
         current = self._session_log.open_turn
@@ -676,13 +647,6 @@ class CompactionManager:
 
 @dataclass(frozen=True)
 class _CompactionPlan:
-    """What one compaction replaces.
-
-    ``summary_ids`` names the summaries the conversation already holds, by the
-    history's own record of them. A request carries messages without that
-    record, so the plan names them for the request.
-    """
-
     through: int
     message_ids: frozenset[str]
     summary_ids: frozenset[str]
@@ -709,13 +673,15 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
         if entry.position < through and _is_protected_input(entry, protected_turns)
     )
     summaries = frozenset(entry.message.id for entry in entries if entry.summary)
-    messages = summaries | frozenset(
-        entry.message.id
-        for entry in entries
-        if entry.position < through
-        and entry.position not in inputs
-        and not isinstance(entry.message, SystemMessage)
-    )
+    compacted: set[str] = set(summaries)
+    for entry in entries:
+        if (
+            entry.position < through
+            and entry.position not in inputs
+            and not isinstance(entry.message, SystemMessage)
+        ):
+            compacted.add(entry.message.id)
+    messages = frozenset(compacted)
     retained = tuple(message for message in session.messages if message.id not in messages)
     return (
         _CompactionPlan(
@@ -775,7 +741,6 @@ def _transcript(messages: tuple[Message, ...]) -> str:
 def _merge_compacted(
     request: ModelRequest, plan: _CompactionPlan, summary: SystemMessage
 ) -> tuple[Message, ...]:
-    """The request with ``summary`` in place of the messages and summaries the plan replaces."""
     original_ids = {message.id for message in plan.original}
     retained = plan.retained
     retained_ids = {message.id for message in retained}
@@ -835,7 +800,6 @@ def _compaction_context(
     state: ContextState,
     target: int | None,
 ) -> CompactionContext:
-    """Split the request into compacted, retained and system messages for the summarizer."""
     summaries = plan.summary_ids | {summary_id}
     return CompactionContext(
         tuple(message for message in request.messages if message.id in plan.message_ids),
@@ -862,7 +826,6 @@ def _summary_budget(
     base_tokens: int,
     target: int | None,
 ) -> _SummaryBudget:
-    """The tightest summary token ceiling and whether the target remains reachable."""
     hard_room = (
         state.context_window - state.reserve_tokens - base_tokens
         if state.context_window is not None
@@ -892,7 +855,6 @@ def _summary_budget(
 
 
 def _with_summary(request: ModelRequest, applied: CompactionAppliedEvent) -> ModelRequest:
-    """Replace the projected summary placeholder with the applied summary text."""
     summary_id = f"compaction:{applied.id}"
     messages: list[Message] = []
     for message in request.messages:
@@ -923,7 +885,6 @@ async def _measure_candidate(
         fits_target = target is None or after <= target
         if after < template.before_tokens and fits_window and fits_target:
             return replace(applied, after_tokens=after), candidate
-    # Token boundaries and whole-request counts can differ from the reservation.
     applied = replace(template, summary=text)
     candidate = _with_summary(base, applied)
     after = await count_request(counter, candidate)

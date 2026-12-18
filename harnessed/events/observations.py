@@ -34,8 +34,6 @@ class ObservationRecordedEvent(RecordedEvent):
 
 @dataclass(frozen=True, config=VALUE_CONFIG)
 class IncludedObservation:
-    """One unchanged observation in the final model request, including its images."""
-
     source: str
     refs: tuple[str, ...]
     turn_id: Identifier = field(kw_only=True)

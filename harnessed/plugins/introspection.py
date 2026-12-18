@@ -126,8 +126,6 @@ type ToolReport = Annotated[
 
 
 class Introspection(Plugin):
-    """Offer bounded, read-only diagnostics for this session to the model."""
-
     inspection = needs(SessionInspection)
 
     @tool(
@@ -200,8 +198,7 @@ class Introspection(Plugin):
     async def explain_tool(self, name: str) -> ToolReport:
         try:
             info = self.inspection.explain_tool(name)
-        except Exception:
-            # Application-defined availability readers may raise with sensitive details.
+        except Exception:  # noqa: BLE001 -- Availability readers may raise with sensitive details.
             return UnknownAvailability()
         match info.availability:
             case ToolAvailability.AVAILABLE:

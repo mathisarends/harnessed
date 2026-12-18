@@ -25,13 +25,6 @@ class LimitsConfig(PluginConfig):
 
 
 class Limits(Plugin[LimitsConfig], slot="limits", provides=True):
-    """Limits for each new turn. Its token allowance is shared with its descendants.
-
-    ``max_steps`` and ``token_budget`` are ceilings that a run may lower but
-    never raise. ``default_steps`` is the step limit of a run that passes no
-    ``max_steps``; a run's own value replaces it, up to ``max_steps``.
-    """
-
     def __init__(
         self,
         *,
@@ -52,7 +45,6 @@ class Limits(Plugin[LimitsConfig], slot="limits", provides=True):
         )
 
     def resolve(self, requested: TurnLimits) -> TurnLimits:
-        """The limits of a new turn from the ones its run requested."""
         steps = requested.max_steps
         if steps is None:
             steps = self.config.default_steps

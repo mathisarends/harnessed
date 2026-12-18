@@ -160,7 +160,6 @@ async def test_compaction_removes_old_images_in_the_same_request_and_keeps_five_
         before = observations(model.requests[5])
         compacted = observations(model.requests[6])
         assert len(before) == len(compacted) == 6
-        # Five completed steps plus the current observation, unchanged byte for byte.
         assert compacted[:-1] == before[1:]
         assert before[0] not in model.requests[6].messages
         assert all(part != before[0].content[1] for m in compacted for part in m.content)

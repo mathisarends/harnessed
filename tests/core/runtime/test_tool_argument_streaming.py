@@ -166,7 +166,7 @@ async def test_large_argument_previews_coalesce_for_a_slow_consumer_instead_of_o
             notifications.append(event)
             if isinstance(event, events.ToolArgumentsDeltaEvent):
                 break
-        await session.wait_until_idle()  # read nothing while the model streams
+        await session.wait_until_idle()
         notifications += [event async for event in stream]
     deltas = [e for e in notifications if isinstance(e, events.ToolArgumentsDeltaEvent)]
     assert len(deltas) < len(fragments)

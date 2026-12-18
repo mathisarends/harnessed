@@ -7,12 +7,6 @@ from .buffering import EventBuffer
 
 
 class LogObservers:
-    """Fan acknowledged records, and optionally live notifications, out to subscribers.
-
-    A subscriber whose bounded buffer overflows is dropped; finishing ends every
-    subscription and rejects new ones.
-    """
-
     def __init__(self) -> None:
         self._queues: dict[EventBuffer[RecordedEvent | TransientEvent | None], bool] = {}
         self._finished = False

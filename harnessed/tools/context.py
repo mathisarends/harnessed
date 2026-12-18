@@ -15,8 +15,6 @@ if TYPE_CHECKING:
 
 @dataclass
 class ToolContext:
-    """Per-call services without access to the runtime driver."""
-
     call: ToolCall
     log: SessionLog
     inbox: SessionInbox
@@ -44,15 +42,6 @@ class ToolContext:
         human: bool = False,
         timeout_seconds: float | None = None,
     ) -> bool:
-        """Request approval for a step of this call.
-
-        Set human=True to require a fresh human answer through the application
-        approver or live UI, bypassing grants and automatic review.
-        Raises ``ApprovalUnavailable`` when nobody can answer.
-        ``timeout_seconds=None`` inherits ``Approvals(timeout_seconds=...)``. A
-        finite positive value replaces the configured limit for this question. Approval waits
-        do not consume the tool's execution timeout.
-        """
         answer = await self.approvals.request(
             self.call,
             reason,

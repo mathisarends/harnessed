@@ -40,7 +40,6 @@ class Screen(Plugin):
 
     @tool(readonly=True)
     def read(self, label: str) -> str:
-        """Read a field from the current page."""
         return f"read {label}"
 
 
@@ -220,4 +219,4 @@ async def test_current_state_preserves_request_hook_edits_and_budgets_the_result
 @pytest.mark.parametrize("past_steps", [-1, True, 1.5])
 def test_past_steps_requires_a_nonnegative_integer(past_steps: object) -> None:
     with pytest.raises(ValidationError, match="past_steps"):
-        CurrentState(past_steps=past_steps)  # ty: ignore[invalid-argument-type] -- invalid SDK input
+        CurrentState(past_steps=past_steps)

@@ -76,8 +76,6 @@ class InstallableRegistry(Protocol):
 
 
 class PluginConfig(BaseModel):
-    """Default external configuration policy; plugin schemas may extend it."""
-
     model_config = ConfigDict(
         extra="forbid",
         frozen=True,
@@ -89,16 +87,6 @@ class PluginConfig(BaseModel):
 
 
 class Plugin[ConfigT: BaseModel](KernelPlugin):
-    """A configured recipe reconstructed for each activation.
-
-    Declare lifetime service bindings with needs()/observes() and mutable runtime data
-    with PluginState. Constructors describe capabilities; setup acquires resources
-    and registers cleanup on its PluginScope. Agent composition collects instructions.
-
-    List session event classes in ``emits``. Mounting registers their tags for the
-    session; consumers import the classes from the module that defines them.
-    """
-
     config: ConfigT
     emits: ClassVar[tuple[type[RecordedEvent | TransientEvent], ...]] = ()
     _configuration_type: ClassVar[type[BaseModel] | None] = None
@@ -130,7 +118,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         if config is None:
             if schema is not None and schema is not PluginConfig:
                 raise TypeError(f"{type(self).__name__} requires config={schema.__name__}(...)")
-            # The no-config overload and runtime schema check select the empty model.
             config = cast(ConfigT, PluginConfig())
         if not isinstance(config, BaseModel):
             raise TypeError("config must be a frozen Pydantic model instance")
@@ -162,7 +149,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         super().__setattr__(name, value)
 
     def create_instance(self) -> Self:
-        """Reconstruct runtime attributes while retaining the validated frozen configuration."""
         if "config" not in vars(self):
             raise TypeError("Plugin constructors must call super().__init__()")
         instance: Self = super().create_instance()
@@ -170,72 +156,33 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         return instance
 
     def instructions(self) -> InstructionContent:
-        """Return pure configuration-derived content, collected once per selected recipe.
-
-        Mark subclass implementations with ``@override`` from ``typing``.
-
-        Return text or an Instructions value for one section, or a tuple for
-        several sections. Instructions can carry a title, file, or session factory.
-        """
         return ()
 
     def prompt_contribution(self) -> PromptContribution:
-        """Normalize this recipe's prompt metadata for the runtime."""
         name = as_plugin_spec(self).name
         provider = self.instructions if type(self).instructions is not Plugin.instructions else None
         return PromptContribution(name, provider)
 
     def skills(self) -> Sequence[SkillSource]:
-        """Return the skills that teach the model to use this plugin.
-
-        Mark subclass implementations with ``@override`` from ``typing``.
-
-        Only names and descriptions enter the system prompt; the model loads a
-        skill's instructions when a task needs them. Derive the sources from
-        configuration alone. ``Skill.scan(files(__package__) / "skills")`` from
-        ``importlib.resources`` finds the skill folders shipped in the plugin's
-        package; filesystem paths must be absolute. Folders are read when a
-        session opens.
-        """
         return ()
 
     def skill_contribution(self) -> SkillContribution | None:
-        """Normalize the skill sources declared by a plugin's ``skills()`` method."""
         if type(self).skills is Plugin.skills:
             return None
         name = as_plugin_spec(self).name
         return SkillContribution(self, name, tuple(self.skills()))
 
     def installables(self) -> Sequence[InstallableSpec]:
-        """Declare sandbox packages from configuration for the lifetime of this activation.
-
-        Mark subclass implementations with ``@override`` from ``typing``. The application's
-        installation policy decides when to prepare them.
-        """
         return ()
 
     def mcp_servers(self) -> Sequence[MCPServerContribution]:
-        """Declare MCP server recipes from configuration. Each activation owns its connections.
-
-        Mark subclass implementations with ``@override`` from ``typing``.
-        """
         return ()
 
     async def setup(self, scope: PluginScope) -> None:
-        """Acquire resources and publish services for this activation.
-
-        Dependencies and PluginState are bound first. Publications become visible
-        to other plugins after setup and declared registrations succeed. Failure
-        or cancellation rolls back owned resources and registrations.
-        """
+        pass
 
     async def teardown(self, scope: PluginScope) -> None:
-        """Finish a successful activation before its owned cleanup runs.
-
-        Dependents stop first. State and dependencies remain bound through cleanup.
-        This method is skipped when setup fails; register partial-acquisition
-        cleanup immediately with scope.enter(), effect() or register().
-        """
+        pass
 
     @classmethod
     def _collect_emitted_events(cls) -> None:
@@ -250,7 +197,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
                 raise TypeError(
                     f"{cls.__name__}.emits requires RecordedEvent or TransientEvent classes"
                 )
-        # Subclasses inherit their parents' events; a diamond declares each class once.
         kinds: dict[type[RecordedEvent | TransientEvent], None] = {}
         for base in bases:
             kinds.update(dict.fromkeys(base.emits))
@@ -271,7 +217,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     @classmethod
     def _configuration_schema(cls) -> type[BaseModel] | None:
-        """Resolve model parameters through generic bases without evaluating annotations."""
         models = tuple(dict.fromkeys(Plugin._configuration_models(cls, {})))
         if not models:
             return None
@@ -282,12 +227,10 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             raise TypeError("Plugin bases declare incompatible configuration models")
         return selected
 
-    # Subclass creation in this module resolves configuration before module helpers exist.
     @staticmethod
     def _configuration_models(
         base: object, substitutions: dict[TypeVar, object]
     ) -> list[type[BaseModel]]:
-        """Configuration models declared by Plugin[...] along a plugin's generic bases."""
         origin = get_origin(base) or base
         if not isinstance(origin, type) or not issubclass(origin, KernelPlugin):
             return []
@@ -305,11 +248,10 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         parameters = vars(origin).get("__parameters__", ())
         for parameter, argument in zip(parameters, arguments, strict=bool(arguments)):
             bindings[parameter] = Plugin._resolve_type_argument(argument, substitutions)
-        return [
-            model
-            for parent in get_original_bases(origin)
-            for model in Plugin._configuration_models(parent, bindings)
-        ]
+        models: list[type[BaseModel]] = []
+        for parent in get_original_bases(origin):
+            models.extend(Plugin._configuration_models(parent, bindings))
+        return models
 
     @staticmethod
     def _resolve_type_argument(value: object, substitutions: dict[TypeVar, object]) -> object:
@@ -355,7 +297,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             )
         await self.setup(scope.plugin_scope)
         registry = scope.get(SkillRegistry)
-        # Isolated test mounts have no prompt and therefore no skills.
         if registry is not None and type(self).skills is not Plugin.skills:
             await registry.activate(self.recipe, owner=scope)
         for server in self.mcp_servers():
@@ -368,8 +309,6 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
 
 class Service[T](Plugin):
-    """Provide a typed instance as a normal, reversible plugin."""
-
     def __init__(self, key: type[T] | Key[T], value: T) -> None:
         super().__init__()
         self.key = key

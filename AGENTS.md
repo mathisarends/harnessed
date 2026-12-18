@@ -15,9 +15,9 @@ on the formats the SDK reads and writes. Keep proposals in the roadmap.
 Use `from __future__ import annotations` only when a module needs deferred names,
 such as forward references or types imported under `TYPE_CHECKING`. Python 3.12+
 already supports the native generic syntax; that alone needs no future import.
-Prefer `Self` for constructors returning the current class. Avoid boilerplate
-module docstrings that restate the filename. Document public behavior and useful
-invariants where readers need them.
+Prefer `Self` for constructors returning the current class. Only Protocols and
+abstract methods carry docstrings; the guides and reference document public
+behavior. Text the model reads, such as a schema description, is explicit data.
 
 ## Imports
 
@@ -200,7 +200,7 @@ validator; the type registered now decides validation.
 
 ## Architecture and convention checks
 
-`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.25.0.
+`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.26.0.
 Layer assignments live in `architecture.layers.<layer>.modules`, and package APIs
 live under `architecture.packages`. Declared policies activate their checks.
 Use `rules` for additional checks, severity changes and limits.
@@ -221,31 +221,32 @@ Before finishing, run `uv run smelt check --show-hints --fail-on warning`,
 `uv run pylint harnessed examples scripts`, `uv run ty check --error-on-warning`
 and the relevant tests. Prek and CI run the same static checks. Smelt also checks
 concrete runtime module cycles; annotation imports still count for boundaries.
-Unnecessary future imports and implicit truthiness defaults are errors. Give every
-`noqa`, `type: ignore` and `pylint: disable` a reason after ` -- ` or in the
-comment directly above it. Comments and docstrings add a reason or constraint
-instead of restating the name. Skip, xfail and flaky markers reference an issue;
-a conditional environment skip names its limit. Review
-`complexity/excess-attribute-depth` hints against ownership and public API contracts.
-Document placeholder Protocol/abstract methods and the reason for broad exception
-handlers. Expand nested conditional expressions into explicit branches while
+Unnecessary future imports and implicit truthiness defaults are errors. Write no
+comments: names, types and tests carry the intent. Give every `noqa`,
+`type: ignore`, `pylint: disable` and Smelt suppression its reason inline after
+` -- `. Skip, xfail and flaky markers reference an issue;
+a conditional environment skip names its limit. Call a collaborator's own
+operations instead of reaching through its attributes.
+Document placeholder Protocol/abstract methods. A broad exception handler raises
+again, logs the traceback or names its reason in `# noqa: BLE001 -- reason`.
+Expand nested conditional expressions into explicit branches while
 preserving evaluation order. Duplicate functions, class names and repeated
 attribute-narrowing assertions are errors. Use named durations for waits and
 include units in numeric duration constants, fields and parameters.
 Store related envelope metadata as named records instead of parallel sequences.
-Review `modeling/dataclass-field-mutation` hints against actual ownership.
+Only a stateful owner mutates its dataclass fields.
 Frozen dataclasses with shared collections must own a read-only snapshot.
-Review `idioms/loop-invariant-collection` hints without changing guards, empty-loop
+Hoist loop-invariant collections without changing guards, empty-loop
 behavior or the timing of evaluation.
 Name awaited results, eager comprehensions and built-in reductions of generators
 before passing them to calls. Smelt checks private
 member access across module boundaries; only cooperating kernel implementations
 share an immediate-package boundary. Modules contain at most twelve private
 top-level definitions; split cohesive responsibilities into packages while keeping
-facades small. The PydanticAI, MCP and worker packages also enforce one-loop
-comprehensions and at most two constructor decisions. Elsewhere, review these
-hints for cohesive extraction, preserving generator laziness, constructor
-validation and optional-import boundaries.
+facades small. Comprehensions have one loop; extract cohesive steps while
+preserving generator laziness. The PydanticAI, MCP and worker packages allow at
+most two constructor decisions. Elsewhere, review that hint for cohesive
+extraction, preserving constructor validation and optional-import boundaries.
 
 Fix errors in code; do not introduce a debt baseline. Review warnings in context,
 especially public APIs that static usage analysis cannot see. Keep direct kernel

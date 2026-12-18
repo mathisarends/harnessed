@@ -31,12 +31,6 @@ class _EngineInfo(BaseModel):
 
 
 class DockerBackend(WorkerRuntime):
-    """Docker CLI transport; images must contain Python 3.12+ and be pre-pulled.
-
-    A non-default OCI runtime (for example runsc) can be selected explicitly.
-    No Docker daemon socket or host environment is exposed to the container.
-    """
-
     def __init__(
         self,
         *,
@@ -201,8 +195,6 @@ class DockerBackend(WorkerRuntime):
 
 
 class DockerSandbox(Sandbox):
-    """Session-owned Linux container supplying shared shell/filesystem backends."""
-
     def __init__(
         self,
         *,

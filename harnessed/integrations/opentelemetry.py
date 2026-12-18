@@ -65,8 +65,6 @@ _KINDS = {
     "harnessed.model": ("LLM", "generation"),
     "harnessed.tool": ("TOOL", "tool"),
 }
-# Attributes a model span can still receive after its request: usage, the
-# response message, the stop reason and markers for outcome, truncation or redaction.
 _LATE_MODEL_ATTRIBUTES = 32
 
 
@@ -78,19 +76,6 @@ async def otlp_provider(
     resource_attributes: Mapping[str, AttributeValue] | None = None,
     max_span_attributes: int | None = None,
 ) -> AsyncGenerator[TracerProvider]:
-    """Own a batched OTLP/HTTP provider for an application's async lifespan.
-
-    Open once around all agent sessions and other instrumentation sharing this
-    provider. Standard OpenTelemetry environment variables configure the exporter,
-    resource and sampler; explicit arguments take precedence. ``service_name``
-    overrides any resource attribute with the same name. ``max_span_attributes``
-    overrides ``OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT``; pass the same value to the
-    tracer plugin so it budgets content for this limit.
-
-    The global provider is unchanged. Exiting shuts down this provider outside
-    the event loop, including when setup or application work raises. Shutdown
-    attempts to export pending batches; it does not confirm backend ingestion.
-    """
     _require_otel()
     attributes = dict(resource_attributes) if resource_attributes is not None else {}
     if service_name is not None:
@@ -129,13 +114,6 @@ class TraceContentKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TraceContent:
-    """Portable export content, detached from the agent's messages and tool values.
-
-    Filters may edit the copied JSON containers or return a replacement value.
-    Exception messages must remain strings. Kind and tool identity describe the
-    original field and cannot be changed by a filter.
-    """
-
     kind: TraceContentKind
     value: JsonValue
     tool_name: str | None = None
@@ -155,24 +133,11 @@ class SecretText(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ContentCapture:
-    """Capture portable conversation and tool content with exact-value redaction.
-
-    Secret values are snapshotted when the policy is created. Matching is literal
-    and case-sensitive, including substrings and JSON object keys. Encoded or
-    transformed copies and unknown secrets require application filtering.
-    """
-
     include_exception_messages: bool = False
     _pattern: re.Pattern[str] | None = field(default=None, repr=False)
 
     @classmethod
     def redacted(cls, *secrets: str | SecretText, include_exception_messages: bool = False) -> Self:
-        """Register nonempty secret values without inspecting application settings.
-
-        Wrappers are unwrapped once. Empty values and invalid wrapper results
-        raise without including their values in the error message. Recreate the
-        policy when credentials rotate. The policy's repr omits secret values.
-        """
         values: set[str] = set()
         for secret in secrets:
             if isinstance(secret, str):
@@ -180,7 +145,7 @@ class ContentCapture:
             elif isinstance(secret, SecretText):
                 try:
                     value = secret.get_secret_value()
-                except Exception:
+                except Exception:  # noqa: BLE001 -- The secret must not leak through the cause.
                     raise ValueError("Could not read a text secret") from None
             else:
                 raise TypeError("Secrets must be strings or SecretText wrappers")
@@ -189,8 +154,6 @@ class ContentCapture:
             if not value:
                 raise ValueError("Secret values must not be empty")
             values.add(value)
-        # Lookahead finds overlapping values. Prefer the longest at each position
-        # so a shorter registered prefix cannot leave a credential suffix behind.
         alternatives = "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True))
         pattern = re.compile(f"(?=({alternatives}))") if values else None
         return cls(include_exception_messages=include_exception_messages, _pattern=pattern)
@@ -247,32 +210,6 @@ class OpenTelemetryConfig(PluginConfig):
 
 
 class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
-    """Export runtime spans through an application-owned OpenTelemetry provider.
-
-    Import this module explicitly after installing ``harnessed[otel]``. The
-    application configures exporters, batching and sampling and owns provider
-    shutdown. Omitting the provider uses OpenTelemetry's global provider without
-    replacing it.
-
-    Content capture is opt-in. Model spans carry OpenInference message
-    attributes: each text part and tool argument is limited to
-    ``max_content_length`` characters, and each distinct image is exported once
-    per session, up to ``max_image_bytes``. By default a model span lists only
-    the messages that earlier model spans of the session did not show;
-    ``full_input_messages`` exports the whole request instead. Turn and tool
-    spans export one JSON value per field, bounded by ``max_content_length``.
-
-    The OpenTelemetry SDK loses attributes beyond a span's attribute count limit:
-    from version 1.46 it drops new ones, before that it evicted the oldest. Model
-    spans therefore export only the newest input messages that fit within
-    ``max_span_attributes``, omitting older messages whole and marking the input
-    as truncated. The limit defaults to the SDK's environment-configured span
-    limit (``OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT``, otherwise 128); set it when the
-    provider uses explicit ``SpanLimits``. Correlation attributes such as
-    ``harnessed.step`` and ``harnessed.request_id`` survive either policy if a
-    span still overflows.
-    """
-
     def __init__(
         self,
         *,
@@ -313,7 +250,6 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
         self._attribute_limit = (
             configured if configured is not None else SpanLimits().max_span_attributes
         )
-        # Each session sets up its own plugin copy; never share export state.
         self._conversations = {}
         scope.effect(self._conversations.clear)
         scope.provide(Tracer, self)
@@ -383,12 +319,6 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
 
 
 class OTLPTracing(OpenTelemetryTracer):
-    """Export spans through a batched OTLP/HTTP provider owned by each session.
-
-    With no arguments the OpenTelemetry SDK configures the service and exporter
-    from the environment. Each activation drains its own batch queue on exit.
-    """
-
     def __init__(
         self,
         *,
@@ -442,7 +372,6 @@ class _Span:
     ) -> None:
         self._native = native
         self._attribute_limit = attribute_limit
-        # Distinct keys this span received, mirroring the SDK's attribute count.
         self._keys: set[str] = set()
         self._identity: dict[str, AttributeValue] = {}
         self._identifying = False
@@ -450,11 +379,9 @@ class _Span:
         self.content_filter = content_filter
         self.tool_name = tool_name
         self._capture_policy = capture_policy
-        # Spans outside a session export their whole request, each image at most once.
         self._conversation = conversation if conversation is not None else ConversationExport()
 
     def identify(self, attributes: Mapping[str, Any]) -> None:
-        """Set the span's kind and correlation attributes and remember them for ``finish()``."""
         self._identifying = True
         try:
             for name, value in attributes.items():
@@ -463,17 +390,8 @@ class _Span:
             self._identifying = False
 
     def finish(self) -> None:
-        """Restore identity attributes the SDK may have evicted, just before the span ends.
-
-        The provider's actual limit is not public and may be below the configured
-        budget, so identity is restored whenever the span grew past its identity.
-        Identity is set first, which keeps it when the SDK drops new attributes
-        (OpenTelemetry 1.46 and later).
-        """
         if not self._native.is_recording() or len(self._keys) == len(self._identity):
             return
-        # Before OpenTelemetry 1.46 the SDK evicts the oldest attributes. Setting a
-        # key again moves it to the newest position, so older content goes instead.
         for name, value in self._identity.items():
             self._native.set_attribute(name, value)
 
@@ -507,7 +425,6 @@ class _Span:
             "llm.token_count.total": usage.total_tokens,
             "llm.token_count.prompt_details.cache_read": usage.cache_read_tokens,
             "llm.token_count.prompt_details.cache_write": usage.cache_write_tokens,
-            # OpenInference has no one-hour cache key; Anthropic bills these writes higher.
             "harnessed.usage.cache_write_1h_tokens": usage.cache_write_1h_tokens,
             "llm.token_count.completion_details.reasoning": usage.reasoning_tokens,
             "gen_ai.usage.input_tokens": usage.input_tokens,
@@ -578,8 +495,6 @@ class _Span:
                 TraceContentKind.MODEL_OUTPUT_SCHEMA,
                 request.output_schema,
             )
-        # Messages come last: the remaining attribute budget decides how much
-        # older history fits beside the request details.
         images: dict[str, TraceImage] = {}
         messages = [portable_message(message, images) for message in request.messages[inherited:]]
         self._messages("input", TraceContentKind.MODEL_INPUT, messages, images=images)
@@ -597,7 +512,6 @@ class _Span:
         if self.config.capture_content:
             content = result.content
             if not isinstance(content, str):
-                # Tool spans name images by digest; their data belongs to model spans.
                 images: dict[str, TraceImage] = {}
                 content = [portable_part(part, images) for part in content]
             self.content("output", TraceContentKind.TOOL_RESULT, content)
@@ -620,13 +534,11 @@ class _Span:
         *,
         images: dict[str, TraceImage],
     ) -> None:
-        """Export filtered messages as OpenInference attributes, all or nothing."""
         captured = self._capture(kind, value, field=direction)
         if captured is None:
             return
         if self._capture_policy is not None:
-            # Keep the URL redaction policy internal to this module.
-            self._capture_policy._redact_image_urls(images)  # noqa: SLF001
+            self._capture_policy._redact_image_urls(images)  # noqa: SLF001 -- Defined in this module.
         builder = MessageAttributes(
             text_limit=self.config.max_content_length,
             image_limit=self.config.max_image_bytes,
@@ -674,7 +586,6 @@ class _Span:
             self._set(f"harnessed.{field}.truncated", True)
 
     def _scalar(self, name: str, value: AttributeValue) -> None:
-        """Record a scalar under its harnessed name and the conventional aliases."""
         keys = [name if "." in name else f"harnessed.{name}"]
         if name == "session_id":
             keys.append("session.id")
@@ -692,7 +603,6 @@ class _Span:
         self._native.set_attribute(name, value)
 
     def _message_budget(self) -> int | None:
-        """Attributes left for input messages after this span's other attributes."""
         if self._attribute_limit is None:
             return None
         return max(0, self._attribute_limit - len(self._keys) - _LATE_MODEL_ATTRIBUTES)
@@ -771,20 +681,15 @@ class _Span:
                 ):
                     raise TypeError("Filtered exception messages must be strings")
                 if self._capture_policy is not None:
-                    # The capture policy is defined in this module; redaction is not public API.
-                    redacted = self._capture_policy._redact(filtered.value)  # noqa: SLF001
+                    redacted = self._capture_policy._redact(filtered.value)  # noqa: SLF001 -- Defined here.
                     filtered = replace(filtered, value=redacted)
             return filtered
-        except Exception:
-            # A redaction failure must never fall back to exporting the original
-            # value or leak the filter's own exception message.
+        except Exception:  # noqa: BLE001 -- A failed filter exports neither the value nor its error.
             self._set(f"harnessed.{field}.filter_error", True)
             return None
 
 
 def _trace_value(value: Any) -> Any:
-    # This export boundary copies supported runtime values without invoking
-    # application serializers, which may deliberately expose wrapped secrets.
     if isinstance(value, SecretText | SecretBytes):
         return "[redacted]"
     if is_dataclass(value) and not isinstance(value, type):
@@ -797,7 +702,6 @@ def _trace_value(value: Any) -> Any:
 
 
 def _limit_json(value: JsonValue, budget: int) -> tuple[str, int]:
-    """Share the budget across siblings, keeping later conversation items visible."""
     serialized = json.dumps(value, ensure_ascii=False, allow_nan=False)
     if len(serialized) <= budget:
         return serialized, 0
@@ -815,7 +719,6 @@ def _limit_json(value: JsonValue, budget: int) -> tuple[str, int]:
 
 
 def _limit_string(value: str, budget: int) -> str:
-    """The longest JSON string prefix that fits the budget."""
     low = 0
     high = min(len(value), budget - 2)
     while low < high:
@@ -828,7 +731,6 @@ def _limit_string(value: str, budget: int) -> str:
 
 
 def _limit_list(value: list[JsonValue], budget: int) -> tuple[str, int]:
-    """Keep the latest items that fit and share the remaining budget between them."""
     selected: list[JsonValue] = []
     available = budget - 2
     for item in reversed(value):
@@ -855,7 +757,6 @@ def _limit_list(value: list[JsonValue], budget: int) -> tuple[str, int]:
 
 
 def _limit_object(value: dict[str, JsonValue], budget: int) -> tuple[str, int]:
-    """Keep the keys that fit and share the remaining budget between their values."""
     entries: list[tuple[str, JsonValue]] = []
     available = budget - 2
     for key, item in value.items():

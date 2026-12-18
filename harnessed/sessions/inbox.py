@@ -37,8 +37,6 @@ def _item(event: InboxAddedEvent) -> InboxItem:
 
 
 class InboxWriter:
-    """Serialize in-memory inbox admission; the session and its inbox share one writer."""
-
     def __init__(self, log: SessionLog, control: SessionControl) -> None:
         self.log = log
         self.control = control
@@ -96,8 +94,6 @@ class InboxWriter:
 
 
 class SessionInbox:
-    """Expose queued input snapshots and removal without owning a loop."""
-
     def __init__(self, log: SessionLog, control: SessionControl, writer: InboxWriter) -> None:
         self.log = log
         self.control = control
@@ -114,7 +110,6 @@ class SessionInbox:
         try:
             await self.log.append(InboxRemovedEvent(item_id, InboxRemovalReason.DISCARDED))
         except ValueError:
-            # A model step may have claimed the item while admission observers were awaited.
             if not any(item.id == item_id for item in self.pending):
                 raise KeyError(item_id) from None
             raise
@@ -126,7 +121,6 @@ class SessionInbox:
         attachments: Iterable[Attachment] = (),
         during_run: str | None = None,
     ) -> InboxItem:
-        """Steer input; during_run atomically rejects delivery after that run ends."""
         return await self._writer.send(
             UserMessage(content) if isinstance(content, str) else content,
             InboxMode.STEER,

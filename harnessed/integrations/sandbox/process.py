@@ -7,7 +7,6 @@ from .types import ProcessOutput, SandboxError
 
 
 async def finish[T](work: Awaitable[T]) -> T:
-    """Drain owned cleanup even if its caller receives repeated cancellation."""
     task = asyncio.ensure_future(work)
     while not task.done():
         try:
@@ -24,7 +23,6 @@ async def run_process(
     input: bytes = b"",
     max_output_bytes: int = 1_048_576,
 ) -> ProcessOutput:
-    """Run a trusted host launcher with bounded capture and owned pipe cleanup."""
     spawning = asyncio.create_task(
         asyncio.create_subprocess_exec(
             *argv,
@@ -94,8 +92,6 @@ async def run_process(
 
 
 class WorkerProcess:
-    """A serialized JSON-line channel to one sandbox-owned helper process."""
-
     def __init__(self) -> None:
         self.process: asyncio.subprocess.Process | None = None
         self.stderr = bytearray()

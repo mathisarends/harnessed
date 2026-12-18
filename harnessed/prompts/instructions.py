@@ -6,13 +6,6 @@ from .values import PromptComposition, SystemPrompt
 
 
 class PromptRenderer(Plugin, slot="prompt", needs=(SystemPromptStore,)):
-    """Render the composed system prompt once when a session opens.
-
-    ``document`` holds the application's own instructions. The composition adds
-    each listed plugin's block after it. ``Agent`` mounts this plugin for
-    its ``instructions``.
-    """
-
     def __init__(self, document: str | SystemPrompt | None = None) -> None:
         super().__init__()
         if document is not None and not isinstance(document, str | SystemPrompt):
@@ -22,7 +15,6 @@ class PromptRenderer(Plugin, slot="prompt", needs=(SystemPromptStore,)):
     async def setup(self, scope: PluginScope) -> None:
         composition = scope.get(PromptComposition)
         if composition is None:
-            # An isolated mount has no composition, so only the document is rendered.
             composition = PromptComposition(self.document)
         rendered = await composition.render(scope)
         scope[SystemPromptStore].fixed(rendered, format=composition.format, owner=scope)

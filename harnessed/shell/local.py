@@ -6,7 +6,7 @@ import os
 import signal
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated, override
+from typing import Annotated, NamedTuple, override
 
 from pydantic import Field
 
@@ -31,13 +31,6 @@ class _Command(PluginConfig):
 
 
 class LocalShell:
-    """Own descendants and drain bounded stdout/stderr throughout execution.
-
-    Half the capture budget is reserved for each stream so noisy stdout cannot
-    hide stderr diagnostics. Commands inherit the host environment unless env
-    is explicitly supplied. This is process ownership, not a filesystem sandbox.
-    """
-
     def __init__(
         self,
         *,
@@ -46,7 +39,8 @@ class LocalShell:
         max_output_bytes: int = 1_048_576,
         env: Mapping[str, str] | None = None,
     ) -> None:
-        self.root = Path(root).absolute()
+        path = Path(root)
+        self.root = path.absolute()
         self.options = _Options(
             max_timeout_seconds=max_timeout_seconds,
             max_output_bytes=max_output_bytes,
@@ -73,7 +67,6 @@ class LocalShell:
         return ProcResult(result.returncode, result.stdout, result.stderr)
 
     async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ShellProcess:
-        """Start an owned command with live capture and piped UTF-8 stdin."""
         return await self._start(argv, cwd=cwd, timeout_seconds=timeout_seconds, interactive=True)
 
     async def _start(
@@ -161,6 +154,11 @@ class LocalShell:
             cleanup_task.result()
 
 
+class _Output(NamedTuple):
+    stdout: str
+    stderr: str
+
+
 class _LocalProcess:
     def __init__(
         self, backend: LocalShell, command: _Command, cwd: Path, *, interactive: bool
@@ -179,11 +177,12 @@ class _LocalProcess:
         self._task = asyncio.create_task(self._run(backend), name="harnessed:shell-process")
 
     def snapshot(self) -> ProcessSnapshot:
+        output = self.protocol.output()
         return ProcessSnapshot(
             self.state,
             self.returncode,
-            self.protocol.stdout.text(),
-            self.protocol.stderr.text(),
+            output.stdout,
+            output.stderr,
             (
                 f"{type(self.failure).__name__}: {self.failure}"
                 if self.failure is not None
@@ -206,7 +205,7 @@ class _LocalProcess:
             pipe.write(text.encode("utf-8"))
             if eof:
                 pipe.write_eof()
-            await self.protocol.writable.wait()
+            await self.protocol.drained()
 
     async def terminate(self) -> ProcessSnapshot:
         if not self._task.done() and not self._task.cancelling():
@@ -216,7 +215,6 @@ class _LocalProcess:
                 await asyncio.shield(self._task)
             except asyncio.CancelledError:
                 continue
-        # Cancellation before the first task instruction still has no process to reap.
         if self._task.cancelled():
             self.state = ProcessState.CANCELLED
             self.launched.set()
@@ -228,20 +226,17 @@ class _LocalProcess:
         self.started.set()
         state = ProcessState.EXITED
         try:
-            # LocalShell owns and runs the processes defined beside it in this module.
-            result = await backend._execute(self)  # noqa: SLF001
+            result = await backend._execute(self)  # noqa: SLF001 -- LocalShell runs its own processes.
             self.returncode = result.returncode
         except asyncio.CancelledError:
             state = ProcessState.CANCELLED
         except TimeoutError as error:
             self.failure = error
             state = ProcessState.TIMED_OUT
-        except Exception as error:
-            # Publish any backend failure as a terminal process state after owned cleanup.
+        except Exception as error:  # noqa: BLE001 -- Any backend failure becomes a terminal process state.
             self.failure = error
             state = ProcessState.FAILED
         finally:
-            # _execute has drained process-tree cleanup before a terminal state is visible.
             self.state = state
             self.launched.set()
 
@@ -254,6 +249,12 @@ class _ProcessProtocol(asyncio.SubprocessProtocol):
         self.closed = asyncio.Event()
         self.writable = asyncio.Event()
         self.writable.set()
+
+    def output(self) -> _Output:
+        return _Output(self.stdout.text(), self.stderr.text())
+
+    async def drained(self) -> None:
+        await self.writable.wait()
 
     def pipe_data_received(self, fd: int, data: bytes) -> None:
         (self.stdout if fd == 1 else self.stderr).feed(data)

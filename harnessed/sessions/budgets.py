@@ -7,8 +7,6 @@ from math import ceil
 
 @dataclass(frozen=True)
 class TokenBudget:
-    """Snapshot of the tightest allowance on a turn's path to the root."""
-
     limit: int
     spent: int
     reserved: int
@@ -35,12 +33,6 @@ class _Account:
 
 
 class TokenLedger:
-    """One turn's counters, shared by reference with all its admitted children.
-
-    Admission and settlement run synchronously on the owning event loop. Never
-    hold a reservation during tool execution, which may await a descendant.
-    """
-
     def __init__(
         self,
         limit: int | None,
@@ -80,18 +72,15 @@ class TokenLedger:
         return self._local is not None and self._local.work_limit < self._local.limit
 
     def record(self, tokens: int) -> None:
-        """Only local provider usage enters here. Child receipts already include it."""
         for account in self.accounts:
             account.spent += tokens
 
     def conclude(self) -> None:
-        """A late background notification cannot claim a second final response."""
         self._concluded = True
 
     async def reserve(
         self, input_tokens: int, max_output: int | None, *, final: bool, ceiling: int | None = None
     ) -> TokenReservation | None:
-        """Wait for competing estimates to settle before rejecting a request."""
         while True:
             if self._concluded:
                 return None
@@ -127,7 +116,6 @@ class TokenLedger:
         self.changed.clear()
 
     def _share(self, input_tokens: int, output: int) -> int:
-        """Leave space for sibling requests when there is no explicit generation cap."""
         for account in self.accounts:
             if account is not self._local:
                 share = (account.work_limit - account.spent) // self._parallelism

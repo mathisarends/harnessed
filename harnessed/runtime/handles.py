@@ -14,12 +14,6 @@ type RunEvents[T] = Callable[
 
 
 class RunHandle[T]:
-    """One acknowledged run with an independent result and explicit cancellation.
-
-    Cancelling a result waiter never cancels the session-owned run. Live event
-    observation belongs to RunStream, opened by session.stream().
-    """
-
     def __init__(
         self,
         input_id: str,
@@ -42,11 +36,6 @@ class RunHandle[T]:
         return value
 
     async def cancel(self) -> None:
-        """Discard this queued run or abort its active turn, preserving other runs.
-
-        Completed runs are unaffected. A queued cancellation returns DISCARDED;
-        an interrupted active turn returns ABORTED through result().
-        """
         if self._cancellation is None:
             if self.done():
                 return
@@ -58,19 +47,12 @@ class RunHandle[T]:
     async def _request_cancellation(self) -> Exception | None:
         try:
             await self._cancel(self)
-        except Exception as error:
-            # A disconnected waiter must not leave an unobserved task exception.
+        except Exception as error:  # noqa: BLE001 -- The failure is returned, never left unobserved.
             return error
         return None
 
 
 class RunStream[T](RunHandle[T]):
-    """One run with a single-consumer live observation owned by session.stream().
-
-    Closing observation never cancels execution; cancel() does. The run's result
-    remains available independently of event consumption and context exit.
-    """
-
     def __init__(
         self,
         input_id: str,
@@ -89,14 +71,11 @@ class RunStream[T](RunHandle[T]):
         return await anext(self._events)
 
     async def aclose(self) -> None:
-        """Close event observation without cancelling this run."""
         await self._events.aclose()
 
 
 @dataclass
 class SubmittedRun:
-    """Session-side state of one submitted run; only it completes the handle."""
-
     input: InboxAddedEvent
     schema: OutputSchema | None
     cancel: Callable[[RunHandle[Any]], Awaitable[None]]
@@ -116,6 +95,4 @@ class SubmittedRun:
 
     def finish(self, value: RunResult[Any] | Exception) -> None:
         if not self._completion.done():
-            # Store errors as values so an intentionally unobserved handle does
-            # not generate an unhandled Future exception warning.
             self._completion.set_result(value)

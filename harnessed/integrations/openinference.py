@@ -1,12 +1,3 @@
-"""OpenInference message attributes for model spans, independent of the OTel SDK.
-
-Messages first become portable JSON values in which every image is an opaque
-identifier. Content filters see those stand-ins. The export policy can withhold
-external image URLs separately. ``MessageAttributes`` then flattens the filtered
-values into ``llm.input_messages.*`` / ``llm.output_messages.*`` keys and attaches
-available image data at most once per conversation.
-"""
-
 import base64
 import binascii
 import hashlib
@@ -22,8 +13,6 @@ type AttributeScalar = str | bool | int | float
 
 
 class TraceImage(NamedTuple):
-    """Exportable image data, or the metadata for an unavailable or redacted image."""
-
     url: str | None
     size_bytes: int
     redacted: bool = False
@@ -35,11 +24,6 @@ class LimitedText(NamedTuple):
 
 
 class MessageFingerprint(NamedTuple):
-    """Cheap content identity for detecting the history shared with an earlier request.
-
-    Message ids are excluded: the runtime stores model output under a new id.
-    """
-
     role: str
     text: str
     tool_call_id: str | None
@@ -48,7 +32,6 @@ class MessageFingerprint(NamedTuple):
 
 
 def limit_text(value: str, limit: int) -> LimitedText:
-    """Keep the text, or its prefix with a marker recording the original length."""
     if len(value) <= limit:
         return LimitedText(value, truncated=False)
     return LimitedText(
@@ -57,11 +40,6 @@ def limit_text(value: str, limit: int) -> LimitedText:
 
 
 def portable_message(message: Message, images: dict[str, TraceImage]) -> dict[str, Any]:
-    """Copy the portable conversation fields, replacing each image with its identifier.
-
-    Provider state and reasoning can include opaque or signed payloads and are
-    never exported. Image data is collected in ``images`` by identifier.
-    """
     value: dict[str, Any] = {"role": message.role.value}
     if isinstance(message.content, str):
         value["content"] = message.content
@@ -78,7 +56,6 @@ def portable_message(message: Message, images: dict[str, TraceImage]) -> dict[st
 
 
 def portable_part(part: ContentPart, images: dict[str, TraceImage]) -> dict[str, str]:
-    """Copy text, or record an image under its content digest and return a stand-in."""
     match part:
         case TextPart():
             return {"type": "text", "text": part.text}
@@ -99,8 +76,6 @@ def _fingerprint(message: Message) -> MessageFingerprint:
                 case ImageReference():
                     images.append(part.asset.sha256)
                 case ImagePart():
-                    # Avoid hashing image bytes on every request; str hashes are
-                    # cached and only compared within this process.
                     images.append(f"{len(part.url)}:{hash(part.url)}")
                 case TextPart():
                     pass
@@ -115,18 +90,11 @@ def _fingerprint(message: Message) -> MessageFingerprint:
 
 
 class ConversationExport:
-    """Export state shared by the model spans of one session.
-
-    It remembers the messages already visible on earlier model spans, as inputs
-    or outputs, and the span that first carried each distinct image.
-    """
-
     def __init__(self) -> None:
         self._exported: list[MessageFingerprint] = []
         self._image_spans: dict[str, str] = {}
 
     def advance(self, messages: Sequence[Message], *, full: bool) -> int:
-        """Record a request and return how many leading messages earlier spans showed."""
         current = [_fingerprint(message) for message in messages]
         inherited = 0
         if not full:
@@ -138,7 +106,6 @@ class ConversationExport:
         return inherited
 
     def seen(self, message: Message) -> None:
-        """Mark a model output as visible, so the next request need not repeat it."""
         self._exported.append(_fingerprint(message))
 
     def first_span(self, image_id: str) -> str | None:
@@ -149,17 +116,6 @@ class ConversationExport:
 
 
 class MessageAttributes:
-    """Flatten filtered portable messages into OpenInference message attributes.
-
-    Text parts and tool arguments are limited individually with an explicit
-    marker. Images are exported whole, once per conversation, or replaced by a
-    text placeholder. Claimed images are recorded only by ``commit()``, after
-    every attribute was built successfully.
-
-    An attribute budget keeps the newest messages that fit and omits older ones
-    whole, so a span never exports a partial message.
-    """
-
     def __init__(
         self,
         *,
@@ -186,18 +142,15 @@ class MessageAttributes:
 
     @property
     def omitted(self) -> int:
-        """Older messages left out because they did not fit the attribute budget."""
         return self._omitted
 
     @property
     def image_urls_redacted(self) -> int:
-        """Image parts in the exported messages whose URLs redaction withheld."""
         return self._image_urls_redacted
 
     def messages(
         self, prefix: str, value: JsonValue, *, budget: int | None = None
     ) -> dict[str, AttributeScalar]:
-        """Flatten messages, keeping the newest ones that fit within ``budget`` attributes."""
         if not isinstance(value, list):
             raise TypeError("Trace messages must be a list")
         kept = len(value) if budget is None else self._fitting(prefix, value, budget)
@@ -218,11 +171,6 @@ class MessageAttributes:
         return self.text(json.dumps(value, ensure_ascii=False, allow_nan=False))
 
     def _fitting(self, prefix: str, messages: list[JsonValue], budget: int) -> int:
-        """Count the newest messages whose attributes fit together within ``budget``.
-
-        A scratch builder measures them without claiming images, because image
-        placeholders and image URLs use the same number of attributes.
-        """
         scratch = MessageAttributes(
             text_limit=self._text_limit,
             image_limit=self._image_limit,
@@ -308,7 +256,6 @@ class MessageAttributes:
 
 
 def _url_image(url: str) -> tuple[str, TraceImage]:
-    """Identify inline data by its decoded digest, matching the session asset identity."""
     header, separator, encoded = url.partition(",")
     if url.startswith("data:") and separator and header.endswith(";base64"):
         try:

@@ -18,8 +18,6 @@ SENT: list[str] = []
 
 
 class Mail(Plugin):
-    """A write that must run once, and only after a person allowed it."""
-
     @tool
     async def send(self, to: str) -> str:
         SENT.append(to)

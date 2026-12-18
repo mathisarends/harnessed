@@ -4,7 +4,7 @@
 
 
 ```yaml
-version: 3
+version: 4
 project:
   root_packages: [backend, agent]
   source_roots: [backend/src, libs/agent/src]
@@ -16,18 +16,18 @@ architecture:
   composition_root: [backend.main, backend.app]
   wiring: [backend.features.*.infrastructure.di]
   layers:
-    domain: {path: domain}
-    application: {path: application, may_depend_on: [domain]}
+    domain: {feature_path: domain, may_depend_on: []}
+    application: {feature_path: application, may_depend_on: [domain]}
     infrastructure:
-      path: infrastructure
+      feature_path: infrastructure
       modules: [backend.platform, agent]  # packages outside the features
       may_depend_on: [domain, application]
-    presentation: {path: presentation, may_depend_on: [application, domain]}
+    presentation: {feature_path: presentation, may_depend_on: [application, domain]}
   cross_feature:
     default: deny
     allow:
-      - "application -> application"     # between all features
-      - {from: session.presentation, to: auth.presentation}
+      session.presentation: [auth.presentation]
+      orders.application: [catalog.domain, billing.domain]
 
 tests:
   layout: mirror
@@ -36,10 +36,17 @@ tests:
 
 - **Layers** hold inside every feature: `domain` must not import `infrastructure`.
 - **Features** may only import each other through `cross_feature.allow`. The string form
-  allows a layer pair for all features, the object form one direction between two.
+  in a list allows a layer pair for all features. A map names the importer on the
+  left and all its allowed targets on the right. The reverse direction needs its own entry.
 - **Central packages** such as a platform or a workspace library belong in their
   layer's `modules` list. The layer rules then apply between them and the features (a feature's domain
   must not import `backend.platform`), and they must not import features.
+- **Features inside a layer**: a layer's `modules` may hold the features root, such as
+  plugins in `app.plugins` under the `plugins` layer. Each feature keeps that layer and
+  must not import another without `cross_feature.allow`. The root's initializer stays
+  central and may re-export its features. Set `features.include_modules: true` to make
+  direct child modules such as `app/plugins/skills.py` features too; by default only
+  child packages are. A binding inside a feature package still takes precedence.
 - **Wiring** modules (whole-segment `*` allowed) keep their feature and layer and may cross
   layer boundaries. Feature wiring may also cross feature boundaries. Composition roots,
   other wiring modules and their package facades may import declared wiring. Central or
@@ -73,7 +80,7 @@ architecture:
     transitive: true
   layers:
     domain:
-      path: domain
+      root_path: domain
       third_party: {default: allow, deny: [sqlalchemy, fastapi]}
 ```
 
@@ -84,6 +91,14 @@ Findings point at the originating import and include a deterministic shortest
 chain; JSON includes the source line of every hop. Cycles terminate safely, and
 `architecture.import_graph.type_checking: ignore` removes guarded imports at every hop.
 Direct violations are not repeated as indirect ones for the same target.
+
+One forbidden import in a low-level module makes every module that reaches it a
+finding. The text and concise reports list direct findings first and show the
+indirect findings of a rule under the direct finding of that rule whose import lies
+on their chain, as `+1420 indirect findings through this import`; `--verbose` lists
+them. An indirect finding without such a cause, such as a path of allowed imports
+into a forbidden layer, stays listed on its own. The summary counts the direct
+errors, and JSON keeps every finding and adds a `cause` group per direct finding.
 
 This is a module-graph check: importing one name from a facade also makes the
 facade's other imports reachable. A layer's `may_depend_on` and cross-feature
@@ -127,14 +142,58 @@ Type-only imports follow the graph setting. Indirect consumers can call
 the adapter even with transitive checking on. All other boundaries still
 apply to the adapter. Use `smelt context` to see the owners and reasons.
 
+When one integration owns several import roots, name the policy and list them
+under `dependencies` instead of repeating the policy per root. Findings name the
+matched dependency and the policy:
+
+```yaml
+architecture:
+  importers:
+    mcp-client:
+      dependencies: [fastmcp, mcp, jsonschema, httpx]
+      only: [app.plugins.mcp.**]
+      reason: The MCP plugin owns the client transport and protocol types.
+```
+
+A dependency belongs to one policy at most; the single-dependency form above
+stays valid.
+
+With `import_graph.transitive: true`, every layer that reaches an owner still
+needs the dependency in its `third_party` policy, because "this layer must not
+even load it" can matter for startup cost or optional extras. When ownership is
+the only concern, set `indirect: allow` on the importer policy:
+
+```yaml
+architecture:
+  importers:
+    yaml:
+      only: [app.skills.files]
+      indirect: allow  # default deny
+```
+
+A layer that reaches `yaml` only through an allowed importer then needs no
+grant. Direct imports stay checked by the importer's own layer and by
+architecture/forbidden-importer, and a path that avoids every allowed importer is
+still reported, with that path as its chain. architecture/eager-optional-import
+is unaffected. `smelt context` shows modules outside the owner that they may
+reach the dependency only through it.
+
+A misspelled dependency would switch the policy off. After a complete check,
+a name that matches no analyzed import, first-party module, installed module
+or declared dependency is a configuration warning, with a close match when
+there is one. A name the project metadata or the environment knows stays
+silent, so a policy can keep out a dependency nobody imports yet.
+`--changed`, `--staged` and path-limited checks do not judge names.
+
 ### Keep optional extras out of startup
 
 ```yaml
 architecture:
   optional_imports:
-    audio:
-      entries: [app, app.cli]
-      imports: [sounddevice]
+    extras:
+      audio:
+        entries: [app, app.cli]
+        imports: [sounddevice]
 ```
 
 Declare this policy at the project or workspace root to enable
@@ -142,7 +201,25 @@ Declare this policy at the project or workspace root to enable
 Distribution names do not reliably identify import roots. The check follows
 unconditional imports and re-exports from the listed modules, independently
 of the graph's transitive and type-only settings. It reports the first import
-on a shortest path to each optional dependency.
+on a shortest path to each optional dependency. Import names that match
+nothing are reported as for [importers](#restrict-direct-importers).
+
+When several extras protect the same public entry points, declare them once.
+Use `add_entries` to extend the defaults or `entries` to replace them for
+one extra. `smelt context` lists the effective entries per extra.
+
+```yaml
+architecture:
+  optional_imports:
+    default_entries: [app, app.plugins, app.testing]
+    extras:
+      models: {add_entries: [app.models.adapter], imports: [pydantic_ai]}
+      mcp: {imports: [fastmcp, mcp, jsonschema]}
+      tests: {entries: [app.testing], imports: [pytest]}
+```
+
+An extra needs at least one effective entry. Here `models` checks four,
+`mcp` checks three and `tests` checks only `app.testing`.
 
 Direct literal loader calls in expressions and assignments count. Conditions,
 fallbacks, deferred bodies and unresolved loaders are outside this analysis.
@@ -210,6 +287,46 @@ syntax error prevents analysis, the briefing
 is still available and its violation counts are marked unavailable (`violations: null`
 and `analysis_error` in JSON). Central and wiring modules have explicit JSON flags.
 
+
+## Layer placement and permissions
+
+In version 4, `layer_root` supplies the package for a layer with no explicit
+placement. In this example, `kernel` covers `sdk.kernel`. The two packages
+under `contracts.modules` replace the inferred `sdk.contracts` binding.
+
+```yaml
+architecture:
+  layer_root: sdk
+  default_third_party: deny
+  layers:
+    kernel:
+      may_depend_on: []
+    contracts:
+      modules: [sdk.errors, sdk.models]
+      may_depend_on: [kernel]
+      third_party: {allow: [pydantic]}
+    application:
+      may_depend_on: [contracts]
+      third_party:
+        default: allow
+        deny: [fastapi, sqlalchemy]
+```
+
+Read each list from the importing layer to its permitted targets. Here
+`application` may import `contracts`. It may not import `kernel` directly.
+Layer order grants no access. Turning on `import_graph.transitive` also
+checks reachable targets against each layer's list.
+
+- `modules` names fully qualified prefixes. The longest matching prefix wins.
+- `root_path` places a layer inside **each** root package. Use `feature_path`
+  inside each feature when `features` is configured. Either relative path
+  can have additional explicit `modules`. Each placement disables automatic
+  assignment for that layer.
+- `default_third_party` applies to the layers in this policy and defaults to
+  `allow`. A layer can set its own `third_party.default`. With a deny default,
+  the `allow` list grants exceptions. With an allow default, the `deny` list
+  blocks packages. The example permits Pydantic in `contracts` and blocks
+  FastAPI and SQLAlchemy in `application`. Standard library imports are unaffected.
 
 ## Libraries and mixed package layouts
 

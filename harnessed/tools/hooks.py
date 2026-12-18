@@ -16,12 +16,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class _PlannedTool:
-    """Selector matching shared by the hooks around one planned tool call."""
-
     tool: ToolInfo | None = field(default=None, kw_only=True)
 
     def matches(self, selector: ToolSelector) -> bool:
-        """Whether the planned registration matches; unknown tool names never match."""
         return self.tool is not None and self.tool.matches(selector)
 
 
@@ -34,12 +31,6 @@ class ExecuteTool(_PlannedTool, Waterfall[ToolResult]):
 
 @dataclass(frozen=True)
 class Denial:
-    """Deny a call from a ToolPolicy hook and tell the model why.
-
-    The reason becomes the content of the denied tool result, so it should say
-    what the model can do instead. ``Decision.DENY`` sends a generic text.
-    """
-
     reason: str
 
     def __post_init__(self) -> None:
@@ -49,12 +40,6 @@ class Denial:
 
 @dataclass(frozen=True)
 class ToolPolicy(_PlannedTool, Waterfall[Decision | Denial]):
-    """Authorize one planned call: allow it, ask for approval or deny it.
-
-    Return a ``Denial`` instead of ``Decision.DENY`` to give the model a reason.
-    A handler that inspects ``await next_()`` sees either form of a denial.
-    """
-
     call: ToolCall
     session: SessionContext
     envelope: ToolEnvelope = field(default=ToolEnvelope(), kw_only=True)

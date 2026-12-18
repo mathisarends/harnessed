@@ -48,7 +48,6 @@ class InstrumentedModel(ScriptedModel):
 
     @asynccontextmanager
     async def stream(self, request):
-        # These represent an adapter's observed SDK callbacks, before __aenter__ yields.
         for attempt in range(1, 4):
             await report_model_diagnostic(ModelAttemptStarted(attempt=attempt, max_retries=2))
             if attempt < 3:

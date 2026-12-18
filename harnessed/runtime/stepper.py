@@ -139,7 +139,7 @@ class StepRunner:
             final=final_step or admitted.token_summary,
         )
         if admitted.token_summary:
-            self.log.budget.conclude()
+            self.log.conclude_budget()
             await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
             return False
         return True
@@ -147,7 +147,6 @@ class StepRunner:
     async def resume(
         self, start: TurnStart, step: RecordedStep, *, budget: StepBudget | None
     ) -> None:
-        """Finish a step whose model answer was recorded before the session closed."""
         record = step.attempt
         answer = step.response
         if record is None or answer is None:
@@ -169,13 +168,11 @@ class StepRunner:
         )
 
     def _output_schema(self, start: TurnStart) -> OutputSchema | None:
-        """The schema of the turn's output type as the application registers it now."""
         if start.output_type is None:
             return None
         return self.scope[OutputTypes].schema(start.output_type)
 
     def _step_input(self, start: TurnStart, step: int) -> tuple[InboxAddedEvent, ...]:
-        """The queued input of a step, including turn input an interrupted step never recorded."""
         inbox = self.log.inbox
         earlier = self.log.current_turn().steps
         unrecorded = all(item.unanswered for item in earlier) and any(
@@ -184,7 +181,6 @@ class StepRunner:
         return inbox.for_step(1 if unrecorded else step)
 
     async def _start_step(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
-        """Apply PreStep to pending input and record the accepted step input."""
         turn = start.turn_id
         pending = self._step_input(start, step)
         incoming = tuple(item.message for item in pending)
@@ -226,7 +222,6 @@ class StepRunner:
                 else MessageAppendedEvent(message)
             )
             await self.log.append(event)
-        # A removal is committed at once, so its replacement must already be recorded.
         for item in pending:
             if item.message.id not in accepted_ids:
                 await self.log.append(InboxRemovedEvent(item.message.id))
@@ -240,7 +235,6 @@ class StepRunner:
         budget: StepBudget | None,
         final: bool,
     ) -> ModelRequest:
-        """Build the step's model request through hooks, output policy and compaction."""
         request = ModelRequest(
             self.log.messages,
             self.scope[ToolRegistry].visible_definitions(self.scope),
@@ -260,7 +254,6 @@ class StepRunner:
         if strategy is not None:
             request = await strategy.prepare(request, model=model)
             if final:
-                # Context strategies can change the request after the summary instruction.
                 request = summary_policy(request)
         if ContextBudget in self.scope:
             await self.scope[ContextBudget].check(
@@ -293,7 +286,6 @@ class StepRunner:
         step: int,
         last: bool,
     ) -> None:
-        """Let the context strategy reduce history once and schedule a new step, or re-raise."""
         current = self.log.current_turn()
         strategy = self.scope.get(ContextStrategy)
         if (
@@ -312,8 +304,6 @@ class StepRunner:
         if not recovered:
             await self._retries.finished(record, ModelAttemptOutcome.EXHAUSTED)
             raise exceeded
-        # A retry is a new model step. Completed tools and visible partial replies
-        # are never replayed by retrying an in-progress step.
         await self.log.append(StepEndedEvent(turn, step, StepOutcome.CONTEXT_LIMIT))
         if record.retry_kind == RetryKind.OUTPUT_CORRECTION:
             await self._retries.finished(record, ModelAttemptOutcome.FAILED)
@@ -331,7 +321,6 @@ class StepRunner:
         final: bool,
         interrupted: InterruptedActivity | None = None,
     ) -> None:
-        """Validate output, run tools, close the step and settle output corrections."""
         try:
             verdict = self.outputs.recorded(response) if interrupted is not None else None
             if verdict is None:
@@ -362,7 +351,6 @@ class StepRunner:
             raise OutputValidationError(f"Structured output retry limit reached: {failure}")
 
     def _may_correct_output(self, budget: StepBudget | None) -> bool:
-        """Whether another step and the token budget remain for an output correction."""
         if budget is not None and budget.step >= budget.last_tool_step:
             return False
         tokens = self.context.token_budget

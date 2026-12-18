@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from harnessed.events import (
@@ -20,8 +20,6 @@ from harnessed.sessions.records import ParentLink
 
 @dataclass(frozen=True)
 class ChildRun:
-    """Immutable delegation snapshot; child conversation state has its own store."""
-
     id: str
     agent: str
     task: str
@@ -38,14 +36,11 @@ class ChildRun:
 
     @property
     def run_id(self) -> str:
-        """Stable run identity supplied by its originating tool call."""
         return self.call_id
 
 
 @dataclass(frozen=True)
 class ChildSession(ChildRun):
-    """The initial run and subsequent runs of one specialist conversation."""
-
     followups: tuple[ChildRun, ...] = ()
 
     def __post_init__(self) -> None:
@@ -68,12 +63,17 @@ class ChildSession(ChildRun):
         return self.followups[-1] if self.followups else self
 
 
+def delegation_runs(children: Iterable[ChildSession]) -> Iterator[ChildRun]:
+    for child in children:
+        yield from child.runs
+
+
 class ChildProjection:
     def __init__(
         self, children: Iterable[ChildSession] = (), parent: ParentLink | None = None
     ) -> None:
         self.children = {child.id: child for child in children}
-        runs = [run for child in self.children.values() for run in child.runs]
+        runs = list(delegation_runs(self.children.values()))
         self.calls = {run.call_id for run in runs}
         if len(self.calls) != len(runs):
             raise ValueError("Delegations require distinct call IDs")

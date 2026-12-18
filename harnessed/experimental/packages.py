@@ -22,8 +22,6 @@ class Recipe(InstallableSpec, Protocol):
 
 @dataclass(frozen=True, config=_PACKAGE_CONFIG)
 class PythonPackage:
-    """A normalized Python distribution and optional exact numeric release."""
-
     name: Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=128)]
     version: Annotated[str, Field(pattern=r"^[0-9]+(\.[0-9]+)*$", max_length=64)] | None = None
 
@@ -36,7 +34,6 @@ class UvTool(PythonPackage):
     manager: ClassVar[str] = "uv"
 
     async def ensure(self, run: InstallCommand) -> None:
-        # uv checks its own environment, including changes made through Shell.
         await run(
             [
                 "uv",
@@ -53,8 +50,6 @@ class UvTool(PythonPackage):
 
 @dataclass(frozen=True, config=_PACKAGE_CONFIG)
 class NpmTool:
-    """An npm registry package installed in the sandbox's global prefix."""
-
     manager: ClassVar[str] = "npm"
     name: Annotated[
         str, Field(pattern=r"^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$", max_length=214)
@@ -89,10 +84,7 @@ class NpmTool:
 
 @dataclass(frozen=True, config=_PACKAGE_CONFIG)
 class AptPackage:
-    """A Debian package, already in the image or installable by the sandbox user."""
-
     manager: ClassVar[str] = "apt"
-    # Exclude apt's pattern metacharacters and trailing action modifiers.
     name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*[a-z0-9]$", max_length=128)]
     version: (
         Annotated[

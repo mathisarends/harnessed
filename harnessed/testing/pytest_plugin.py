@@ -1,5 +1,3 @@
-"""Opt-in fixtures: pytest_plugins = ['harnessed.testing.pytest_plugin']."""
-
 import pytest
 
 from harnessed.agent import Agent
@@ -15,8 +13,6 @@ from .models import ScriptedModel
 
 @pytest.fixture
 def harnessed_session():
-    """Open a real session using a script and the configured public plugins."""
-
     def open_session(
         agent: Agent | None = None,
         *,
@@ -29,7 +25,6 @@ def harnessed_session():
         if agent is None:
             fresh = Agent(model=model, instructions=instructions, plugins=plugins)
             return fresh.session(state=state)
-        # The scripted model, given instructions and given plugins replace their slots.
         replacements = [Service(Model, model), *plugins]
         if instructions is not None:
             replacements.append(PromptRenderer(instructions))

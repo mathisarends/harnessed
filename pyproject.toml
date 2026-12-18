@@ -56,7 +56,7 @@ dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=1,<2",
     "ruff>=0.17.3,<1",
-    "smelt-cli==0.25.0",
+    "smelt-cli==0.26.0",
     "twine>=6.2,<8",
     "ty>=0.0.93,<1.5",
 ]
@@ -89,9 +89,10 @@ select = [
     "C90", "PLR0911", "PLR0912", "PLR0915", "SIM", "C4", "RUF", "PTH",
     # Interface hygiene: unused parameters, boolean flags and private access.
     "ARG", "FBT", "SLF001",
+    # A broad handler raises again, logs the traceback or names its reason in its noqa.
+    "BLE",
 ]
-# Smelt checks duration units (modeling/implicit-duration-unit) and requires reasons
-# for broad exception handlers (idioms/missing-broad-except-reason).
+# Smelt checks timeout parameter units (modeling/implicit-duration-unit).
 # Architecture tests require plain sorted `__all__`; RUF022 uses isort-style order.
 # FBT001/FBT002 guard our signatures; FBT003 would only flag external positional APIs
 # such as OpenTelemetry attributes and Win32 calls.

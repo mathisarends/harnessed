@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from itertools import product
 from time import time_ns
 from typing import Annotated, NamedTuple, Protocol
 
@@ -7,12 +8,15 @@ from pydantic.dataclasses import dataclass as value_dataclass
 
 from harnessed.models.values import VALUE_CONFIG
 
+_DEVICE_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"{prefix}{index}" for prefix, index in product(("COM", "LPT"), range(1, 10))}
+)
+
 
 def _portable_key(key: str) -> str:
-    devices = {"CON", "PRN", "AUX", "NUL"} | {
-        f"{prefix}{index}" for prefix in ("COM", "LPT") for index in range(1, 10)
-    }
-    if any(part.endswith(".") or part.split(".")[0].upper() in devices for part in key.split("/")):
+    parts = key.split("/")
+    if any(part.endswith(".") or part.split(".")[0].upper() in _DEVICE_NAMES for part in parts):
         raise ValueError("Session file keys must be portable relative names")
     return key
 
@@ -78,8 +82,6 @@ class SessionFiles(Protocol):
 
 
 class MemoryFiles:
-    """Text resources owned by one live conversation."""
-
     def __init__(self, values: tuple[TextValue, ...] = ()) -> None:
         self._values: dict[str, tuple[str, int]] = {
             value.key: (value.text, value.modified_ns) for value in values
@@ -112,7 +114,6 @@ class MemoryFiles:
         self._values.pop(_validate_file_key(key), None)
 
     def clear(self) -> None:
-        """Release the live session's text resources."""
         self._values.clear()
 
     async def entries(self) -> tuple[StoredFile, ...]:
