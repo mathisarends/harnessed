@@ -21,6 +21,7 @@ assert_type(feature.instructions(), Instructions)
 assert_type(TextFeature().instructions(), str)
 Agent(plugins=[TextFeature()])
 layout = SystemPrompt(format=PromptFormat.MARKDOWN)
+assert_type(SystemPrompt.from_sections({"Role": "Review changes."}), SystemPrompt)
 Agent(instructions=layout, plugins=[feature])
 Agent(instructions=layout)
 SystemPrompt(42)  # ty: ignore[invalid-argument-type]

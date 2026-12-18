@@ -2,6 +2,11 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+- [`SystemPrompt.from_sections()`](docs/guides/context.md#compose-content-and-select-a-renderer)
+  builds a prompt from a mapping of titles to text, using Markdown headings by default.
+
 ## 0.38.0 (2026-12-17)
 
 ### Highlights

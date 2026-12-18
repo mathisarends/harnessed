@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -107,6 +107,19 @@ class SystemPrompt:
             raise TypeError("SystemPrompt sections must be strings, Instructions or SystemPrompt")
         object.__setattr__(self, "sections", content)
         object.__setattr__(self, "format", PromptFormat(format))
+
+    @classmethod
+    def from_sections(
+        cls, sections: Mapping[str, str], *, format: PromptFormat = PromptFormat.MARKDOWN
+    ) -> Self:
+        if not isinstance(sections, Mapping):
+            raise TypeError("Expected a mapping of section titles to text")
+        parts = []
+        for title, text in sections.items():
+            if not isinstance(title, str):
+                raise TypeError("Section titles must be strings")
+            parts.append(Instructions(title=title, text=text))
+        return cls(*parts, format=format)
 
 
 @dataclass(frozen=True, slots=True)
