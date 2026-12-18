@@ -100,10 +100,28 @@ configuration determines its instructions when mounted at runtime.
 
 ## Compose content and select a renderer
 
-`SystemPrompt(*parts, format=PromptFormat.PLAIN)` accepts strings, `Instructions`
-and nested documents. `None` is removed during construction. Other unsupported
-values raise `TypeError`. Empty rendered content is omitted. Equal or repeated
-content is retained; content values have no plugin-reference identity.
+For fixed text with distinct headings, pass a dictionary to
+`SystemPrompt.from_sections()`. Each key becomes a Markdown heading in insertion
+order. You can define the prompt once and reuse it across agents.
+
+```python
+from harnessed import Agent, SystemPrompt
+
+review_prompt = SystemPrompt.from_sections({
+    "Role": "Review the proposed change.",
+    "Method": "Read the diff and check the affected tests.",
+    "Judgement": "Flag assumptions you cannot verify.",
+    "Writing": "Lead with the most serious finding.",
+})
+
+agent = Agent(instructions=review_prompt)
+```
+
+For repeated titles, untitled text, files or nested documents, pass the parts
+directly to `SystemPrompt(*parts, format=PromptFormat.PLAIN)`. It accepts strings,
+`Instructions` and nested documents. It drops `None` during construction and
+raises `TypeError` for unsupported values. Rendering omits empty content and
+keeps repeated sections.
 
 ```python
 from harnessed import Agent, Instructions, SystemPrompt
@@ -125,7 +143,8 @@ agent = Agent(
 | `PromptFormat.MARKDOWN` | Optional `## Title` headings followed by content |
 | `PromptFormat.XML` | Escaped `<section title="Title">...</section>` elements |
 
-The outermost format controls nested content and all collected plugin blocks.
+Both constructors accept `format=`. The outermost format controls nested
+content and all collected plugin blocks.
 
 ## Files, session factories and inspection
 

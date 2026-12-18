@@ -1,7 +1,7 @@
 import pytest
 
-from harnessed import Agent, Plugin, PluginScope, SystemPrompt, tool
-from harnessed.prompts import Instructions, PromptFormat
+from harnessed import Agent, Instructions, Plugin, PluginScope, SystemPrompt, tool
+from harnessed.prompts import PromptFormat
 from harnessed.testing import ScriptedModel
 
 
@@ -44,6 +44,35 @@ async def test_structured_prompt_formats_application_and_plugin_sections(format,
         plugins=[Observe()],
     ).session() as session:
         assert await session.prompt.render() == expected
+
+
+async def test_from_sections_snapshots_titles_in_order_and_formats_plugin_instructions():
+    sections = {"Role": "Review changes.", "First step": "Read the diff."}
+    prompt = SystemPrompt.from_sections(sections)
+    sections.clear()
+    agent = Agent(instructions=prompt, plugins=[Observe()])
+
+    assert await agent.prompt.render() == (
+        "## Role\n\nReview changes.\n\n## First step\n\nRead the diff.\n\n"
+        "## Page state\n\nDOM snapshot.\n\nUse the latest observation."
+    )
+
+
+async def test_from_sections_keeps_titles_for_other_formats():
+    prompt = SystemPrompt.from_sections({"A & B": "a < b", "Empty": ""}, format=PromptFormat.XML)
+    agent = Agent(instructions=prompt)
+    assert await agent.prompt.render() == '<section title="A &amp; B">\na &lt; b\n</section>'
+
+
+@pytest.mark.parametrize("sections", [[("Role", "Review.")], {None: "Review."}, {"Role": 42}])
+def test_from_sections_requires_a_mapping_of_strings(sections):
+    with pytest.raises(TypeError):
+        SystemPrompt.from_sections(sections)
+
+
+def test_from_sections_rejects_multiline_titles():
+    with pytest.raises(ValueError, match="single-line"):
+        SystemPrompt.from_sections({"Two\nlines": "Review."})
 
 
 @pytest.mark.parametrize("instructions", ["Role.", SystemPrompt("Role.")])

@@ -53,7 +53,10 @@ async def main() -> None:
     for format in PromptFormat:
         agent = Agent(
             model=ScriptedModel(["Ready."]),
-            instructions=SystemPrompt("You are a browser agent.", format=format),
+            instructions=SystemPrompt.from_sections(
+                {"Role": "You are a browser agent.", "Method": "Inspect before acting."},
+                format=format,
+            ),
             plugins=[Observe(config=ObserveConfig()), interaction, BrowserTrust()],
         )
         print(agent.prompt)
