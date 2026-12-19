@@ -1,8 +1,8 @@
 # Smelt policy and review guidance
 
-Harnessed pins `smelt-cli` 0.27.0 in the development group. The executable
+Harnessed pins `smelt-cli` 0.28.0 in the development group. The executable
 policy in `smelt.yaml` complements Ruff, ty, runtime tests and the architecture
-suite. [Smelt 0.27.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.27.0)
+suite. [Smelt 0.28.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.28.0)
 
 ## Architecture policy
 
@@ -86,7 +86,8 @@ package-specific settings under `overrides`. Rule selectors use full
 | Error | Source: comments, docstrings outside Protocols and abstract methods, unused definitions and public surface, definition order, logger placement, explicit enum values, duration units, YAML filenames, named inline calculations, inline generic parameters, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most three positional parameters, at most twelve private top-level definitions per module, reasons on every tool suppression, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
 | Error | Design: attribute depth, one loop per comprehension, generator expressions unpacked into call arguments, method calls on inline constructors, field mutation outside stateful dataclasses, mutable fields in frozen dataclasses, loop-invariant collections, reflective access to declared attributes, anonymous tuple and dictionary records, dictionaries of `Any` or `object` as return types and record fields, literal unions that repeat an enum and secrets typed as plain strings. |
 | Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, real-time sleeps, assertions on measured run time, awaited mocks, deterministic data, tracked skip reasons, independent case loops, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
-| Error | Agent instructions: `AGENTS.md` stays within 2300 words. A new check replaces the prose it enforces. |
+| Error | Conditions have at most five terms and one switch between `and` and `or` per path. Use named decisions and preserve short-circuit evaluation. |
+| Error | Keep `AGENTS.md` within 2300 words including imported instructions. Limit each `.agents/skills/*/SKILL.md` to 500 words and `docs/index.md` to 400. |
 | Error (package policy) | `complexity/excess-constructor-decisions` allows two decisions in `models.pydantic_ai`, `plugins.mcp` and `integrations.sandbox.worker`. |
 | Hint | Facade gaps, foreign re-exports, long constructor signatures, constructor decisions outside the stricter packages, repeated parameter groups and test branches that depend on parameters. |
 
@@ -94,15 +95,17 @@ Hooks and CI use `--fail-on warning`. Optional defaults select a fallback only f
 intentional empty-value behavior must be explicit. Future annotations remain
 necessary for deferred names under the supported Python 3.12 minimum.
 
-Public definitions precede implementation helpers. Module dunder assignments
-follow those definitions. Only package initializers declare `__all__`; the
+Place uppercase literal constants after imports and the module logger, before
+public definitions and implementation helpers. Keep initialization dependencies
+intact. Module dunder assignments follow those definitions. Only package initializers declare `__all__`; the
 single-module public facades (`errors`, `hooks`, `tracing` and the optional integrations)
 have a reasoned config exception because their module path is the documented
 import, and optional extras cannot be re-exported eagerly from a package. Class initializers and dunders precede public/private methods.
 Ordering fixes use `safe-only`. Reflection-sensitive sections require manual
 review and behavioral verification. Production names such as `utils` and
 `helpers` are forbidden in favor of responsibilities with concrete names.
-Module loggers follow the imports. Package facades declare `__all__` with plain
+Bind module loggers as `logger = logging.getLogger(__name__)` after the imports.
+Package facades declare `__all__` with plain
 imports for re-exports. Use single-dot imports for re-exports from the facade's
 own package and absolute imports from other packages. Smelt enforces the import
 style within `harnessed.plugins`, and the architecture suite checks public
@@ -129,6 +132,15 @@ someone else decides, such as tool arguments, JSON Schema, provider options,
 plugin values and skill metadata, is typed as `JSONMapping` or
 `Mapping[str, JSONValue]`. Both stay `Any` for the type checker, so readers keep
 direct access, and their validators freeze the values at runtime.
+
+Store fields with the same key and lifetime in one record. For example, a named
+plugin mount owns both the handle and the events released on unmount.
+Name shared string keys by the identifier they represent. When only the names
+matter, pass the keys alone. Decode repeated fixed-key lookups into a record.
+
+Use a shared `StrEnum` for project-owned string choices used across modules
+or repeated in dispatch. Narrow private parameters to their supported values.
+Keep protocol spellings and serialized values stable.
 
 Tests wait for an event, a future or an injected clock instead of sleeping.
 `tests/_clock.py` advances the event loop's clock for deadlines and budgets.

@@ -10,7 +10,7 @@ Definitions are out of public-first order within modeled execution boundaries.
 
 ## Why
 
-Public interfaces should be easy to find. A stable topological order prioritizes configured categories while preserving category order, definition-time reads, rebinding and execution barriers. Function bodies are deferred; decorators, defaults, assignments and eager annotations are not. Future imports and declared Python 3.14+ targets defer annotations. Unions of recognized, unshadowed builtin types (and None) are modeled in eager function annotations for declared Python 3.10+ targets; imported or user-defined types and operator expressions in defaults remain unknown. Overload/property families remain atomic. The builtin property, staticmethod and classmethod decorators, abc.abstractmethod, functools.cached_property and typing final/override only wrap or mark a function; other decorators run at definition time and are pinned. Unknown execution is pinned. Attribute dictionaries of unambiguous undecorated nested functions are distinct from the enclosing ordered namespace, so vars(local_function) and local_function.__dict__ alone do not block enclosing moves. Nonlocal closure writes alone are also unrelated to module/class definition order. Unknown receivers, globals, locals, vars(), global writes and code/annotation introspection still require review.
+Public interfaces should be easy to find. A stable topological order prioritizes configured categories while preserving category order, definition-time reads, rebinding and execution barriers. Function bodies are deferred; decorators, defaults, assignments and eager annotations are not. Future imports and declared Python 3.14+ targets defer annotations. Unions of recognized, unshadowed builtin types (and None) are modeled in eager function annotations for declared Python 3.10+ targets; imported or user-defined types and operator expressions in defaults remain unknown. Overload/property families remain atomic. The builtin property, staticmethod and classmethod decorators, abc.abstractmethod, functools.cached_property and typing final/override only wrap or mark a function; other decorators run at definition time and are pinned. Unknown execution is pinned. With constants_first: true in style.ordering, uppercase module constants bound once to a literal rank ahead of public and private definitions; this wins over constants_exempt. Attribute dictionaries of unambiguous undecorated nested functions are distinct from the enclosing ordered namespace, so vars(local_function) and local_function.__dict__ alone do not block enclosing moves. Nonlocal closure writes alone are also unrelated to module/class definition order. Unknown receivers, globals, locals, vars(), global writes and code/annotation introspection still require review.
 
 ## Bad
 
@@ -39,6 +39,7 @@ Review the expected order and execution barriers. Explicit check --fix can apply
 ## Config
 
 - `rules`
+- `style.ordering`
 - `overrides`
 - `project.python_version`
 

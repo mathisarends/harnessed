@@ -28,7 +28,7 @@ def user_name(*, name: str) -> str:
 
 ## How to fix
 
-Use explicit keyword-only parameters or a named options model. Use Unpack with a TypedDict for an existing keyword contract. At a call, spell out the keyword arguments and preserve evaluation order, validate raw data with model_validate, or give the callee the record itself instead of a copy of its fields. Where a copy must follow every field of a growing record, keep it with a reasoned exception: an explicit list would silently drop a new field that has a default. Review callers before changing a public signature.
+Use explicit keyword-only parameters or a named options model. For an existing keyword contract, declare the keys that callers pass in a TypedDict with total=False, so that an omitted key stays distinct from False, and annotate the ** parameter with Unpack; a call that forwards it is then covered too. At a call, spell out the keyword arguments and preserve evaluation order, validate raw data with model_validate, or give the callee the record itself instead of a copy of its fields. Where a copy must follow every field of a growing record, keep it with a reasoned exception: an explicit list would silently drop a new field that has a default. Review callers before changing a public signature.
 
 ## Config
 

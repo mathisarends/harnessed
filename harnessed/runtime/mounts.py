@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Generator, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from harnessed.events.registry import EventClass, EventRegistry
@@ -63,31 +64,35 @@ class SessionMounts:
     def __init__(self, scope: Scope, registry: EventRegistry) -> None:
         self._scope = scope
         self._registry = registry
-        self._handles: dict[str, PluginHandle] = {}
-        self._events: dict[str, tuple[EventClass, ...]] = {}
+        self._mounts: dict[str, _MountedPlugin] = {}
         self._changing = asyncio.Lock()
 
     def __contains__(self, name: object) -> bool:
-        return name in self._handles
+        return name in self._mounts
 
     def __iter__(self) -> Iterator[str]:
-        return iter(tuple(self._handles))
+        return iter(tuple(self._mounts))
 
     async def mount(self, name: str, plugin: Plugin) -> PluginHandle:
         async with self._changing:
-            if name in self._handles:
+            if name in self._mounts:
                 raise ValueError(f"A plugin is already mounted as {name!r}")
             handle = await PluginMount(self._scope, self._registry, plugin)
-            self._handles[name] = handle
-            self._events[name] = type(plugin).emits
+            self._mounts[name] = _MountedPlugin(handle, type(plugin).emits)
             return handle
 
     async def unmount(self, name: str) -> None:
         async with self._changing:
-            handle = self._handles.pop(name, None)
-            if handle is None:
+            mounted = self._mounts.pop(name, None)
+            if mounted is None:
                 raise LookupError(f"No plugin is mounted as {name!r}")
             try:
-                await handle.aclose()
+                await mounted.handle.aclose()
             finally:
-                self._registry.release(self._events.pop(name))
+                self._registry.release(mounted.events)
+
+
+@dataclass(frozen=True)
+class _MountedPlugin:
+    handle: PluginHandle
+    events: tuple[EventClass, ...]

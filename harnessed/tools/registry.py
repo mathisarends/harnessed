@@ -513,7 +513,7 @@ class ToolRegistry:
             tool_name,
             plan.signature,
             plan.hints,
-            injected=plan.dependencies,
+            injected=plan.dependencies.keys(),
             parameter_fields=parameter_fields,
             params=spec.params,
         )

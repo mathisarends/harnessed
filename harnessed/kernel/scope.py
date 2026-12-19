@@ -177,15 +177,12 @@ class Scope:
                 if exclude is not None and handle is exclude:
                     continue
                 current = Scope.current()
+                if handle is None or handle.status == PluginStatus.ACTIVE or handle is self._handle:
+                    return binding
                 if (
-                    handle is None
-                    or handle.status == PluginStatus.ACTIVE
-                    or handle is self._handle
-                    or (
-                        current is not None
-                        and current._closed
-                        and handle.status == PluginStatus.STOPPING
-                    )
+                    current is not None
+                    and current._closed
+                    and handle.status == PluginStatus.STOPPING
                 ):
                     return binding
             scope = scope.parent

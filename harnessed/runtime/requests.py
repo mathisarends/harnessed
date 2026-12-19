@@ -8,6 +8,12 @@ from harnessed.models import ModelInfo, ModelRequest, OutputMode, SystemMessage,
 from harnessed.output.contracts import FINAL_ANSWER
 from harnessed.sessions.budgets import TokenLedger, TokenReservation
 
+_FINAL_STEP_INSTRUCTION = (
+    "This is the final available step. End this turn with a text summary of the results, "
+    "uncertainties and unfinished work based on the information already available. "
+    "Do not call tools or claim unfinished work is complete."
+)
+
 
 @dataclass(frozen=True)
 class AdmittedRequest:
@@ -76,10 +82,3 @@ def _generation_limit(scope: Scope, model: ModelInfo, input_tokens: int) -> int 
         return model.max_output
     room = max(0, window - input_tokens)
     return room if model.max_output is None else min(model.max_output, room)
-
-
-_FINAL_STEP_INSTRUCTION = (
-    "This is the final available step. End this turn with a text summary of the results, "
-    "uncertainties and unfinished work based on the information already available. "
-    "Do not call tools or claim unfinished work is complete."
-)

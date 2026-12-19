@@ -17,6 +17,7 @@ discovery picks `smelt.yml`.
 | `architecture.packages` | Package APIs of root-owned packages | Optional entries for the root | Package APIs of member-owned packages | Each applicable package API constrains its callers. |
 | `architecture.members`, `architecture.import_graph`, `architecture.canonical_exports` | Workspace-wide | Optional defaults | Unavailable | The root governs member boundaries, graph options and canonical exports. |
 | `tests` | Workspace-wide | Optional defaults | Inherited | Apply from the root throughout the workspace. |
+| [`docs.budgets`](#document-word-budgets) | Workspace-wide | Optional defaults | Inherited | File globs are relative to the project root. |
 | `ignore`, `debt` | Shared ignores and fallback debt | Optional defaults | Member-relative paths | Member ignores add to root ignores. A member debt file takes precedence for that member. |
 
 In the `extends` chain, mappings usually merge and lists replace. Each `rules`
@@ -32,6 +33,35 @@ The same names appear in YAML, CLI selection, `explain`, diagnostics and JSON.
 Use the [complete v3 example](https://github.com/mathisarends/smelt/blob/main/docs/proposals/billing-v3.yml) to see a project with
 layer rules, package APIs, test policies, local overrides and a reasoned exception.
 The [upgrade guide](upgrading.md#use-full-rule-names) explains the cutover.
+
+## Document word budgets
+
+Set a maximum word count for each document you want to keep short. This
+example gives the root README a larger budget than individual skills.
+
+```yaml
+docs:
+  budgets:
+    AGENTS.md: 300
+    CLAUDE.md: 100
+    "**/SKILL.md": 500
+    CONTRIBUTING.md: 800
+    README.md: 1500
+```
+
+A nonempty map enables [docs/excess-document-words](rules/docs/excess-document-words.md).
+Use project-relative file paths. `README.md` matches only the root file,
+`docs/*.md` matches direct children, and `**/SKILL.md` includes the root
+and all subdirectories. Quote globs that start with `*`. If several patterns
+match, the smallest limit wins. Limits are nonnegative integers. Zero permits
+only an empty file or whitespace. Unmatched files and project exclusions are
+skipped. A missing file produces no finding.
+
+Each file contributes only its own whitespace-separated words, including
+headings, code and front matter. For example, a `CLAUDE.md` containing only
+`@AGENTS.md` counts as one word. To limit the total including imported
+instructions, configure the separate [instruction budget](https://github.com/mathisarends/smelt/blob/main/docs/agent-workflow.md#budget-the-instruction-files).
+Both checks can run together.
 
 ## Version 4
 

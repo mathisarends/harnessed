@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.27.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.28.0/smelt.schema.json
 version: 4
 
 project:
@@ -194,9 +194,11 @@ style:
   future_annotations: when-needed
   # Names, types, tests and smelt.yaml say what a comment would. Tool directives keep their reason.
   comments: forbid
+  module_logger_name: logger
   module_docstrings: forbid
   docstrings: interfaces
   ordering:
+    constants_first: true
     module: [docstring, future-imports, imports, type-vars, public, private, dunder-assignments, main-guard]
     fix: safe-only
   str_enum_values: explicit
@@ -230,6 +232,11 @@ overrides:
       private_attribute_boundary:
         value: package
         reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
+
+docs:
+  budgets:
+    ".agents/skills/*/SKILL.md": 500
+    docs/index.md: 400
 
 tests:
   layout: none  # Topic groups and consumer typing contracts need not mirror modules.
@@ -302,12 +309,16 @@ rules:
   complexity/excess-private-definitions: {severity: error, max: 12}
   complexity/excess-comprehension-steps: {severity: error, max: 1}
   complexity/excess-attribute-depth: error
+  complexity/excess-boolean-terms: {severity: error, max: 5}
+  complexity/excess-boolean-nesting: {severity: error, max: 1}
   complexity/forbidden-generator-unpacking: error
   typing/deprecated-async-contextmanager-return: error
   typing/prefer-unquoted-annotations: error
   meta/missing-tool-suppression-reason: error
   modeling/duplicate-class-name: error
   modeling/parallel-record-fields: error
+  modeling/parallel-mapping-fields: error
+  modeling/excess-literal-key-lookups: error
   modeling/mutable-field-in-frozen-dataclass: error
   modeling/dataclass-field-mutation: error
   # Naming and types
@@ -316,10 +327,14 @@ rules:
   modeling/redundant-str-enum-value: error
   modeling/str-enum-value-convention: error
   modeling/prefer-str-enum-discriminator: error
+  modeling/prefer-str-enum-alias: error
+  modeling/prefer-str-enum-dispatch: error
   modeling/implicit-duration-unit: error
   modeling/anonymous-tuple-record: error
   modeling/anonymous-dict-return: error
   typing/duplicate-literal-type: error
+  typing/prefer-named-mapping-key: error
+  typing/prefer-narrow-string-parameter: error
   typing/implicit-keyword-contract: error
   typing/prefer-inline-type-parameters: error
   typing/literal-duplicates-enum: error

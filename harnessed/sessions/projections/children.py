@@ -88,13 +88,7 @@ class ChildProjection:
                     raise ValueError("A child requires one valid parent link")
             case SubagentStartedEvent():
                 child = self.children.get(event.child_session_id)
-                if event.followup and (
-                    child is None
-                    or child.latest.status is SubagentStatus.RUNNING
-                    or child.agent != event.agent
-                    or child.depth != event.depth
-                    or event.fork
-                ):
+                if event.followup and (child is None or not _can_follow_up(child, event)):
                     raise ValueError("A followup requires a terminal run of the same child")
                 if (child is not None and not event.followup) or event.call_id in self.calls:
                     raise ValueError("A delegation requires distinct child and call IDs")
@@ -170,3 +164,12 @@ class ChildProjection:
             self.children[child.id] = run
         else:
             self.children[child.id] = replace(child, followups=(*child.followups[:-1], run))
+
+
+def _can_follow_up(child: ChildSession, event: SubagentStartedEvent) -> bool:
+    return (
+        child.latest.status is not SubagentStatus.RUNNING
+        and child.agent == event.agent
+        and child.depth == event.depth
+        and not event.fork
+    )

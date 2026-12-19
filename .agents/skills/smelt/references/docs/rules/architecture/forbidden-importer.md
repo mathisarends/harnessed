@@ -8,7 +8,7 @@ A module imports a dependency reserved for other direct importers.
 - **Automatic fix:** none; repair by hand
 - **Guide:** Import restricted dependencies directly only in their declared adapters
 - **Smell:** A caller bypasses the module that owns the dependency.
-- **No smell:** If ownership changed, update the exact importer and its reason in the policy.
+- **No smell:** If ownership changed, update the list of allowed importers.
 - **Fix:** Call a permitted adapter or move the integration there.
 
 ## Why

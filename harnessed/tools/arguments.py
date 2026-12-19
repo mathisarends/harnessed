@@ -1,6 +1,6 @@
 import inspect
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from copy import copy
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import JsonSchemaValue
 
-from harnessed.kernel import Dependency, PluginScope, RegistrationState, Scope
+from harnessed.kernel import PluginScope, RegistrationState, Scope
 from harnessed.models.messages import result_content
 from harnessed.models.values import to_dict
 
@@ -59,7 +59,7 @@ class ToolArguments:
         signature: inspect.Signature,
         hints: Mapping[str, Any],
         *,
-        injected: Mapping[str, Dependency],
+        injected: Set[str],
         parameter_fields: Mapping[str, FieldInfo] | None = None,
         params: type[BaseModel] | None = None,
     ) -> Self:
@@ -67,7 +67,7 @@ class ToolArguments:
             raise ValueError("params cannot be combined with parameter_fields; use model fields")
         _reject_uninjected_context(signature, hints, injected=injected)
         parameter_fields = parameter_fields or {}
-        unknown = parameter_fields.keys() - (signature.parameters.keys() - injected.keys())
+        unknown = parameter_fields.keys() - (signature.parameters.keys() - injected)
         if unknown:
             raise ValueError(f"Unknown model parameters in parameter_fields: {sorted(unknown)}")
         parameters = _model_parameters(signature, injected=injected)
@@ -180,7 +180,7 @@ def _unwrap(annotation: Any) -> Any:
 
 
 def _reject_uninjected_context(
-    signature: inspect.Signature, hints: Mapping[str, Any], *, injected: Mapping[str, Dependency]
+    signature: inspect.Signature, hints: Mapping[str, Any], *, injected: Set[str]
 ) -> None:
     for parameter in signature.parameters.values():
         original = hints.get(parameter.name, parameter.annotation)
@@ -195,7 +195,7 @@ def _reject_uninjected_context(
 
 
 def _model_parameters(
-    signature: inspect.Signature, *, injected: Mapping[str, Dependency]
+    signature: inspect.Signature, *, injected: Set[str]
 ) -> list[inspect.Parameter]:
     parameters: list[inspect.Parameter] = []
     for parameter in signature.parameters.values():

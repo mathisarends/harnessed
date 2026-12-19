@@ -55,6 +55,10 @@ if TYPE_CHECKING:
     from pydantic_ai.native_tools import AbstractNativeTool
 
 
+_SEARCH_TOOLS = "search_tools"
+_TOOL_SEARCH_KIND = "tool-search"
+
+
 def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
     opening: list[Message] = []
     for message in request.messages:
@@ -507,9 +511,6 @@ def _tool_call(part: NativeToolCall) -> ToolCall:
             malformed=MalformedArguments(raw),
         )
 
-
-_SEARCH_TOOLS = "search_tools"
-_TOOL_SEARCH_KIND = "tool-search"
 
 _STOP_REASONS = {
     "stop": StopReason.END,

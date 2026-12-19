@@ -76,6 +76,12 @@ class ApprovalState:
         return tuple(ApprovalGrant.of(record.request, record.resolution) for record in self.grants)
 
 
+def _same_tool_scope(grant: ApprovalRequestedEvent, request: ApprovalRequestedEvent) -> bool:
+    if grant.scope != request.scope or grant.identity != request.identity:
+        return False
+    return request.identity is not None or grant.call.name == request.call.name
+
+
 def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) -> Approval | None:
     match event:
         case ApprovalRequestedEvent():
@@ -86,9 +92,7 @@ def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) 
                 if (
                     grant is None
                     or not grant.is_grant
-                    or grant.request.scope != event.scope
-                    or grant.request.identity != event.identity
-                    or (event.identity is None and grant.request.call.name != event.call.name)
+                    or not _same_tool_scope(grant.request, event)
                 ):
                     raise ValueError(
                         "Cached approval must reference an active grant for its tool and scope"

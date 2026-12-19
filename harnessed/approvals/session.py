@@ -45,6 +45,8 @@ from .responders import PARENT_APPROVER, ApprovalReviewer, ApprovalReviewRequest
 
 logger = logging.getLogger(__name__)
 
+_NO_RESPONDER = "No approval responder answered the request"
+
 
 @dataclass(frozen=True)
 class _HumanRequest(Bail[ApprovalResponse]):
@@ -229,9 +231,6 @@ class _Route:
             review=self.review,
             human=self.requires_human(request),
         )
-
-
-_NO_RESPONDER = "No approval responder answered the request"
 
 
 class SessionResponder(LiveResponder):
@@ -428,8 +427,7 @@ class SessionApprovals:
                 raise ValueError("An approval cannot change its submitted decision")
             return
         if record is not None and (
-            record.pending
-            or (record.resolution is not None and record.resolution.reason == _NO_RESPONDER)
+            record.resolution is None or record.resolution.reason == _NO_RESPONDER
         ):
             raise ApprovalUnavailable(
                 "No live responder held this approval; answer it from the stream that owns "

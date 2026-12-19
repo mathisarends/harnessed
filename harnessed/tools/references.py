@@ -21,7 +21,9 @@ class ToolReference:
         return self.matches_binding(declaration, owner)
 
     def matches_binding(self, declaration: Callable, owner: object | None) -> bool:
-        return declaration is self.declaration and (
+        if declaration is not self.declaration:
+            return False
+        return (
             self.owner is None
             or self.owner is owner
             or (isinstance(owner, PluginBase) and owner.recipe is self.owner)
@@ -79,6 +81,6 @@ def _declared_arguments(reference: ToolReference) -> ToolArguments:
         reference.name,
         signature,
         plan.hints,
-        injected=plan.dependencies,
+        injected=plan.dependencies.keys(),
         params=spec.params,
     )
