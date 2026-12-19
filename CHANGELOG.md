@@ -4,8 +4,20 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ## Unreleased
 
+- [Tool search](docs/guides/tool-search.md#before-the-first-search) lists deferred
+  tools before the first search when the model lacks native hints. Plugins and MCP
+  servers can supply a `tool_search_description` to summarize a group of tools.
 - [`SystemPrompt.from_sections()`](docs/guides/context.md#compose-content-and-select-a-renderer)
   builds a prompt from a mapping of titles to text, using Markdown headings by default.
+
+### Migration
+
+Agents with [`ToolSearch()`](docs/guides/tool-search.md#choosing-direct-tools) now
+defer ordinary plugin tools, registry tools and MCP servers by default. Keep
+frequently used tools direct with `ToolSearch(direct=[Calendar.list_events])`
+or declare `deferred=False` on a tool or server. Without `ToolSearch()`, all
+schemas stay direct and `session.tools` reports `deferred=False` even for
+explicit `deferred=True` declarations.
 
 ## 0.38.0 (2026-12-17)
 

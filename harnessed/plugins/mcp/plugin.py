@@ -65,7 +65,8 @@ class MCPConfig(PluginConfig):
     skills: bool = False
     server_instructions: bool = False
     parallel: bool = False
-    deferred: bool = False
+    deferred: bool | None = None
+    tool_search_description: str | None = None
 
 
 class MCP(Plugin[MCPConfig]):
@@ -86,7 +87,8 @@ class MCP(Plugin[MCPConfig]):
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
         parallel: bool = False,
-        deferred: bool = False,
+        deferred: bool | None = None,
+        tool_search_description: str | None = None,
     ) -> None:
         config = MCPConfig(
             server_name=name,
@@ -99,6 +101,7 @@ class MCP(Plugin[MCPConfig]):
             server_instructions=server_instructions,
             parallel=parallel,
             deferred=deferred,
+            tool_search_description=tool_search_description,
         )
         super().__init__(name=f"mcp:{name}", config=config)
         self.actions = dict(actions) if actions is not None else {}
@@ -124,7 +127,8 @@ class MCP(Plugin[MCPConfig]):
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
         parallel: bool = False,
-        deferred: bool = False,
+        deferred: bool | None = None,
+        tool_search_description: str | None = None,
     ) -> Self:
         if isinstance(args, str):
             raise TypeError("MCP process args must be a collection, not a command string")
@@ -148,6 +152,7 @@ class MCP(Plugin[MCPConfig]):
             server_instructions=server_instructions,
             parallel=parallel,
             deferred=deferred,
+            tool_search_description=tool_search_description,
         )
 
     @classmethod
@@ -168,7 +173,8 @@ class MCP(Plugin[MCPConfig]):
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
         parallel: bool = False,
-        deferred: bool = False,
+        deferred: bool | None = None,
+        tool_search_description: str | None = None,
     ) -> Self:
         parsed = httpx2.URL(url)
         if parsed.scheme not in ("http", "https") or not parsed.host:
@@ -187,6 +193,7 @@ class MCP(Plugin[MCPConfig]):
             server_instructions=server_instructions,
             parallel=parallel,
             deferred=deferred,
+            tool_search_description=tool_search_description,
         )
 
     async def setup(self, scope: PluginScope) -> None:
@@ -356,6 +363,10 @@ class _RemoteTool:
     input_validator: Validator
     output_validator: Validator | None
     config: MCPConfig
+
+    @property
+    def tool_search_description(self) -> str | None:
+        return self.config.tool_search_description
 
     async def invoke(self, arguments: Mapping[str, object], context: ToolContext) -> ToolResult:
         if not self.connection.active:

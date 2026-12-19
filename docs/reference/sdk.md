@@ -125,9 +125,11 @@ HTTP through FastMCP. `auth` accepts a bearer-token string, `"oauth"` or an
 `httpx.Auth` instance. `MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)`
 connects to an installed stdio MCP server, managing its subprocess for the client.
 Both accept `include_tools=None`, `readonly_tools=()`,
-`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`
-and `deferred=False`; `deferred=True` holds back every schema of the server until
-[tool search](../guides/tool-search.md) reveals it.
+`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`,
+`deferred=None` and `tool_search_description=None`. With
+[`ToolSearch()`](../guides/tool-search.md), selected MCP tools are deferred
+by default. Set `deferred=False` to keep the server direct. The optional
+description summarizes the server in the search directory.
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
 implementing `create() -> fastmcp.client.transports.ClientTransport`.
 Each mount owns one connection and a fixed catalog of namespaced tools.
@@ -811,9 +813,11 @@ Each name has one import home:
 | API | Purpose |
 | --- | --- |
 | Plugin / @tool | Class-based reusable capability |
+| Plugin.tool_search_description | Optional class attribute describing when to search this plugin's deferred tools. Used only in the [search directory](../guides/tool-search.md#before-the-first-search) |
 | @tool(description="...") | The model-facing description; the docstring is never sent, and omitting it leaves the description empty |
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
-| @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |
+| ToolSearch(direct=(), search=None, max_results=5) | Opt in to [tool search](../guides/tool-search.md) from `harnessed.plugins`. Tools matching a method or action in `direct` keep their full schemas. |
+| @tool(deferred=None) | Plugin tools are direct without `ToolSearch` and deferred with it. `False` keeps a tool direct. `True` explicitly requests deferral when search is active. |
 | Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |

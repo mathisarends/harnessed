@@ -13,6 +13,7 @@ from harnessed.hooks import (
 )
 from harnessed.kernel import hook
 from harnessed.models import ModelRequest, ToolRequirement, ToolRequirementMode, ToolResult
+from harnessed.plugins import ShellAction, ToolSearch
 from harnessed.tools import (
     ToolAnnotations,
     ToolChain,
@@ -34,6 +35,8 @@ Limits(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)
 
 
 class Tools(Plugin):
+    tool_search_description = "Switch between workspaces."
+
     @tool(
         presentation=ToolPresentation(
             title="Switch workspace",
@@ -59,6 +62,9 @@ class Tools(Plugin):
             assert_type(event.tool.presentation.icons, tuple[ToolIcon, ...])
             assert_type(event.tool.presentation.annotations, ToolAnnotations | None)
         return await next_()
+
+
+ToolSearch(direct=[Tools.switch, ShellAction.EXECUTE])
 
 
 def inspect_hooks(policy: ToolPolicy, review: ReviewToolResult, step: PreStep) -> None:

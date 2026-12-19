@@ -1,10 +1,10 @@
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from functools import partial
+from functools import cached_property, partial
 from types import MethodType
 from typing import Annotated, Any, NamedTuple, overload
 from uuid import uuid4
@@ -27,6 +27,8 @@ from harnessed.kernel import (
 )
 from harnessed.models import (
     ExecutionContext,
+    ExternalExecution,
+    ModelRequest,
     ToolCall,
     ToolDefinition,
     ToolKind,
@@ -39,6 +41,7 @@ from .arguments import ToolArguments, tool_result_content
 from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
 from .conditions import ToolCondition, evaluate_condition, validate_condition
 from .context import ToolContext, ToolContexts
+from .directory import ToolSearchPolicy, ToolSearchSource, tool_directory
 from .envelope import (
     EnvelopeLayout,
     EnvelopePart,
@@ -104,7 +107,7 @@ class ToolSpec:
     chain: ToolChain = ToolChain.CONTINUE
     presentation: ToolPresentation = ToolPresentation()
     envelope: tuple[type[BaseModel], ...] = ()
-    deferred: bool = False
+    deferred: bool | None = None
     kind: ToolKind = ToolKind.FUNCTION
 
     def __post_init__(self) -> None:
@@ -180,6 +183,7 @@ class _RegistryEnvelope:
 
 class _CachedLayout(NamedTuple):
     envelopes: tuple[_RegistryEnvelope, ...]
+    search: ToolSearchPolicy | None
     layout: EnvelopeLayout
 
 
@@ -196,6 +200,13 @@ class _RegisteredTool:
     grant_key: str = field(default_factory=lambda: uuid4().hex, init=False)
     cached: _CachedLayout | None = field(default=None, kw_only=True)
     reachable: Callable[[], bool] | None = field(default=None, kw_only=True)
+
+    @cached_property
+    def search_source(self) -> ToolSearchSource:
+        name = self.owner_name if self.registration.mount_id is not None else "Other"
+        if isinstance(self, _ExternalTool) and isinstance(self.execution, ExternalExecution):
+            name = self.execution.server
+        return ToolSearchSource.of(name, self.callback)
 
     def serves(self) -> bool:
         return self.enabled and (self.reachable is None or self.reachable())
@@ -290,6 +301,15 @@ class ToolRegistry:
             if self._current_method(reference) is None:
                 raise ValueError(f"Referenced tool {reference.name!r} is not registered")
 
+    def enable_search(
+        self,
+        *,
+        direct: Sequence[ToolSelector] = (),
+        owner: Scope | PluginScope | None = None,
+    ) -> Disposer:
+        owner = owner if owner is not None else Scope.current() or self._ctx
+        return owner.provide(ToolSearchPolicy, ToolSearchPolicy(direct))
+
     def result_converter[T](
         self,
         kind: type[T],
@@ -351,8 +371,10 @@ class ToolRegistry:
 
     def _layout(self, tool: _Tool) -> EnvelopeLayout:
         envelopes = self._active_envelopes()
-        if tool.cached is not None and tool.cached.envelopes == envelopes:
-            return tool.cached.layout
+        search = self._ctx.get(ToolSearchPolicy)
+        cached = tool.cached
+        if cached is not None and cached.search is search and cached.envelopes == envelopes:
+            return cached.layout
         layout = _layout_for(
             tool.definition,
             tool.spec,
@@ -361,7 +383,11 @@ class ToolRegistry:
             envelopes=envelopes,
             skip_conflicts=True,
         )
-        tool.cached = _CachedLayout(envelopes, layout)
+        if search is not None and tool.spec.deferred is not False:
+            info = _tool_info(tool.spec, layout, callback=tool.callback)
+            if search.defers(info):
+                layout = replace(layout, definition=replace(layout.definition, deferred=True))
+        tool.cached = _CachedLayout(envelopes, search, layout)
         return layout
 
     def _result(self, value: Any) -> ToolResult:
@@ -397,7 +423,7 @@ class ToolRegistry:
         metadata: tuple[object, ...] = (),
         chain: ToolChain = ToolChain.CONTINUE,
         envelope: tuple[type[BaseModel], ...] = (),
-        deferred: bool = False,
+        deferred: bool | None = None,
     ) -> Callable[[F], F]: ...
 
     def tool(
@@ -422,7 +448,7 @@ class ToolRegistry:
         metadata: tuple[object, ...] = (),
         chain: ToolChain = ToolChain.CONTINUE,
         envelope: tuple[type[BaseModel], ...] = (),
-        deferred: bool = False,
+        deferred: bool | None = None,
     ):
         def register(callback):
             self.register(
@@ -473,7 +499,7 @@ class ToolRegistry:
         metadata: tuple[object, ...] = (),
         chain: ToolChain = ToolChain.CONTINUE,
         envelope: tuple[type[BaseModel], ...] = (),
-        deferred: bool = False,
+        deferred: bool | None = None,
     ) -> Disposer:
         spec = spec or ToolSpec(
             name=name,
@@ -524,7 +550,6 @@ class ToolRegistry:
                 tool_name,
                 spec.description,
                 effective.schema,
-                deferred=spec.deferred,
                 kind=spec.kind,
             )
             declared = EnvelopeLayout.build(
@@ -580,8 +605,8 @@ class ToolRegistry:
             raise ValueError("External tools use their definition's parameter schema")
         timeout_seconds = _TIMEOUT.validate_python(spec.timeout_seconds)
         spec = replace(spec, resources=resource_spec(spec.resources))
-        if spec.deferred:
-            definition = replace(definition, deferred=True)
+        if definition.deferred:
+            definition = replace(definition, deferred=False)
         ToolScheduling(spec.parallel)
         existing = self._tools.get(definition.name, ())
         if existing and not spec.override:
@@ -729,6 +754,34 @@ class ToolRegistry:
             if tool is not None and self._offered(tool, scope):
                 definitions.append(self._layout(tool).definition)
         return tuple(definitions)
+
+    def prepare_search(
+        self, request: ModelRequest, *, scope: Scope | PluginScope, provides_hints: bool
+    ) -> ModelRequest:
+        policy = scope.get(ToolSearchPolicy)
+        if policy is None:
+            return request
+        request = policy.prepare(request)
+        search = request.tool_search
+        if search is None or provides_hints:
+            return request
+        groups: dict[ToolSearchSource, list[ToolDefinition]] = {}
+        for definition in request.tools:
+            if not definition.deferred:
+                continue
+            tool = self._visible(self._tools.get(definition.name, []))
+            if (
+                tool is None
+                or not self._offered(tool, scope)
+                or not self._layout(tool).definition.deferred
+            ):
+                continue
+            groups.setdefault(tool.search_source, []).append(definition)
+        if not groups:
+            return request
+        enriched = replace(search, description=search.description + tool_directory(groups))
+        tools = tuple(enriched if tool is search else tool for tool in request.tools)
+        return replace(request, tools=tools)
 
     def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
         return tool.serves() and self._available(tool, scope)

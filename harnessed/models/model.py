@@ -275,6 +275,7 @@ class ModelInfo:
     max_output: Annotated[int, Field(ge=1)] | None = None
     supports_images: bool = False
     supports_structured_output: bool = False
+    provides_tool_search_hints: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)

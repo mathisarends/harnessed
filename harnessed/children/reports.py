@@ -14,6 +14,7 @@ class ChildReports(Plugin):
         self.reporter = reporter
 
     @tool(
+        deferred=False,
         readonly=True,
         description="Answer a pending parent status request, then continue the original task.",
     )

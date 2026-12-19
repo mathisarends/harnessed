@@ -139,9 +139,12 @@ The application sets its policy on the agent. Bind a remote name at the client b
 See [approvals](approvals.md).
 
 `parallel=False` is the default; enable parallel execution explicitly when the server supports it.
-`deferred=True` declares every tool of the server without its schema until
-[tool search](tool-search.md) reveals it, which keeps large catalogs out of the
-context.
+With [`ToolSearch()`](tool-search.md), the model discovers each selected MCP
+tool on demand. Set `deferred=False` to keep the whole server direct, or pass
+one of its configured action enum members to `ToolSearch(direct=[...])`.
+Pass `tool_search_description="Find documents."`
+to summarize the server in the [search directory](tool-search.md#before-the-first-search).
+The summary applies only to discovery and is independent of `server_instructions`.
 Runtime tool events, tracing, output limits and spill use the existing pipeline.
 
 ## Lifetimes and failures

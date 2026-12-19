@@ -59,8 +59,12 @@ class PydanticAIModel:
         _validate_context_window(context_window)
         self.native_tools = _native_tools(native_tools)
         self._generation_settings = _generation_settings(self._native, settings)
-        self._info = _model_info(self._native, context_window=context_window)
         self._responses_model = _openai_responses(self._native)
+        self._info = _model_info(
+            self._native,
+            context_window=context_window,
+            responses_api=self._responses_model is not None,
+        )
 
     async def __aenter__(self) -> Self:
         await self._native.__aenter__()
@@ -265,8 +269,15 @@ def _generation_settings(
     return configured.override(settings)
 
 
-def _model_info(model: NativeModel, *, context_window: int | None) -> ModelInfo:
+def _model_info(
+    model: NativeModel, *, context_window: int | None, responses_api: bool
+) -> ModelInfo:
     profile = model.profile
+    provides_hints = (
+        responses_api
+        and model.tool_deferral_mode == "with_tool_search"
+        and any(tool.kind == "tool_search" for tool in profile.get("supported_native_tools", ()))
+    )
     return ModelInfo(
         name=model.model_name,
         provider=model.system,
@@ -275,6 +286,7 @@ def _model_info(model: NativeModel, *, context_window: int | None) -> ModelInfo:
         ),
         supports_images=bool(profile.get("supports_image_input")),
         supports_structured_output=bool(profile.get("supports_json_schema_output")),
+        provides_tool_search_hints=provides_hints,
     )
 
 
