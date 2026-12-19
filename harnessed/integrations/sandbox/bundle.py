@@ -1,15 +1,5 @@
 from importlib.resources import files
 
-
-def worker_source() -> str:
-    root = files("harnessed.integrations.sandbox.worker")
-    sources = {
-        name: root.joinpath(f"{name}.py").read_text(encoding="utf-8")
-        for name in ("models", "filesystem", "runtime", "__init__", "__main__")
-    }
-    return "_sources = " + repr(sources) + "\n" + _BOOTSTRAP
-
-
 _BOOTSTRAP = """\
 import sys
 from types import ModuleType
@@ -29,3 +19,12 @@ for name, source in _sources.items():
     module.__file__ = "<bundled-worker/" + name + ".py>"
     exec(compile(source, module.__file__, "exec"), module.__dict__)
 """
+
+
+def worker_source() -> str:
+    root = files("harnessed.integrations.sandbox.worker")
+    sources = {
+        name: root.joinpath(f"{name}.py").read_text(encoding="utf-8")
+        for name in ("models", "filesystem", "runtime", "__init__", "__main__")
+    }
+    return "_sources = " + repr(sources) + "\n" + _BOOTSTRAP

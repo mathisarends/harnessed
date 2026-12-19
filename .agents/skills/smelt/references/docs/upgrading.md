@@ -83,9 +83,9 @@ Since 0.25.0, Smelt no longer reads version 2 of `smelt.yml`. Convert it in
 the same change that raises the version. You can come directly from any release
 that uses version 2; the migration also knows the rule names they had.
 
-1. Install 0.27.0 locally, for example with `uv tool install smelt-cli==0.27.0`.
+1. Install 0.28.0 locally, for example with `uv tool install smelt-cli==0.28.0`.
    If you extend this repository's [house policy](https://github.com/mathisarends/smelt/blob/main/policies/README.md), set
-   its Git tag to `v0.27.0` together with the CLI. A project that extends
+   its Git tag to `v0.28.0` together with the CLI. A project that extends
    a `pkg:` base follows [Upgrade with a policy package](#upgrade-with-a-policy-package)
    instead.
 2. Run `smelt config migrate --review-v3` on the v2 project. If it stops at
@@ -110,7 +110,7 @@ that uses version 2; the migration also knows the rule names they had.
    remaining inline exceptions. The [catalog mapping](https://github.com/mathisarends/smelt/blob/main/docs/proposals/rule-catalog.md)
    lists every former name. Then run `smelt config show --sources` and a full
    `smelt check --show-hints`.
-5. Update your [hook and CI pins](integrations.md) to 0.27.0 and refresh the
+5. Update your [hook and CI pins](integrations.md) to 0.28.0 and refresh the
    bundled agent reference with `smelt skill install --force`. Scripts that
    read JSON reports need the [new field names](#use-full-rule-names).
 

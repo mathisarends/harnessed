@@ -6,7 +6,7 @@ A comment or docstring only restates the name it documents.
 - **Activation:** explicit — Enable by rule setting or --select.
 - **Severity when active:** hint
 - **Automatic fix:** none; repair by hand
-- **Guide:** Write comments that add a reason or constraint, not ones that restate the name
+- **Guide:** Avoid comments and docstrings that only repeat a name
 
 ## Why
 

@@ -40,6 +40,12 @@ from harnessed.tracing import span
 
 from .options import StepSettings
 
+_CHAIN_BROKEN = "Skipped because an earlier tool ended this action chain"
+_UNKNOWN_OUTCOME = (
+    "The session was interrupted while this tool ran. Its outcome is unknown and it may have "
+    "taken effect. Check the current state before repeating the action."
+)
+
 
 class EarlierExecution(NamedTuple):
     result: ToolResult
@@ -322,13 +328,6 @@ class ToolExecutor:
             return result
         except Exception as exc:  # noqa: BLE001 -- A review hook failure becomes the call's error result.
             return ToolResult.error(format_tool_error(plan.call, exc, self.options.error_formatter))
-
-
-_CHAIN_BROKEN = "Skipped because an earlier tool ended this action chain"
-_UNKNOWN_OUTCOME = (
-    "The session was interrupted while this tool ran. Its outcome is unknown and it may have "
-    "taken effect. Check the current state before repeating the action."
-)
 
 
 def _retryable(tool: ToolInfo | None) -> bool:

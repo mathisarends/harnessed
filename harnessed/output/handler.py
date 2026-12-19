@@ -25,6 +25,8 @@ from harnessed.sessions.records import RejectedOutput
 
 from .contracts import FINAL_ANSWER, OutputTypes, OutputValues, validation_note
 
+_ACCEPTED = "Structured answer accepted."
+
 
 class OutputHandler:
     def __init__(
@@ -83,13 +85,7 @@ class OutputHandler:
         answer = current.steps[-1]
         if answer.response is None:
             raise SessionStateError("Output validation requires a recorded assistant message")
-        if not outputs and (
-            answer.stop_reason in (StopReason.CONTENT_FILTER, StopReason.ERROR)
-            or (
-                answer.stop_reason == StopReason.MAX_TOKENS
-                and self.on_max_tokens != TokenLimitBehavior.CONTINUE
-            )
-        ):
+        if not outputs and self._skip_text_validation(answer.stop_reason):
             return {}, None
         compiled = self.scope[OutputTypes].resolve(schema.id)
         try:
@@ -157,5 +153,7 @@ class OutputHandler:
                 results[verdict.call_id] = result
         return results, failure
 
-
-_ACCEPTED = "Structured answer accepted."
+    def _skip_text_validation(self, reason: StopReason | None) -> bool:
+        if reason in (StopReason.CONTENT_FILTER, StopReason.ERROR):
+            return True
+        return reason == StopReason.MAX_TOKENS and self.on_max_tokens != TokenLimitBehavior.CONTINUE

@@ -130,7 +130,6 @@ architecture:
   importers:
     yaml:
       only: [app.skills.files, app.adapters.**]
-      reason: Keep parsing in one place.
 ```
 
 This activates [architecture/forbidden-importer](rules/architecture/forbidden-importer.md). In a uv workspace declare it at
@@ -140,7 +139,13 @@ includes the named module and its descendants. An empty list denies all
 direct production imports. Function-local imports and aliases count.
 Type-only imports follow the graph setting. Indirect consumers can call
 the adapter even with transitive checking on. All other boundaries still
-apply to the adapter. Use `smelt context` to see the owners and reasons.
+apply to the adapter.
+
+Omit `reason` when it would just repeat `only`. Add it to explain an exception,
+name the API callers should use, or describe a constraint. For example,
+`reason: Use app.skills.files.read_document to preserve source locations.`
+Smelt shows the reason in `smelt context` for allowed importers and in the
+hint for a forbidden import.
 
 When one integration owns several import roots, name the policy and list them
 under `dependencies` instead of repeating the policy per root. Findings name the
@@ -152,7 +157,6 @@ architecture:
     mcp-client:
       dependencies: [fastmcp, mcp, jsonschema, httpx]
       only: [app.plugins.mcp.**]
-      reason: The MCP plugin owns the client transport and protocol types.
 ```
 
 A dependency belongs to one policy at most; the single-dependency form above

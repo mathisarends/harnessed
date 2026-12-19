@@ -163,8 +163,9 @@ class WorkingHistory:
                 or entry.turn_id is not None
                 or entry.is_input
                 or entry.observation is not None
-                or (isinstance(entry.message, SystemMessage) and not entry.summary)
             ):
+                return position
+            if isinstance(entry.message, SystemMessage) and not entry.summary:
                 return position
         return len(self._items)
 

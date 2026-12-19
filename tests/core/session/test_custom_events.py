@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 from harnessed import Agent, Inject, Plugin, RunResult, ToolContext, events, tool
 from harnessed.events.registry import EventRegistry
 from harnessed.events.stream import StreamEvent, TurnResultEvent
+from harnessed.runtime.mounts import SessionMounts
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
 
@@ -75,6 +76,22 @@ async def test_a_mount_block_releases_its_events_when_it_ends():
         async with session.mount(Reindexer()):
             await session.emit(ReindexedProject(5))
         assert [event.files for event in audit.events] == [3, 5]
+
+
+async def test_named_mount_releases_its_event_tag_for_a_replacement():
+    async with Agent(model=ScriptedModel([])).session() as session:
+        mounts = session.scope[SessionMounts]
+        await mounts.mount("index", Indexer())
+        with pytest.raises(ValueError, match="Duplicate event tag"):
+            await mounts.mount("replacement", Reindexer())
+        assert list(mounts) == ["index"]
+        await session.emit(ProjectIndexed(1))
+        await mounts.unmount("index")
+        await mounts.mount("replacement", Reindexer())
+        with pytest.raises(TypeError, match="registered"):
+            await session.emit(ProjectIndexed(2))
+        await session.emit(ReindexedProject(3))
+        assert list(mounts) == ["replacement"]
 
 
 async def test_event_catalogs_are_isolated_between_configurations():

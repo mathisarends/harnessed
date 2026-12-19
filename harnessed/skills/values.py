@@ -23,10 +23,7 @@ def _skill_name(value: str) -> str:
     if (
         not 1 <= len(name) <= 64
         or name != name.lower()
-        or name.startswith("-")
-        or name.endswith("-")
-        or "--" in name
-        or not all(character.isalnum() or character == "-" for character in name)
+        or not all(group.isalnum() for group in name.split("-"))
     ):
         raise ValueError(
             "Skill names must contain 1-64 lowercase alphanumeric characters with single "

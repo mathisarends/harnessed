@@ -221,11 +221,7 @@ class ChildSessionSupervisor:
                 if run.call_id != started.call_id:
                     continue
                 if (
-                    run.agent != started.agent
-                    or run.task != started.task
-                    or run.fork != started.fork
-                    or run.requested_token_budget != started.requested_token_budget
-                    or run.background != started.background
+                    not _same_delegation(run, started)
                     or (run is not child) != started.followup
                     or (started.followup and run.id != started.child_session_id)
                 ):
@@ -272,6 +268,16 @@ class ChildSessionSupervisor:
         if child is None:
             raise ToolError(f"Unknown child session {child_id!r} for this parent")
         return child
+
+
+def _same_delegation(run: ChildRun, started: SubagentStartedEvent) -> bool:
+    return (
+        run.agent == started.agent
+        and run.task == started.task
+        and run.fork == started.fork
+        and run.requested_token_budget == started.requested_token_budget
+        and run.background == started.background
+    )
 
 
 def _validate_timeout(timeout_seconds: float) -> None:

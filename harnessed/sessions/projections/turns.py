@@ -256,12 +256,7 @@ class TurnProjection:
             or start.output_type is None
             or event.turn_id != self._turn
             or event.schema_id != start.output_type
-            or answer is None
-            or event.message_id != answer.id
-            or (
-                event.call_id is not None
-                and not any(call.id == event.call_id for call in answer.tool_calls)
-            )
+            or not _matches_answer(event, answer)
         ):
             raise ValueError("An output verdict must match the current structured answer")
 
@@ -346,3 +341,11 @@ class TurnProjection:
                 response=saved.answers[-1],
             )
         return Step(self._turn, number, tuple(self._step), reason)
+
+
+def _matches_answer(
+    event: OutputValidatedEvent | OutputValidationFailedEvent, answer: AssistantMessage | None
+) -> bool:
+    if answer is None or event.message_id != answer.id:
+        return False
+    return event.call_id is None or any(call.id == event.call_id for call in answer.tool_calls)
