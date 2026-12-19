@@ -89,6 +89,7 @@ class PluginConfig(BaseModel):
 class Plugin[ConfigT: BaseModel](KernelPlugin):
     config: ConfigT
     emits: ClassVar[tuple[type[RecordedEvent | TransientEvent], ...]] = ()
+    tool_search_description: ClassVar[str | None] = None
     _configuration_type: ClassVar[type[BaseModel] | None] = None
 
     @overload
@@ -131,6 +132,10 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         super().__init_subclass__(**kwargs)
         if "Config" in vars(cls):
             raise TypeError("Config aliases were removed; declare Plugin[YourConfig] instead")
+        if cls.tool_search_description is not None and not isinstance(
+            cls.tool_search_description, str
+        ):
+            raise TypeError("tool_search_description must be a string or None")
         cls._configuration_type = cls._configuration_schema()
         cls._collect_emitted_events()
         providers = ("instructions", "skills", "mcp_servers", "installables")

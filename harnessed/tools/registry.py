@@ -4,7 +4,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from functools import partial
+from functools import cached_property, partial
 from types import MethodType
 from typing import Annotated, Any, NamedTuple, overload
 from uuid import uuid4
@@ -27,6 +27,8 @@ from harnessed.kernel import (
 )
 from harnessed.models import (
     ExecutionContext,
+    ExternalExecution,
+    ModelRequest,
     ToolCall,
     ToolDefinition,
     ToolKind,
@@ -39,6 +41,7 @@ from .arguments import ToolArguments, tool_result_content
 from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
 from .conditions import ToolCondition, evaluate_condition, validate_condition
 from .context import ToolContext, ToolContexts
+from .directory import ToolSearchSource, tool_directory
 from .envelope import (
     EnvelopeLayout,
     EnvelopePart,
@@ -196,6 +199,13 @@ class _RegisteredTool:
     grant_key: str = field(default_factory=lambda: uuid4().hex, init=False)
     cached: _CachedLayout | None = field(default=None, kw_only=True)
     reachable: Callable[[], bool] | None = field(default=None, kw_only=True)
+
+    @cached_property
+    def search_source(self) -> ToolSearchSource:
+        name = self.owner_name if self.registration.mount_id is not None else "Other"
+        if isinstance(self, _ExternalTool) and isinstance(self.execution, ExternalExecution):
+            name = self.execution.server
+        return ToolSearchSource.of(name, self.callback)
 
     def serves(self) -> bool:
         return self.enabled and (self.reachable is None or self.reachable())
@@ -729,6 +739,24 @@ class ToolRegistry:
             if tool is not None and self._offered(tool, scope):
                 definitions.append(self._layout(tool).definition)
         return tuple(definitions)
+
+    def describe_search(self, request: ModelRequest, *, scope: Scope | PluginScope) -> ModelRequest:
+        search = request.tool_search
+        if search is None:
+            return request
+        groups: dict[ToolSearchSource, list[ToolDefinition]] = {}
+        for definition in request.tools:
+            if not definition.deferred:
+                continue
+            tool = self._visible(self._tools.get(definition.name, []))
+            if tool is None or not tool.definition.deferred or not self._offered(tool, scope):
+                continue
+            groups.setdefault(tool.search_source, []).append(definition)
+        if not groups:
+            return request
+        enriched = replace(search, description=search.description + tool_directory(groups))
+        tools = tuple(enriched if tool is search else tool for tool in request.tools)
+        return replace(request, tools=tools)
 
     def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
         return tool.serves() and self._available(tool, scope)

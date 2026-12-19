@@ -11,6 +11,8 @@ Pass `name=` and typed `config=` to the SDK base constructor as needed.
 - Use `@tool` and `@hook` on methods the framework calls as tools and hooks.
   Register additional tools and hooks in `setup(scope)` so the activation owns
   their cleanup.
+- Set the optional class attribute `tool_search_description` to summarize the
+  plugin's deferred tools in the [search directory](tool-search.md#before-the-first-search).
 - Mark implementations of `instructions()`, `skills()`, `installables()`, `mcp_servers()`,
   `setup()` and `teardown()` with `@override` from `typing`. These methods fill
   slots inherited from `Plugin`, so a type checker can catch misspelled names.

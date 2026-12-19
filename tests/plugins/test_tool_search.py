@@ -1,8 +1,10 @@
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 
-from harnessed import Agent, Compaction, Context, Plugin, tool
+from harnessed import Agent, Compaction, Context, Plugin, PluginScope, hook, needs, tool
+from harnessed.hooks import Next, PrepareRequest
 from harnessed.models import (
     AssistantMessage,
     ModelRequest,
@@ -16,7 +18,7 @@ from harnessed.models import (
 from harnessed.plugins import ToolSearch
 from harnessed.plugins.tool_search.ranking import rank_tools
 from harnessed.testing import ScriptedModel, call
-from harnessed.tools import ToolSpec
+from harnessed.tools import ToolRegistry, ToolSpec
 from tests._skills import own_tools
 
 
@@ -57,6 +59,12 @@ async def test_search_reveals_deferred_tools_without_changing_the_declarations()
     assert declared["tide_table"].deferred
     assert not declared["local_time"].deferred
     assert declared["search_tools"].kind is ToolKind.TOOL_SEARCH
+    directory = declared["search_tools"].description
+    assert "Weather (2 tools)" in directory
+    assert 'weather_forecast — "Forecast the weather for a city."' in directory
+    assert 'tide_table — "List the tides of a harbour."' in directory
+    assert "local_time" not in directory
+    assert '"properties"' not in directory
     assert first.revealed_tools == ()
     assert after_search.tools == first.tools == after_call.tools
     (found,) = tool_results(after_search)
@@ -64,6 +72,151 @@ async def test_search_reveals_deferred_tools_without_changing_the_declarations()
     assert after_search.revealed_tools == after_call.revealed_tools == ("weather_forecast",)
     assert "weather_forecast: Forecast the weather for a city." in found.text
     assert tool_results(after_call)[-1].text == "Sunny in Kiel"
+
+
+class Calendar(Plugin):
+    tool_search_description = "Check availability and manage appointments."
+
+    @tool(deferred=True, readonly=True, description="List calendar events.")
+    def list_events(self, start: str, end: str) -> str:
+        return f"{start} to {end}"
+
+    @tool(deferred=True, when=lambda: False, description="Private operation.")
+    def remove_event(self) -> None: ...
+
+
+async def test_source_description_guides_discovery_without_affecting_the_ranking():
+    model = ScriptedModel(
+        [
+            call("search_tools", queries=["availability"]),
+            call("search_tools", queries=["list_events"]),
+            "done",
+        ]
+    )
+    agent = Agent(model=model, plugins=[Calendar(), ToolSearch()])
+    async with agent.session() as session:
+        await session.run("Habe ich morgen Nachmittag noch was frei?")
+        assert "Calendar" not in session.tools["search_tools"].description
+        assert session.tools["list_events"].description == "List calendar events."
+
+    first, after_miss, after_hit = model.requests
+    directory = first.tool_search.description
+    assert directory.count("Check availability and manage appointments.") == 1
+    assert "Calendar (1 tool)" in directory
+    assert "list_events" in directory
+    assert "List calendar events." not in directory
+    assert "remove_event" not in directory
+    assert "Private operation." not in directory
+    assert after_miss.revealed_tools == ()
+    assert after_hit.revealed_tools == ("list_events",)
+    assert first.tools == after_miss.tools == after_hit.tools
+    assert "List calendar events." in tool_results(after_hit)[-1].text
+
+
+class RestrictTools(Plugin):
+    @hook(PrepareRequest)
+    async def restrict(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        tools = tuple(t for t in request.tools if t.name not in {"tide_table", "list_events"})
+        return replace(request, tools=tools)
+
+
+async def test_directory_reflects_the_final_request_after_filters_and_unmount():
+    model = ScriptedModel(["one", "two"])
+    agent = Agent(model=model, plugins=[RestrictTools(), Calendar(), ToolSearch()])
+    async with agent.session() as session:
+        async with session.mount(Weather()):
+            await session.run("First")
+        await session.run("Second")
+
+    first, second = model.requests
+    directory = first.tool_search.description
+    assert "weather_forecast" in directory
+    assert "tide_table" not in directory
+    assert "Calendar" not in directory
+    assert "availability" not in directory
+    assert second.tool_search is None
+    search = next(tool for tool in second.tools if tool.kind is ToolKind.TOOL_SEARCH)
+    assert "weather_forecast" not in search.description
+
+
+def test_tool_search_description_must_be_text():
+    with pytest.raises(TypeError, match="tool_search_description"):
+
+        class InvalidDescription(Plugin):
+            tool_search_description = 42
+
+
+class Inventory(Plugin):
+    registry = needs(ToolRegistry)
+
+    def __init__(self, names: tuple[str, ...], *, name: str = "Inventory") -> None:
+        super().__init__(name=name)
+        self.names = names
+
+    async def setup(self, scope: PluginScope) -> None:
+        for name in self.names:
+            self.registry.register(
+                self.lookup,
+                name=name,
+                description="Search the catalog for " + "商品" * 50,
+                owner=scope,
+                deferred=True,
+                readonly=True,
+            )
+
+    def lookup(self) -> str:
+        return "in stock"
+
+
+async def test_listing_falls_back_to_names_and_is_stable_across_registration_order():
+    names = tuple(f"product_{index}" for index in range(60))
+    model = ScriptedModel(["one", "two"])
+    agent = Agent(model=model, plugins=[ToolSearch()])
+    async with agent.session() as session:
+        base = session.tools["search_tools"].description
+        async with session.mount(Inventory(names)):
+            await session.run("First")
+        async with session.mount(Inventory(names[::-1])):
+            await session.run("Second")
+
+    first, second = model.requests
+    directory = first.tool_search.description.removeprefix(base)
+    assert len(directory.encode()) <= 4096
+    assert "product_59" in directory
+    assert "Search the catalog" not in directory
+    assert first.tool_search == second.tool_search
+
+
+async def test_a_large_source_shrinks_without_hiding_small_sources_or_limiting_search():
+    names = tuple(f"product_{index}" for index in range(500))
+    model = ScriptedModel([call("search_tools", queries=["product_499"]), "done"])
+    agent = Agent(model=model, plugins=[Inventory(names), Weather(), ToolSearch()])
+    await agent.run("Is item 499 in stock?")
+
+    first, second = model.requests
+    directory = first.tool_search.description
+    assert "Inventory (500 tools)" in directory
+    assert "product_499" not in directory
+    assert "Forecast the weather for a city." in directory
+    assert "product_499" in second.revealed_tools
+    assert first.tool_search == second.tool_search
+
+
+async def test_excess_sources_are_counted_within_the_byte_limit():
+    sources = [
+        Inventory((f"item_{i}",), name=f"warehouse_{i:03d}_" + "商品" * 20) for i in range(40)
+    ]
+    model = ScriptedModel(["done"])
+    agent = Agent(model=model, plugins=[*sources, ToolSearch()])
+    async with agent.session() as session:
+        base = session.tools["search_tools"].description
+        await session.run("Inventory?")
+
+    directory = model.requests[0].tool_search.description.removeprefix(base)
+    assert "warehouse_000" in directory
+    assert "more sources" in directory
+    assert len(directory.encode()) <= 4096
 
 
 async def test_reveals_accumulate_in_order_of_first_discovery():

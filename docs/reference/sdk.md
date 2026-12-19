@@ -125,9 +125,10 @@ HTTP through FastMCP. `auth` accepts a bearer-token string, `"oauth"` or an
 `httpx.Auth` instance. `MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)`
 connects to an installed stdio MCP server, managing its subprocess for the client.
 Both accept `include_tools=None`, `readonly_tools=()`,
-`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`
-and `deferred=False`; `deferred=True` holds back every schema of the server until
-[tool search](../guides/tool-search.md) reveals it.
+`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`,
+`deferred=False` and `tool_search_description=None`. With
+[tool search](../guides/tool-search.md), `deferred=True` holds back schemas
+until discovery. The optional description summarizes the server in the search directory.
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
 implementing `create() -> fastmcp.client.transports.ClientTransport`.
 Each mount owns one connection and a fixed catalog of namespaced tools.
@@ -811,6 +812,7 @@ Each name has one import home:
 | API | Purpose |
 | --- | --- |
 | Plugin / @tool | Class-based reusable capability |
+| Plugin.tool_search_description | Optional class attribute describing when to search this plugin's deferred tools. Used only in the [search directory](../guides/tool-search.md#before-the-first-search) |
 | @tool(description="...") | The model-facing description; the docstring is never sent, and omitting it leaves the description empty |
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | @tool(deferred=True) | Declare the tool without its schema until `ToolSearch` from `harnessed.plugins` reveals it; execution is unaffected. See [tool search](../guides/tool-search.md) |

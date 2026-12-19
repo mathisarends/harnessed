@@ -235,10 +235,9 @@ class StepRunner:
         budget: StepBudget | None,
         final: bool,
     ) -> ModelRequest:
+        registry = self.scope[ToolRegistry]
         request = ModelRequest(
-            self.log.messages,
-            self.scope[ToolRegistry].visible_definitions(self.scope),
-            settings=settings,
+            self.log.messages, registry.visible_definitions(self.scope), settings=settings
         )
         request = await self.scope.dispatch(
             PrepareRequest(self.context, request, step, budget=budget),
@@ -255,6 +254,8 @@ class StepRunner:
             request = await strategy.prepare(request, model=model)
             if final:
                 request = summary_policy(request)
+        if not model.info.provides_tool_search_hints:
+            request = registry.describe_search(request, scope=self.scope)
         if ContextBudget in self.scope:
             await self.scope[ContextBudget].check(
                 request,

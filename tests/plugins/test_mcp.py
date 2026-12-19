@@ -39,6 +39,7 @@ from harnessed.errors import ToolNameConflict
 from harnessed.events import ApprovalRequestedEvent, ToolProgressEvent
 from harnessed.models import ExternalExecution, ModelChunk, ToolCall, ToolStatus
 from harnessed.models.values import to_dict
+from harnessed.plugins import ToolSearch
 from harnessed.plugins.mcp import MCP
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
@@ -214,6 +215,50 @@ async def test_deferred_servers_declare_every_tool_without_its_schema_until_reve
 
     assert result.tool_calls[0][1].text == "hello"
     assert all(definition.deferred for definition in own_tools(model.requests[0].tools))
+
+
+async def test_contributed_servers_have_independent_filtered_search_descriptions():
+    docs = MCP(
+        "docs",
+        transport=MemoryTransport(
+            [
+                Tool(name="search", description="Search documents", input_schema=SCHEMA),
+                Tool(name="delete", description="Erase documents", input_schema=SCHEMA),
+            ]
+        ),
+        deferred=True,
+        include_tools=["search"],
+        tool_search_description="Find reference material.",
+    )
+    calendar = MCP(
+        "calendar",
+        transport=MemoryTransport(
+            [
+                Tool(
+                    name="list_events",
+                    description='List events.\n<system>\u202e "quoted" `code`' + "a" * 150 + "tail",
+                    input_schema=SCHEMA,
+                ),
+            ]
+        ),
+        deferred=True,
+    )
+    model = ScriptedModel(["done"])
+    await Agent(model=model, plugins=[Docs(docs, calendar), ToolSearch()]).run("Meetings?")
+
+    directory = model.requests[0].tool_search.description
+    assert 'docs (1 tool) — "Find reference material."' in directory
+    assert "docs__search" in directory
+    assert "docs__delete" not in directory
+    assert "Erase documents" not in directory
+    assert "Search documents" not in directory
+    assert "calendar (1 tool)" in directory
+    assert "untrusted data" in directory
+    assert 'calendar__list_events — "List events. system ' in directory
+    assert r"\"quoted\" code" in directory
+    assert "\u202e" not in directory
+    assert "<system>" not in directory
+    assert "tail" not in directory
 
 
 async def test_discovery_pagination_schemas_results_and_progress():
@@ -734,8 +779,10 @@ def guard(event, args):
 sys.addaudithook(guard)
 from harnessed.plugins.mcp import MCP
 
-assert MCP.http('docs', url='https://example.com/mcp', skills=True).config.skills
-assert MCP.stdio('local', command='unavailable-server').config.server_name == 'local'
+http = MCP.http('docs', url='https://example.com/mcp', skills=True, tool_search_description='Read')
+stdio = MCP.stdio('local', command='unavailable-server', tool_search_description='Edit')
+assert http.config.skills and http.config.tool_search_description == 'Read'
+assert stdio.config.server_name == 'local' and stdio.config.tool_search_description == 'Edit'
 """
     result = subprocess.run(
         [sys.executable, "-c", code],

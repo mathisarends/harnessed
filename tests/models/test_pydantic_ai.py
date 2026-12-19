@@ -1118,7 +1118,7 @@ class Weather(Plugin):
     def tide_table(self, harbour: str) -> str:
         return "high"
 
-    @tool(deferred=True, readonly=True)
+    @tool(deferred=True, readonly=True, description="Forecast the weather for a city.")
     def weather_forecast(self, city: str) -> str:
         return "sunny"
 
@@ -1193,6 +1193,10 @@ async def test_anthropic_reveals_deferred_tools_through_tool_references_with_sta
     assert first == after_search == after_call
     deferred = {tool["name"] for tool in first if tool.get("defer_loading")}
     assert deferred == {"tide_table", "weather_forecast"}
+    search = next(tool for tool in first if tool["name"] == "search_tools")
+    assert "weather_forecast" in search["description"]
+    assert "Forecast the weather for a city." in search["description"]
+    assert "local_time" not in search["description"]
     assert {tool["name"] for tool in first} == deferred | {
         "local_time",
         "search_tools",
@@ -1300,6 +1304,40 @@ async def test_openai_responses_replays_tool_search_with_stable_tools(status, ex
     assert [tool["name"] for tool in output["tools"]] == expected_tools
 
 
+@pytest.mark.parametrize(
+    ("model_name", "search_type", "listed"),
+    [("gpt-6.1-terra", "tool_search", False), ("gpt-4.1", "function", True)],
+)
+async def test_responses_lists_tools_only_when_native_discovery_is_missing(
+    model_name, search_type, listed
+):
+    pytest.importorskip("openai")
+    import httpx2
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    bodies = []
+
+    def respond(request):
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            text=_responses_sse(_openai_response("done")),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        provider = OpenAIProvider(api_key="test", http_client=client)
+        model = PydanticAIModel(OpenAIResponsesModel(model_name, provider=provider))
+        await Agent(model=model, plugins=[Weather(), ToolSearch()]).run("Weather?")
+
+    tools = bodies[0]["tools"]
+    search = next(t for t in tools if t["type"] == "tool_search" or t.get("name") == "search_tools")
+    assert search["type"] == search_type
+    assert ("weather_forecast" in search["description"]) is listed
+    assert json.dumps(tools).count("Forecast the weather for a city.") == 1
+
+
 async def test_providers_without_native_tool_search_receive_revealed_tools_in_full():
     pytest.importorskip("openai")
     import httpx2
@@ -1307,28 +1345,38 @@ async def test_providers_without_native_tool_search_receive_revealed_tools_in_fu
     from pydantic_ai.providers.deepseek import DeepSeekProvider
 
     bodies = []
+    search = {
+        "index": 0,
+        "id": "call_search_tools",
+        "type": "function",
+        "function": {"name": "search_tools", "arguments": '{"queries":["weather"]}'},
+    }
+    replies = [
+        _openai_sse([{"role": "assistant", "tool_calls": [search]}], "tool_calls"),
+        _openai_sse([{"content": "done"}], "stop"),
+    ]
 
     def respond(request):
         bodies.append(json.loads(request.content))
-        body = _openai_sse([{"content": "done"}], "stop")
+        body = replies[len(bodies) - 1]
         return httpx2.Response(200, text=body, headers={"content-type": "text/event-stream"})
 
-    revealed = _revealed_request()
-    before = replace(revealed, messages=revealed.messages[:1])
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
         native_model = OpenAIChatModel(
             "deepseek-chat", provider=DeepSeekProvider(api_key="test", http_client=client)
         )
         model = PydanticAIModel(native_model)
-        for request in (before, revealed):
-            async with model.stream(request) as stream:
-                _ = [chunk async for chunk in stream]
+        await Agent(model=model, plugins=[Weather(), ToolSearch()]).run("Weather?")
 
-    names = [[tool["function"]["name"] for tool in body["tools"]] for body in bodies]
-    assert names == [
-        ["local_time", "search_tools"],
-        ["local_time", "search_tools", "weather_forecast"],
-    ]
+    before, after = (
+        {t["function"]["name"]: t["function"] for t in body["tools"]} for body in bodies
+    )
+    assert before.keys() == {"local_time", "search_tools"} | SKILL_TOOLS
+    assert after.keys() == before.keys() | {"weather_forecast"}
+    assert before["search_tools"] == after["search_tools"]
+    assert "weather_forecast" in before["search_tools"]["description"]
+    assert "tide_table" in before["search_tools"]["description"]
+    assert after["weather_forecast"]["parameters"]["required"] == ["city"]
 
 
 def _responses_sse(response):

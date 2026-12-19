@@ -34,6 +34,8 @@ Limits(max_steps=8, final_step=FinalStepPolicy.SUMMARIZE)
 
 
 class Tools(Plugin):
+    tool_search_description = "Switch between workspaces."
+
     @tool(
         presentation=ToolPresentation(
             title="Switch workspace",

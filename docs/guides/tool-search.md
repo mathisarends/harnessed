@@ -22,9 +22,58 @@ class Weather(Plugin):
 agent = Agent(model=model, plugins=[Weather(), ToolSearch()])
 ```
 
-The model sees an ordinary `search_tools` tool. It calls it with a list of
-queries and receives the matching tool names with their descriptions. From the
-next step on it can call those tools.
+The model searches with a list of queries. It receives the matching tool
+names and descriptions and can call those tools from the next step on.
+
+## Before the first search
+
+The model needs to know which integrations it can search. On Anthropic and
+providers without native tool search, Harnessed adds a compact directory to
+the description of `search_tools`. For the example above, the entry reads
+
+```text
+- Weather (1 tool)
+  weather_forecast — "Forecast the weather for a location."
+```
+
+OpenAI Responses models with native tool search already show the names and
+descriptions of individual deferred functions. Harnessed uses those hints
+and skips the directory. Responses models without native support use the
+same directory as other fallback providers.
+
+To describe when a group of tools is useful, set the optional
+`tool_search_description` class attribute on the plugin.
+
+```python
+class Calendar(Plugin):
+    tool_search_description = "Check availability and find appointments."
+
+    @tool(deferred=True, description="List calendar events in a time range.")
+    async def list_events(self, start: str, end: str) -> str: ...
+```
+
+The directory shows the summary once alongside the tool names.
+
+```text
+- Calendar (1 tool) — "Check availability and find appointments."
+  list_events
+```
+
+For a German assistant, you can write the summary in the user's language,
+for example `"Im Kalender Termine und freie Zeiten prüfen."`. The model can
+then connect “Habe ich morgen Nachmittag noch was frei?” to the search term
+`list_events`. The summary only guides discovery. The search still ranks
+the original tool definitions, so keep a useful `description` on each tool.
+For MCP, pass `tool_search_description=` to
+`MCP`, `MCP.http` or `MCP.stdio` to describe a server's selected tools.
+
+Only deferred tools present after session and request filtering contribute
+entries. Harnessed treats catalog text as data and shortens descriptions to
+one line. The directory uses at most 4,096 UTF-8 bytes, including its
+instructions. Smaller sources get detail first. Larger sources can shrink
+to names or a tool count, with a final count for any remaining sources.
+This limit only affects the listing. Every eligible tool stays searchable,
+and revealing a tool leaves the directory unchanged.
 
 ## Why the prompt cache survives
 
@@ -130,5 +179,8 @@ returns the search definition when the request defers any tool. A custom
 `Model` implementation reads `ToolDefinition.deferred`, `ToolDefinition.kind`
 and these fields to build its provider's representation.
 
-Stored sessions written before this field existed read with an empty
-`revealed_tools`.
+Set `ModelInfo(name, provides_tool_search_hints=True)` on a custom model only
+if its provider already shows deferred tool names and descriptions before
+the first search. The default is `False`.
+
+When a stored tool message omits `revealed_tools`, it reveals no tools.
