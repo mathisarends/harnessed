@@ -4,11 +4,11 @@ from typing import Annotated
 
 from pydantic import Field
 
-from harnessed.kernel import needs
+from harnessed.kernel import PluginScope, needs
 from harnessed.models import ModelRequest, ToolDefinition, ToolKind, ToolResult
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.sessions import SessionContext
-from harnessed.tools import ToolError, ToolSpec
+from harnessed.tools import ToolError, ToolRegistry, ToolSelector, ToolSpec
 from harnessed.tools.decorator import declare_tool
 
 from .ranking import rank_tools
@@ -38,10 +38,21 @@ class ToolSearchConfig(PluginConfig):
 
 class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
     context = needs(SessionContext)
+    registry = needs(ToolRegistry)
 
-    def __init__(self, *, search: ToolSearchFunction | None = None, max_results: int = 5) -> None:
+    def __init__(
+        self,
+        *,
+        direct: Sequence[ToolSelector] = (),
+        search: ToolSearchFunction | None = None,
+        max_results: int = 5,
+    ) -> None:
         super().__init__(config=ToolSearchConfig(max_results=max_results))
         self.search = search if search is not None else rank_tools
+        self.direct = tuple(direct)
+
+    async def setup(self, scope: PluginScope) -> None:
+        self.registry.enable_search(direct=self.recipe.direct, owner=scope)
 
     @declare_tool(
         ToolSpec(
@@ -60,7 +71,7 @@ class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
     async def search_tools(self, queries: SearchQueries) -> ToolResult:
         if not any(query.strip() for query in queries):
             raise ToolError("Provide at least one non-empty search query")
-        tools = tuple(self.context.tools.values())
+        tools = self.registry.definitions
         corpus = {tool.name: tool for tool in tools if tool.deferred}
         result = self.search(queries, tuple(corpus.values()))
         found = await result if inspect.isawaitable(result) else result

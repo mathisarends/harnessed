@@ -12,10 +12,19 @@ from harnessed.models import (
     ToolDefinition,
     ToolKind,
     ToolMessage,
+    ToolRequirement,
     ToolStatus,
     UserMessage,
 )
-from harnessed.plugins import ToolSearch
+from harnessed.plugins import (
+    Filesystem,
+    Introspection,
+    LocalWorkspace,
+    Shell,
+    Subagents,
+    ToolOutputPreview,
+    ToolSearch,
+)
 from harnessed.plugins.tool_search.ranking import rank_tools
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolRegistry, ToolSpec
@@ -23,7 +32,7 @@ from tests._skills import own_tools
 
 
 class Weather(Plugin):
-    @tool(deferred=True, readonly=True, description="Forecast the weather for a city.")
+    @tool(readonly=True, description="Forecast the weather for a city.")
     def weather_forecast(self, city: str) -> str:
         return f"Sunny in {city}"
 
@@ -31,7 +40,7 @@ class Weather(Plugin):
     def tide_table(self, harbour: str) -> str:
         return f"High tide in {harbour}"
 
-    @tool(readonly=True, description="Tell the local time of a city.")
+    @tool(deferred=False, readonly=True, description="Tell the local time of a city.")
     def local_time(self, city: str) -> str:
         return f"Noon in {city}"
 
@@ -77,11 +86,11 @@ async def test_search_reveals_deferred_tools_without_changing_the_declarations()
 class Calendar(Plugin):
     tool_search_description = "Check availability and manage appointments."
 
-    @tool(deferred=True, readonly=True, description="List calendar events.")
+    @tool(readonly=True, description="List calendar events.")
     def list_events(self, start: str, end: str) -> str:
         return f"{start} to {end}"
 
-    @tool(deferred=True, when=lambda: False, description="Private operation.")
+    @tool(when=lambda: False, description="Private operation.")
     def remove_event(self) -> None: ...
 
 
@@ -136,8 +145,44 @@ async def test_directory_reflects_the_final_request_after_filters_and_unmount():
     assert "Calendar" not in directory
     assert "availability" not in directory
     assert second.tool_search is None
-    search = next(tool for tool in second.tools if tool.kind is ToolKind.TOOL_SEARCH)
-    assert "weather_forecast" not in search.description
+    assert all(tool.kind is not ToolKind.TOOL_SEARCH for tool in second.tools)
+
+
+class RequireForecast(Plugin):
+    @hook(PrepareRequest)
+    async def require(self, event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        if event.step != 1:
+            return request
+        return replace(request, tool_requirement=ToolRequirement.tool("weather_forecast"))
+
+
+async def test_required_tool_is_direct_for_the_request_only():
+    model = ScriptedModel([call(Weather.weather_forecast, city="Kiel"), "done"])
+    agent = Agent(model=model, plugins=[Weather(), ToolSearch(), RequireForecast()])
+    await agent.run("Forecast")
+
+    first, second = model.requests
+    assert {tool.name for tool in first.tools if tool.deferred} == {"tide_table"}
+    assert "weather_forecast" not in first.tool_search.description
+    assert "weather_forecast" in second.tool_search.description
+
+
+async def test_one_unannotated_tool_is_enough_for_search_unless_selected_as_direct():
+    class Lookup(Plugin):
+        @tool
+        def find_city(self) -> str:
+            return "Kiel"
+
+    model = ScriptedModel(["one", "two"])
+    await Agent(model=model, plugins=[Lookup(), ToolSearch()]).run("First")
+    search = ToolSearch(direct=[Lookup.find_city])
+    await Agent(model=model, plugins=[Lookup(), search]).run("Second")
+
+    first, second = model.requests
+    assert "find_city" in first.tool_search.description
+    assert [tool.name for tool in own_tools(second.tools)] == ["find_city"]
+    assert not any(tool.deferred for tool in second.tools)
 
 
 def test_tool_search_description_must_be_text():
@@ -161,7 +206,6 @@ class Inventory(Plugin):
                 name=name,
                 description="Search the catalog for " + "商品" * 50,
                 owner=scope,
-                deferred=True,
                 readonly=True,
             )
 
@@ -280,11 +324,99 @@ async def test_without_tool_search_deferred_tools_are_declared_as_usual():
 
     (request,) = model.requests
     assert request.tool_search is None
+    assert not any(tool.deferred for tool in request.tools)
     assert {definition.name for definition in own_tools(request.tools)} == {
         "weather_forecast",
         "tide_table",
         "local_time",
     }
+
+
+async def test_mounting_search_changes_existing_and_new_tools_for_one_session():
+    model = ScriptedModel(["before", "during", "after"])
+    agent = Agent(model=model, plugins=[Weather()])
+    async with agent.session() as session, agent.session() as other:
+        await session.run("Before")
+        async with session.mount(ToolSearch()):
+            assert session.tools["weather_forecast"].deferred
+            assert session.tools.resolve(Weather.weather_forecast).definition.deferred
+            assert session.tools.explain(Weather.tide_table).definition.deferred
+            assert not other.tools["weather_forecast"].deferred
+            async with session.mount(Calendar()):
+                assert session.tools["list_events"].deferred
+                await session.run("During")
+        assert not session.tools["tide_table"].deferred
+        await session.run("After")
+
+    before, during, after = model.requests
+    assert before.tools == after.tools
+    assert before.tool_search is None
+    assert "list_events" in during.tool_search.description
+
+
+async def test_direct_selectors_override_declarations_and_exclude_tools_from_search():
+    model = ScriptedModel([call("search_tools", queries=["tide"]), "done"])
+    weather = Weather()
+    direct = [weather.tide_table, Calendar.list_events]
+    search = ToolSearch(direct=direct)
+    direct.clear()
+    agent = Agent(model=model, plugins=[search, weather, Calendar()])
+    async with agent.session() as session:
+        assert not session.tools["tide_table"].deferred
+        assert not session.tools["list_events"].deferred
+        await session.run("Tides")
+
+    first, second = model.requests
+    assert "weather_forecast" in first.tool_search.description
+    assert "tide_table" not in first.tool_search.description
+    assert "Calendar" not in first.tool_search.description
+    assert second.revealed_tools == ()
+    assert tool_results(second)[-1].text == "No matching tools found."
+
+
+async def test_direct_selectors_require_typed_references():
+    agent = Agent(model=ScriptedModel([]), plugins=[ToolSearch(direct=["weather_forecast"])])
+    with pytest.raises(TypeError, match="Tool selectors"):
+        async with agent.session():
+            pytest.fail("Invalid selectors must fail before the session opens")
+
+
+async def test_core_workflows_stay_direct_and_diagnostics_are_searchable(tmp_path):
+    model = ScriptedModel(["done"])
+    agent = Agent(
+        model=model,
+        plugins=[
+            LocalWorkspace(root=tmp_path),
+            Filesystem(),
+            Shell(background=True),
+            Subagents({"research": Agent(model=ScriptedModel([]))}),
+            ToolOutputPreview(),
+            Introspection(),
+            ToolSearch(),
+        ],
+    )
+    await agent.run("Ready?")
+    (request,) = model.requests
+    assert {tool.name for tool in request.tools if tool.deferred} == {
+        "list_plugins",
+        "inspect_plugin",
+        "list_services",
+        "explain_tool",
+    }
+    direct = {tool.name for tool in request.tools if not tool.deferred}
+    assert {
+        "read_file",
+        "edit",
+        "run_command",
+        "start_command",
+        "terminate_command",
+        "spawn",
+        "wait",
+        "load_skill",
+        "read_skill_file",
+        "read_tool_output",
+        "search_tools",
+    } <= direct
 
 
 async def test_compaction_that_summarizes_the_search_hides_the_tools_again():

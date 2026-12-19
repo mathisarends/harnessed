@@ -1,13 +1,8 @@
 # Tool search
 
-Every tool an agent can call is normally sent to the model with its full schema
-on every request. With a few dozen tools that is fine. With several MCP servers
-the definitions take a growing share of the context, and the model chooses worse
-among many similar tools.
-
-Tool search makes a deferred schema visible to the model after a matching
-search. With native provider support, this keeps the request's tool list stable
-for prompt caching. Mark tools that may wait as deferred and add `ToolSearch`:
+By default, the model sees the full schemas of all available tools. Add
+`ToolSearch()` once to let the model discover your plugin and MCP tools on
+demand. This choice applies at every catalog size.
 
 ```python
 from harnessed import Agent, Plugin, tool
@@ -15,21 +10,23 @@ from harnessed.plugins import ToolSearch
 
 
 class Weather(Plugin):
-    @tool(deferred=True, description="Forecast the weather for a location.")
+    @tool(description="Forecast the weather for a location.")
     async def weather_forecast(self, latitude: float, longitude: float) -> str: ...
 
 
 agent = Agent(model=model, plugins=[Weather(), ToolSearch()])
 ```
 
-The model searches with a list of queries. It receives the matching tool
+The model calls `search_tools` with a list of queries. It receives matching
 names and descriptions and can call those tools from the next step on.
+When there is nothing to discover, Harnessed omits the search tool from an
+ordinary model request.
 
 ## Before the first search
 
-The model needs to know which integrations it can search. On Anthropic and
-providers without native tool search, Harnessed adds a compact directory to
-the description of `search_tools`. For the example above, the entry reads
+On Anthropic and providers without native tool search, Harnessed adds a
+compact directory to the description of `search_tools`. The weather example
+produces this entry
 
 ```text
 - Weather (1 tool)
@@ -48,7 +45,7 @@ To describe when a group of tools is useful, set the optional
 class Calendar(Plugin):
     tool_search_description = "Check availability and find appointments."
 
-    @tool(deferred=True, description="List calendar events in a time range.")
+    @tool(description="List calendar events in a time range.")
     async def list_events(self, start: str, end: str) -> str: ...
 ```
 
@@ -75,6 +72,45 @@ to names or a tool count, with a final count for any remaining sources.
 This limit only affects the listing. Every eligible tool stays searchable,
 and revealing a tool leaves the directory unchanged.
 
+## Choosing direct tools
+
+Each search costs a model step. Keep tools used in most conversations
+direct. For example, a weather assistant can call the forecast immediately
+while discovering calendar tools on demand.
+
+```python
+agent = Agent(
+    model=model,
+    plugins=[Weather(), Calendar(), ToolSearch(direct=[Weather.weather_forecast])],
+)
+```
+
+`direct` accepts the same [typed selectors](tools.md#select-tools-without-repeating-names)
+as approvals. Use a method on a class for all its instances, a bound method
+for one plugin recipe or an action enum member for tools sharing that action.
+An application can keep a tool direct even if its author sets `deferred=True`.
+
+| Declaration | Without `ToolSearch()` | With `ToolSearch()` |
+| --- | --- | --- |
+| `@tool`, `ToolSpec()` or `MCP(...)` | Direct | Deferred |
+| `deferred=False` | Direct | Direct |
+| `deferred=True` | Direct | Deferred |
+| Selected by `direct` | Direct | Direct |
+
+Filesystem, shell, skill loading, subagent control, child status replies and
+reading stored tool output declare `deferred=False`. Diagnostic tools from
+`Introspection` follow the ordinary plugin default. For MCP, the setting on
+`MCP`, `MCP.http` or `MCP.stdio` applies to every selected tool of that server.
+
+Inspect `session.tools["weather_forecast"].deferred` to see the session's
+effective setting. It follows mounts and unmounts. A request that
+[requires a particular tool](tools.md#require-a-tool-for-the-next-step)
+gets that tool's full schema for that request. A successful search reveals
+the schema without changing the session setting.
+
+Deferral only controls schema visibility. A model that calls an unrevealed
+tool still goes through the usual conditions, approvals and hooks.
+
 ## Why the prompt cache survives
 
 `tools` is the first section of a model request, so changing it in the middle of
@@ -100,26 +136,6 @@ discovery in the history:
 Providers without native tool search receive a revealed tool as an ordinary
 `tools` entry. That costs one cache miss per discovery, and the list stays the
 same until the next one.
-
-## Deferring tools
-
-`@tool(deferred=True)` and `ToolSpec(deferred=True)` mark one tool.
-`MCP(..., deferred=True)`, `MCP.http(..., deferred=True)` and
-`MCP.stdio(..., deferred=True)` mark every tool of a server, which suits large
-catalogs.
-
-`deferred` only decides whether the schema is shown up front. It does not change
-whether the tool may run: `when`, approvals and hooks apply as before. A model
-that calls a deferred tool it has not searched for runs it normally.
-
-Without `ToolSearch` in the session, deferred tools are sent in full like any
-other tool, so marking a tool never makes it unreachable.
-
-Keep the few tools an agent uses in most conversations undeferred. Each search
-costs the model a step, and a tool it needs anyway is cheaper to declare up
-front. Deferral pays off for large catalogs of tools that any one conversation
-needs only some of. Clear names and descriptions matter more than usual: they are
-all the search can match on.
 
 ## Replacing the search
 

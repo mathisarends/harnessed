@@ -65,7 +65,7 @@ class MCPConfig(PluginConfig):
     skills: bool = False
     server_instructions: bool = False
     parallel: bool = False
-    deferred: bool = False
+    deferred: bool | None = None
     tool_search_description: str | None = None
 
 
@@ -87,7 +87,7 @@ class MCP(Plugin[MCPConfig]):
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
         parallel: bool = False,
-        deferred: bool = False,
+        deferred: bool | None = None,
         tool_search_description: str | None = None,
     ) -> None:
         config = MCPConfig(
@@ -127,7 +127,7 @@ class MCP(Plugin[MCPConfig]):
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
         parallel: bool = False,
-        deferred: bool = False,
+        deferred: bool | None = None,
         tool_search_description: str | None = None,
     ) -> Self:
         if isinstance(args, str):
@@ -173,7 +173,7 @@ class MCP(Plugin[MCPConfig]):
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
         parallel: bool = False,
-        deferred: bool = False,
+        deferred: bool | None = None,
         tool_search_description: str | None = None,
     ) -> Self:
         parsed = httpx2.URL(url)

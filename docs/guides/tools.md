@@ -239,8 +239,8 @@ class PointerTools(Plugin):
 `PrepareRequest` can still filter model-facing tools per step; that alone does
 not prevent execution, and it changes the request's `tools` and therefore its
 cached prefix. `ToolPolicy` remains the authorization and approval mechanism. To
-keep a schema out of the context until the model needs it, declare the tool with
-`deferred=True` and use [tool search](tool-search.md). To make the next step call
+let the model discover tools on demand, add [`ToolSearch()`](tool-search.md).
+Use `@tool(deferred=False)` for tools that should stay direct. To make the next step call
 one tool, see [require a tool for the next step](#require-a-tool-for-the-next-step).
 See the [offline conditional tools example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/04_conditional_tools.py).
 

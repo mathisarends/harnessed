@@ -254,8 +254,9 @@ class StepRunner:
             request = await strategy.prepare(request, model=model)
             if final:
                 request = summary_policy(request)
-        if not model.info.provides_tool_search_hints:
-            request = registry.describe_search(request, scope=self.scope)
+        request = registry.prepare_search(
+            request, scope=self.scope, provides_hints=model.info.provides_tool_search_hints
+        )
         if ContextBudget in self.scope:
             await self.scope[ContextBudget].check(
                 request,

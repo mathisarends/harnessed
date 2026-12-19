@@ -209,6 +209,7 @@ class ToolOutputPreview(Plugin[SpillConfig], slot="spill"):
         return replace(result.with_text(text), spill=ref)
 
     @tool(
+        deferred=False,
         readonly=True,
         parallel=True,
         resources=("session-spills",),

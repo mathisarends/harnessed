@@ -13,6 +13,7 @@ from harnessed.hooks import (
 )
 from harnessed.kernel import hook
 from harnessed.models import ModelRequest, ToolRequirement, ToolRequirementMode, ToolResult
+from harnessed.plugins import ShellAction, ToolSearch
 from harnessed.tools import (
     ToolAnnotations,
     ToolChain,
@@ -61,6 +62,9 @@ class Tools(Plugin):
             assert_type(event.tool.presentation.icons, tuple[ToolIcon, ...])
             assert_type(event.tool.presentation.annotations, ToolAnnotations | None)
         return await next_()
+
+
+ToolSearch(direct=[Tools.switch, ShellAction.EXECUTE])
 
 
 def inspect_hooks(policy: ToolPolicy, review: ReviewToolResult, step: PreStep) -> None:

@@ -10,6 +10,15 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - [`SystemPrompt.from_sections()`](docs/guides/context.md#compose-content-and-select-a-renderer)
   builds a prompt from a mapping of titles to text, using Markdown headings by default.
 
+### Migration
+
+Agents with [`ToolSearch()`](docs/guides/tool-search.md#choosing-direct-tools) now
+defer ordinary plugin tools, registry tools and MCP servers by default. Keep
+frequently used tools direct with `ToolSearch(direct=[Calendar.list_events])`
+or declare `deferred=False` on a tool or server. Without `ToolSearch()`, all
+schemas stay direct and `session.tools` reports `deferred=False` even for
+explicit `deferred=True` declarations.
+
 ## 0.38.0 (2026-12-17)
 
 ### Highlights

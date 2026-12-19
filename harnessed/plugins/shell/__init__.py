@@ -156,6 +156,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         return limit
 
     @tool(
+        deferred=False,
         action=ShellAction.EXECUTE,
         timeout_seconds=600,
         parameter_fields=_command_fields,
@@ -170,6 +171,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         return await self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit)
 
     @tool(
+        deferred=False,
         action=ShellAction.START,
         timeout_seconds=600,
         parameter_fields=_command_fields,
@@ -199,6 +201,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         )
 
     @tool(
+        deferred=False,
         action=ShellAction.READ_OUTPUT,
         readonly=True,
         parallel=True,
@@ -224,6 +227,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         return command.result()
 
     @tool(
+        deferred=False,
         action=ShellAction.WRITE_INPUT,
         when=_runs_in_background,
         description=(
@@ -244,6 +248,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         return command.result()
 
     @tool(
+        deferred=False,
         action=ShellAction.TERMINATE,
         timeout_seconds=600,
         when=_runs_in_background,
@@ -260,6 +265,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         return command.result()
 
     @tool(
+        deferred=False,
         action=ShellAction.LIST,
         readonly=True,
         parallel=True,

@@ -81,6 +81,7 @@ class SkillTools(Plugin, slot="skill_tools"):
         )
 
     @tool(
+        deferred=False,
         readonly=True,
         output_limit=None,
         description="Load a skill's complete instructions, directory and resource file names.",
@@ -106,6 +107,7 @@ class SkillTools(Plugin, slot="skill_tools"):
             raise ToolError(str(error)) from error
 
     @tool(
+        deferred=False,
         readonly=True,
         output_limit=None,
         description="Read a complete UTF-8 resource inside the named skill; never execute it.",

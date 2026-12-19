@@ -39,7 +39,7 @@ def tool[F: Callable[..., Any]](
     metadata: tuple[object, ...] = (),
     chain: ToolChain = ToolChain.CONTINUE,
     envelope: tuple[type[BaseModel], ...] = (),
-    deferred: bool = False,
+    deferred: bool | None = None,
 ) -> Callable[[F], F]: ...
 
 
@@ -64,7 +64,7 @@ def tool(
     metadata: tuple[object, ...] = (),
     chain: ToolChain = ToolChain.CONTINUE,
     envelope: tuple[type[BaseModel], ...] = (),
-    deferred: bool = False,
+    deferred: bool | None = None,
 ):
     resources = resource_spec(resources)
     spec = ToolSpec(
