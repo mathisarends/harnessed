@@ -293,6 +293,7 @@ rules:
   idioms/bundled-instance-assignment: error
   idioms/prefer-match-type-dispatch: error
   idioms/prefer-explicit-else: error
+  idioms/inline-dict-lookup: error
   idioms/fallback-on-falsy-value: error
   idioms/redundant-name-alias: error
   idioms/conditional-dict-unpacking: error
@@ -302,6 +303,7 @@ rules:
   visibility/foreign-private-access: error
   visibility/redundant-private-delegate: error
   complexity/inline-call-argument: error
+  complexity/repeated-numeric-factor: error
   complexity/inline-constructor-receiver: error
   complexity/forbidden-nested-conditional: error
   complexity/duplicate-function: error
@@ -371,8 +373,6 @@ rules:
   # Agent instructions may not grow; a new rule replaces prose that a check now enforces.
   docs/excess-instruction-words: {severity: error, max: 2300}
   # Design reviews
-  idioms/inline-dict-lookup: hint
-  complexity/repeated-numeric-factor: hint
   complexity/excess-constructor-parameters: hint
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
   complexity/duplicate-parameter-group: hint
