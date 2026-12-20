@@ -82,7 +82,7 @@ async def test_server_compaction_falls_back_to_summary_on_an_ordinary_model():
     assert len(summarizer.sources) == 1
     request = model.requests[-1]
     assert request.settings.provider_options == {}
-    assert any(message.text == "Conversation summary:\nsummary 1" for message in request.messages)
+    assert "Conversation summary:\nsummary 1" in [message.text for message in request.messages]
     assert request.messages[-1].text == "continue"
 
 
@@ -346,9 +346,7 @@ async def test_periodic_trigger_counts_new_closed_turns_and_reuses_the_previous_
                 sum(isinstance(event, CompactionAppliedEvent) for event in session_audit.events)
             )
         assert counts == [0, 0, 1, 1, 2, 2]
-        assert any(
-            message.text == "Conversation summary:\nsummary 1" for message in brief.sources[1]
-        )
+        assert "Conversation summary:\nsummary 1" in [message.text for message in brief.sources[1]]
 
 
 async def test_compaction_runs_after_request_hooks_and_preserves_their_extra_context():
@@ -372,7 +370,7 @@ async def test_compaction_runs_after_request_hooks_and_preserves_their_extra_con
         await session.run("current")
         assert len(brief.sources) == 1
         assert model.requests[-1].messages[-1].text == "HOOK CONTEXT"
-        assert not any(message.text == "HOOK CONTEXT" for message in brief.sources[0])
+        assert "HOOK CONTEXT" not in [message.text for message in brief.sources[0]]
 
 
 async def test_budget_overflow_forces_compaction_even_when_the_trigger_is_not_due():

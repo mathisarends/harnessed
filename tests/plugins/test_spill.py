@@ -113,7 +113,12 @@ async def test_read_tool_output_is_readonly_has_bounded_schema_and_never_respill
 
 @pytest.mark.parametrize(
     "options",
-    [{"threshold_tokens": 0}, {"max_files": True}, {"max_bytes": -1}, {"preview_tokens": -1}],
+    [
+        pytest.param({"threshold_tokens": 0}, id="zero-threshold"),
+        pytest.param({"max_files": True}, id="boolean-max-files"),
+        pytest.param({"max_bytes": -1}, id="negative-max-bytes"),
+        pytest.param({"preview_tokens": -1}, id="negative-preview"),
+    ],
 )
 def test_spill_options_are_declarative_and_strict(options):
     with pytest.raises(ValidationError):

@@ -495,8 +495,8 @@ async def test_queued_child_accepts_guidance_and_status_without_starting_an_extr
         release_first.set()
         await asyncio.wait_for(second_completed.wait(), 2)
         second_messages = child_requests[1].messages
-        assert any(message.text == "Second" for message in second_messages)
-        assert any(message.text == "Guidance" for message in second_messages)
+        assert "Second" in [message.text for message in second_messages]
+        assert "Guidance" in [message.text for message in second_messages]
         assert any(
             '"type": "subagent.status.request"' in message.text for message in second_messages
         )

@@ -280,12 +280,11 @@ async def test_approval_wait_occurs_after_policy_hooks():
     assert measured == [2]
 
 
+@pytest.mark.parametrize("configure", [Approvals, ApprovalsConfig])
 @pytest.mark.parametrize("timeout_seconds", [0, -1, True, float("nan"), float("inf"), "5"])
-def test_approval_timeout_must_be_finite_and_positive(timeout_seconds):
+def test_approval_timeout_must_be_finite_and_positive(configure, timeout_seconds):
     with pytest.raises(ValueError, match="timeout"):
-        Approvals(timeout_seconds=timeout_seconds)
-    with pytest.raises(ValueError, match="timeout"):
-        ApprovalsConfig(timeout_seconds=timeout_seconds)
+        configure(timeout_seconds=timeout_seconds)
 
 
 def test_react_loop_has_no_second_approval_timeout():

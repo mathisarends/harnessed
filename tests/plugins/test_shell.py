@@ -12,7 +12,13 @@ from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 
 
-@pytest.mark.parametrize("options", [{"env": {}}, {"max_output_bytes": 256}])
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"env": {}}, id="environment"),
+        pytest.param({"max_output_bytes": 256}, id="output-limit"),
+    ],
+)
 def test_shell_tools_reject_backend_configuration(options):
     with pytest.raises(TypeError, match="unexpected keyword argument"):
         Shell(**options)

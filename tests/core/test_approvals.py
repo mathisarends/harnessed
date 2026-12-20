@@ -196,13 +196,23 @@ async def test_cancellation_closes_an_unanswered_approval_and_does_not_execute_t
 @pytest.mark.parametrize(
     "events",
     [
-        (ApprovalResolvedEvent("unknown", Decision.ALLOW),),
-        (ApprovalRevokedEvent("unknown"),),
-        (ApprovalRequestedEvent("id", ToolCall("work"), "reason", "scope", grant_id="missing"),),
-        (
-            ApprovalRequestedEvent("id", ToolCall("work"), "reason", "scope"),
-            ApprovalResolvedEvent("id", Decision.DENY),
-            ApprovalRevokedEvent("id"),
+        pytest.param((ApprovalResolvedEvent("unknown", Decision.ALLOW),), id="resolve-unknown"),
+        pytest.param((ApprovalRevokedEvent("unknown"),), id="revoke-unknown"),
+        pytest.param(
+            (
+                ApprovalRequestedEvent(
+                    "id", ToolCall("work"), "reason", "scope", grant_id="missing"
+                ),
+            ),
+            id="request-with-missing-grant",
+        ),
+        pytest.param(
+            (
+                ApprovalRequestedEvent("id", ToolCall("work"), "reason", "scope"),
+                ApprovalResolvedEvent("id", Decision.DENY),
+                ApprovalRevokedEvent("id"),
+            ),
+            id="revoke-denied-request",
         ),
     ],
 )

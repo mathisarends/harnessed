@@ -293,12 +293,18 @@ class Report(BaseModel):
     summary: str
 
 
-@pytest.mark.parametrize("valid", [True, False])
-async def test_a_recorded_output_verdict_is_not_counted_twice(valid):
+@pytest.mark.parametrize(
+    ("recorded", "answered", "corrections"),
+    [
+        pytest.param("good", {"good"}, 0, id="accepted-output"),
+        pytest.param("bad", {"good", "bad"}, 1, id="rejected-output"),
+    ],
+)
+async def test_a_recorded_output_verdict_is_not_counted_twice(recorded, answered, corrections):
     good = ToolCall("final_answer", {"summary": "fine"}, id="good")
-    bad = ToolCall("final_answer", {"summary": 3}, id="bad")
+    outputs = {"good": good, "bad": ToolCall("final_answer", {"summary": 3}, id="bad")}
     store = CrashingStore()
-    first = ScriptedModel([[ModelChunk(tool_call=good if valid else bad)], "unused", "unused"])
+    first = ScriptedModel([[ModelChunk(tool_call=outputs[recorded])], "unused", "unused"])
     async with Agent(model=first).session(id="s", store=store) as session:
 
         def stop(event: ToolCallFinishedEvent) -> None:
@@ -314,8 +320,8 @@ async def test_a_recorded_output_verdict_is_not_counted_twice(valid):
         await finish(session)
         ended = session.last(TurnEndedEvent)
         assert ended is not None and ended.reason is TurnOutcome.COMPLETED
-        assert set(answers(session)) == ({"good"} if valid else {"good", "bad"})
-    assert len(second.requests) == (0 if valid else 1)
+        assert set(answers(session)) == answered
+    assert len(second.requests) == corrections
 
 
 async def test_an_interrupted_correction_keeps_the_turn_retry_limit():

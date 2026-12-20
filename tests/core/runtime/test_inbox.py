@@ -41,7 +41,7 @@ async def test_run_scoped_steering_rejects_input_after_completion():
         release.set()
         await asyncio.wait_for(handle.result(), 2)
         assert calls == 2
-        assert any(message.text == "Additional guidance" for message in model.requests[1].messages)
+        assert "Additional guidance" in [message.text for message in model.requests[1].messages]
         with pytest.raises(SessionStateError, match="already finished"):
             await session.inbox.steer("Too late", during_run=handle.id)
         assert session.inbox.pending == ()
@@ -121,7 +121,7 @@ async def test_steering_enters_the_running_turn_before_its_next_step():
         model.release.set()
         await agent.control.join()
         assert model.requests[0] == first_snapshot
-        assert not any(m.text == "focus" for m in first_snapshot.messages)
+        assert "focus" not in [m.text for m in first_snapshot.messages]
         assert len(model.requests) == 2
         assert [len(turn.steps) for turn in agent_audit.turns] == [2]
         assert any(m.text == "focus" for m in model.requests[-1].messages)

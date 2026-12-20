@@ -45,17 +45,30 @@ def delegation(name):
     return ModelChunk(tool_call=ToolCall("delegate", {"agent": name, "task": "Check"}))
 
 
-def test_invalid_limits_and_thresholds_fail_during_configuration():
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"token_budget": 0}, id="zero-token-budget"),
+        pytest.param({"max_steps": -2}, id="negative-max-steps"),
+        pytest.param({"timeout_seconds": 0}, id="zero-timeout"),
+    ],
+)
+def test_limits_reject_values_out_of_range(options):
     with pytest.raises(ValueError):
-        Limits(token_budget=0)
-    with pytest.raises(ValueError):
-        Limits(max_steps=-2)
-    with pytest.raises(ValueError):
-        Limits(timeout_seconds=0)
+        Limits(**options)
+
+
+def test_default_steps_cannot_exceed_max_steps():
     with pytest.raises(ValueError, match="default_steps cannot exceed max_steps"):
         Limits(default_steps=30, max_steps=20)
+
+
+def test_budget_hints_warn_before_they_summarize():
     with pytest.raises(ValueError, match="warn_at"):
         BudgetHints(warn_at=0.95, summarize_at=0.9)
+
+
+def test_budget_hints_summarize_before_the_budget_is_spent():
     with pytest.raises(ValueError):
         BudgetHints(summarize_at=1)
 
@@ -208,7 +221,7 @@ async def test_compaction_skips_an_unaffordable_summary_without_losing_history()
         await session.run("Retain")
         answer = await session.run("Answer", token_budget=100)
         assert answer.stop_reason is StopReason.TOKEN_BUDGET
-        assert any(m.text == "First" for m in session.messages)
+        assert "First" in [m.text for m in session.messages]
     assert len(model.requests) == 2
 
 

@@ -184,7 +184,7 @@ async def test_inspection_bounds_metadata_and_omits_configuration_and_service_va
         assert details["observes"][0]["bound"] is False
         assert details["hooks"] == ["SessionClosing"]
         assert details["registered_tools"] == ["example"]
-        assert any(item["key"] == "str" for item in services["services"])
+        assert "str" in [item["key"] for item in services["services"]]
         assert tool_info["availability"] == "available"
         assert "sentinel secret" not in repr(result.tool_calls)
 

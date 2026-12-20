@@ -261,7 +261,12 @@ async def test_process_return_values_are_normalized_with_exit_codes():
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"repeated": 0}, {"repeated": True}, {"result_tokens_over": -1}]
+    "kwargs",
+    [
+        pytest.param({"repeated": 0}, id="zero-repeated"),
+        pytest.param({"repeated": True}, id="boolean-repeated"),
+        pytest.param({"result_tokens_over": -1}, id="negative-result-tokens"),
+    ],
 )
 def test_invalid_rule_options(kwargs):
     with pytest.raises(ValueError):
@@ -323,7 +328,14 @@ def test_rules_are_immutable_and_require_actions():
     assert condition.steer("b").actions == (("steer", "b"),)
 
 
-@pytest.mark.parametrize("options", [{"repeated": "2"}, {"repeated": 0}, {"exit_code": True}])
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"repeated": "2"}, id="text-repeated"),
+        pytest.param({"repeated": 0}, id="zero-repeated"),
+        pytest.param({"exit_code": True}, id="boolean-exit-code"),
+    ],
+)
 def test_rule_option_constraints_reject_ambiguous_values(options):
     from pydantic import ValidationError
 

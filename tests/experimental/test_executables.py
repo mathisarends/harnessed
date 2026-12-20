@@ -177,12 +177,23 @@ def test_binary_rejects_non_https_and_embedded_credentials(url):
         Installable.binary(url, sha256="0" * 64)
 
 
-def test_file_factories_reject_traversal_and_invalid_digests():
+def test_bundled_files_reject_traversal():
     with pytest.raises(ValueError):
         Installable.bundled("../private")
+
+
+def test_required_commands_are_names_without_a_path():
     with pytest.raises(ValueError):
         Installable.require("/bin/git")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"sha256": "bad"}, id="malformed-digest"),
+        pytest.param({"name": "../tool", "sha256": "a" * 64}, id="name-with-traversal"),
+    ],
+)
+def test_binary_rejects_malformed_digests_and_traversal(options):
     with pytest.raises(ValueError):
-        Installable.binary("https://example.invalid/tool", sha256="bad")
-    with pytest.raises(ValueError):
-        Installable.binary("https://example.invalid/tool", name="../tool", sha256="a" * 64)
+        Installable.binary("https://example.invalid/tool", **options)

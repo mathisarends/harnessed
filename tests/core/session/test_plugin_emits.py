@@ -115,7 +115,13 @@ async def test_one_plugin_emits_same_named_classes_with_distinct_tags() -> None:
 
 
 @pytest.mark.parametrize(
-    "invalid", [ProgressEvent, [ProgressEvent], (object,), (ProgressEvent(1),)]
+    "invalid",
+    [
+        ProgressEvent,
+        pytest.param([ProgressEvent], id="list"),
+        pytest.param((object,), id="not-an-event-class"),
+        pytest.param((ProgressEvent(1),), id="event-instance"),
+    ],
 )
 def test_emits_requires_a_tuple_of_event_classes(invalid: object) -> None:
     with pytest.raises(TypeError, match=r"Invalid\.emits"):

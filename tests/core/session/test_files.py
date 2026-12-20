@@ -48,7 +48,13 @@ async def test_files_reject_escape_and_nonportable_keys(files, key):
 
 
 @pytest.mark.parametrize(
-    "options", [{"offset": -1}, {"offset": True}, {"limit": 0}, {"limit": 16001}]
+    "options",
+    [
+        pytest.param({"offset": -1}, id="negative-offset"),
+        pytest.param({"offset": True}, id="boolean-offset"),
+        pytest.param({"limit": 0}, id="zero-limit"),
+        pytest.param({"limit": 16001}, id="limit-above-maximum"),
+    ],
 )
 async def test_file_range_limits_are_strict(files, options):
     await files.put("file.txt", "value")

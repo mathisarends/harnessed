@@ -19,13 +19,13 @@ def test_approval_selectors_are_typed(rule):
 @pytest.mark.parametrize(
     "options",
     [
-        {"max_steps": True},
-        {"max_steps": "2"},
-        {"max_tokens": 0},
-        {"context_window": -1},
-        {"max_parallel_tools": 0},
-        {"tool_timeout_seconds": float("inf")},
-        {"on_max_tokens": "guess"},
+        pytest.param({"max_steps": True}, id="boolean-max-steps"),
+        pytest.param({"max_steps": "2"}, id="text-max-steps"),
+        pytest.param({"max_tokens": 0}, id="zero-max-tokens"),
+        pytest.param({"context_window": -1}, id="negative-context-window"),
+        pytest.param({"max_parallel_tools": 0}, id="zero-parallel-tools"),
+        pytest.param({"tool_timeout_seconds": float("inf")}, id="infinite-tool-timeout"),
+        pytest.param({"on_max_tokens": "guess"}, id="unknown-max-tokens-policy"),
     ],
 )
 def test_loop_options_are_strict_and_declarative(options):
@@ -33,7 +33,14 @@ def test_loop_options_are_strict_and_declarative(options):
         ReActLoopConfig(**options)
 
 
-@pytest.mark.parametrize("options", [{"limit": 0}, {"reserve_tokens": -1}, {"limit": True}])
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"limit": 0}, id="zero-limit"),
+        pytest.param({"reserve_tokens": -1}, id="negative-reserve"),
+        pytest.param({"limit": True}, id="boolean-limit"),
+    ],
+)
 def test_context_budget_options_are_strict(options):
     with pytest.raises(ValidationError):
         ContextBudget(**options)

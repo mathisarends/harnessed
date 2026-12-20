@@ -249,7 +249,13 @@ def test_multi_event_decorator_preserves_function_identity_and_can_be_reused() -
     assert decorate(observe_async) is observe_async
 
 
-@pytest.mark.parametrize("keys", [(Ping, Ping), (Emit, Ping)])
+@pytest.mark.parametrize(
+    "keys",
+    [
+        pytest.param((Ping, Ping), id="repeated-key"),
+        pytest.param((Emit, Ping), id="base-and-subclass"),
+    ],
+)
 async def test_multi_event_keys_create_independent_listeners(
     keys: tuple[type[Emit], type[Emit]],
 ) -> None:
@@ -280,7 +286,14 @@ def test_multi_event_decorator_rejects_invalid_priorities(priority: object) -> N
         hook(Ping, Pong, priority=priority)
 
 
-@pytest.mark.parametrize("keys", [(Ping, FirstWrap), (FirstWrap, Ping), (EmptyWrap, Ping)])
+@pytest.mark.parametrize(
+    "keys",
+    [
+        pytest.param((Ping, FirstWrap), id="observer-first"),
+        pytest.param((FirstWrap, Ping), id="waterfall-first"),
+        pytest.param((EmptyWrap, Ping), id="empty-waterfall-first"),
+    ],
+)
 def test_multi_event_decorator_rejects_mixed_callback_shapes(
     keys: tuple[type[Emit | Waterfall], type[Emit | Waterfall]],
 ) -> None:

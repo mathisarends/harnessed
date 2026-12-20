@@ -1473,7 +1473,10 @@ async def test_redaction_failure_omits_content_without_changing_agent_result(tel
 
 @pytest.mark.parametrize(
     "replacement",
-    [("secret-token",), {"secret-token": 1, "other-token": 2}],
+    [
+        pytest.param(("secret-token",), id="tuple-value"),
+        pytest.param({"secret-token": 1, "other-token": 2}, id="redacted-keys-collide"),
+    ],
 )
 async def test_redaction_rejects_invalid_values_and_key_collisions(telemetry, replacement):
     provider, exporter = telemetry

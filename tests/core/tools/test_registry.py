@@ -131,7 +131,9 @@ async def test_registry_never_reads_a_docstring_as_the_description():
         }
 
 
-@pytest.mark.parametrize("description", [None, True, 42, [], {}])
+@pytest.mark.parametrize(
+    "description", [None, True, 42, pytest.param([], id="list"), pytest.param({}, id="mapping")]
+)
 def test_tool_descriptions_reject_non_string_values(description):
     def callback() -> str:
         return "value"
@@ -142,7 +144,15 @@ def test_tool_descriptions_reject_non_string_values(description):
         ToolRegistry(Scope()).register(callback, description=description)
 
 
-@pytest.mark.parametrize("arguments", [{}, {"value": True}, {"value": "1"}, {"other": 1}])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param({}, id="missing-value"),
+        pytest.param({"value": True}, id="boolean-value"),
+        pytest.param({"value": "1"}, id="text-value"),
+        pytest.param({"other": 1}, id="unknown-argument"),
+    ],
+)
 async def test_invalid_model_arguments_are_errors_without_running_tool(arguments):
     async with Scope() as scope:
         registry = ToolRegistry(scope)
