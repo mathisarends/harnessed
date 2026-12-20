@@ -200,7 +200,7 @@ validator; the type registered now decides validation.
 
 ## Architecture and convention checks
 
-`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.29.0.
+`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.30.0.
 Layer assignments live in `architecture.layers.<layer>.modules`, and package APIs
 live under `architecture.packages`. Declared policies activate their checks.
 Use `rules` for additional checks, severity changes and limits.

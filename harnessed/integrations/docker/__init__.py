@@ -17,7 +17,7 @@ from harnessed.integrations.sandbox import (
 from harnessed.integrations.sandbox._runtime import RuntimeState, WorkerRuntime
 from harnessed.integrations.sandbox.bundle import worker_source
 from harnessed.integrations.sandbox.process import finish, run_process
-from harnessed.integrations.sandbox.types import ProcessOutput, environment
+from harnessed.integrations.sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
 from harnessed.integrations.sandbox.workspace import seed_archive, source_root
 from harnessed.kernel import run_sync
 
@@ -115,7 +115,7 @@ class DockerBackend(WorkerRuntime):
                 partial(
                     seed_archive,
                     config.workspace,
-                    min(limits.max_transfer_bytes, limits.workspace_mb * 1_048_576),
+                    min(limits.max_transfer_bytes, limits.workspace_mb * BYTES_PER_MIB),
                 )
             )
             argv.extend(
