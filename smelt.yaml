@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.29.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.30.0/smelt.schema.json
 version: 4
 
 project:
@@ -292,6 +292,8 @@ rules:
   typing/redundant-future-annotations: error
   idioms/bundled-instance-assignment: error
   idioms/prefer-match-type-dispatch: error
+  idioms/prefer-explicit-else: error
+  idioms/inline-dict-lookup: error
   idioms/fallback-on-falsy-value: error
   idioms/redundant-name-alias: error
   idioms/conditional-dict-unpacking: error
@@ -301,6 +303,7 @@ rules:
   visibility/foreign-private-access: error
   visibility/redundant-private-delegate: error
   complexity/inline-call-argument: error
+  complexity/repeated-numeric-factor: error
   complexity/inline-constructor-receiver: error
   complexity/forbidden-nested-conditional: error
   complexity/duplicate-function: error

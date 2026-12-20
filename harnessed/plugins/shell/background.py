@@ -14,6 +14,13 @@ from harnessed.tools import ToolError
 
 logger = logging.getLogger(__name__)
 
+_STATUS_BY_STATE = {
+    ProcessState.RUNNING: ToolStatus.OK,
+    ProcessState.TIMED_OUT: ToolStatus.TIMEOUT,
+    ProcessState.CANCELLED: ToolStatus.CANCELLED,
+    ProcessState.FAILED: ToolStatus.ERROR,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class CommandInfo:
@@ -31,13 +38,10 @@ class CommandResult(CommandInfo):
 
 
 def command_result(value: CommandResult) -> ToolResult:
-    status = {
-        ProcessState.RUNNING: ToolStatus.OK,
-        ProcessState.EXITED: ToolStatus.OK if value.returncode == 0 else ToolStatus.ERROR,
-        ProcessState.TIMED_OUT: ToolStatus.TIMEOUT,
-        ProcessState.CANCELLED: ToolStatus.CANCELLED,
-        ProcessState.FAILED: ToolStatus.ERROR,
-    }[value.state]
+    if value.state == ProcessState.EXITED:
+        status = ToolStatus.OK if value.returncode == 0 else ToolStatus.ERROR
+    else:
+        status = _STATUS_BY_STATE[value.state]
     return ToolResult(result_content(to_dict(value)), status, exit_code=value.returncode)
 
 

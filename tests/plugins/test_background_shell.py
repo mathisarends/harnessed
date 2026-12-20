@@ -145,6 +145,7 @@ async def test_background_returns_live_output_and_accepts_stdin(tmp_path):
                 live = json.loads(result.text)
                 await asyncio.sleep(0.01)
         assert live["state"] == "running"
+        assert result.status == ToolStatus.OK
         assert "ready" in live["stdout"]
         listing = await execute(session, "list_commands")
         assert json.loads(listing.text)[0]["command_id"] == command_id
@@ -154,6 +155,7 @@ async def test_background_returns_live_output_and_accepts_stdin(tmp_path):
         assert not written.is_error
         result = await execute(session, "read_command", command_id=command_id, wait_seconds=5)
         final = json.loads(result.text)
+        assert result.status == ToolStatus.OK
         assert final["state"] == "exited" and result.exit_code == 0
         assert "received: Grüße" in final["stdout"]
         assert "diagnostic" in final["stderr"]
@@ -272,7 +274,7 @@ async def test_launch_failure_notifies_without_retry(tmp_path):
         result = await execute(session, "start_command", argv=["missing-harnessed-command"])
         command_id = json.loads(result.text)["command_id"]
         result = await execute(session, "read_command", command_id=command_id, wait_seconds=5)
-        assert result.is_error
+        assert result.status == ToolStatus.ERROR
         snapshot = json.loads(result.text)
         assert snapshot["state"] == "failed" and "FileNotFoundError" in snapshot["error"]
         await eventually(lambda: len(session.inbox.pending) == 1)
@@ -323,6 +325,7 @@ async def test_background_process_tree_cleanup_and_retry(tmp_path, end):
         await eventually(lambda: heartbeat.exists() and heartbeat.stat().st_size > 0)
         if end == "terminate":
             result = await execute(session, "terminate_command", command_id=command_id)
+            assert result.status == ToolStatus.CANCELLED
             assert json.loads(result.text)["state"] == "cancelled"
             assert (await execute(session, "terminate_command", command_id=command_id)) == result
             retried = await start(session, "print('retry worked')")

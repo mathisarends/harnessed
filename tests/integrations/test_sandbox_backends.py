@@ -288,6 +288,8 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
         assert option in argv
     assert "--share-net" not in argv
     assert "--property=MemoryMax=512M" in argv
+    sizes = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--size"]
+    assert sizes == ["67108864", "134217728"]
     assert "--property=CPUQuota=100%" in argv
     assert "--property=TasksMax=128" in argv
     assert verified == ["/user.slice/test.scope"]

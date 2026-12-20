@@ -23,7 +23,7 @@ from harnessed.integrations.sandbox import (
 from harnessed.integrations.sandbox._runtime import RuntimeState, WorkerRuntime
 from harnessed.integrations.sandbox.bundle import worker_source
 from harnessed.integrations.sandbox.process import WorkerProcess, finish, run_process
-from harnessed.integrations.sandbox.types import ProcessOutput, environment
+from harnessed.integrations.sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
 from harnessed.integrations.sandbox.workspace import seed_archive, source_root
 from harnessed.kernel import run_sync
 
@@ -36,7 +36,7 @@ def _verify_limits(
     if not path.is_relative_to(root) or path == root:
         raise SandboxError("Invalid sandbox control group")
     expected = {
-        "memory.max": limits.memory_mb * 1_048_576,
+        "memory.max": limits.memory_mb * BYTES_PER_MIB,
         "memory.swap.max": 0,
         "pids.max": limits.max_processes,
     }
@@ -115,20 +115,19 @@ class BubblewrapBackend(WorkerRuntime):
             "--dev",
             "/dev",
             "--size",
-            str(limits.tmp_mb * 1_048_576),
+            str(limits.tmp_mb * BYTES_PER_MIB),
             "--tmpfs",
             "/tmp",
         ]
         seed: bytes | None = None
         if config.workspace.mode is WorkspaceMode.COPY:
+            workspace_bytes = limits.workspace_mb * BYTES_PER_MIB
             seed = await run_sync(
                 partial(
-                    seed_archive,
-                    config.workspace,
-                    min(limits.max_transfer_bytes, limits.workspace_mb * 1_048_576),
+                    seed_archive, config.workspace, min(limits.max_transfer_bytes, workspace_bytes)
                 )
             )
-            argv.extend(["--size", str(limits.workspace_mb * 1_048_576), "--tmpfs", "/workspace"])
+            argv.extend(["--size", str(workspace_bytes), "--tmpfs", "/workspace"])
         else:
             argv.extend(
                 ["--ro-bind" if config.workspace.readonly else "--bind", str(source), "/workspace"]

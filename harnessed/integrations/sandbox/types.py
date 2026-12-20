@@ -11,6 +11,8 @@ from harnessed.filesystem import FilesystemBackend
 from harnessed.plugin import PluginConfig
 from harnessed.shell import ShellBackend
 
+BYTES_PER_MIB = 1_048_576
+
 
 class NetworkAccess(StrEnum):
     NONE = "none"
