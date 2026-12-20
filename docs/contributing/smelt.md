@@ -1,8 +1,8 @@
 # Smelt policy and review guidance
 
-Harnessed pins `smelt-cli` 0.28.0 in the development group. The executable
+Harnessed pins `smelt-cli` 0.29.0 in the development group. The executable
 policy in `smelt.yaml` complements Ruff, ty, runtime tests and the architecture
-suite. [Smelt 0.28.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.28.0)
+suite. [Smelt 0.29.0 release](https://github.com/mathisarends/smelt/releases/tag/v0.29.0)
 
 ## Architecture policy
 
@@ -85,11 +85,11 @@ package-specific settings under `overrides`. Rule selectors use full
 | Error | Architecture: import cycles, cross-feature imports, unclassified or uncovered modules, unused allowances and suppressions, rules missing their policy, package import fan-out, deep re-exports, re-export-only modules, re-export spelling and foreign private access. |
 | Error | Source: comments, docstrings outside Protocols and abstract methods, unused definitions and public surface, definition order, logger placement, explicit enum values, duration units, YAML filenames, named inline calculations, inline generic parameters, no conditional `**` in dictionary literals, declared keywords in place of `**kwargs`, at most three positional parameters, at most twelve private top-level definitions per module, reasons on every tool suppression, and `Error` suffixes in place of `Exception` and `errors` for exception modules. |
 | Error | Design: attribute depth, one loop per comprehension, generator expressions unpacked into call arguments, method calls on inline constructors, field mutation outside stateful dataclasses, mutable fields in frozen dataclasses, loop-invariant collections, reflective access to declared attributes, anonymous tuple and dictionary records, dictionaries of `Any` or `object` as return types and record fields, literal unions that repeat an enum and secrets typed as plain strings. |
-| Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, real-time sleeps, assertions on measured run time, awaited mocks, deterministic data, tracked skip reasons, independent case loops, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
+| Error | Tests: private access, patch targets, stubbed subjects, echoed expectations, observable outcomes, bounded waits, real-time sleeps, assertions on measured run time, awaited mocks, deterministic data, tracked skip reasons, independent case loops, bundled exception cases, unnamed container cases, single-value parametrization, membership checks that hide the compared values, duplicate test doubles, mock specs, fixture shadowing and cleanup repeated across a module. At most three patches per test. Architecture and executable example tests run without mocks. |
 | Error | Conditions have at most five terms and one switch between `and` and `or` per path. Use named decisions and preserve short-circuit evaluation. |
 | Error | Keep `AGENTS.md` within 2300 words including imported instructions. Limit each `.agents/skills/*/SKILL.md` to 500 words and `docs/index.md` to 400. |
 | Error (package policy) | `complexity/excess-constructor-decisions` allows two decisions in `models.pydantic_ai`, `plugins.mcp` and `integrations.sandbox.worker`. |
-| Hint | Facade gaps, foreign re-exports, long constructor signatures, constructor decisions outside the stricter packages, repeated parameter groups and test branches that depend on parameters. |
+| Hint | Facade gaps, foreign re-exports, long constructor signatures, constructor decisions outside the stricter packages, repeated parameter groups and test branches or expected values that depend on parameters. |
 
 Hooks and CI use `--fail-on warning`. Optional defaults select a fallback only for `None`;
 intentional empty-value behavior must be explicit. Future annotations remain
@@ -142,7 +142,16 @@ Use a shared `StrEnum` for project-owned string choices used across modules
 or repeated in dispatch. Narrow private parameters to their supported values.
 Keep protocol spellings and serialized values stable.
 
+Name each container case with `pytest.param(..., id=...)`, so a failure reports
+the scenario instead of a row number. Give every expected exception its own case
+or test: the first block that stops raising would hide the ones after it. Pass a
+differing expectation beside its input. Check membership as
+`"text" in [message.text for message in messages]`, which shows the observed
+values on failure.
+
 Tests wait for an event, a future or an injected clock instead of sleeping.
+A `while` loop around `asyncio.sleep(0)` needs a deadline around it, because it
+never ends when the awaited work fails first.
 `tests/_clock.py` advances the event loop's clock for deadlines and budgets.
 
 The catalog review leaves these rules inactive for the current project.
@@ -158,8 +167,9 @@ The catalog review leaves these rules inactive for the current project.
 | `idioms/prefer-callable-instance` | Approvers, summarizers and responders have named protocol methods. |
 | `modeling/missing-dataclass-option`, `modeling/prefer-project-base-class`, `modeling/prefer-domain-exception` | Dataclass options follow ownership and runtime requirements. Plugin configs, provider data, and kernel and SDK exceptions have distinct contracts. |
 | `pydantic/prefer-model` | `RunOptions` types keyword arguments inside the SDK. The sandbox worker runs on the standard library alone and types its JSON documents with a `TypedDict`, as the OpenInference trace messages do. |
-| `pydantic/forbidden-settings-default`, `dishka/*`, `fastapi/*`, `fastapi-canon/*` | The project has no Pydantic Settings models, Dishka providers or FastAPI routers. |
-| `tests/misplaced-test`, `tests/missing-mirror-test` | Tests are grouped by behavior, with separate consumer typing contracts, rather than mirrored module paths. |
+| `pydantic/forbidden-settings-default` | The project has no Pydantic Settings models. |
+| `project/*` rules under `extensions` | Comments are forbidden altogether, and layers, importers and the architecture tests cover the remaining project conventions. The rule syntax is still experimental. |
+| `tests/misplaced-test` | Tests are grouped by behavior, with separate consumer typing contracts, rather than mirrored module paths. |
 
 ## Comments and docstrings
 
@@ -262,7 +272,7 @@ public API stable when a suggested change would affect callers.
 | `modeling/anonymous-dict-return`, `modeling/anonymous-tuple-record`, `typing/literal-duplicates-enum` | Name fixed dictionary keys and tuple fields with a record and reuse an existing enum when a literal union repeats its values. Preserve serialized payloads. |
 | `tests/duplicate-test-double`, `tests/missing-mock-spec`, `tests/fixture-shadowing` | Share repeated test doubles, give mocks a spec and rename fixtures that shadow shared setup. |
 | `tests/inline-cleanup` | Reported once at least three tests of a module repeat the same cleanup. Move that lifecycle into a fixture. Keep cleanup that belongs to one scenario, such as releasing a gate, in the test. |
-| `tests/independent-case-loop` | Parameterize independent cases. Keep ordered state transitions together when later assertions depend on earlier actions. |
+| `tests/independent-case-loop`, `tests/bundled-exception-cases` | Parameterize independent cases of one operation and write separate tests for different operations. Keep ordered state transitions together when later assertions depend on earlier actions. |
 | `tests/parameter-dependent-branch` | Pass expected outcomes as parameters when cases share a scenario. |
 | `complexity/excess-constructor-parameters`, `complexity/duplicate-parameter-group` | Review long signatures for related options while preserving public keyword arguments. Keep the shared public options of `run`, `submit` and `stream` consistent. |
 | `api/foreign-reexport` | Check ownership before adding a cross-package re-export. Existing SDK import paths are compatibility commitments. |
