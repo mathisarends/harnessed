@@ -120,11 +120,11 @@ async def test_automatic_compaction_carries_fitting_notes_into_first_request_and
         assert applied.accepted_note_keys == ((_NOTE_KEY,) if include_note else ())
         assert summary.requests[0].max_summary_tokens == (10 if include_note else ceiling)
         projected = f"Conversation summary:\n{expected}"
-        assert any(message.text == projected for message in model.requests[2].messages)
+        assert projected in [message.text for message in model.requests[2].messages]
         state = SessionState.from_json(session.state().to_json())
 
     async with agent.session(state=state) as reopened:
-        assert any(message.text == projected for message in reopened.messages)
+        assert projected in [message.text for message in reopened.messages]
 
 
 async def test_note_selection_is_recomputed_for_a_smaller_candidate():
@@ -180,7 +180,14 @@ async def test_notes_are_omitted_when_the_measured_request_misses_the_target():
         assert len(summary.requests) == 1
 
 
-@pytest.mark.parametrize("target", [{"target_tokens": 206}, {"target_ratio": 0.206}, {}])
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param({"target_tokens": 206}, id="token-target"),
+        pytest.param({"target_ratio": 0.206}, id="ratio-target"),
+        pytest.param({}, id="no-target"),
+    ],
+)
 async def test_targets_measure_complete_request_and_capture_reserve(target):
     summaries = RecordingSummary("done")
     model = ScriptedModel(["old", "answer"], info=ModelInfo("test", context_window=1000))
@@ -382,17 +389,21 @@ async def test_unknown_window_requires_finite_limit_but_absolute_target_works():
 @pytest.mark.parametrize(
     "options",
     [
-        {"summarizer": "model-name"},
-        {"summarizer": RecordingSummary("a"), "llm": ScriptedModel([])},
-        {"summarizer": RecordingSummary("a"), "prompt": "custom"},
-        {"prompt": "  "},
-        {"target_ratio": 0},
-        {"target_ratio": float("inf")},
-        {"target_ratio": True},
-        {"target_ratio": 0.4, "target_tokens": 40},
-        {"target_tokens": True},
-        {"max_summary_tokens": 0},
-        {"keep_last_steps": 0},
+        pytest.param({"summarizer": "model-name"}, id="text-summarizer"),
+        pytest.param(
+            {"summarizer": RecordingSummary("a"), "llm": ScriptedModel([])}, id="summarizer-and-llm"
+        ),
+        pytest.param(
+            {"summarizer": RecordingSummary("a"), "prompt": "custom"}, id="summarizer-and-prompt"
+        ),
+        pytest.param({"prompt": "  "}, id="blank-prompt"),
+        pytest.param({"target_ratio": 0}, id="zero-ratio"),
+        pytest.param({"target_ratio": float("inf")}, id="infinite-ratio"),
+        pytest.param({"target_ratio": True}, id="boolean-ratio"),
+        pytest.param({"target_ratio": 0.4, "target_tokens": 40}, id="ratio-and-tokens"),
+        pytest.param({"target_tokens": True}, id="boolean-tokens"),
+        pytest.param({"max_summary_tokens": 0}, id="zero-summary-tokens"),
+        pytest.param({"keep_last_steps": 0}, id="zero-kept-steps"),
     ],
 )
 def test_configuration_rejects_contradictory_or_invalid_options(options):

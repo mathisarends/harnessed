@@ -307,7 +307,14 @@ async def test_discovery_pagination_schemas_results_and_progress():
     assert any(isinstance(event, ToolProgressEvent) for event in result.events)
 
 
-@pytest.mark.parametrize("arguments", [{}, {"query": 1}, {"query": "ok", "extra": True}])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param({}, id="missing-query"),
+        pytest.param({"query": 1}, id="numeric-query"),
+        pytest.param({"query": "ok", "extra": True}, id="unexpected-argument"),
+    ],
+)
 async def test_invalid_arguments_never_reach_the_server(arguments):
     transport = MemoryTransport()
     result, _ = await run_tool(transport, arguments)
@@ -371,7 +378,11 @@ async def test_policy_denial_happens_before_remote_execution():
 
 
 @pytest.mark.parametrize(
-    "options", [{"include_tools": ["missing"]}, {"readonly_tools": ["missing"]}]
+    "options",
+    [
+        pytest.param({"include_tools": ["missing"]}, id="included"),
+        pytest.param({"readonly_tools": ["missing"]}, id="readonly"),
+    ],
 )
 async def test_missing_tools_fail_startup_and_release_connection(options):
     transport = MemoryTransport()
@@ -689,21 +700,32 @@ async def test_http_transport_with_real_mcp_server_and_auth(monkeypatch):
 @pytest.mark.parametrize(
     "tools",
     [
-        [
-            Tool(name="a.b", input_schema={"type": "object"}),
-            Tool(name="a_b", input_schema={"type": "object"}),
-        ],
-        [
-            Tool(name="same", input_schema={"type": "object"}),
-            Tool(name="same", input_schema={"type": "object"}),
-        ],
-        [Tool(name="invalid", input_schema={"type": "not-a-json-type"})],
-        [
-            Tool(
-                name="invalid",
-                input_schema={"type": "object", "$schema": "https://invalid.example/schema"},
-            )
-        ],
+        pytest.param(
+            [
+                Tool(name="a.b", input_schema={"type": "object"}),
+                Tool(name="a_b", input_schema={"type": "object"}),
+            ],
+            id="names-collide-after-normalization",
+        ),
+        pytest.param(
+            [
+                Tool(name="same", input_schema={"type": "object"}),
+                Tool(name="same", input_schema={"type": "object"}),
+            ],
+            id="duplicate-names",
+        ),
+        pytest.param(
+            [Tool(name="invalid", input_schema={"type": "not-a-json-type"})], id="invalid-json-type"
+        ),
+        pytest.param(
+            [
+                Tool(
+                    name="invalid",
+                    input_schema={"type": "object", "$schema": "https://invalid.example/schema"},
+                )
+            ],
+            id="unknown-schema-dialect",
+        ),
     ],
 )
 async def test_invalid_catalogs_fail_atomically(tools):
@@ -752,7 +774,14 @@ async def test_schema_references_are_local_only(schema, arguments, success):
     assert bool(transport.calls) is success
 
 
-@pytest.mark.parametrize("output", [None, {"answer": "wrong"}, {"answer": 42}])
+@pytest.mark.parametrize(
+    "output",
+    [
+        None,
+        pytest.param({"answer": "wrong"}, id="wrong-type"),
+        pytest.param({"answer": 42}, id="matching-output"),
+    ],
+)
 async def test_output_contract_is_validated(output):
     transport = MemoryTransport(
         [
@@ -777,10 +806,10 @@ async def test_output_contract_is_validated(output):
 @pytest.mark.parametrize(
     "options",
     [
-        {"include_tools": "search"},
-        {"readonly_tools": "search"},
-        {"startup_timeout_seconds": 0},
-        {"call_timeout_seconds": float("inf")},
+        pytest.param({"include_tools": "search"}, id="text-include-tools"),
+        pytest.param({"readonly_tools": "search"}, id="text-readonly-tools"),
+        pytest.param({"startup_timeout_seconds": 0}, id="zero-startup-timeout"),
+        pytest.param({"call_timeout_seconds": float("inf")}, id="infinite-call-timeout"),
     ],
 )
 def test_invalid_configuration_does_not_open_a_connection(options):

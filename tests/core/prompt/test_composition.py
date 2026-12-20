@@ -64,7 +64,14 @@ async def test_from_sections_keeps_titles_for_other_formats():
     assert await agent.prompt.render() == '<section title="A &amp; B">\na &lt; b\n</section>'
 
 
-@pytest.mark.parametrize("sections", [[("Role", "Review.")], {None: "Review."}, {"Role": 42}])
+@pytest.mark.parametrize(
+    "sections",
+    [
+        pytest.param([("Role", "Review.")], id="pairs"),
+        pytest.param({None: "Review."}, id="title-not-text"),
+        pytest.param({"Role": 42}, id="content-not-text"),
+    ],
+)
 def test_from_sections_requires_a_mapping_of_strings(sections):
     with pytest.raises(TypeError):
         SystemPrompt.from_sections(sections)
@@ -169,25 +176,47 @@ async def test_xml_escaping_and_empty_sections():
     )
 
 
-@pytest.mark.parametrize("value", [42, ("text",), ["text"]])
+@pytest.mark.parametrize(
+    "value", [42, pytest.param(("text",), id="tuple"), pytest.param(["text"], id="list")]
+)
 def test_invalid_parts_fail_at_document_construction(value):
     with pytest.raises(TypeError, match="SystemPrompt sections"):
         SystemPrompt(value)
 
 
-def test_instruction_validation_and_removed_constructor_options():
+def test_instructions_take_their_text_by_keyword():
     with pytest.raises(TypeError):
         Instructions("text")
+
+
+def test_instructions_reject_content_that_is_not_text():
     with pytest.raises(TypeError):
         Instructions(text=42)
+
+
+def test_instructions_reject_multiline_titles():
     with pytest.raises(ValueError):
         Instructions(title="Two\nlines")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"exclude": ()}, id="exclude"),
+        pytest.param({"unplaced": "append"}, id="unplaced"),
+    ],
+)
+def test_removed_system_prompt_options_have_no_aliases(options):
     with pytest.raises(TypeError):
-        SystemPrompt(exclude=())
-    with pytest.raises(TypeError):
-        SystemPrompt(unplaced="append")
+        SystemPrompt(**options)
+
+
+def test_agent_has_no_system_prompt_argument():
     with pytest.raises(TypeError):
         Agent(system_prompt="Old keyword")
+
+
+def test_agent_rejects_instructions_that_are_not_prompt_content():
     with pytest.raises(TypeError, match="instructions"):
         Agent(instructions=42)
 

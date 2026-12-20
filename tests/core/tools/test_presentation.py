@@ -117,14 +117,14 @@ async def test_registration_routes_preserve_captured_presentation_after_replacem
 @pytest.mark.parametrize(
     "options",
     [
-        {"title": 1},
-        {"tags": "workspace"},
-        {"tags": {1}},
-        {"tags": {""}},
-        {"icons": ("icon.png",)},
-        {"annotations": {"readOnlyHint": True}},
-        {"meta": []},
-        {"meta": {"invalid": object()}},
+        pytest.param({"title": 1}, id="numeric-title"),
+        pytest.param({"tags": "workspace"}, id="text-tags"),
+        pytest.param({"tags": {1}}, id="numeric-tag"),
+        pytest.param({"tags": {""}}, id="empty-tag"),
+        pytest.param({"icons": ("icon.png",)}, id="text-icon"),
+        pytest.param({"annotations": {"readOnlyHint": True}}, id="mapping-annotations"),
+        pytest.param({"meta": []}, id="list-meta"),
+        pytest.param({"meta": {"invalid": object()}}, id="meta-value-not-json"),
     ],
 )
 def test_invalid_presentation_is_rejected_at_declaration(options):
@@ -132,8 +132,11 @@ def test_invalid_presentation_is_rejected_at_declaration(options):
         tool(presentation=ToolPresentation(**options))(lambda: "unused")
 
 
-def test_annotation_and_icon_values_validate_their_contracts():
+def test_annotation_hints_are_booleans():
     with pytest.raises(ValidationError):
         ToolAnnotations(read_only_hint="true")
+
+
+def test_icon_themes_are_a_closed_set():
     with pytest.raises(ValidationError):
         ToolIcon("icon.png", theme="unknown")

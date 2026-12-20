@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.28.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.29.0/smelt.schema.json
 version: 4
 
 project:
@@ -351,13 +351,17 @@ rules:
   tests/excess-patches: {severity: error, max: 3}
   tests/missing-outcome-check: error
   tests/vacuous-assertion: error
-  tests/unbounded-wait: error
+  tests/unbounded-wait: {severity: error, polling_loops: true}
   tests/real-time-wait: error
   tests/elapsed-time-assertion: error
   tests/missing-await-assertion: error
   tests/nondeterministic-data: error
   tests/missing-skip-reason: error
-  tests/independent-case-loop: error
+  tests/independent-case-loop: {severity: error, exception_loops: true}
+  tests/bundled-exception-cases: error
+  tests/missing-case-id: {severity: error, max_string_length: 100}
+  tests/redundant-parametrization: error
+  tests/opaque-assertion: error
   tests/duplicate-test-double: error
   tests/missing-mock-spec: error
   tests/fixture-shadowing: error
@@ -369,6 +373,6 @@ rules:
   complexity/excess-constructor-parameters: hint
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
   complexity/duplicate-parameter-group: hint
-  tests/parameter-dependent-branch: hint
+  tests/parameter-dependent-branch: {severity: hint, expected_values: true}
   # Review ownership before changing a supported SDK import path.
   api/foreign-reexport: hint

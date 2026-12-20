@@ -563,9 +563,28 @@ async def test_http_timeout_abort_and_unmount_wake_shared_connection_waiters(ser
     assert sorted(calls) == ["one", "two"]
 
 
-@pytest.mark.parametrize("refresh", [False, True])
-@pytest.mark.parametrize("legacy", [False, True])
-async def test_oauth_discovery_authorization_and_token_reuse_over_http(serve_http, refresh, legacy):
+@pytest.mark.parametrize(
+    ("token_lifetime_seconds", "grants", "access_token"),
+    [
+        pytest.param(3600, [("authorization_code", None)], "issued-token", id="token-reused"),
+        pytest.param(
+            0,
+            [("authorization_code", None), ("refresh_token", "refresh-token")],
+            "refreshed-token",
+            id="token-refreshed",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("legacy", "closed_sessions"),
+    [
+        pytest.param(False, 0, id="current-protocol"),
+        pytest.param(True, 2, id="legacy-protocol"),
+    ],
+)
+async def test_oauth_discovery_authorization_and_token_reuse_over_http(
+    serve_http, token_lifetime_seconds, grants, access_token, legacy, closed_sessions
+):
     class Storage:
         tokens = None
         client_info = None
@@ -633,7 +652,7 @@ async def test_oauth_discovery_authorization_and_token_reuse_over_http(serve_htt
                 {
                     "access_token": "refreshed-token" if refreshing else "issued-token",
                     "token_type": "Bearer",
-                    "expires_in": 0 if refresh and not refreshing else 3600,
+                    "expires_in": 3600 if refreshing else token_lifetime_seconds,
                     "refresh_token": "refresh-token",
                     "scope": "tools",
                 }
@@ -683,8 +702,11 @@ async def test_oauth_discovery_authorization_and_token_reuse_over_http(serve_htt
     assert len(redirects) == 1
     authorization = parse_qs(urlsplit(redirects[0]).query)
     assert authorization["code_challenge_method"] == ["S256"]
-    expected_grants = ["authorization_code", "refresh_token"] if refresh else ["authorization_code"]
-    assert [request["grant_type"] for request in token_requests] == [[g] for g in expected_grants]
+    granted = [
+        (request["grant_type"][0], request.get("refresh_token", [None])[0])
+        for request in token_requests
+    ]
+    assert granted == grants
     assert token_requests[0]["code"] == ["test-code"]
     assert token_requests[0]["client_id"] == ["test-client"]
     verifier = token_requests[0]["code_verifier"][0]
@@ -693,13 +715,10 @@ async def test_oauth_discovery_authorization_and_token_reuse_over_http(serve_htt
         urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     ]
     assert isinstance(storage.tokens, OAuthToken)
-    assert storage.tokens.access_token == ("refreshed-token" if refresh else "issued-token")
-    assert [r.get("refresh_token") for r in token_requests] == (
-        [None, ["refresh-token"]] if refresh else [None]
-    )
+    assert storage.tokens.access_token == access_token
     assert f"Bearer {storage.tokens.access_token}".encode() in used_tokens
     assert storage.client_info.client_id == "test-client"
-    assert authenticated.count("DELETE") == (2 if legacy else 0)
+    assert authenticated.count("DELETE") == closed_sessions
 
 
 @pytest.mark.parametrize("spoof_issuer", [False, True])

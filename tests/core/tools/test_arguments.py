@@ -76,13 +76,15 @@ async def test_nested_form_models_are_validated_instantiated_and_serialized_as_j
 @pytest.mark.parametrize(
     "changes",
     [
-        {"title": "x"},
-        {"priority": "urgent"},
-        {"priority": 1},
-        {"address": {"city": "B", "postal_code": "bad"}},
-        {"address": {"city": "Berlin", "postal_code": 10115}},
-        {"labels": ["a", "b", "c", "d"]},
-        {"unexpected": True},
+        pytest.param({"title": "x"}, id="title-too-short"),
+        pytest.param({"priority": "urgent"}, id="unknown-priority"),
+        pytest.param({"priority": 1}, id="numeric-priority"),
+        pytest.param({"address": {"city": "B", "postal_code": "bad"}}, id="invalid-address"),
+        pytest.param(
+            {"address": {"city": "Berlin", "postal_code": 10115}}, id="numeric-postal-code"
+        ),
+        pytest.param({"labels": ["a", "b", "c", "d"]}, id="too-many-labels"),
+        pytest.param({"unexpected": True}, id="unexpected-field"),
     ],
 )
 async def test_invalid_nested_form_values_never_reach_the_tool(changes):

@@ -430,7 +430,10 @@ async def test_nested_usage_counts_each_model_once():
         assert session.usage.total_tokens == 0
 
 
-@pytest.mark.parametrize("limit", [{"max_steps": 1}, {"token_budget": 1}])
+@pytest.mark.parametrize(
+    "limit",
+    [pytest.param({"max_steps": 1}, id="steps"), pytest.param({"token_budget": 1}, id="tokens")],
+)
 async def test_child_turn_limits_are_reported(limit):
     child = Agent(
         model=ScriptedModel(
@@ -570,7 +573,11 @@ async def test_interrupted_parent_marks_child_without_repeating_work():
 
 
 @pytest.mark.parametrize(
-    "arguments", [{"agent": "unknown", "task": "x"}, {"agent": "review", "task": " "}]
+    "arguments",
+    [
+        pytest.param({"agent": "unknown", "task": "x"}, id="unknown-agent"),
+        pytest.param({"agent": "review", "task": " "}, id="blank-task"),
+    ],
 )
 async def test_invalid_delegations_start_no_children(arguments):
     child = Agent(model=ScriptedModel([]))
@@ -597,19 +604,31 @@ async def test_delegate_overrides_ordinary_tool_timeout():
         assert session.children[0].status is SubagentStatus.COMPLETED
 
 
-async def test_configuration_and_link_validation():
-    for values in (
-        {"max_parallel": 0},
-        {"max_calls": 0},
-        {"max_depth": 0},
-        {"timeout_seconds": 0.0},
-    ):
-        with pytest.raises(ValueError):
-            Subagents({"review": Agent()}, **values)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({"max_parallel": 0}, id="zero-parallel"),
+        pytest.param({"max_calls": 0}, id="zero-calls"),
+        pytest.param({"max_depth": 0}, id="zero-depth"),
+        pytest.param({"timeout_seconds": 0.0}, id="zero-timeout"),
+    ],
+)
+def test_subagent_limits_must_be_positive(options):
+    with pytest.raises(ValueError):
+        Subagents({"review": Agent()}, **options)
+
+
+def test_subagents_require_at_least_one_agent():
     with pytest.raises(ValueError):
         Subagents({})
+
+
+def test_subagents_accept_agents_only():
     with pytest.raises(TypeError):
         Subagents({"bad": object()})
+
+
+async def test_a_child_link_round_trips_and_stays_within_its_depth_limit():
     link = SubagentLinkedEvent("parent", "turn", "call", "review", 1, 1)
     assert roundtrip(link) == link
     with pytest.raises(ValueError):

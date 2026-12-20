@@ -71,8 +71,14 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
     assert requests[2].grant_id is None
 
 
-@pytest.mark.parametrize("custom", [False, True])
-async def test_grant_key_never_discards_the_execution_target(custom):
+@pytest.mark.parametrize(
+    ("custom", "question_count"),
+    [
+        pytest.param(False, 3, id="grant-per-arguments"),
+        pytest.param(True, 2, id="grant-per-custom-key"),
+    ],
+)
+async def test_grant_key_never_discards_the_execution_target(custom, question_count):
     questions = []
 
     def answer(request):
@@ -91,7 +97,7 @@ async def test_grant_key_never_discards_the_execution_target(custom):
                 execution=ShellExecution(environment="demo", working_directory=directory),
             )
         assert len(session.approvals.grants) == len(questions)
-    assert len(questions) == (2 if custom else 3)
+    assert len(questions) == question_count
 
 
 async def test_human_request_ignores_an_existing_grant_and_cannot_create_one():

@@ -35,13 +35,13 @@ def test_generation_overrides_preserve_zero_and_freeze_provider_values():
 @pytest.mark.parametrize(
     "options",
     [
-        {"max_tokens": True},
-        {"max_tokens": 0},
-        {"temperature": -0.1},
-        {"temperature": float("nan")},
-        {"provider_options": {"max_tokens": 32}},
-        {"provider_options": {"temperature": 0}},
-        {"provider_options": {"client": object()}},
+        pytest.param({"max_tokens": True}, id="boolean-max-tokens"),
+        pytest.param({"max_tokens": 0}, id="zero-max-tokens"),
+        pytest.param({"temperature": -0.1}, id="negative-temperature"),
+        pytest.param({"temperature": float("nan")}, id="nan-temperature"),
+        pytest.param({"provider_options": {"max_tokens": 32}}, id="provider-max-tokens"),
+        pytest.param({"provider_options": {"temperature": 0}}, id="provider-temperature"),
+        pytest.param({"provider_options": {"client": object()}}, id="provider-value-not-json"),
     ],
 )
 def test_generation_settings_reject_invalid_or_ambiguous_options(options):

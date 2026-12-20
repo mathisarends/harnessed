@@ -64,16 +64,16 @@ async def test_parameter_model_mount_schema_execution_and_scripted_references(bo
 @pytest.mark.parametrize(
     "arguments",
     [
-        {},
-        {"query": ""},
-        {"query": " "},
-        {"query": 42},
-        {"query": "keyboard", "limit": 0},
-        {"query": "keyboard", "limit": 21},
-        {"query": "keyboard", "limit": "5"},
-        {"query": "keyboard", "limit": True},
-        {"query": "keyboard", "unexpected": True},
-        {"params": {"query": "keyboard"}},
+        pytest.param({}, id="missing-query"),
+        pytest.param({"query": ""}, id="empty-query"),
+        pytest.param({"query": " "}, id="blank-query"),
+        pytest.param({"query": 42}, id="numeric-query"),
+        pytest.param({"query": "keyboard", "limit": 0}, id="limit-below-minimum"),
+        pytest.param({"query": "keyboard", "limit": 21}, id="limit-above-maximum"),
+        pytest.param({"query": "keyboard", "limit": "5"}, id="text-limit"),
+        pytest.param({"query": "keyboard", "limit": True}, id="boolean-limit"),
+        pytest.param({"query": "keyboard", "unexpected": True}, id="unexpected-field"),
+        pytest.param({"params": {"query": "keyboard"}}, id="wrapped-in-parameter-name"),
     ],
 )
 async def test_invalid_parameter_models_fail_before_invocation_and_in_scripted_calls(arguments):

@@ -316,7 +316,14 @@ async def test_native_tools_are_forwarded_and_their_parts_replay_from_provider_s
     ]
 
 
-@pytest.mark.parametrize("native_tools", [["web_search"], "web_search", [object()]])
+@pytest.mark.parametrize(
+    "native_tools",
+    [
+        pytest.param(["web_search"], id="tool-names"),
+        "web_search",
+        pytest.param([object()], id="unrelated-objects"),
+    ],
+)
 def test_native_tools_must_be_pydantic_ai_native_tool_instances(native_tools):
     from pydantic_ai import WebSearchTool
 
@@ -378,10 +385,10 @@ def test_native_models_require_an_explicit_adapter_at_the_agent_boundary():
 @pytest.mark.parametrize(
     "changes",
     [
-        {"format": "another-adapter.response"},
-        {"version": 3},
-        {"provider": "another-provider"},
-        {"model": "another-model"},
+        pytest.param({"format": "another-adapter.response"}, id="format"),
+        pytest.param({"version": 3}, id="version"),
+        pytest.param({"provider": "another-provider"}, id="provider"),
+        pytest.param({"model": "another-model"}, id="model"),
     ],
 )
 async def test_another_model_continues_from_the_neutral_message(changes):
@@ -452,9 +459,9 @@ async def test_recorded_request_and_provider_share_resolved_settings():
 @pytest.mark.parametrize(
     "changes",
     [
-        {"content": "replacement content"},
-        {"reasoning": "redacted"},
-        {"tool_calls": (ToolCall("changed", {}, "call"),)},
+        pytest.param({"content": "replacement content"}, id="content"),
+        pytest.param({"reasoning": "redacted"}, id="reasoning"),
+        pytest.param({"tool_calls": (ToolCall("changed", {}, "call"),)}, id="tool-calls"),
     ],
 )
 async def test_edited_signed_history_requires_explicit_provider_state_invalidation(changes):
@@ -1484,7 +1491,7 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
         async with agent.session(state=state) as session:
             audit = Audit(session)
             await session.run("fourth")
-            assert any(message.text == "first" for message in session.messages)
+            assert "first" in [message.text for message in session.messages]
             assert [message.text for message in audit.requests[-1].messages] == [
                 "Use the calculator.",
                 "reply 3",

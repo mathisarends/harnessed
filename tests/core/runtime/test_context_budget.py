@@ -92,8 +92,8 @@ async def test_sliding_window_preserves_recent_turns_first_turn_and_tool_pairs_v
         assert all(message not in request.messages for message in first_messages)
         assert any(m.text.startswith("THIRD ") for m in request.messages)
         assert any(m.text.startswith("SECOND ") for m in request.messages)
-        assert any(m.text == "CURRENT" for m in request.messages)
-        assert not any(m.role == Role.TOOL for m in request.messages)
+        assert "CURRENT" in [m.text for m in request.messages]
+        assert Role.TOOL not in [m.role for m in request.messages]
         assert any(m.text.startswith("FIRST GOAL") for m in summaries.sources[1])
         replayed = tuple(roundtrip(e) for e in events)
         assert AuditProjection(replayed).messages == agent.log.messages
@@ -121,7 +121,7 @@ async def test_periodic_compaction_counts_new_closed_turns_since_last_event():
             await agent.run(f"task {index} " + "x" * 500)
             counts.append(sum(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events))
         assert counts == [0, 0, 1, 1, 2, 2]
-        assert any(m.text == "Conversation summary:\nsummary 1" for m in summaries.sources[1])
+        assert "Conversation summary:\nsummary 1" in [m.text for m in summaries.sources[1]]
         assert sum(entry.summary for entry in agent.log.history_entries()) == 1
 
 
@@ -303,7 +303,7 @@ async def test_current_turn_and_tool_schemas_are_not_silently_discarded_to_fit_b
             await agent.run("current task")
         assert model.requests == []
         assert not any(isinstance(e, CompactionAppliedEvent) for e in agent_audit.events)
-        assert any(m.text == "current task" for m in agent.log.messages)
+        assert "current task" in [m.text for m in agent.log.messages]
 
 
 async def test_removed_turn_pins_are_rejected_at_configuration():

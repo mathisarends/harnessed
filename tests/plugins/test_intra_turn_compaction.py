@@ -150,7 +150,7 @@ async def test_repeated_compaction_retains_inputs_and_signatures_but_releases_re
     await append_step(log, "next", 2)
     third = await apply_plan(log)
     assert third.retained_turns == ()
-    assert not any(message.text == "prior task" for message in log.messages)
+    assert "prior task" not in [message.text for message in log.messages]
     assert task not in log.messages
 
 

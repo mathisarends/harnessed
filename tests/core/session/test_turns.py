@@ -121,16 +121,26 @@ async def test_cancel_closes_the_open_step_and_turn_in_the_log():
 @pytest.mark.parametrize(
     "events",
     [
-        (TurnStartedEvent("a"), TurnStartedEvent("b")),
-        (TurnStartedEvent("a"), StepStartedEvent("b", 1)),
-        (TurnStartedEvent("a"), StepStartedEvent("a", 2)),
-        (TurnStartedEvent("a"), StepEndedEvent("a", 1)),
-        (TurnStartedEvent("a"), StepStartedEvent("a", 1), TurnEndedEvent("a")),
-        (
-            TurnStartedEvent("a"),
-            StepStartedEvent("a", 1),
-            ModelRequestedEvent(ModelRequest(()), request_id="request", model=ModelInfo("test")),
-            ModelRequestedEvent(ModelRequest(()), request_id="request", model=ModelInfo("test")),
+        pytest.param((TurnStartedEvent("a"), TurnStartedEvent("b")), id="second-turn-while-open"),
+        pytest.param((TurnStartedEvent("a"), StepStartedEvent("b", 1)), id="step-of-another-turn"),
+        pytest.param((TurnStartedEvent("a"), StepStartedEvent("a", 2)), id="skipped-first-step"),
+        pytest.param((TurnStartedEvent("a"), StepEndedEvent("a", 1)), id="step-end-without-start"),
+        pytest.param(
+            (TurnStartedEvent("a"), StepStartedEvent("a", 1), TurnEndedEvent("a")),
+            id="turn-end-with-open-step",
+        ),
+        pytest.param(
+            (
+                TurnStartedEvent("a"),
+                StepStartedEvent("a", 1),
+                ModelRequestedEvent(
+                    ModelRequest(()), request_id="request", model=ModelInfo("test")
+                ),
+                ModelRequestedEvent(
+                    ModelRequest(()), request_id="request", model=ModelInfo("test")
+                ),
+            ),
+            id="repeated-model-request",
         ),
     ],
 )

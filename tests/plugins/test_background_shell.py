@@ -100,10 +100,13 @@ async def test_background_option_adds_its_tools_and_instructions_to_the_same_plu
 @pytest.mark.parametrize(
     "options",
     [
-        {"max_background_commands": 4},
-        {"background_timeout_seconds": 60},
-        {"background": True, "background_timeout_seconds": 60, "max_timeout_seconds": 30},
-        {"background": True, "max_background_commands": 0},
+        pytest.param({"max_background_commands": 4}, id="command-limit-without-background"),
+        pytest.param({"background_timeout_seconds": 60}, id="timeout-without-background"),
+        pytest.param(
+            {"background": True, "background_timeout_seconds": 60, "max_timeout_seconds": 30},
+            id="timeout-above-maximum",
+        ),
+        pytest.param({"background": True, "max_background_commands": 0}, id="zero-command-limit"),
     ],
 )
 def test_background_options_without_effect_or_out_of_range_are_rejected(options):
