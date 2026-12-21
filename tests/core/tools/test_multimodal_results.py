@@ -1,8 +1,7 @@
 import pytest
 
-from harnessed import Agent, Context, Plugin, tool
-from harnessed.context.tokens import ApproximateTokenCounter, count_content
-from harnessed.context.tool_output_limit import ToolOutputLimit
+from harnessed import Agent, Context, Plugin, Session, tool
+from harnessed.context import ApproximateTokenCounter, ToolOutputLimit, count_content
 from harnessed.models import (
     ImageDetail,
     ImagePart,
@@ -23,8 +22,32 @@ IMAGE = ImagePart("data:image/png;base64,aW1hZ2U=", detail=ImageDetail.HIGH)
 TEXT = "large tool output " * 500
 
 
-@pytest.mark.parametrize("policy", ["plain", "limit", "spill"])
-async def test_multimodal_tool_loop_retains_images_and_metadata_through_replay(tmp_path, policy):
+async def assert_rule_note_kept(session: Session, tool_result: ToolResult) -> None:
+    assert "Keep the image." in tool_result.text
+
+
+async def assert_output_limited(session: Session, tool_result: ToolResult) -> None:
+    assert tool_result.truncation and len(tool_result.text) <= 256
+    assert ToolOutputLimit(256)(tool_result) is tool_result
+
+
+async def assert_output_spilled(session: Session, tool_result: ToolResult) -> None:
+    assert tool_result.spill
+    full = await session.scope[SpillStore].read(tool_result.spill.path, limit=16000)
+    assert TEXT in full and "Keep the image." in tool_result.text
+
+
+@pytest.mark.parametrize(
+    ("policy", "check_policy"),
+    [
+        ("plain", assert_rule_note_kept),
+        ("limit", assert_output_limited),
+        ("spill", assert_output_spilled),
+    ],
+)
+async def test_multimodal_tool_loop_retains_images_and_metadata_through_replay(
+    tmp_path, policy, check_policy
+):
     class Screenshot(Plugin):
         @tool(readonly=True)
         def screenshot(self) -> ToolResult:
@@ -58,15 +81,7 @@ async def test_multimodal_tool_loop_retains_images_and_metadata_through_replay(t
         assert history.status == tool_result.status and history.exit_code == 0
         replay = AuditProjection([roundtrip(e) for e in session_audit.events])
         assert replay.messages == session.messages
-        if policy == "limit":
-            assert tool_result.truncation and len(tool_result.text) <= 256
-            assert ToolOutputLimit(256).apply(tool_result) is tool_result
-        elif policy == "spill":
-            assert tool_result.spill
-            full = await session.scope[SpillStore].read(tool_result.spill.path, limit=16000)
-            assert TEXT in full and "Keep the image." in tool_result.text
-        else:
-            assert "Keep the image." in tool_result.text
+        await check_policy(session, tool_result)
         counter = ApproximateTokenCounter()
         assert (
             count_content(counter, tool_result.content)

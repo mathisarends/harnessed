@@ -4,14 +4,19 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Compaction, Context, Decision, Plugin, ToolError, tool
-from harnessed.context import ContextMeter, ContextState, at_ratio, every_turns
+from harnessed.context import (
+    ApproximateTokenCounter,
+    ContextMeter,
+    ContextState,
+    at_ratio,
+    every_turns,
+)
 from harnessed.context.compaction import (
     CompactionContext,
     CompactionRequest,
     ModelSummarizer,
     Summary,
 )
-from harnessed.context.tokens import ApproximateTokenCounter
 from harnessed.events import (
     CompactionAppliedEvent,
     ModelUsageRecordedEvent,
@@ -397,13 +402,7 @@ def test_strategy_configuration_is_validated(create):
         create()
 
 
-@pytest.mark.parametrize(
-    ("window", "max_tokens", "effective"),
-    [(None, 2_000, 2_000), (128_000, 4_000, 4_000), (None, None, None)],
-)
-async def test_plugins_measure_requests_against_the_effective_context_window(
-    window, max_tokens, effective
-):
+async def measure_first_request(window: int | None, max_tokens: int | None) -> ContextState:
     measured: list[ContextState] = []
 
     class Gauge(Plugin):
@@ -412,7 +411,7 @@ async def test_plugins_measure_requests_against_the_effective_context_window(
         @hook(PrepareRequest)
         async def prepare(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
             request = await next_()
-            measured.append(await self.meter.measure(request))
+            measured.append(await self.meter(request))
             return request
 
     model = ScriptedModel(["done"], info=ModelInfo("scripted", context_window=window))
@@ -421,10 +420,26 @@ async def test_plugins_measure_requests_against_the_effective_context_window(
     )
     await agent.run("Measure this request")
     [state] = measured
+    return state
+
+
+@pytest.mark.parametrize(
+    ("window", "max_tokens", "effective"),
+    [(None, 2_000, 2_000), (128_000, 4_000, 4_000)],
+)
+async def test_plugins_measure_requests_against_the_effective_context_window(
+    window, max_tokens, effective
+):
+    state = await measure_first_request(window, max_tokens)
     assert state.context_window == effective
     assert state.input_tokens > 0 and state.reserve_tokens == 64
     assert state.turns_since_compaction == 0
-    if effective is None:
-        assert state.ratio is None
-    else:
-        assert state.ratio == (state.input_tokens + 64) / effective
+    assert state.ratio == (state.input_tokens + 64) / effective
+
+
+async def test_plugins_measure_no_ratio_without_a_context_window():
+    state = await measure_first_request(None, None)
+    assert state.context_window is None
+    assert state.input_tokens > 0 and state.reserve_tokens == 64
+    assert state.turns_since_compaction == 0
+    assert state.ratio is None

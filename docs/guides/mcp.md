@@ -1,29 +1,35 @@
 # Consume MCP server tools and skills
 
-Install `harnessed[mcp]` and import `MCP` from `harnessed.plugins.mcp`.
-The optional integration uses FastMCP 4 (`fastmcp-slim[client]`) with MCP SDK 2
-and its native client transports to consume existing MCP servers. The MCP extra
-also installs `fastmcp-tasks` for the modern tasks extension. That package
-includes FastMCP server dependencies. Importing the integration enables the
-upstream task extension for FastMCP clients constructed later in the same process.
-Consuming tasks requires no local worker or Redis service. Harnessed does not host MCP servers
-or publish local tools over MCP. Local Python tools use Harnessed's own `@tool`
-decorator and remain inside the agent runtime.
-Each plugin recipe describes one server. Opening a session connects it, discovers
-its tools and registers them on the normal Harnessed execution pipeline. Closing
-the mount releases its tools, client and any subprocess it launched.
+Install `harnessed[mcp]` and import `MCP` from `harnessed.plugins.mcp`. The
+optional integration uses FastMCP 4 (`fastmcp-slim[client]`) with MCP SDK 2 and
+its native client transports to consume existing MCP servers. The MCP extra also
+installs `fastmcp-tasks` for the modern tasks extension. That package includes
+FastMCP server dependencies.
+
+Importing the integration enables the upstream task extension for FastMCP
+clients constructed later in the same process. Consuming tasks requires no local
+worker or Redis service. Harnessed does not host MCP servers or publish local
+tools over MCP.
+
+Local Python tools use Harnessed's own `@tool` decorator and remain inside the
+agent runtime. Each plugin recipe describes one server. Opening a session
+connects it, discovers its tools and registers them on the normal Harnessed
+execution pipeline. Closing the mount releases its tools, client and any
+subprocess it launched.
 
 ## Connect to a server
 
 ```python
 from harnessed import Agent
-from harnessed.plugins.mcp import MCP
+from harnessed.plugins.mcp import MCP, MCPTools
 
 docs = MCP.http(
     "docs",
     url="https://docs.example.com/mcp",
-    include_tools=("search", "read_document"),
-    readonly_tools=("search", "read_document"),
+    tools=MCPTools(
+        include=("search", "read_document"),
+        readonly=("search", "read_document"),
+    ),
 )
 
 agent = Agent(model="openai:gpt-5.4", plugins=[docs])
@@ -92,7 +98,7 @@ recipes. Each activation connects to the servers after the plugin's own setup.
 from typing import override
 
 from harnessed import Agent, Plugin, PluginConfig
-from harnessed.plugins.mcp import MCP
+from harnessed.plugins.mcp import MCP, MCPTools
 
 
 class DocsConfig(PluginConfig):
@@ -102,7 +108,7 @@ class DocsConfig(PluginConfig):
 class Docs(Plugin[DocsConfig]):
     @override
     def mcp_servers(self) -> tuple[MCP, ...]:
-        return (MCP.http("docs", url=self.config.url, include_tools=("search",)),)
+        return (MCP.http("docs", url=self.config.url, tools=MCPTools(include=("search",))),)
 
 
 docs = Docs(config=DocsConfig(url="http://localhost:8000/mcp"))
@@ -124,34 +130,36 @@ and have at most 32 characters. Remote punctuation is replaced with underscores;
 names exceeding 64 characters use a deterministic hash suffix. Collisions fail
 startup instead of replacing another tool.
 
-`include_tools=None` exposes every discovered tool; `include_tools=()` exposes
-none. Filters and `readonly_tools` use the original remote names. A configured
+`tools=MCPTools(...)` configures how the server's tools are registered.
+`include=None` exposes every discovered tool; `include=()` exposes
+none. Filters and `readonly` use the original remote names. A configured
 name missing from the complete paginated catalog fails startup before a model
 request. Schemas are checked at mount time; arguments are validated without
 coercion before network execution. Schema references never trigger downloads.
 
-Server annotations and `readonly_tools` describe tool behavior. List only tools
+Server annotations and `readonly` describe tool behavior. List only tools
 without side effects there: a readonly call that a
 [crash interrupted](sessions.md#resume-after-a-crash) runs again on `resume()`.
 The application sets its policy on the agent. Bind a remote name at the client boundary with
-`actions={"search": DocumentAction.SEARCH}` and refer to the enum in
-`Approvals(ask=[DocumentAction.SEARCH])`. An omitted policy permits remote tools.
+`MCPTools(actions={"search": DocumentAction.SEARCH})` and refer to the enum in
+`Approvals(rules=ApprovalRules(ask=[DocumentAction.SEARCH]))`. An omitted policy permits remote tools.
 See [approvals](approvals.md).
 
 `parallel=False` is the default; enable parallel execution explicitly when the server supports it.
 With [`ToolSearch()`](tool-search.md), the model discovers each selected MCP
 tool on demand. Set `deferred=False` to keep the whole server direct, or pass
 one of its configured action enum members to `ToolSearch(direct=[...])`.
-Pass `tool_search_description="Find documents."`
+Pass `search_description="Find documents."`
 to summarize the server in the [search directory](tool-search.md#before-the-first-search).
 The summary applies only to discovery and is independent of `server_instructions`.
 Runtime tool events, tracing, output limits and spill use the existing pipeline.
 
 ## Lifetimes and failures
 
-`startup_timeout_seconds=10.0` bounds connection, initialization and catalog discovery.
-`call_timeout_seconds=60.0` bounds a foreground call, including input rounds.
-Once the server accepts a background task, `task_timeout_seconds=600.0` bounds
+`timeouts=MCPTimeouts(...)` sets the deadlines.
+`startup_seconds=10.0` bounds connection, initialization and catalog discovery.
+`call_seconds=60.0` bounds a foreground call, including input rounds.
+Once the server accepts a background task, `task_seconds=600.0` bounds
 the wait for its result.
 All timeouts must be finite positive numbers. Failed startup unwinds acquired resources.
 

@@ -27,7 +27,7 @@ from harnessed.tools import ToolContext, ToolError
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _ActiveCall:
     context: ToolContext
     deadline: asyncio.Timeout
@@ -37,7 +37,7 @@ class _ActiveCall:
 _ACTIVE_CALL = ContextVar[_ActiveCall]("mcp_active_call")
 _CANCEL_TIMEOUT_SECONDS = 2.0
 _DEFAULT_POLL_SECONDS = 0.5
-_INPUT = TypeAdapter(InputRequest)
+_INPUT_ADAPTER = TypeAdapter(InputRequest)
 
 
 @asynccontextmanager
@@ -118,7 +118,7 @@ async def _answer_task_input(session: ClientSession, status: ClientGetTaskResult
         raise ToolError("MCP task requested input without supplying a request")
     responses = {}
     for key, raw in status.input_requests.items():
-        request = _INPUT.validate_python(raw)
+        request = _INPUT_ADAPTER.validate_python(raw)
         ctx = ClientRequestContext(session=session, request_id=key)
         response = await session.dispatch_input_request(ctx, request)
         if isinstance(response, ErrorData):

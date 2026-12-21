@@ -8,10 +8,12 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol, Self, runtime_checkable
 
 from pydantic import Field, JsonValue, SecretBytes
 
+from harnessed.errors import ConfigError, DeclarationError, ExtraNotInstalled, RecordError
 from harnessed.events import (
     AssistantMessageEvent,
     OutputValidatedEvent,
@@ -80,7 +82,7 @@ async def otlp_provider(
     attributes = dict(resource_attributes) if resource_attributes is not None else {}
     if service_name is not None:
         if not service_name.strip():
-            raise ValueError("service_name must not be empty")
+            raise ConfigError("service_name must not be empty")
         attributes["service.name"] = service_name
     provider = TracerProvider(
         resource=Resource.create(attributes),
@@ -96,7 +98,9 @@ async def otlp_provider(
 
 def _require_otel() -> None:
     if not _HAS_OTEL:
-        raise ImportError("Install the OpenTelemetry tracing extra with: uv add 'harnessed[otel]'")
+        raise ExtraNotInstalled(
+            "Install the OpenTelemetry tracing extra with: uv add 'harnessed[otel]'"
+        )
 
 
 class TraceContentKind(StrEnum):
@@ -140,19 +144,20 @@ class ContentCapture:
     def redacted(cls, *secrets: str | SecretText, include_exception_messages: bool = False) -> Self:
         values: set[str] = set()
         for secret in secrets:
-            if isinstance(secret, str):
-                value = secret
-            elif isinstance(secret, SecretText):
-                try:
-                    value = secret.get_secret_value()
-                except Exception:  # noqa: BLE001 -- The secret must not leak through the cause.
-                    raise ValueError("Could not read a text secret") from None
-            else:
-                raise TypeError("Secrets must be strings or SecretText wrappers")
+            match secret:
+                case str():
+                    value = secret
+                case SecretText():
+                    try:
+                        value = secret.get_secret_value()
+                    except Exception:  # noqa: BLE001 -- The secret must not leak through the cause.
+                        raise ConfigError("Could not read a text secret") from None
+                case _:
+                    raise DeclarationError("Secrets must be strings or SecretText wrappers")
             if not isinstance(value, str):
-                raise TypeError("SecretText wrappers must return strings")
+                raise DeclarationError("SecretText wrappers must return strings")
             if not value:
-                raise ValueError("Secret values must not be empty")
+                raise ConfigError("Secret values must not be empty")
             values.add(value)
         alternatives = "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True))
         pattern = re.compile(f"(?=({alternatives}))") if values else None
@@ -167,7 +172,7 @@ class ContentCapture:
                 for key, item in value.items():
                     redacted_key = self._redact_text(key)
                     if redacted_key in redacted:
-                        raise ValueError("Redaction produced duplicate object keys")
+                        raise RecordError("Redaction produced duplicate object keys")
                     redacted[redacted_key] = self._redact(item)
                 return redacted
             case list():
@@ -175,7 +180,7 @@ class ContentCapture:
             case None | bool() | int() | float():
                 return value
             case _:
-                raise TypeError("Redacted content must contain only JSON values")
+                raise DeclarationError("Redacted content must contain only JSON values")
 
     def _redact_text(self, value: str) -> str:
         if self._pattern is None:
@@ -240,9 +245,7 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
         self._capture_policy = (
             capture_content if isinstance(capture_content, ContentCapture) else None
         )
-        if content_filter is not None and not callable(content_filter):
-            raise TypeError("content_filter must be a synchronous callable or None")
-        self.content_filter = content_filter
+        self.content_filter = _checked_filter(content_filter)
 
     async def setup(self, scope: PluginScope) -> None:
         self._tracer = trace.get_tracer("harnessed", tracer_provider=self.tracer_provider)
@@ -318,13 +321,29 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
             _correlation.reset(token)
 
 
+def _checked_filter(content_filter: TraceContentFilter | None) -> TraceContentFilter | None:
+    if content_filter is not None and not callable(content_filter):
+        raise DeclarationError("content_filter must be a synchronous callable or None")
+    return content_filter
+
+
+@dataclass(frozen=True, slots=True)
+class OTLPExport:
+    service_name: str | None = None
+    endpoint: str | None = None
+    resource_attributes: Mapping[str, AttributeValue] | None = None
+
+    def __post_init__(self) -> None:
+        if self.resource_attributes is not None:
+            snapshot = MappingProxyType(dict(self.resource_attributes))
+            object.__setattr__(self, "resource_attributes", snapshot)
+
+
 class OTLPTracing(OpenTelemetryTracer):
     def __init__(
         self,
         *,
-        service_name: str | None = None,
-        endpoint: str | None = None,
-        resource_attributes: Mapping[str, AttributeValue] | None = None,
+        export: OTLPExport = OTLPExport(),
         capture_content: bool | ContentCapture = False,
         max_content_length: int = 16_384,
         max_image_bytes: int = 5 * 1024 * 1024,
@@ -342,20 +361,33 @@ class OTLPTracing(OpenTelemetryTracer):
             trace_hooks=trace_hooks,
             max_span_attributes=max_span_attributes,
         )
-        self.service_name = service_name
-        self.endpoint = endpoint
-        self.resource_attributes = resource_attributes
+        self.export = export
 
     async def setup(self, scope: PluginScope) -> None:
+        export = self.export
         self.tracer_provider = await scope.enter(
             otlp_provider(
-                service_name=self.service_name,
-                endpoint=self.endpoint,
-                resource_attributes=self.resource_attributes,
+                service_name=export.service_name,
+                endpoint=export.endpoint,
+                resource_attributes=export.resource_attributes,
                 max_span_attributes=self.config.max_span_attributes,
             )
         )
         await super().setup(scope)
+
+
+__all__ = [
+    "ContentCapture",
+    "OTLPExport",
+    "OTLPTracing",
+    "OpenTelemetryConfig",
+    "OpenTelemetryTracer",
+    "SecretText",
+    "TraceContent",
+    "TraceContentFilter",
+    "TraceContentKind",
+    "otlp_provider",
+]
 
 
 class _Span:
@@ -598,29 +630,6 @@ class _Span:
             if self._identifying:
                 self._identity[key] = value
 
-    def _set(self, name: str, value: AttributeValue) -> None:
-        self._keys.add(name)
-        self._native.set_attribute(name, value)
-
-    def _message_budget(self) -> int | None:
-        if self._attribute_limit is None:
-            return None
-        return max(0, self._attribute_limit - len(self._keys) - _LATE_MODEL_ATTRIBUTES)
-
-    def _aggregate_usage(self, usage: ModelUsage) -> None:
-        for key, value in {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "total_tokens": usage.total_tokens,
-            "cache_read_tokens": usage.cache_read_tokens,
-            "cache_write_tokens": usage.cache_write_tokens,
-            "cache_write_1h_tokens": usage.cache_write_1h_tokens,
-            "reasoning_tokens": usage.reasoning_tokens,
-            "cost": usage.cost,
-        }.items():
-            if value is not None:
-                self._set(f"harnessed.usage.{key}", value)
-
     def _turn(self, turn: Turn) -> None:
         self._aggregate_usage(turn.usage)
         if turn.reason is not None:
@@ -663,6 +672,20 @@ class _Span:
             self._set("harnessed.output.stop_reason", final.stop_reason.value)
         self.content("output", TraceContentKind.TURN_OUTPUT, output)
 
+    def _aggregate_usage(self, usage: ModelUsage) -> None:
+        for key, value in {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "total_tokens": usage.total_tokens,
+            "cache_read_tokens": usage.cache_read_tokens,
+            "cache_write_tokens": usage.cache_write_tokens,
+            "cache_write_1h_tokens": usage.cache_write_1h_tokens,
+            "reasoning_tokens": usage.reasoning_tokens,
+            "cost": usage.cost,
+        }.items():
+            if value is not None:
+                self._set(f"harnessed.usage.{key}", value)
+
     def _capture(self, kind: TraceContentKind, value: Any, *, field: str) -> TraceContent | None:
         try:
             captured = TraceContent(kind, _trace_value(value), self.tool_name)
@@ -673,13 +696,13 @@ class _Span:
             filtered = captured if self.content_filter is None else self.content_filter(captured)
             if filtered is not None:
                 if not isinstance(filtered, TraceContent):
-                    raise TypeError("Content filters must return TraceContent or None")
+                    raise DeclarationError("Content filters must return TraceContent or None")
                 if filtered.kind is not kind or filtered.tool_name != self.tool_name:
-                    raise ValueError("Content filters cannot change the field's identity")
+                    raise ConfigError("Content filters cannot change the field's identity")
                 if kind is TraceContentKind.EXCEPTION_MESSAGE and not isinstance(
                     filtered.value, str
                 ):
-                    raise TypeError("Filtered exception messages must be strings")
+                    raise DeclarationError("Filtered exception messages must be strings")
                 if self._capture_policy is not None:
                     redacted = self._capture_policy._redact(filtered.value)  # noqa: SLF001 -- Defined here.
                     filtered = replace(filtered, value=redacted)
@@ -688,17 +711,28 @@ class _Span:
             self._set(f"harnessed.{field}.filter_error", True)
             return None
 
+    def _set(self, name: str, value: AttributeValue) -> None:
+        self._keys.add(name)
+        self._native.set_attribute(name, value)
+
+    def _message_budget(self) -> int | None:
+        if self._attribute_limit is None:
+            return None
+        return max(0, self._attribute_limit - len(self._keys) - _LATE_MODEL_ATTRIBUTES)
+
 
 def _trace_value(value: Any) -> Any:
-    if isinstance(value, SecretText | SecretBytes):
-        return "[redacted]"
-    if is_dataclass(value) and not isinstance(value, type):
-        return {item.name: _trace_value(getattr(value, item.name)) for item in fields(value)}
-    if isinstance(value, Mapping):
-        return {key: _trace_value(item) for key, item in value.items()}
-    if isinstance(value, list | tuple):
-        return [_trace_value(item) for item in value]
-    return value
+    match value:
+        case SecretText() | SecretBytes():
+            return "[redacted]"
+        case _ if is_dataclass(value) and not isinstance(value, type):
+            return {item.name: _trace_value(getattr(value, item.name)) for item in fields(value)}
+        case Mapping():
+            return {key: _trace_value(item) for key, item in value.items()}
+        case list() | tuple():
+            return [_trace_value(item) for item in value]
+        case _:
+            return value
 
 
 def _limit_json(value: JsonValue, budget: int) -> tuple[str, int]:
@@ -761,7 +795,7 @@ def _limit_object(value: dict[str, JsonValue], budget: int) -> tuple[str, int]:
     available = budget - 2
     for key, item in value.items():
         if not isinstance(key, str):
-            raise TypeError("Trace object keys must be strings")
+            raise DeclarationError("Trace object keys must be strings")
         encoded = json.dumps(key, ensure_ascii=False)
         minimum = len(encoded) + 3 + (2 if entries else 0)
         if minimum <= available:
@@ -776,16 +810,3 @@ def _limit_object(value: dict[str, JsonValue], budget: int) -> tuple[str, int]:
         omitted += dropped
         available -= len(fragment) - 1
     return "{" + ", ".join(fragments) + "}", omitted
-
-
-__all__ = [
-    "ContentCapture",
-    "OTLPTracing",
-    "OpenTelemetryConfig",
-    "OpenTelemetryTracer",
-    "SecretText",
-    "TraceContent",
-    "TraceContentFilter",
-    "TraceContentKind",
-    "otlp_provider",
-]

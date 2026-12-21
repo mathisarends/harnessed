@@ -6,7 +6,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol, cast, override
 
-from harnessed.kernel import HookInvocation, PluginScope, Scope
+from .errors import DeclarationError
+from .kernel import HookInvocation, PluginScope, Scope
 
 
 class Span(Protocol):
@@ -29,7 +30,7 @@ class Tracer(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TraceSession:
     session_id: str
 
@@ -40,9 +41,9 @@ def current() -> Tracer:
 
 def traced[F: Callable[..., Any]](fn: F) -> F:
     if not (inspect.isfunction(fn) or inspect.ismethod(fn)):
-        raise TypeError("traced expects a Python function or method")
+        raise DeclarationError("traced expects a Python function or method")
     if inspect.isgeneratorfunction(fn) or inspect.isasyncgenfunction(fn):
-        raise TypeError("Use span() inside generator functions to trace iteration")
+        raise DeclarationError("Use span() inside generator functions to trace iteration")
     name = f"{fn.__module__}.{fn.__qualname__}"
     location: dict[str, str | int] = {"code.function.name": name}
     source = inspect.unwrap(fn)
@@ -130,7 +131,7 @@ class HookTracing:
                 yield
 
 
-class _NoopSpan:
+class _NoopSpan(Span):
     def set_attribute(self, name: str, value: Any) -> None:
         pass
 

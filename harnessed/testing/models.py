@@ -1,10 +1,10 @@
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
-from harnessed.errors import HarnessedError
+from harnessed.errors import HarnessedError, LifecycleError
 from harnessed.models import (
     AssistantMessage,
     GenerationSettings,
@@ -86,6 +86,18 @@ class CallbackModel:
         return await _collect(self.stream(request))
 
 
+def _chunk_source(
+    chunks: ModelResponse | Iterable[ModelChunk] | AsyncIterator[ModelChunk],
+) -> Iterator[ModelChunk] | AsyncIterator[ModelChunk]:
+    match chunks:
+        case ModelResponse():
+            return iter(_response_chunks(chunks))
+        case AsyncIterator():
+            return chunks
+        case _:
+            return iter(chunks)
+
+
 def _response_chunks(response: ModelResponse) -> Iterable[ModelChunk]:
     message = response.message
     if isinstance(message.content, str):
@@ -109,9 +121,7 @@ class _Stream:
     ) -> None:
         self._requirement = requirement
         self._provided = chunks if isinstance(chunks, ModelResponse) else None
-        if isinstance(chunks, ModelResponse):
-            chunks = _response_chunks(chunks)
-        self._chunks = chunks if isinstance(chunks, AsyncIterator) else iter(chunks)
+        self._chunks = _chunk_source(chunks)
         self._text = AssistantTextBuffer()
         self._reasoning: list[str] = []
         self._calls = []
@@ -162,7 +172,7 @@ class _Stream:
 
     def response(self) -> ModelResponse:
         if self._response is None:
-            raise RuntimeError("Finish the stream before reading its response")
+            raise LifecycleError("Finish the stream before reading its response")
         return self._response
 
     async def aclose(self) -> None:

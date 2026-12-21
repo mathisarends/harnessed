@@ -3,6 +3,7 @@ from typing import Annotated, Any, TypeAliasType, get_args, get_origin
 
 from pydantic import BaseModel
 
+from harnessed.errors import DeclarationError
 from harnessed.kernel import Inject, InjectMarker
 
 from .conditions import ToolCondition, validate_condition
@@ -12,7 +13,7 @@ class DisabledToolParameterError(ValueError):
     pass
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ToolParameter:
     when: ToolCondition | None = None
 
@@ -31,9 +32,9 @@ def parameter_condition(annotation: Any) -> ToolParameter | None:
             conditions.extend(item for item in metadata if isinstance(item, ToolParameter))
             injected = injected or any(isinstance(item, InjectMarker) for item in metadata)
     if len(conditions) > 1:
-        raise TypeError("A tool parameter may declare only one ToolParameter")
+        raise DeclarationError("A tool parameter may declare only one ToolParameter")
     if conditions and (injected or get_origin(annotation) is Inject):
-        raise TypeError("ToolParameter cannot annotate an injected parameter")
+        raise DeclarationError("ToolParameter cannot annotate an injected parameter")
     _reject_nested_conditions(
         annotation,
         set(),
@@ -53,19 +54,20 @@ def reject_model_conditions(model: type[BaseModel]) -> None:
 
 
 def _reject_nested_conditions(annotation: Any, seen: set[Any], *, message: str) -> None:
-    if isinstance(annotation, ToolParameter):
-        raise TypeError(message)
-    if isinstance(annotation, TypeAliasType):
-        if annotation in seen:
-            return
-        seen.add(annotation)
-        _reject_nested_conditions(annotation.__value__, seen, message=message)
-    elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        if annotation in seen:
-            return
-        seen.add(annotation)
-        for field in annotation.model_fields.values():
-            _reject_nested_conditions(field.rebuild_annotation(), seen, message=message)
-    else:
-        for argument in get_args(annotation):
-            _reject_nested_conditions(argument, seen, message=message)
+    match annotation:
+        case ToolParameter():
+            raise DeclarationError(message)
+        case TypeAliasType():
+            if annotation in seen:
+                return
+            seen.add(annotation)
+            _reject_nested_conditions(annotation.__value__, seen, message=message)
+        case type() if issubclass(annotation, BaseModel):
+            if annotation in seen:
+                return
+            seen.add(annotation)
+            for field in annotation.model_fields.values():
+                _reject_nested_conditions(field.rebuild_annotation(), seen, message=message)
+        case _:
+            for argument in get_args(annotation):
+                _reject_nested_conditions(argument, seen, message=message)

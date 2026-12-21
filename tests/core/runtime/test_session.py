@@ -4,6 +4,7 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import (
+    ApprovalRules,
     Approvals,
     Inject,
     Limits,
@@ -16,7 +17,7 @@ from harnessed import (
     needs,
     tool,
 )
-from harnessed.approvals.responders import Approver, CallbackApprover
+from harnessed.approvals import Approver, CallbackApprover
 from harnessed.events import (
     AssistantMessageEvent,
     ModelRequestedEvent,
@@ -139,7 +140,9 @@ async def test_denied_policy_never_enters_execution_or_review_regardless_of_orde
     harness = Application(
         model=model,
         approvals=Approvals(
-            default=Decision.ALLOW, ask={features.remove}, approver=lambda call: False
+            default=Decision.ALLOW,
+            rules=ApprovalRules(ask={features.remove}),
+            approver=lambda call: False,
         ),
         plugins=[features],
     )
@@ -181,7 +184,7 @@ async def test_approval_always_is_session_local_and_review_can_steer_nudges():
     )
     harness = Application(
         model=model,
-        approvals=Approvals(default=Decision.ALLOW, ask={features.work}),
+        approvals=Approvals(default=Decision.ALLOW, rules=ApprovalRules(ask={features.work})),
         plugins=[features, Service(Approver, CallbackApprover(approve))],
     )
     async with harness.session() as agent:

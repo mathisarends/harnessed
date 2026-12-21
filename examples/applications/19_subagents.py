@@ -2,7 +2,7 @@
 
 import asyncio
 
-from harnessed import Agent, Approvals
+from harnessed import Agent, ApprovalRules, Approvals
 from harnessed.models import ModelChunk, ToolCall
 from harnessed.plugins import SubagentAction, Subagents
 from harnessed.testing import ScriptedModel
@@ -27,7 +27,7 @@ async def main() -> None:
                 "Review complete: session ownership is preserved.",
             ]
         ),
-        approvals=Approvals(allow=[SubagentAction.DELEGATE]),
+        approvals=Approvals(rules=ApprovalRules(allow=[SubagentAction.DELEGATE])),
         plugins=[Subagents({"review": reviewer})],
     )
     async with coordinator.session() as session:

@@ -13,7 +13,7 @@ class ExecutionKind(StrEnum):
     EXTERNAL = "external"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True)
+@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True, slots=True)
 class WorkspaceExecution:
     environment: str
     workspace_root: str | None = None
@@ -21,7 +21,7 @@ class WorkspaceExecution:
     workspace_readonly: bool | None = None
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True)
+@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True, slots=True)
 class ShellExecution(WorkspaceExecution):
     kind: Literal[ExecutionKind.SHELL] = ExecutionKind.SHELL
     working_directory: str
@@ -31,12 +31,12 @@ class ShellExecution(WorkspaceExecution):
         return Path(self.working_directory)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True)
+@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True, slots=True)
 class FilesystemExecution(WorkspaceExecution):
     kind: Literal[ExecutionKind.FILESYSTEM] = ExecutionKind.FILESYSTEM
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True)
+@dataclass(frozen=True, config=VALUE_CONFIG, kw_only=True, slots=True)
 class ExternalExecution:
     kind: Literal[ExecutionKind.EXTERNAL] = ExecutionKind.EXTERNAL
     server: str

@@ -3,6 +3,7 @@ from collections import OrderedDict
 from dataclasses import replace
 from functools import partial
 
+from harnessed.errors import ConfigError, RecordError
 from harnessed.events import (
     InboxAddedEvent,
     MessageAppendedEvent,
@@ -15,6 +16,8 @@ from harnessed.events import (
 )
 from harnessed.kernel import run_sync
 from harnessed.models import (
+    AssetRef,
+    AssetStore,
     ContentPart,
     ImagePart,
     ImageReference,
@@ -23,13 +26,12 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
-from harnessed.models.assets import AssetRef, AssetStore
 
 
 class SessionImages:
     def __init__(self, store: AssetStore, *, cache_bytes: int = 16 * 1024 * 1024) -> None:
         if type(cache_bytes) is not int or cache_bytes < 0:
-            raise ValueError("Image cache size must be a non-negative integer")
+            raise ConfigError("Image cache size must be a non-negative integer")
         self._store = store
         self._cache_bytes = cache_bytes
         self._cache: OrderedDict[AssetRef, str] = OrderedDict()
@@ -38,20 +40,6 @@ class SessionImages:
     def clear(self) -> None:
         self._cache.clear()
         self._cache_size = 0
-
-    def _remember(self, ref: AssetRef, url: str) -> None:
-        previous = self._cache.pop(ref, None)
-        if previous is not None:
-            self._cache_size -= len(previous)
-        if len(url) > self._cache_bytes:
-            return
-        while self._cache and (
-            self._cache_size + len(url) > self._cache_bytes or len(self._cache) >= 256
-        ):
-            _, evicted = self._cache.popitem(last=False)
-            self._cache_size -= len(evicted)
-        self._cache[ref] = url
-        self._cache_size += len(url)
 
     async def _retain_content(
         self, content: str | tuple[ContentPart, ...]
@@ -70,7 +58,7 @@ class SessionImages:
                     or not header.startswith("data:image/")
                     or not header.endswith(";base64")
                 ):
-                    raise ValueError("Inline images require a base64 image data URL")
+                    raise RecordError("Inline images require a base64 image data URL")
                 media_type = header[5:-7]
                 data = await run_sync(partial(base64.b64decode, encoded, validate=True))
                 ref = await self._store.put(data, media_type=media_type)
@@ -80,24 +68,6 @@ class SessionImages:
             else:
                 parts.append(part)
         return tuple(parts) if changed else content
-
-    async def retain_message[M: Message](self, message: M) -> M:
-        if isinstance(message, UserMessage | ToolMessage):
-            content = await self._retain_content(message.content)
-            if content is not message.content:
-                return replace(message, content=content)
-        return message
-
-    async def retain_request(self, request: ModelRequest) -> ModelRequest:
-        if not any(_holds_inline_image(message) for message in request.messages):
-            return request
-        retained_messages = [await self.retain_message(message) for message in request.messages]
-        messages = tuple(retained_messages)
-        return (
-            request
-            if all(a is b for a, b in zip(messages, request.messages, strict=True))
-            else replace(request, messages=messages)
-        )
 
     async def retain_event(self, event: RecordedEvent) -> RecordedEvent:
         match event:
@@ -119,6 +89,38 @@ class SessionImages:
                 if request is not event.request:
                     return replace(event, request=request)
         return event
+
+    def _remember(self, ref: AssetRef, url: str) -> None:
+        previous = self._cache.pop(ref, None)
+        if previous is not None:
+            self._cache_size -= len(previous)
+        if len(url) > self._cache_bytes:
+            return
+        while self._cache and (
+            self._cache_size + len(url) > self._cache_bytes or len(self._cache) >= 256
+        ):
+            _, evicted = self._cache.popitem(last=False)
+            self._cache_size -= len(evicted)
+        self._cache[ref] = url
+        self._cache_size += len(url)
+
+    async def retain_message[M: Message](self, message: M) -> M:
+        if isinstance(message, UserMessage | ToolMessage):
+            content = await self._retain_content(message.content)
+            if content is not message.content:
+                return replace(message, content=content)
+        return message
+
+    async def retain_request(self, request: ModelRequest) -> ModelRequest:
+        if not any(_holds_inline_image(message) for message in request.messages):
+            return request
+        retained_messages = [await self.retain_message(message) for message in request.messages]
+        messages = tuple(retained_messages)
+        return (
+            request
+            if all(a is b for a, b in zip(messages, request.messages, strict=True))
+            else replace(request, messages=messages)
+        )
 
     async def resolve(self, request: ModelRequest) -> ModelRequest:
         references: set[AssetRef] = set()

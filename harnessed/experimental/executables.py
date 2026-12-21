@@ -11,16 +11,17 @@ from uuid import uuid4
 
 from pydantic import Field, TypeAdapter
 
+from harnessed.errors import ConfigError
 from harnessed.kernel import run_sync
 from harnessed.plugin import Plugin
 from harnessed.tools import ToolError
 
 from .packages import InstallCommand
 
-_COMMAND = TypeAdapter(
+_COMMAND_ADAPTER = TypeAdapter(
     Annotated[str, Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$", max_length=128)]
 )
-_DIGEST = TypeAdapter(Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")])
+_DIGEST_ADAPTER = TypeAdapter(Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")])
 _CHUNK_BYTES = 16 * 1024
 _MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 _WHICH = """\
@@ -37,7 +38,7 @@ class RequiredCommand:
     version: ClassVar[None] = None
 
     def __post_init__(self) -> None:
-        _COMMAND.validate_python(self.name)
+        _COMMAND_ADAPTER.validate_python(self.name)
 
     async def ensure(self, run: InstallCommand) -> None:
         await run(["python3", "-I", "-c", _WHICH, self.name])
@@ -57,12 +58,16 @@ class Binary:
     def download(cls, url: str, digest: str, name: str | None) -> Self:
         parts = urlsplit(url)
         if parts.scheme != "https" or not parts.hostname or parts.username is not None:
-            raise ValueError("Use an HTTPS binary URL without credentials")
+            raise ConfigError("Use an HTTPS binary URL without credentials")
         filename = PurePosixPath(parts.path).name if name is None else name
-        return cls(_COMMAND.validate_python(filename), _DIGEST.validate_python(digest.lower()), url)
+        return cls(
+            _COMMAND_ADAPTER.validate_python(filename),
+            _DIGEST_ADAPTER.validate_python(digest.lower()),
+            url,
+        )
 
     async def ensure(self, run: InstallCommand) -> None:
-        resource = files(__package__).joinpath("_install_binary.py")
+        resource = files(__package__).joinpath("install_binary.py")
         script = await run_sync(partial(resource.read_text, encoding="utf-8"))
         args = ["python3", "-I", "-c", script, self.name, self.version, uuid4().hex]
         if isinstance(self.source, str):
@@ -85,19 +90,19 @@ class BundleSource:
     version: ClassVar[None] = None
 
     def __post_init__(self) -> None:
-        _COMMAND.validate_python(self.name)
+        _COMMAND_ADAPTER.validate_python(self.name)
         if ".." in self.path.parts or (self.path.anchor and not self.path.is_absolute()):
-            raise ValueError("Use a plugin-relative path without traversal or an absolute path")
+            raise ConfigError("Use a plugin-relative path without traversal or an absolute path")
 
     def snapshot(self, plugin: type[Plugin] | None) -> Binary:
         path = self.path
         if not path.is_absolute():
             if plugin is None:
-                raise ValueError("Use an absolute bundled file path in the application allowlist")
+                raise ConfigError("Use an absolute bundled file path in the application allowlist")
             root = Path(getfile(plugin)).resolve().parent
             path = (root / path).resolve()
             if not path.is_relative_to(root):
-                raise ValueError("Bundled file must stay inside the plugin directory")
+                raise ConfigError("Bundled file must stay inside the plugin directory")
         if not path.is_file():
             raise ToolError(f"Missing bundled file: {self.path}")
         with path.open("rb") as source:

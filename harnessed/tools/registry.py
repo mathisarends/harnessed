@@ -4,15 +4,16 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from functools import cached_property, partial
+from functools import partial
 from types import MethodType
 from typing import Annotated, Any, NamedTuple, overload
 from uuid import uuid4
+from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
-from harnessed.errors import ApprovalUnavailable, ToolNameConflict
+from harnessed.errors import ApprovalUnavailable, ConfigError, DeclarationError, ToolNameConflict
 from harnessed.kernel import (
     BindingPlan,
     Disposer,
@@ -31,11 +32,11 @@ from harnessed.models import (
     ModelRequest,
     ToolCall,
     ToolDefinition,
+    ToolExecutionProvider,
     ToolKind,
     ToolResult,
     ToolStatus,
 )
-from harnessed.models.execution import ToolExecutionProvider
 
 from .arguments import ToolArguments, tool_result_content
 from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
@@ -72,7 +73,7 @@ from .scheduling import (
 logger = logging.getLogger(__name__)
 
 _UNSPECIFIED = object()
-_TIMEOUT = TypeAdapter(
+_TIMEOUT_ADAPTER = TypeAdapter(
     Annotated[float, Field(gt=0)] | None,
     config=ConfigDict(
         title="tool timeout", strict=True, allow_inf_nan=False, hide_input_in_errors=True
@@ -88,7 +89,7 @@ type ParameterFields = Callable[[Any], Mapping[str, FieldInfo]]
 type ToolTimeout = float | Callable[[Any], float | None] | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ToolSpec:
     name: str | None = None
     description: str = ""
@@ -111,34 +112,42 @@ class ToolSpec:
     kind: ToolKind = ToolKind.FUNCTION
 
     def __post_init__(self) -> None:
-        if self.action is not None and not isinstance(self.action, StrEnum):
-            raise TypeError("action must be a StrEnum member")
-        if not isinstance(self.presentation, ToolPresentation):
-            raise TypeError("Tool presentation must be a ToolPresentation")
+        self._require_declared_values()
         object.__setattr__(self, "metadata", ToolMetadata(self.metadata).values)
         object.__setattr__(self, "envelope", envelope_models(self.envelope))
         object.__setattr__(self, "chain", ToolChain(self.chain))
         object.__setattr__(self, "kind", ToolKind(self.kind))
-        if self.deferred and self.kind is ToolKind.TOOL_SEARCH:
-            raise ValueError("The tool search tool cannot itself be deferred")
-        if self.parallel and self.chain is ToolChain.STOP_AFTER:
-            raise ValueError("STOP_AFTER tools must run sequentially")
-        if not isinstance(self.description, str):
-            raise TypeError("Tool description must be a string")
-        if self.params is not None:
-            if (
-                not isinstance(self.params, type)
-                or not issubclass(self.params, BaseModel)
-                or self.params is BaseModel
-                or issubclass(self.params, RootModel)
-            ):
-                raise TypeError("params must be a Pydantic BaseModel subclass, not RootModel")
-            if self.parameter_fields is not None:
-                raise ValueError(
-                    "params cannot be combined with parameter_fields; use model fields"
-                )
+        self._require_consistent_options()
+        self._require_params()
         validate_output_limit(self.output_limit)
         validate_condition(self.when)
+
+    def _require_declared_values(self) -> None:
+        if self.action is not None and not isinstance(self.action, StrEnum):
+            raise DeclarationError("action must be a StrEnum member")
+        if not isinstance(self.presentation, ToolPresentation):
+            raise DeclarationError("Tool presentation must be a ToolPresentation")
+
+    def _require_consistent_options(self) -> None:
+        if self.deferred and self.kind is ToolKind.TOOL_SEARCH:
+            raise ConfigError("The tool search tool cannot itself be deferred")
+        if self.parallel and self.chain is ToolChain.STOP_AFTER:
+            raise ConfigError("STOP_AFTER tools must run sequentially")
+        if not isinstance(self.description, str):
+            raise DeclarationError("Tool description must be a string")
+
+    def _require_params(self) -> None:
+        if self.params is None:
+            return
+        if (
+            not isinstance(self.params, type)
+            or not issubclass(self.params, BaseModel)
+            or self.params is BaseModel
+            or issubclass(self.params, RootModel)
+        ):
+            raise DeclarationError("params must be a Pydantic BaseModel subclass, not RootModel")
+        if self.parameter_fields is not None:
+            raise ConfigError("params cannot be combined with parameter_fields; use model fields")
 
     @property
     def needs(self) -> tuple[type, ...]:
@@ -157,22 +166,25 @@ type ErrorFormatter = Callable[[ToolCall, Exception], str]
 def format_tool_error(
     call: ToolCall, error: Exception, formatter: ErrorFormatter | None = None
 ) -> str:
-    if isinstance(error, (ToolError, DisabledToolParameterError)):
-        logger.info("Tool %s rejected the call: %s", call.name, error)
-    elif isinstance(error, TimeoutError):
-        logger.warning("Tool %s timed out", call.name)
-    else:
-        logger.error("Tool %s failed", call.name, exc_info=error)
+    match error:
+        case ToolError() | DisabledToolParameterError():
+            logger.info("Tool %s rejected the call: %s", call.name, error)
+        case TimeoutError():
+            logger.warning("Tool %s timed out", call.name)
+        case _:
+            logger.error("Tool %s failed", call.name, exc_info=error)
     if formatter is not None:
         return formatter(call, error)
-    if isinstance(error, (ToolError, DisabledToolParameterError)):
-        return str(error)
-    if isinstance(error, ValidationError):
-        return f"ValidationError: Invalid arguments for {call.name}: " + str(error)
-    return f"{call.name} failed: {type(error).__name__}"
+    match error:
+        case ToolError() | DisabledToolParameterError():
+            return str(error)
+        case ValidationError():
+            return f"ValidationError: Invalid arguments for {call.name}: " + str(error)
+        case _:
+            return f"{call.name} failed: {type(error).__name__}"
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _RegistryEnvelope:
     model: type[BaseModel]
     select: EnvelopeSelector | None
@@ -187,7 +199,7 @@ class _CachedLayout(NamedTuple):
     layout: EnvelopeLayout
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False, slots=True, weakref_slot=True)
 class _RegisteredTool:
     definition: ToolDefinition
     callback: Callable
@@ -198,10 +210,9 @@ class _RegisteredTool:
     enabled: bool
     declared: EnvelopeLayout = field(kw_only=True)
     grant_key: str = field(default_factory=lambda: uuid4().hex, init=False)
-    cached: _CachedLayout | None = field(default=None, kw_only=True)
     reachable: Callable[[], bool] | None = field(default=None, kw_only=True)
 
-    @cached_property
+    @property
     def search_source(self) -> ToolSearchSource:
         name = self.owner_name if self.registration.mount_id is not None else "Other"
         if isinstance(self, _ExternalTool) and isinstance(self.execution, ExternalExecution):
@@ -231,7 +242,7 @@ class _RegisteredTool:
         return f"{type(action).__module__}:{type(action).__qualname__}:{action.value}"
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _PythonTool(_RegisteredTool):
     plan: BindingPlan
     arguments: ToolArguments
@@ -248,7 +259,7 @@ class _PythonTool(_RegisteredTool):
 type ExternalToolHandler = Callable[[Mapping[str, object], ToolContext], Awaitable[ToolResult]]
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _ExternalTool(_RegisteredTool):
     handler: ExternalToolHandler
     execution: ExecutionContext | None = field(default=None, kw_only=True)
@@ -260,14 +271,14 @@ class _ExternalTool(_RegisteredTool):
 type _Tool = _PythonTool | _ExternalTool
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _Binding:
     tool: _Tool
     layout: EnvelopeLayout
     execution: ExecutionContext | None
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _Converter:
     callback: Callable[[Any], ToolResult]
     registration: RegistrationState
@@ -280,12 +291,13 @@ class ToolRegistry:
         self._converters: dict[type, list[_Converter]] = {}
         self._references: list[ToolReference] = []
         self._envelopes: list[_RegistryEnvelope] = []
+        self._layouts: WeakKeyDictionary[_RegisteredTool, _CachedLayout] = WeakKeyDictionary()
 
     def mount_declared(self, spec: ToolSpec, callback: Callable, *, owner: Scope) -> Disposer:
         fields = None
         if spec.parameter_fields is not None:
             if not isinstance(callback, MethodType):
-                raise TypeError("parameter_fields requires a bound @tool method")
+                raise DeclarationError("parameter_fields requires a bound @tool method")
             fields = spec.parameter_fields(callback.__self__)
         return self.register(callback, spec=spec, owner=owner, parameter_fields=fields)
 
@@ -299,7 +311,7 @@ class ToolRegistry:
     def validate_references(self) -> None:
         for reference in self._references:
             if self._current_method(reference) is None:
-                raise ValueError(f"Referenced tool {reference.name!r} is not registered")
+                raise ConfigError(f"Referenced tool {reference.name!r} is not registered")
 
     def enable_search(
         self,
@@ -366,13 +378,50 @@ class ToolRegistry:
 
         return owner.register(install)
 
-    def _active_envelopes(self) -> tuple[_RegistryEnvelope, ...]:
-        return tuple(entry for entry in self._envelopes if entry.registration.active)
+    async def _call(
+        self,
+        tool: _Tool,
+        call: ToolCall,
+        *,
+        scope: Scope | PluginScope,
+        call_context: ToolContext | None,
+        layout: EnvelopeLayout | None,
+        default_timeout_seconds: float | None,
+    ) -> ToolResult:
+        with tool.registration.activate():
+            async with ToolExecutionBudget(
+                tool.timeout_seconds
+                if tool.timeout_seconds is not None
+                else default_timeout_seconds
+            ):
+                validate_reviews()
+                if layout is None:
+                    layout = self._layout(tool)
+                _, own_arguments = layout.split(call.arguments)
+                if isinstance(tool, _ExternalTool):
+                    if call_context is None:
+                        raise DeclarationError("External tools require a ToolContext")
+                    return await tool.handler(own_arguments, call_context)
+                arguments = tool.arguments.parse(own_arguments)
+                extra: dict[type, Any] = (
+                    {ToolContext: call_context} if call_context is not None else {}
+                )
+                bound = tool.plan.bind(scope, kwargs=arguments, extra=extra)
+                if inspect.iscoroutinefunction(tool.callback):
+                    value = await tool.callback(*bound.args, **bound.kwargs)
+                else:
+                    value = await run_sync(
+                        partial(tool.callback, *bound.args, **bound.kwargs),
+                        on_cancel=call_context.signal.set if call_context is not None else None,
+                    )
+                    if inspect.isawaitable(value):
+                        value = await value
+        return self._result(value)
 
     def _layout(self, tool: _Tool) -> EnvelopeLayout:
         envelopes = self._active_envelopes()
         search = self._ctx.get(ToolSearchPolicy)
-        cached = tool.cached
+        cached = self._layouts.get(tool)
         if cached is not None and cached.search is search and cached.envelopes == envelopes:
             return cached.layout
         layout = _layout_for(
@@ -387,8 +436,11 @@ class ToolRegistry:
             info = _tool_info(tool.spec, layout, callback=tool.callback)
             if search.defers(info):
                 layout = replace(layout, definition=replace(layout.definition, deferred=True))
-        tool.cached = _CachedLayout(envelopes, search, layout)
+        self._layouts[tool] = _CachedLayout(envelopes, search, layout)
         return layout
+
+    def _active_envelopes(self) -> tuple[_RegistryEnvelope, ...]:
+        return tuple(entry for entry in self._envelopes if entry.registration.active)
 
     def _result(self, value: Any) -> ToolResult:
         if isinstance(value, ToolResult):
@@ -600,10 +652,10 @@ class ToolRegistry:
     ) -> Disposer:
         spec = spec or ToolSpec()
         if spec.name is not None and spec.name != definition.name:
-            raise ValueError("External tool spec name must match its definition")
+            raise ConfigError("External tool spec name must match its definition")
         if spec.parameter_fields is not None or spec.params is not None:
-            raise ValueError("External tools use their definition's parameter schema")
-        timeout_seconds = _TIMEOUT.validate_python(spec.timeout_seconds)
+            raise ConfigError("External tools use their definition's parameter schema")
+        timeout_seconds = _TIMEOUT_ADAPTER.validate_python(spec.timeout_seconds)
         spec = replace(spec, resources=resource_spec(spec.resources))
         if definition.deferred:
             definition = replace(definition, deferred=False)
@@ -723,6 +775,19 @@ class ToolRegistry:
     def definitions(self) -> tuple[ToolDefinition, ...]:
         return self.visible_definitions(self._ctx)
 
+    def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
+        return tool.serves() and self._available(tool, scope)
+
+    def _unavailable(
+        self, tool: _Tool, call: ToolCall, scope: Scope | PluginScope
+    ) -> ToolResult | None:
+        unavailable = tool.unavailable(call.name)
+        if unavailable is not None:
+            return unavailable
+        if not self._available(tool, scope):
+            return ToolResult.error(f"Tool {call.name} is unavailable: missing injected service")
+        return None
+
     def _available(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
         return not self._missing_services(tool, scope)
 
@@ -783,8 +848,17 @@ class ToolRegistry:
         tools = tuple(enriched if tool is search else tool for tool in request.tools)
         return replace(request, tools=tools)
 
-    def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
-        return tool.serves() and self._available(tool, scope)
+    def _resolve(self, call: ToolCall, expected: object) -> _Tool | ToolResult:
+        if call.malformed is not None:
+            return ToolResult.error("Tool arguments must be a valid JSON object")
+        tool = self._visible(self._tools.get(call.name, []))
+        if expected is not _UNSPECIFIED and tool is not expected:
+            return ToolResult.error(
+                "Tool registration changed during batch planning; issue a fresh call"
+            )
+        if tool is None:
+            return ToolResult.error(f"Unknown tool: {call.name}")
+        return tool
 
     def _visible(self, entries: list[_Tool]) -> _Tool | None:
         return next((tool for tool in reversed(entries) if tool.registration.active), None)
@@ -815,13 +889,15 @@ class ToolRegistry:
         if inspect.isawaitable(keys):
             if inspect.iscoroutine(keys):
                 keys.close()
-            raise TypeError("Resource resolvers must return resource names, not an awaitable")
+            raise DeclarationError(
+                "Resource resolvers must return resource names, not an awaitable"
+            )
         if isinstance(keys, str) or not isinstance(keys, Iterable):
-            raise TypeError("Resource resolvers must return an iterable of resource names")
+            raise DeclarationError("Resource resolvers must return an iterable of resource names")
         try:
             scheduling = ToolScheduling(tool.spec.parallel, tuple(keys))
         except ValidationError as error:
-            raise ValueError("Resource resolvers must return non-empty resource names") from error
+            raise ConfigError("Resource resolvers must return non-empty resource names") from error
         layout = self._layout(tool)
         envelope, _ = layout.split(call.arguments)
         execution = tool.execution_context()
@@ -879,88 +955,11 @@ class ToolRegistry:
         except Exception as exc:  # noqa: BLE001 -- A tool failure becomes its error result.
             return ToolResult.error(format_tool_error(call, exc, error_formatter))
 
-    def _resolve(self, call: ToolCall, expected: object) -> _Tool | ToolResult:
-        if call.malformed is not None:
-            return ToolResult.error("Tool arguments must be a valid JSON object")
-        tool = self._visible(self._tools.get(call.name, []))
-        if expected is not _UNSPECIFIED and tool is not expected:
-            return ToolResult.error(
-                "Tool registration changed during batch planning; issue a fresh call"
-            )
-        if tool is None:
-            return ToolResult.error(f"Unknown tool: {call.name}")
-        return tool
-
-    def _unavailable(
-        self, tool: _Tool, call: ToolCall, scope: Scope | PluginScope
-    ) -> ToolResult | None:
-        unavailable = tool.unavailable(call.name)
-        if unavailable is not None:
-            return unavailable
-        if not self._available(tool, scope):
-            return ToolResult.error(f"Tool {call.name} is unavailable: missing injected service")
-        return None
-
-    async def _call(
-        self,
-        tool: _Tool,
-        call: ToolCall,
-        *,
-        scope: Scope | PluginScope,
-        call_context: ToolContext | None,
-        layout: EnvelopeLayout | None,
-        default_timeout_seconds: float | None,
-    ) -> ToolResult:
-        with tool.registration.activate():
-            async with ToolExecutionBudget(
-                tool.timeout_seconds
-                if tool.timeout_seconds is not None
-                else default_timeout_seconds
-            ):
-                validate_reviews()
-                if layout is None:
-                    layout = self._layout(tool)
-                _, own_arguments = layout.split(call.arguments)
-                if isinstance(tool, _ExternalTool):
-                    if call_context is None:
-                        raise TypeError("External tools require a ToolContext")
-                    return await tool.handler(own_arguments, call_context)
-                arguments = tool.arguments.parse(own_arguments)
-                extra: dict[type, Any] = (
-                    {ToolContext: call_context} if call_context is not None else {}
-                )
-                bound = tool.plan.bind(scope, kwargs=arguments, extra=extra)
-                if inspect.iscoroutinefunction(tool.callback):
-                    value = await tool.callback(*bound.args, **bound.kwargs)
-                else:
-                    value = await run_sync(
-                        partial(tool.callback, *bound.args, **bound.kwargs),
-                        on_cancel=call_context.signal.set if call_context is not None else None,
-                    )
-                    if inspect.isawaitable(value):
-                        value = await value
-        return self._result(value)
-
 
 def _needs_context(tool: _Tool) -> bool:
     return isinstance(tool, _ExternalTool) or (
         isinstance(tool, _PythonTool)
         and any(dependency.key is ToolContext for dependency in tool.plan.dependencies.values())
-    )
-
-
-def _tool_info(spec: ToolSpec, layout: EnvelopeLayout, *, callback: Callable) -> ToolInfo:
-    return ToolInfo(
-        layout.definition,
-        ToolMetadata(spec.metadata),
-        spec.readonly,
-        spec.parallel,
-        spec.chain,
-        spec.presentation,
-        idempotent=spec.idempotent,
-        action=spec.action,
-        envelope=tuple(binding.model for binding in layout.bindings),
-        callback=callback,
     )
 
 
@@ -988,26 +987,41 @@ def _layout_for(
     )
 
 
+def _tool_info(spec: ToolSpec, layout: EnvelopeLayout, *, callback: Callable) -> ToolInfo:
+    return ToolInfo(
+        layout.definition,
+        ToolMetadata(spec.metadata),
+        spec.readonly,
+        spec.parallel,
+        spec.chain,
+        spec.presentation,
+        idempotent=spec.idempotent,
+        action=spec.action,
+        envelope=tuple(binding.model for binding in layout.bindings),
+        callback=callback,
+    )
+
+
 def _resolve_timeout_seconds(
     timeout_seconds: ToolTimeout, callback: Callable[..., object]
 ) -> float | None:
     if not callable(timeout_seconds):
-        return _TIMEOUT.validate_python(timeout_seconds)
+        return _TIMEOUT_ADAPTER.validate_python(timeout_seconds)
     if (
         not isinstance(callback, MethodType)
         or not isinstance(callback.__self__, PluginBase)
         or not callback.__self__.is_active
     ):
-        raise TypeError("Tool timeout_seconds resolvers require a mounted plugin method")
+        raise DeclarationError("Tool timeout_seconds resolvers require a mounted plugin method")
     if (
         inspect.iscoroutinefunction(timeout_seconds)
         or inspect.isgeneratorfunction(timeout_seconds)
         or inspect.isasyncgenfunction(timeout_seconds)
     ):
-        raise TypeError("Tool timeout_seconds resolvers must be synchronous")
+        raise DeclarationError("Tool timeout_seconds resolvers must be synchronous")
     resolved = timeout_seconds(callback.__self__)
     if inspect.isawaitable(resolved):
         if inspect.iscoroutine(resolved):
             resolved.close()
-        raise TypeError("Tool timeout_seconds resolvers must return seconds or None")
-    return _TIMEOUT.validate_python(resolved)
+        raise DeclarationError("Tool timeout_seconds resolvers must return seconds or None")
+    return _TIMEOUT_ADAPTER.validate_python(resolved)

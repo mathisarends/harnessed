@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.events import MessageAppendedEvent, RecordedEvent, SessionStatus, TransientEvent
 from harnessed.models import (
     ApprovalResponse,
@@ -68,13 +69,13 @@ class PendingObservations:
 
     def add(self, message: UserMessage, *, source: str, refs: Iterable[str]) -> None:
         if not isinstance(message, UserMessage):
-            raise TypeError("Observations require a UserMessage")
+            raise DeclarationError("Observations require a UserMessage")
         validate_conversation_message_id(message.id)
         if not isinstance(source, str) or not source:
-            raise ValueError("Observations require a non-empty source")
+            raise ConfigError("Observations require a non-empty source")
         references = tuple(refs)
         if any(not isinstance(ref, str) for ref in references):
-            raise TypeError("Observation refs must be strings")
+            raise DeclarationError("Observation refs must be strings")
         self._items[source] = PendingObservation(source, message, references)
 
     def drain(self) -> tuple[PendingObservation, ...]:
@@ -126,7 +127,7 @@ class SessionContext:
     async def append_message(self, message: UserMessage) -> None:
         self._control.check_open()
         if not isinstance(message, UserMessage):
-            raise TypeError("append_message requires a UserMessage")
+            raise DeclarationError("append_message requires a UserMessage")
         await self.log.append(MessageAppendedEvent(message))
         await self.log.flush()
 

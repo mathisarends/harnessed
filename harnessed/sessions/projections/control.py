@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from harnessed.events import ControlState
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RunControl:
     state: ControlState = ControlState.ACTIVE
     keep_inbox: bool = False

@@ -1,14 +1,13 @@
 import pytest
 
 from harnessed import Agent, Compaction, Context, Plugin, tool
-from harnessed.context import TokenCounter
+from harnessed.context import ApproximateTokenCounter, TokenCounter
 from harnessed.context.compaction import (
     CompactionManager,
     CompactionPolicy,
     CompactionSettings,
     Summary,
 )
-from harnessed.context.tokens import ApproximateTokenCounter
 from harnessed.errors import ContextLengthExceeded
 from harnessed.events import (
     AssistantMessageEvent,

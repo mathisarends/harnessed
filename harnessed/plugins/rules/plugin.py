@@ -10,12 +10,11 @@ from typing import Annotated, Any, Self, override
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter
 from pydantic.dataclasses import dataclass
 
-from harnessed.context import TokenCounter
-from harnessed.context.tokens import count_content
+from harnessed.context import TokenCounter, count_content
+from harnessed.errors import ConfigError, PluginConflict
 from harnessed.hooks import PrepareRequest, ReviewToolResult
 from harnessed.kernel import Next, PluginScope, PluginState, hook, needs
-from harnessed.models import ModelRequest, ToolCall, ToolResult, UserMessage
-from harnessed.models.values import VALUE_CONFIG, to_dict
+from harnessed.models import VALUE_CONFIG, ModelRequest, ToolCall, ToolResult, UserMessage, to_dict
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionValue
 from harnessed.sessions.inbox import SessionInbox
@@ -31,7 +30,7 @@ def _synchronous(callback):
     if inspect.iscoroutinefunction(callback) or inspect.iscoroutinefunction(
         type(callback).__call__
     ):
-        raise ValueError("Rule conditions must be synchronous")
+        raise ConfigError("Rule conditions must be synchronous")
     return callback
 
 
@@ -41,17 +40,17 @@ type ExitCondition = Annotated[Callable[[int], bool], AfterValidator(_synchronou
 type ResultCondition = Annotated[
     Callable[[ToolCall, ToolResult], bool], AfterValidator(_synchronous)
 ]
-_BOOL = TypeAdapter(bool, config=ConfigDict(strict=True, hide_input_in_errors=True))
+_BOOL_ADAPTER = TypeAdapter(bool, config=ConfigDict(strict=True, hide_input_in_errors=True))
 
 
 def _condition(callback, *args) -> bool:
     result = callback(*args)
     if inspect.iscoroutine(result):
         result.close()
-    return _BOOL.validate_python(result)
+    return _BOOL_ADAPTER.validate_python(result)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class Rule:
     __hash__ = None
 
@@ -123,6 +122,13 @@ def when(
     return Rule(tools, command_contains, exit_code, repeated, result_tokens_over, predicate)
 
 
+def _checked_rules(rules: Iterable[Rule]) -> tuple[Rule, ...]:
+    checked = tuple(rules)
+    if any(not isinstance(rule, Rule) or not rule.actions for rule in checked):
+        raise ConfigError("Each rule needs at least one note, context or steer action")
+    return checked
+
+
 class Rules(Plugin):
     session = needs(SessionLog)
     counter = needs(TokenCounter)
@@ -136,9 +142,7 @@ class Rules(Plugin):
 
     def __init__(self, rules: Iterable[Rule], *, name: str = "rules") -> None:
         super().__init__(name=name)
-        self.rules = tuple(rules)
-        if any(not isinstance(rule, Rule) or not rule.actions for rule in self.rules):
-            raise ValueError("Each rule needs at least one note, context or steer action")
+        self.rules = _checked_rules(rules)
 
     def create_instance(self) -> Self:
         instance = super().create_instance()
@@ -158,7 +162,7 @@ class Rules(Plugin):
             key, count = self._count(index, rule, event.call, tool=event.tool, result=event.result)
             if key is not None:
                 if any(name == rule_id for name, _ in matches):
-                    raise ValueError(f"Duplicate rules plugin name: {self.name!r}")
+                    raise PluginConflict(f"Duplicate rules plugin name: {self.name!r}")
                 matches.append((rule_id, count > 0))
             if count == 0 or (rule.repeated > 1 and count != rule.repeated):
                 if (

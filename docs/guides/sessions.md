@@ -93,12 +93,14 @@ conversation, and is otherwise rejected with `ConfigError`.
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
 and the `turn_id` it belongs to. `summary` marks a summary that compaction
-wrote; the latest one leads the conversation after reopening. Positions start at zero and advance once per stored
-message, including summaries. The system prompt and events take no positions.
-`checkpoint.next_position` counts the messages written so far. Compaction
-keeps their positions stable. Importing state into a new session numbers the
-retained messages from zero. Each image or spilled tool output travels with
-the first message that uses it and is stored once.
+wrote; the latest one leads the conversation after reopening. Positions start at
+zero and advance once per stored message, including summaries.
+
+The system prompt and events take no positions. `checkpoint.next_position`
+counts the messages written so far. Compaction keeps their positions stable.
+Importing state into a new session numbers the retained messages from zero. Each
+image or spilled tool output travels with the first message that uses it and is
+stored once.
 
 A write contains the new messages and the checkpoint, not the conversation before
 them. The checkpoint grows by the position of each turn and step until compaction
@@ -127,14 +129,15 @@ returns. It may read the session, for example `session.state()` or `messages`, b
 cannot detect tasks that `write` spawns: such a task waits until `write` returns,
 so awaiting it from `write` deadlocks the session.
 
-By default a write may take as long as it needs, and cancelling a waiter does not
-interrupt it: abort and close wait for the write in progress. If the caller
+By default a write may take as long as it needs, and cancelling a waiter does
+not interrupt it: abort and close wait for the write in progress. If the caller
 cancels `submit()` during its input commit and the commit succeeds, the session
-runs the accepted input even though the caller receives no handle. Pass
-`commit_timeout_seconds=` to `agent.session()` to bound each write. When the
-deadline expires, `write` is cancelled and the commit fails with `CommitTimeout`
-from `harnessed.errors`, following the failed-commit path below. Subagent
-sessions share their parent's deadline.
+runs the accepted input even though the caller receives no handle.
+
+Pass `commit_timeout_seconds=` to `agent.session()` to bound each write. When
+the deadline expires, `write` is cancelled and the commit fails with
+`CommitTimeout` from `harnessed.errors`, following the failed-commit path below.
+Subagent sessions share their parent's deadline.
 
 Other recorded events, such as `ToolProgressEvent`, are collected and travel with
 the next barrier, `await session.flush()` or close. Text/reasoning deltas and
@@ -151,12 +154,14 @@ it to its parent, for example to fill a `parent_id` column.
 ### When a commit fails
 
 An exception raised by `write`, or `CommitTimeout` after an expired
-`commit_timeout_seconds`, reaches the waiting `run()`,
-`RunHandle.result()` or stream iterator. The session then rejects further
-admissions with the same error, cancels active work for cleanup and does not
-retry. Controls such as `abort()` that need a commit raise the same error, while
-closing the session still completes. A failed input commit therefore prevents the
-input from running, and a failed model or tool intent commit prevents its execution. Applications map these
+`commit_timeout_seconds`, reaches the waiting `run()`, `RunHandle.result()` or
+stream iterator. The session then rejects further admissions with the same
+error, cancels active work for cleanup and does not retry. Controls such as
+`abort()` that need a commit raise the same error, while closing the session
+still completes.
+
+A failed input commit therefore prevents the input from running, and a failed
+model or tool intent commit prevents its execution. Applications map these
 exceptions to their HTTP, SSE, WebSocket or job-status API. Resolve the storage
 failure and reopen the session by its ID; the uncommitted turn is lost rather
 than half-applied.
@@ -189,18 +194,21 @@ Events include those that compaction removes from the working context. Opening a
 stored session does not hand over old events again, and importing a
 `SessionState` creates none.
 
-The executable
-[atomic store example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
-maps `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent` to
-an assistant message. `UserMessageEvent` also records an admitted input during
-execution, so treating both input events as separate domain messages would
-create duplicates. Applications choose their own projections, metadata and
+The executable [atomic store
+example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
+maps `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent`
+to an assistant message. `UserMessageEvent` also records an admitted input
+during execution, so treating both input events as separate domain messages
+would create duplicates. Applications choose their own projections, metadata and
 final/draft-message semantics; an assistant event can be an intermediate tool
-reply. Stable message IDs support application upserts. The
+reply.
+
+Stable message IDs support application upserts. The
 [repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_repository.py)
 uses a real SQLite transaction for this offline example, with no SDK imports.
-Run `uv run python -m examples.applications.18_atomic_commits`. No database driver,
-Unit-of-Work abstraction or web-framework integration is added to Harnessed.
+Run `uv run python -m examples.applications.18_atomic_commits`. No database
+driver, Unit-of-Work abstraction or web-framework integration is added to
+Harnessed.
 
 ### Stored documents
 
@@ -236,11 +244,13 @@ step when Harnessed adds to them:
 The conversation therefore opens even when its checkpoint cannot be read. Only
 the started turn and the settings in the unreadable part are lost. A checkpoint
 holds records of its own rather than session events, so a change to an event
-class does not change the documents a store holds. A remembered grant keeps the
-tool or identity and the scope it allows, not the arguments of the call it
-answered. Revoked and one-off decisions are not stored. Unreadable approval
-data is dropped, which removes grants and never adds one. Without any
-readable checkpoint, the model sees the latest summary and every stored message.
+class does not change the documents a store holds.
+
+A remembered grant keeps the tool or identity and the scope it allows, not the
+arguments of the call it answered. Revoked and one-off decisions are not stored.
+Unreadable approval data is dropped, which removes grants and never adds one.
+Without any readable checkpoint, the model sees the latest summary and every
+stored message.
 
 The message rows are a complete archive of the conversation, including messages
 that compaction replaced for the model. `message.message` is the SDK's typed
@@ -300,11 +310,13 @@ interrupted turn instead, call `abort()`.
 Harnessed cannot know whether an action took effect when the process died before
 its result was stored. `ToolStatus.UNKNOWN` marks exactly these calls, in the
 tool message and in `turn.completed_tools`, so an application can reconcile
-external state without reading the text. A turn that is aborted instead of
-resumed and a turn whose checkpoint was lost report them the same way. For
-actions that must not happen twice, let the external system detect duplicates,
-for example through an idempotency key derived from the tool's arguments; that
-is also what makes a tool safe to declare `idempotent`.
+external state without reading the text.
+
+A turn that is aborted instead of resumed and a turn whose checkpoint was lost
+report them the same way. For actions that must not happen twice, let the
+external system detect duplicates, for example through an idempotency key
+derived from the tool's arguments; that is also what makes a tool safe to
+declare `idempotent`.
 
 Each commit also stores the active time the open turn has spent. Time between
 the last commit and the crash is not counted, so a resumed turn can run slightly
@@ -393,11 +405,13 @@ The messages, oldest first, become the retained history; the state is an
 ordinary `SessionState`, so `agent.session(state=state)` and a store import for
 an ID the store does not hold accept it as well. Importing never executes a
 tool, so every tool call needs its `ToolMessage` before the next assistant
-message. System instructions belong to the `Agent`, and a `SystemMessage` is
-rejected. An image given as an `ImageReference` needs its bytes as an
-`AssetValue` in `assets=`, and `assets=` holds only the referenced images; an
-`ImagePart` URL needs none. An invalid history raises `SessionFormatError`
-naming the violated rule.
+message.
+
+System instructions belong to the `Agent`, and a `SystemMessage` is rejected. An
+image given as an `ImageReference` needs its bytes as an `AssetValue` in
+`assets=`, and `assets=` holds only the referenced images; an `ImagePart` URL
+needs none. An invalid history raises `SessionFormatError` naming the violated
+rule.
 
 Imported messages belong to no recorded turn or step. They can be compacted
 before the first model call when they exceed the input budget, while
@@ -480,11 +494,12 @@ print((await second.result()).text)
 `submit()` acknowledges admission to the in-memory inbox and returns a
 `RunHandle[T]`: a reference to one queued, executing or completed run, rather
 than to the whole session. It exposes `id`, `done()`, `result()` and `cancel()`;
-it has no event iteration or `aclose()`. Use `run()` when you only need to await
-the result immediately. Runs execute in queue order. Cancelling a result waiter
-does not cancel the queued or executing run. Repeated waits return the same
-result and validated output. Closing the session fails unfinished live handles
-with `SessionClosed`.
+it has no event iteration or `aclose()`.
+
+Use `run()` when you only need to await the result immediately. Runs execute in
+queue order. Cancelling a result waiter does not cancel the queued or executing
+run. Repeated waits return the same result and validated output. Closing the
+session fails unfinished live handles with `SessionClosed`.
 
 When a turn fails with an exception, such as a model provider error or a raising
 plugin observer, its handle raises that error. The failure also discards every
@@ -592,28 +607,31 @@ result = await coordinator.run("Investigate the competitors")
 ```
 
 The 100,000 tokens cover input and output for the coordinator and all its
-[delegated sessions](subagents.md#limits-and-concurrency), including nested
-work and automatic context compaction. The 50 steps and 600 seconds apply to
-the coordinator's turn. The timeout includes time spent waiting for tools or
+[delegated sessions](subagents.md#limits-and-concurrency), including nested work
+and automatic context compaction. The 50 steps and 600 seconds apply to the
+coordinator's turn. The timeout includes time spent waiting for tools or
 delegations and returns `StopReason.TIMEOUT` after interruption cleanup. It
 counts active time only: a paused turn spends none of it, and a turn reopened
 after a restart continues with what is left, however long the session was
-closed. A reopened turn keeps the timeout it started with; a changed `Limits`
-applies to the turns that start afterwards.
-A run can tighten the ceilings with `max_steps=` and `token_budget=`, but not
-raise them. For a step limit that a run may raise, set `default_steps` instead
-of `max_steps`; see [turn limits](../reference/sdk.md#turn-limits).
+closed.
+
+A reopened turn keeps the timeout it started with; a changed `Limits` applies to
+the turns that start afterwards. A run can tighten the ceilings with
+`max_steps=` and `token_budget=`, but not raise them. For a step limit that a
+run may raise, set `default_steps` instead of `max_steps`; see [turn
+limits](../reference/sdk.md#turn-limits).
 
 `BudgetHints` is optional. With the settings above, each ordinary request after
-80% consumption receives a reminder with the approximate remaining tokens.
-At 95%, the coordinator has up to 5,000 tokens left for the input and output
-of one final request. Descendants cannot spend that reserve. If an ordinary
-request no longer fits, the coordinator can switch to the final request early.
-It asks for findings, unfinished work and uncertainties in plain text.
-The runtime blocks tool execution and skips structured output validation.
-The result carries `StopReason.TOKEN_BUDGET` and
-`completed=False`. Read `result.text` for the partial answer. The reminders
-appear only on model requests and stay out of conversation history.
+80% consumption receives a reminder with the approximate remaining tokens. At
+95%, the coordinator has up to 5,000 tokens left for the input and output of one
+final request. Descendants cannot spend that reserve.
+
+If an ordinary request no longer fits, the coordinator can switch to the final
+request early. It asks for findings, unfinished work and uncertainties in plain
+text. The runtime blocks tool execution and skips structured output validation.
+The result carries `StopReason.TOKEN_BUDGET` and `completed=False`. Read
+`result.text` for the partial answer. The reminders appear only on model
+requests and stay out of conversation history.
 
 Both budget and step summaries append their instruction at the end of the
 request and keep application tool definitions in place for
@@ -621,13 +639,14 @@ request and keep application tool definitions in place for
 those definitions, even when the provider serves them from cache.
 
 With `Limits` or `BudgetHints`, the runtime estimates the prepared prompt,
-reserves room for the request and caps generation at the remaining allowance.
-An explicit smaller generation cap still applies. In-flight estimates are
-released when a request ends and provider usage is charged once. Estimates
-can differ from provider tokenization. A response can overshoot the allowance,
-and even a reserved summary needs enough room for its input. When that input
-cannot fit, the turn stops without another request. A standalone per-run
-`token_budget=` is checked between steps.
+reserves room for the request and caps generation at the remaining allowance. An
+explicit smaller generation cap still applies. In-flight estimates are released
+when a request ends and provider usage is charged once.
+
+Estimates can differ from provider tokenization. A response can overshoot the
+allowance, and even a reserved summary needs enough room for its input. When
+that input cannot fit, the turn stops without another request. A standalone
+per-run `token_budget=` is checked between steps.
 
 Inspect `session.token_budget` or `event.session.token_budget` in a hook.
 It returns `None` for unbounded turns or an immutable `TokenBudget` from
@@ -676,7 +695,8 @@ execution buffer, which is released after terminal delivery. After reopening,
 event buffers and request lookup contain only activity since opening. Read
 `turn.steps` for step outcomes, `step.response` for the assistant message and
 `turn.completed_tools` for finished calls and their statuses across a restart.
+
 `session.messages` exposes retained working context. Compaction can clear
-`session.last(Event)`. Use an external audit for historical
-inspection. [Event extensions](events.md) remain available for typed application
-records; custom audit events do not automatically become conversation state.
+`session.last(Event)`. Use an external audit for historical inspection. [Event
+extensions](events.md) remain available for typed application records; custom
+audit events do not automatically become conversation state.

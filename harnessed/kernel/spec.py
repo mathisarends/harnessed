@@ -12,7 +12,7 @@ class RegistrationName:
     name: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PluginSpec:
     __hash__ = None
     name: str
@@ -38,7 +38,7 @@ class PluginSpec:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PluginDependencyIssue:
     plugin: PluginSpec
     missing: tuple[ServiceKey[Any], ...]

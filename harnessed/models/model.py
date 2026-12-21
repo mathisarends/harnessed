@@ -7,6 +7,8 @@ from typing import Annotated, Protocol, Self, runtime_checkable
 from pydantic import Field
 from pydantic.dataclasses import dataclass
 
+from harnessed.errors import ConfigError, RecordError
+
 from .diagnostics import ModelDiagnostic
 from .messages import AssistantMessage, Message, TextPartRef, ToolCall, ToolMessage
 from .values import VALUE_CONFIG, JSONMapping, NonEmptyText
@@ -21,7 +23,7 @@ class GenerationSettings:
 
     def __post_init__(self) -> None:
         if {"max_tokens", "temperature"} & self.provider_options.keys():
-            raise ValueError("Use the typed generation fields for max_tokens and temperature")
+            raise ConfigError("Use the typed generation fields for max_tokens and temperature")
 
     def override(self, settings: Self | None) -> Self:
         if settings is None:
@@ -71,7 +73,7 @@ class ToolKind(StrEnum):
     TOOL_SEARCH = "tool_search"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolDefinition:
     __hash__ = None
     name: NonEmptyText
@@ -81,7 +83,7 @@ class ToolDefinition:
     kind: ToolKind = field(default=ToolKind.FUNCTION, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class OutputSchema:
     __hash__ = None
     id: NonEmptyText
@@ -105,7 +107,7 @@ class ToolRequirement:
 
     def __post_init__(self) -> None:
         if (self.mode is ToolRequirementMode.TOOL) != (self.name is not None):
-            raise ValueError("A tool requirement names a tool exactly when its mode is TOOL")
+            raise ConfigError("A tool requirement names a tool exactly when its mode is TOOL")
 
     @classmethod
     def auto(cls) -> Self:
@@ -124,7 +126,7 @@ class ToolRequirement:
         return cls(ToolRequirementMode.TOOL, name)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelRequest:
     __hash__ = None
     messages: tuple[Message, ...]
@@ -167,18 +169,20 @@ class ModelRequest:
 
 def _check_requirement(requirement: ToolRequirement, tools: tuple[ToolDefinition, ...]) -> None:
     if requirement.mode is ToolRequirementMode.ANY and not tools:
-        raise ValueError("A request that requires a tool call needs tools")
+        raise RecordError("A request that requires a tool call needs tools")
     if requirement.mode is ToolRequirementMode.TOOL and all(
         tool.name != requirement.name for tool in tools
     ):
-        raise ValueError(f"The required tool {requirement.name!r} is not among the request's tools")
+        raise RecordError(
+            f"The required tool {requirement.name!r} is not among the request's tools"
+        )
 
 
 def resolve_request_settings(request: ModelRequest, defaults: GenerationSettings) -> ModelRequest:
     return replace(request, settings=defaults.override(request.settings))
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelUsage:
     input_tokens: Annotated[int, Field(ge=0)]
     output_tokens: Annotated[int, Field(ge=0)] = 0
@@ -192,7 +196,7 @@ class ModelUsage:
         if self.cache_write_1h_tokens is not None and (
             self.cache_write_tokens is None or self.cache_write_1h_tokens > self.cache_write_tokens
         ):
-            raise ValueError("cache_write_1h_tokens must be part of cache_write_tokens")
+            raise RecordError("cache_write_1h_tokens must be part of cache_write_tokens")
 
     @property
     def cache_hit_rate(self) -> float | None:
@@ -253,7 +257,7 @@ class ToolCallDelta:
     mode: ToolArgumentsMode = ToolArgumentsMode.APPEND
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelChunk:
     __hash__ = None
     text: str = ""

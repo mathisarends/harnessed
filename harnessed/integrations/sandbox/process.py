@@ -6,16 +6,6 @@ from collections.abc import Awaitable
 from .types import ProcessOutput, SandboxError
 
 
-async def finish[T](work: Awaitable[T]) -> T:
-    task = asyncio.ensure_future(work)
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            continue
-    return task.result()
-
-
 async def run_process(
     argv: list[str],
     *,
@@ -89,6 +79,16 @@ async def run_process(
             await process.wait()
 
         await finish(cleanup())
+
+
+async def finish[T](work: Awaitable[T]) -> T:
+    task = asyncio.ensure_future(work)
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+    return task.result()
 
 
 class WorkerProcess:

@@ -6,7 +6,7 @@ Python versions use managed interpreters and isolated runs instead of permanent
 
 ```bash
 uv sync --locked --all-extras
-uv run smelt check --show-hints --fail-on warning
+uv run smelt check --fail-on warning
 uv run ruff check .
 uv run ruff format --check .
 uv run pylint harnessed examples scripts
@@ -21,22 +21,24 @@ uv run twine check --strict dist/*
 If `dist/` contains older builds, pass the wheel path explicitly to
 `scripts/check_wheel.py`; its default requires exactly one wheel in that directory.
 
-`uv.lock` pins development tools, including Smelt CLI 0.30.0, and optional provider
-dependencies. Install the commit hooks with `uv run prek install`.
-Existing pre-commit users should run
-`uv run prek install --force` once to replace the installed Git hooks.
-The hook definitions stay in `.pre-commit-config.yaml`, which prek reads directly;
-Dependabot continues to update the pinned hook revisions through its `pre-commit`
-ecosystem. Ruff enforces modern syntax and absolute imports across package
-boundaries. It also bounds function complexity (McCabe 12, at most 12 branches,
-6 returns and 50 statements), simplifies expressions (`SIM`, `C4`, `RUF`, `PTH`)
-and guards interfaces against unused parameters, positional boolean flags and
-access to another object's private members (`ARG`, `FBT`, `SLF001`). Split a
-function that exceeds a limit into named steps instead of raising the limit;
-a necessary private access names its invariant on the line above its `noqa`.
-Ty checks production code, examples, scripts
-and positive/negative consumer contracts. Expected failures must remain real
-errors; unused ignore comments are errors too.
+`uv.lock` pins development tools, including Smelt CLI 0.31.0, and optional
+provider dependencies. Install the commit hooks with `uv run prek install`.
+Existing pre-commit users should run `uv run prek install --force` once to
+replace the installed Git hooks. The hook definitions stay in
+`.pre-commit-config.yml`, which prek reads directly; Dependabot continues to
+update the pinned hook revisions through its `pre-commit` ecosystem.
+
+Ruff enforces modern syntax and rejects parent-relative imports. It
+also bounds function complexity (McCabe 12, at most 12 branches, 6 returns and
+50 statements), simplifies expressions (`SIM`, `C4`, `RUF`, `PTH`) and guards
+interfaces against unused parameters, positional boolean flags and access to
+another object's private members (`ARG`, `FBT`, `SLF001`).
+
+Split a function that exceeds a limit into named steps instead of raising the
+limit; a necessary private access names its invariant on the line above its
+`noqa`. Ty checks production code, examples, scripts and positive/negative
+consumer contracts. Expected failures must remain real errors; unused ignore
+comments are errors too.
 
 Tests use topic groups without enforcing source mirroring. Pytest uses its
 importlib mode so modules such as `core/test_compaction.py` and
@@ -168,7 +170,9 @@ first successful upload; see the
 If publication fails, inspect the failed job before retrying. An upload failure
 before PyPI accepts any files can be retried after fixing the publisher setup.
 PyPI files are immutable; do not rebuild or overwrite an already published
-version. For a partial upload, inspect which files PyPI accepted and recover using
-the original verified workflow artifacts. Duplicate uploads fail explicitly.
-If only attachment of GitHub assets failed after a successful PyPI upload, rerun
-failed jobs so the workflow reuses the verified artifacts without republishing.
+version.
+
+For a partial upload, inspect which files PyPI accepted and recover using the
+original verified workflow artifacts. Duplicate uploads fail explicitly. If only
+attachment of GitHub assets failed after a successful PyPI upload, rerun failed
+jobs so the workflow reuses the verified artifacts without republishing.

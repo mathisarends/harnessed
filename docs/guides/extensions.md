@@ -161,12 +161,12 @@ restores remembered extensions directly from the current files without a new
 approval, even if their contents have changed.
 
 ```python
-from harnessed import Agent, Approvals, Decision
+from harnessed import Agent, ApprovalRules, Approvals, Decision
 from harnessed.experimental import ExtensionAction, Extensions
 
 agent = Agent(
     model="deepseek:deepseek-chat",
-    approvals=Approvals(default=Decision.ALLOW, ask=[ExtensionAction.LOAD]),
+    approvals=Approvals(default=Decision.ALLOW, rules=ApprovalRules(ask=[ExtensionAction.LOAD])),
     plugins=[Extensions(".harnessed/extensions")],
 )
 ```

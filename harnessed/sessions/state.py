@@ -8,26 +8,27 @@ from typing import Annotated, ClassVar, Self
 from pydantic import Field, ValidationError
 from pydantic.dataclasses import dataclass
 
-from harnessed.errors import SessionFormatError
+from harnessed.errors import RecordError, SessionFormatError
 from harnessed.events import IncludedObservation, MessageLifetime
 from harnessed.models import (
+    AssetRef,
+    AssetValue,
     AssistantMessage,
     ImageReference,
+    JSONMapping,
     Message,
     SystemMessage,
     ToolMessage,
 )
-from harnessed.models.assets import AssetRef, AssetValue
 from harnessed.models.messages import Content, SpillRef
-from harnessed.models.values import JSONMapping
-from harnessed.sessions.projections import ChildSession, delegation_runs
 
-from .documents import STORAGE_CONFIG, StoredValue
+from .documents import STORAGE_CONFIG, StoredValue, read_document
 from .files import TextValue
+from .projections import ChildSession, delegation_runs
 from .records import ParentLink
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class HistoryEntry:
     position: Annotated[int, Field(ge=0)]
     message: Message
@@ -39,17 +40,21 @@ class HistoryEntry:
     summary: bool = False
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class HistoryTurn:
     id: str
     boundary: Annotated[int, Field(ge=0)]
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class HistoryStep:
     turn_id: str
     start: Annotated[int, Field(ge=0)]
     boundary: Annotated[int, Field(ge=1)]
+
+
+def image_refs(entries: Iterable[HistoryEntry]) -> set[AssetRef]:
+    return images(entry.message.content for entry in entries)
 
 
 def images(contents: Iterable[Content]) -> set[AssetRef]:
@@ -60,10 +65,6 @@ def images(contents: Iterable[Content]) -> set[AssetRef]:
     return found
 
 
-def image_refs(entries: Iterable[HistoryEntry]) -> set[AssetRef]:
-    return images(entry.message.content for entry in entries)
-
-
 def resource_refs(entries: Iterable[HistoryEntry]) -> Iterator[SpillRef]:
     for entry in entries:
         yield from entry.resources
@@ -71,7 +72,7 @@ def resource_refs(entries: Iterable[HistoryEntry]) -> Iterator[SpillRef]:
 
 def validate_conversation_message_id(message_id: str) -> None:
     if message_id == "system":
-        raise ValueError(f"Message ID {message_id!r} is reserved for the system prompt")
+        raise RecordError(f"Message ID {message_id!r} is reserved for the system prompt")
 
 
 def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
@@ -79,22 +80,25 @@ def _check_tool_pairs(history: tuple[HistoryEntry, ...]) -> None:
     for entry in history:
         message = entry.message
         validate_conversation_message_id(message.id)
-        if isinstance(message, AssistantMessage):
-            if pending:
-                raise ValueError("Tool calls must be answered before the next assistant")
-            for call in message.tool_calls:
-                if call.id in pending:
-                    raise ValueError("A tool batch cannot contain duplicate call identities")
-                pending.add(call.id)
-        elif isinstance(message, ToolMessage):
-            if message.tool_call_id not in pending:
-                raise ValueError("Tool results must match a retained tool call")
-            pending.remove(message.tool_call_id)
+        match message:
+            case AssistantMessage():
+                if pending:
+                    raise RecordError("Tool calls must be answered before the next assistant")
+                for call in message.tool_calls:
+                    if call.id in pending:
+                        raise RecordError("A tool batch cannot contain duplicate call identities")
+                    pending.add(call.id)
+            case ToolMessage():
+                if message.tool_call_id not in pending:
+                    raise RecordError("Tool results must match a retained tool call")
+                pending.remove(message.tool_call_id)
+            case _:
+                pass
     if pending:
-        raise ValueError("A snapshot cannot contain unanswered tool calls")
+        raise RecordError("A snapshot cannot contain unanswered tool calls")
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class SessionState(StoredValue):
     __hash__ = None
     _document_name: ClassVar[str] = "conversation state"
@@ -149,7 +153,7 @@ class SessionState(StoredValue):
 
     @classmethod
     def from_json(cls, payload: str | bytes) -> Self:
-        state = super().from_json(payload)
+        state = read_document(cls, payload, name=cls._document_name)
         candidates = [i for i, entry in enumerate(state.history) if _could_be_summary(entry)]
         if not candidates:
             return state
@@ -171,52 +175,52 @@ class SessionState(StoredValue):
         if len({child.id for child in self.children}) != len(self.children) or len(
             {run.call_id for run in runs}
         ) != len(runs):
-            raise ValueError("Child and delegation call identities must be unique")
+            raise RecordError("Child and delegation call identities must be unique")
         if self.parent is not None and not 1 <= self.parent.depth <= self.parent.depth_limit:
-            raise ValueError("A child requires one valid parent link")
+            raise RecordError("A child requires one valid parent link")
 
     def _check_history_order(self) -> None:
         positions = [entry.position for entry in self.history]
         if len(set(positions)) != len(positions):
-            raise ValueError("History positions must be unique")
+            raise RecordError("History positions must be unique")
         if any(entry.lifetime != MessageLifetime.SESSION for entry in self.history):
-            raise ValueError("A snapshot cannot contain turn-scoped messages")
+            raise RecordError("A snapshot cannot contain turn-scoped messages")
         turn_ids = {turn.id for turn in self.turns}
         if len(turn_ids) != len(self.turns):
-            raise ValueError("Retained turn identities must be unique")
+            raise RecordError("Retained turn identities must be unique")
         previous = 0
         for step in self.steps:
             if not previous <= step.start < step.boundary:
-                raise ValueError("Retained steps must be ordered, disjoint completed batches")
+                raise RecordError("Retained steps must be ordered, disjoint completed batches")
             if step.turn_id not in turn_ids:
-                raise ValueError("Retained steps must belong to available turns")
+                raise RecordError("Retained steps must belong to available turns")
             previous = step.boundary
         if not set(self.preserved_turns) <= turn_ids:
-            raise ValueError("Pinned turns must be present in the snapshot")
+            raise RecordError("Pinned turns must be present in the snapshot")
 
     def _check_summary(self) -> None:
         summaries = [entry for entry in self.history if entry.summary]
         if len(summaries) > 1:
-            raise ValueError("A conversation has at most one current summary")
+            raise RecordError("A conversation has at most one current summary")
         if any(not isinstance(entry.message, SystemMessage) for entry in summaries):
-            raise ValueError("A summary must be a system message")
+            raise RecordError("A summary must be a system message")
 
     def _check_resources(self) -> None:
         refs = image_refs(self.history)
         if refs != {value.ref for value in self.assets} or len(refs) != len(self.assets):
-            raise ValueError("Snapshot images must exactly match retained references")
+            raise RecordError("Snapshot images must exactly match retained references")
         resources = {ref.path: ref for ref in resource_refs(self.history)}
         file_keys = {value.key for value in self.files}
         if len(file_keys) != len(self.files):
-            raise ValueError("Snapshot text resources must be unique")
+            raise RecordError("Snapshot text resources must be unique")
         if resources.keys() != file_keys:
-            raise ValueError("Snapshot text resources must match retained references")
+            raise RecordError("Snapshot text resources must match retained references")
         for value in self.files:
             if (
                 hashlib.sha256(value.text.encode("utf-8")).hexdigest()
                 != resources[value.key].sha256
             ):
-                raise ValueError("Snapshot text resource integrity check failed")
+                raise RecordError("Snapshot text resource integrity check failed")
 
 
 def renumbered(state: SessionState) -> SessionState:

@@ -26,10 +26,14 @@ With no arguments, the plugin uses standard OpenTelemetry settings such as
 for example when sending traces to a local Phoenix project:
 
 ```python
+from harnessed.integrations.opentelemetry import OTLPExport, OTLPTracing
+
 tracing = OTLPTracing(
-    service_name="my-app",
-    endpoint="http://127.0.0.1:6006/v1/traces",
-    resource_attributes={"openinference.project.name": "my-agent"},
+    export=OTLPExport(
+        service_name="my-app",
+        endpoint="http://127.0.0.1:6006/v1/traces",
+        resource_attributes={"openinference.project.name": "my-agent"},
+    )
 )
 agent = Agent(model="openai:gpt-4.1-mini", plugins=[tracing])
 ```
@@ -195,17 +199,20 @@ attributes. Unknown cache/reasoning counters and cost remain absent; zero values
 remain zero. Costs are those recorded with the usage: PydanticAI models price
 known models with genai-prices, and the `Pricing` plugin prices custom models.
 See [usage and costs](models.md#usage-and-costs).
-Model spans carry one-hour cache writes as `harnessed.usage.cache_write_1h_tokens`.
-Step and turn spans expose their recorded totals under `harnessed.usage.input_tokens`,
-`output_tokens`, `total_tokens`, `cache_read_tokens`, `cache_write_tokens`,
+
+Model spans carry one-hour cache writes as
+`harnessed.usage.cache_write_1h_tokens`. Step and turn spans expose their
+recorded totals under `harnessed.usage.input_tokens`, `output_tokens`,
+`total_tokens`, `cache_read_tokens`, `cache_write_tokens`,
 `cache_write_1h_tokens`, `reasoning_tokens` and `cost` (all with the same
-`harnessed.usage.` prefix).
-These attributes are available with the default `OTLPTracing()` configuration.
-They include compaction within the step or turn and partial usage recorded before an
-interruption. A resumed turn includes usage from its previous steps. Each optional
-total is present only when every usage record in scope supplies that field.
-Use step or turn totals to inspect individual spans. For billing across traces,
-sum the model and compaction spans, which carry the per-call usage attributes.
+`harnessed.usage.` prefix). These attributes are available with the default
+`OTLPTracing()` configuration. They include compaction within the step or turn
+and partial usage recorded before an interruption.
+
+A resumed turn includes usage from its previous steps. Each optional total is
+present only when every usage record in scope supplies that field. Use step or
+turn totals to inspect individual spans. For billing across traces, sum the
+model and compaction spans, which carry the per-call usage attributes.
 
 Compaction has a separate span and usage counters. Tool timing starts after
 approval and scheduler waits; denied calls have no execution span. A returned
@@ -272,18 +279,19 @@ the same literal redaction before its length limit. `capture_content=True`
 retains the plain boolean opt-in, including exception text, with no registered
 literal secrets. Both forms mask wrapped secrets encountered during conversion.
 
-Model spans export messages as OpenInference attributes, described in
-[model messages and images](#model-messages-and-images); there the limit applies
-to each text part and tool-argument string. On turn and tool spans, the limit
+Model spans export messages as OpenInference attributes, described in [model
+messages and images](#model-messages-and-images); there the limit applies to
+each text part and tool-argument string. On turn and tool spans, the limit
 counts characters separately for each serialized content field and exception
-message. These content fields always contain valid `application/json`.
-After filtering and redaction, structural truncation shares the budget across
-sibling values, shortens strings and omits array items or object fields. Arrays
-retain their most recent items in order when all items cannot fit. This keeps a
-large early observation from consuming every later message's budget. It is a
-lossy diagnostic view, not a replayable conversation. At extremely small limits,
-only an empty container or a scalar placeholder (`0` for a one-character budget)
-may fit.
+message. These content fields always contain valid `application/json`. After
+filtering and redaction, structural truncation shares the budget across sibling
+values, shortens strings and omits array items or object fields.
+
+Arrays retain their most recent items in order when all items cannot fit. This
+keeps a large early observation from consuming every later message's budget. It
+is a lossy diagnostic view, not a replayable conversation. At extremely small
+limits, only an empty container or a scalar placeholder (`0` for a one-character
+budget) may fit.
 
 Truncated fields have `harnessed.<field>.truncated`, `original_length` (serialized
 characters after filtering/redaction, before truncation) and `omitted_items`
@@ -295,14 +303,15 @@ enabled.
 
 ### Turn summaries and request details
 
-The root `harnessed.turn` span captures only user messages accepted in that turn,
-including steering consumed by later steps. It excludes previous turns, pending
-followups, system instructions and browser observations. Rejected input that was
-never accepted is absent. A resumed turn includes its previously accepted
-messages. Its output is the last portable assistant message in that turn, with
-`validated_output` when that exact message has an accepted structured-output
-verdict. No Python application serializer runs. A turn without an assistant
-message has no captured output.
+The root `harnessed.turn` span captures only user messages accepted in that
+turn, including steering consumed by later steps. It excludes previous turns,
+pending followups, system instructions and browser observations. Rejected input
+that was never accepted is absent.
+
+A resumed turn includes its previously accepted messages. Its output is the last
+portable assistant message in that turn, with `validated_output` when that exact
+message has an accepted structured-output verdict. No Python application
+serializer runs. A turn without an assistant message has no captured output.
 
 `harnessed.outcome` distinguishes completion, limits, stops, aborts and failures;
 `harnessed.output.partial` marks interrupted or incomplete answers. A failed
@@ -357,14 +366,15 @@ separately. A longer value keeps its prefix followed by
 `harnessed.input.truncated` or `harnessed.output.truncated`.
 
 The OpenTelemetry SDK caps the number of attributes per span. Model spans
-reserve space for correlation, request and response attributes, then export
-the newest input messages that fit. They omit older messages whole.
-`harnessed.input_messages.omitted` records how many were
-left out, and the span gets `harnessed.input.truncated`. The latest observation
-always takes priority over older history, and the images of omitted messages
-are exported by the next span that shows them. This matters most when history
-is re-exported, such as after trimming older screenshots or with
-`full_input_messages=True`.
+reserve space for correlation, request and response attributes, then export the
+newest input messages that fit. They omit older messages whole.
+`harnessed.input_messages.omitted` records how many were left out, and the span
+gets `harnessed.input.truncated`.
+
+The latest observation always takes priority over older history, and the images
+of omitted messages are exported by the next span that shows them. This matters
+most when history is re-exported, such as after trimming older screenshots or
+with `full_input_messages=True`.
 
 The budget follows `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` (or
 `OTEL_ATTRIBUTE_COUNT_LIMIT`), otherwise the SDK default of 128. The provider's
@@ -390,15 +400,17 @@ budget. Other attributes beyond that limit are lost: from OpenTelemetry 1.46 the
 newest ones, such as the latest messages and the response, and the oldest before
 that. Keep the budget and the provider limit equal.
 
-The tracer exports each image whole or substitutes a text placeholder. It receives
-the model transport request, so images stored in the session's asset store are
-resolved. The tracer identifies inline images by the SHA-256 of their bytes, which
-equals `AssetRef.sha256`, and exports each data URL on the first model span of the
-session that includes it. Later occurrences become a text part such as
+The tracer exports each image whole or substitutes a text placeholder. It
+receives the model transport request, so images stored in the session's asset
+store are resolved. The tracer identifies inline images by the SHA-256 of their
+bytes, which equals `AssetRef.sha256`, and exports each data URL on the first
+model span of the session that includes it.
+
+Later occurrences become a text part such as
 `[image <sha256>, first sent in span <span-id>]`, so exported image data grows
 with the number of distinct images rather than the number of steps. An image
-larger than `max_image_bytes` (5 MiB of decoded data by default) is replaced by a
-placeholder that names its size. Images on turn and tool spans appear only as
+larger than `max_image_bytes` (5 MiB of decoded data by default) is replaced by
+a placeholder that names its size. Images on turn and tool spans appear only as
 `{"type": "image", "image": "<sha256>"}`.
 
 If an external image URL contains a literal value registered with
@@ -436,15 +448,18 @@ tracer = OpenTelemetryTracer(
 )
 ```
 
-`TraceContentFilter` is a synchronous callable taking `TraceContent` and returning
-`TraceContent | None`. It runs inline only when capture is enabled and the span
-is recording. The frozen wrapper exposes `kind`, JSON-compatible `value` and
-optional `tool_name`. Its JSON containers are detached copies: editing them
-does not change model requests, tool arguments, results or session history.
-Return `None` to omit the entire field, or return the same wrapper or a replacement
-with an edited value. Preserve `kind` and `tool_name`; exception replacements
-must remain strings. A JSON null is represented by `TraceContent(..., value=None)`
-and is distinct from returning `None` to omit a field.
+`TraceContentFilter` is a synchronous callable taking `TraceContent` and
+returning `TraceContent | None`. It runs inline only when capture is enabled and
+the span is recording. The frozen wrapper exposes `kind`, JSON-compatible
+`value` and optional `tool_name`. Its JSON containers are detached copies:
+editing them does not change model requests, tool arguments, results or session
+history.
+
+Return `None` to omit the entire field, or return the same wrapper or a
+replacement with an edited value. Preserve `kind` and `tool_name`; exception
+replacements must remain strings. A JSON null is represented by
+`TraceContent(..., value=None)` and is distinct from returning `None` to omit a
+field.
 
 | Kind | Value before filtering |
 | --- | --- |
@@ -471,11 +486,13 @@ Model message values must keep this shape. Otherwise the field is omitted and
 Each captured field passes through the filter independently, so tool arguments
 can appear in both a model message and a tool span. The filter sees the complete
 portable value before serialization and truncation. Provider state and reasoning
-are already excluded. IDs, names, timings, usage and error types remain metadata
-outside content filtering and redaction. Omitting a tool-result field leaves
-copies in model history and final turn summaries available to separate filtering.
-For sensitive data, apply rules to every kind that can carry a copy, including
-turn/model inputs and outputs and request details.
+are already excluded.
+
+IDs, names, timings, usage and error types remain metadata outside content
+filtering and redaction. Omitting a tool-result field leaves copies in model
+history and final turn summaries available to separate filtering. For sensitive
+data, apply rules to every kind that can carry a copy, including turn/model
+inputs and outputs and request details.
 
 A filter or redaction exception or invalid return omits the field and sets
 `harnessed.<field>.filter_error`, for example `harnessed.input.filter_error`,
@@ -505,14 +522,16 @@ async def capture_page(page: Page) -> Observation:
 ```
 
 Each call opens a span named `<module>.<qualified function name>`, with
-`code.function.name`, `code.file.path` and `code.line.number`. Source metadata is
-computed once at decoration. The decorator preserves signatures, annotations,
+`code.function.name`, `code.file.path` and `code.line.number`. Source metadata
+is computed once at decoration. The decorator preserves signatures, annotations,
 docstrings, method binding and coroutine detection. Coroutine spans cover the
-complete awaited call, including error and cancellation cleanup. Without a
-configured tracer, the wrapper calls the function directly. It does not capture
-function arguments or return values. Apply `@traced` below `@tool`, `@classmethod`
-or `@staticmethod`. Generator and async-generator functions are rejected; use a
-`span()` inside their body to measure iteration rather than generator creation.
+complete awaited call, including error and cancellation cleanup.
+
+Without a configured tracer, the wrapper calls the function directly. It does
+not capture function arguments or return values. Apply `@traced` below `@tool`,
+`@classmethod` or `@staticmethod`. Generator and async-generator functions are
+rejected; use a `span()` inside their body to measure iteration rather than
+generator creation.
 
 `record(**attributes)` adds scalar attributes to the innermost Harnessed span,
 including spans opened by a decorator or the block API. Nested calls and
@@ -555,17 +574,18 @@ still own the lifetime of background tasks, which inherit their creation
 context. Tracing context is not persisted in conversation snapshots.
 
 Enable automatic invocation spans with
-`OpenTelemetryTracer(tracer_provider=provider, trace_hooks=True)`. It defaults to
-`False`. Every listener actually invoked gets a `harnessed.hook` span, including
-custom kernel events. Metadata identifies the actual and registered event types
-(`harnessed.hook.event`, `harnessed.hook.registered_event`), owner, priority and
-`code.function.name`; event payloads are excluded. Skipped and disposed listeners
-and Waterfall terminal defaults have no handler spans. Emit handlers are
-siblings; Parallel handlers overlap; Waterfall continuations nest. A Waterfall
-handler's duration includes awaited downstream work and is not its own exclusive
-cost. Automatic source-location caching for hook handlers and duration-based
-export filtering remain future work; decorated library functions already cache
-their source metadata.
+`OpenTelemetryTracer(tracer_provider=provider, trace_hooks=True)`. It defaults
+to `False`. Every listener actually invoked gets a `harnessed.hook` span,
+including custom kernel events. Metadata identifies the actual and registered
+event types (`harnessed.hook.event`, `harnessed.hook.registered_event`), owner,
+priority and `code.function.name`; event payloads are excluded. Skipped and
+disposed listeners and Waterfall terminal defaults have no handler spans.
+
+Emit handlers are siblings; Parallel handlers overlap; Waterfall continuations
+nest. A Waterfall handler's duration includes awaited downstream work and is not
+its own exclusive cost. Automatic source-location caching for hook handlers and
+duration-based export filtering remain future work; decorated library functions
+already cache their source metadata.
 
 The kernel's optional `HookInstrumentation` protocol brackets invocation and
 dependency binding without importing Core or OTel. It resolves from the

@@ -11,8 +11,7 @@ from pydantic.dataclasses import dataclass
 from harnessed.errors import ConfigError
 from harnessed.events import CompactionAppliedEvent
 from harnessed.kernel import PluginScope, hook
-from harnessed.models import Model, ModelRequest, SupportsServerSideCompaction
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG, Model, ModelRequest, SupportsServerSideCompaction
 from harnessed.plugin import PluginConfig
 from harnessed.sessions.hooks import SessionOpened
 
@@ -25,14 +24,14 @@ from .compaction import (
     Summarizer,
 )
 from .meter import ContextState
+from .output_limit import ToolOutputLimit
 from .strategy import ContextStrategy
 from .tokens import TokenCounter
-from .tool_output_limit import ToolOutputLimit
 
 _DEFAULT_RATIO = 0.8
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class _AtRatio:
     at: Annotated[float, Field(gt=0, le=1)]
     fallback_tokens: Annotated[int, Field(ge=1)] | None = None
@@ -45,7 +44,7 @@ class _AtRatio:
         return state.ratio >= self.at
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class _EveryTurns:
     every: Annotated[int, Field(ge=1)]
 
@@ -53,8 +52,10 @@ class _EveryTurns:
         return state.turns_since_compaction >= self.every
 
 
-def at_ratio(at: float = _DEFAULT_RATIO) -> Callable[[ContextState], bool]:
-    return _AtRatio(at)
+def at_ratio(
+    at: float = _DEFAULT_RATIO, *, fallback_tokens: int | None = None
+) -> Callable[[ContextState], bool]:
+    return _AtRatio(at, fallback_tokens)
 
 
 def every_turns(every: int) -> Callable[[ContextState], bool]:
@@ -63,20 +64,8 @@ def every_turns(every: int) -> Callable[[ContextState], bool]:
 
 def _sync_trigger(value: Callable[[ContextState], bool]) -> Callable[[ContextState], bool]:
     if inspect.iscoroutinefunction(value) or inspect.iscoroutinefunction(type(value).__call__):
-        raise ValueError("Compaction triggers must be synchronous")
+        raise ConfigError("Compaction triggers must be synchronous")
     return value
-
-
-def _select_trigger(
-    trigger: Callable[[ContextState], bool] | None,
-    at: float | None,
-    fallback_tokens: int | None,
-) -> Callable[[ContextState], bool]:
-    if trigger is None:
-        return _AtRatio(_DEFAULT_RATIO if at is None else at, fallback_tokens)
-    if at is not None or fallback_tokens is not None:
-        raise ConfigError("Choose a custom trigger or a ratio")
-    return trigger
 
 
 type _Trigger = Annotated[Callable[[ContextState], bool], AfterValidator(_sync_trigger)]
@@ -91,9 +80,7 @@ class Compaction:
     def __init__(
         self,
         *,
-        trigger: Callable[[ContextState], bool] | None = None,
-        at: float | None = None,
-        fallback_tokens: int | None = None,
+        trigger: Callable[[ContextState], bool] = _DEFAULT_TRIGGER,
         llm: Model | str | None = None,
         prompt: CompactionPrompt | None = None,
         summarizer: Summarizer | None = None,
@@ -102,23 +89,11 @@ class Compaction:
         target_tokens: int | None = None,
         max_summary_tokens: int | None = None,
     ) -> None:
-        if summarizer is not None:
-            if not isinstance(summarizer, Summarizer):
-                raise ConfigError("summarizer must implement Summarizer; select models with llm=")
-            if llm is not None or prompt is not None:
-                raise ConfigError("summarizer is mutually exclusive with llm and prompt")
-        if llm is not None and not isinstance(llm, str | Model):
-            raise ConfigError(
-                "llm must be a Harnessed Model or name; wrap native models with PydanticAIModel"
-            )
-        if (
-            prompt is not None
-            and not callable(prompt)
-            and (not isinstance(prompt, str) or not prompt.strip())
-        ):
-            raise ConfigError("Compaction prompt must be a non-empty string or factory")
+        _check_summarizer(summarizer, llm=llm, prompt=prompt)
+        _check_llm(llm)
+        _check_prompt(prompt)
         self.config = CompactionConfig(
-            trigger=_select_trigger(trigger, at, fallback_tokens),
+            trigger=trigger,
             keep_last_steps=keep_last_steps,
             target_ratio=target_ratio,
             target_tokens=target_tokens,
@@ -152,7 +127,32 @@ class Compaction:
         )
 
 
-@dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
+def _check_summarizer(
+    summarizer: Summarizer | None, *, llm: Model | str | None, prompt: CompactionPrompt | None
+) -> None:
+    if summarizer is None:
+        return
+    if not isinstance(summarizer, Summarizer):
+        raise ConfigError("summarizer must implement Summarizer; select models with llm=")
+    if llm is not None or prompt is not None:
+        raise ConfigError("summarizer is mutually exclusive with llm and prompt")
+
+
+def _check_llm(llm: Model | str | None) -> None:
+    if llm is not None and not isinstance(llm, str | Model):
+        raise ConfigError(
+            "llm must be a Harnessed Model or name; wrap native models with PydanticAIModel"
+        )
+
+
+def _check_prompt(prompt: CompactionPrompt | None) -> None:
+    if prompt is None or callable(prompt):
+        return
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ConfigError("Compaction prompt must be a non-empty string or factory")
+
+
+@dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG, slots=True)
 class ServerSideCompaction:
     threshold_tokens: Annotated[int, Field(ge=1)]
     fallback: InstanceOf[Compaction] | None = None

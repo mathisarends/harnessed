@@ -7,7 +7,7 @@ that survives changes to the Python method, its parameters or its model-facing n
 ```python
 from enum import StrEnum
 
-from harnessed import Agent, Approvals, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 
 
 class DocumentAction(StrEnum):
@@ -23,33 +23,35 @@ class Documents(Plugin):
 agent = Agent(
     model=model,
     plugins=[Documents()],
-    approvals=Approvals(allow=[DocumentAction.PUBLISH]),
+    approvals=Approvals(rules=ApprovalRules(allow=[DocumentAction.PUBLISH])),
 )
 ```
 
 | Application policy | Matching calls | Other calls |
 | --- | --- | --- |
 | Omitted or `Approvals()` | All run | All run |
-| `Approvals(allow=[action])` | Run | Denied |
-| `Approvals(allow=[])` | Empty allowlist | Denied |
-| `Approvals(ask=[action])` | Ask | Run |
-| `Approvals(human=[action])` | Require fresh human confirmation | Run |
-| `Approvals(deny=[action])` | Denied | Run |
+| `rules=ApprovalRules(allow=[action])` | Run | Denied |
+| `rules=ApprovalRules(allow=[])` | Empty allowlist | Denied |
+| `rules=ApprovalRules(ask=[action])` | Ask | Run |
+| `rules=ApprovalRules(human=[action])` | Require fresh human confirmation | Run |
+| `rules=ApprovalRules(deny=[action])` | Denied | Run |
 | `Approvals(default=Decision.ASK)` | Ask about every call | Ask |
 | `Approvals.auto(model=review_model)` | Apply explicit rules first | Request automatic review |
 
 `default=` explicitly chooses the fallback. A custom `policy(call)` may decide
 unmatched calls before that fallback. Explicit rules must agree whenever they
 match the same call. A single action can cover several tools. Enum members of
-different classes have separate identities even when their values coincide.
-The SDK publishes `FilesystemAction`, `ShellAction` and `SubagentAction` in
-`harnessed.plugins` for its built-in operations. Local one-off rules can reference a decorated method, for example
-`ask=[Documents.publish_revision]`. String selectors are rejected. Tool hooks and
-`session.tools.resolve()` accept the same
-[selectors](tools.md#select-tools-without-repeating-names).
-For external tools bind wire names once at the adapter using `actions=`.
-The runtime checks the captured registration when it executes the scheduled call.
-`readonly=True` describes tool behavior and does not decide permission.
+different classes have separate identities even when their values coincide. The
+SDK publishes `FilesystemAction`, `ShellAction` and `SubagentAction` in
+`harnessed.plugins` for its built-in operations.
+
+Local one-off rules can reference a decorated method, for example
+`ApprovalRules(ask=[Documents.publish_revision])`. String selectors are
+rejected. Tool hooks and `session.tools.resolve()` accept the same
+[selectors](tools.md#select-tools-without-repeating-names). For external tools
+bind wire names once at the adapter using `actions=`. The runtime checks the
+captured registration when it executes the scheduled call. `readonly=True`
+describes tool behavior and does not decide permission.
 
 ## Combine automatic review and human confirmation
 
@@ -74,27 +76,26 @@ directly, deletes always require a person, and other calls go through
 review unless an existing grant matches.
 
 ```python
-from harnessed import Approvals
-from harnessed.approvals import RiskLevel
+from harnessed import ApprovalRules, Approvals
+from harnessed.models import RiskLevel
 from harnessed.plugins import FilesystemAction
 
 approvals = Approvals.auto(
     model=review_model,
-    allow=[FilesystemAction.READ],
-    human=[FilesystemAction.DELETE],
+    rules=ApprovalRules(allow=[FilesystemAction.READ], human=[FilesystemAction.DELETE]),
     max_risk=RiskLevel.LOW,
     approver=confirm_with_user,
 )
 ```
 
-The shortcut also accepts `deny=`, `guard=` and `timeout_seconds=`.
+The shortcut also accepts `guard=` and `timeout_seconds=`.
 For a different fallback or a custom reviewer, use the full constructor.
 Setting `reviewer=` alone leaves the default allow policy in place.
 The following policy denies unmatched actions and reviews only selected tools.
 
 ```python
-from harnessed import Approvals, AutoReview, Decision
-from harnessed.approvals import RiskLevel
+from harnessed import ApprovalRules, Approvals, AutoReview, Decision
+from harnessed.models import RiskLevel
 from harnessed.plugins import FilesystemAction, ShellAction
 from harnessed.tools import PreparedToolCall
 
@@ -107,9 +108,11 @@ def restrict(plan: PreparedToolCall) -> Decision:
 
 approvals = Approvals(
     default=Decision.DENY,
-    allow=[FilesystemAction.READ],
-    ask=[FilesystemAction.WRITE, ShellAction.EXECUTE],
-    human=[FilesystemAction.DELETE],
+    rules=ApprovalRules(
+        allow=[FilesystemAction.READ],
+        ask=[FilesystemAction.WRITE, ShellAction.EXECUTE],
+        human=[FilesystemAction.DELETE],
+    ),
     guard=restrict,
     reviewer=AutoReview(model=review_model, max_risk=RiskLevel.LOW),
 )
@@ -149,13 +152,14 @@ To deliberately group equivalent arguments, supply a synchronous
 `grant_key(call)` returning a nonempty string for the group or `None` to keep
 exact matching. This replaces only the argument comparison. Include every
 argument that affects the operation's authority in the group. For example, a
-read tool can group page numbers by validated document ID. Use distinct
-`scope=` values for different questions within one tool. To revoke a grant use
-`await session.approvals.revoke(request_id)`. `session.approvals.grants`
-returns all grants as `ApprovalGrant` records with the tool, scope, matching
-identity and the reason and call ID of the answered request.
-`grant_for(name, scope=...)` returns the latest grant by name and scope only and
-cannot predict authorization for new arguments.
+read tool can group page numbers by validated document ID.
+
+Use distinct `scope=` values for different questions within one tool. To revoke
+a grant use `await session.approvals.revoke(request_id)`.
+`session.approvals.grants` returns all grants as `ApprovalGrant` records with
+the tool, scope, matching identity and the reason and call ID of the answered
+request. `grant_for(name, scope=...)` returns the latest grant by name and scope
+only and cannot predict authorization for new arguments.
 
 An active [UI stream](streaming.md) emits `ApprovalNeededEvent`. Use
 `await session.approvals.allow(request_id)` or `await session.approvals.deny(request_id)`.
@@ -179,10 +183,12 @@ While the context is open, approval questions that no open stream owns stay
 pending until they are answered or their response timeout expires. Each is
 announced as `ApprovalNeededEvent` on `session.subscribe(transient=True)` and
 listed in `session.approvals.pending` as a `PendingApproval` with its call and
-reason, so a reconnecting client can find it. A
-stream keeps answering its own turn. When that stream closes, its pending
+reason, so a reconnecting client can find it.
+
+A stream keeps answering its own turn. When that stream closes, its pending
 questions are handed over to an open session responder instead of becoming
 unavailable. Closing the last responder makes its held questions unavailable.
+
 For ordinary questions a parent session takes priority, followed by `reviewer=`,
 `approver=`, approval hooks and live responders. Each question captures its
 configured responders together. Mounting a replacement `Approvals` applies to
@@ -199,11 +205,11 @@ Use `reviewer=AutoReview(...)` to give a model the first chance to answer an
 approval request. The same policy still controls which calls require approval.
 
 ```python
-from harnessed import Approvals, AutoReview
+from harnessed import ApprovalRules, Approvals, AutoReview
 from harnessed.plugins import ShellAction
 
 approvals = Approvals(
-    ask=[ShellAction.EXECUTE],
+    rules=ApprovalRules(ask=[ShellAction.EXECUTE]),
     reviewer=AutoReview(model=review_model),
 )
 ```
@@ -230,7 +236,8 @@ medium-risk action that would otherwise be allowed.
 
 ```python
 from harnessed import AutoReview, Decision
-from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment, RiskLevel
+from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment
+from harnessed.models import RiskLevel
 
 
 def release_policy(_request: ApprovalReviewRequest, assessment: ReviewAssessment) -> Decision:
@@ -281,11 +288,13 @@ persists this text across compaction and checkpoint restore.
 
 If the instructions change while a reviewer is approving a call or while the
 call waits to execute, the SDK blocks the stale approval. A new call gets a
-fresh review. A follow-up queued for a separate turn takes effect when that
-turn starts. The default risk policy hands off when there is no verified user
-text to support an allow. Automatic review also hands off when the original
-instructions exceed 32,000 characters, unless an application context callback
-takes responsibility for selecting evidence.
+fresh review. A follow-up queued for a separate turn takes effect when that turn
+starts.
+
+The default risk policy hands off when there is no verified user text to support
+an allow. Automatic review also hands off when the original instructions exceed
+32,000 characters, unless an application context callback takes responsibility
+for selecting evidence.
 
 ### Execution context
 
@@ -321,21 +330,23 @@ pending call and its execution target remain separate fields.
 For a custom reviewer, implement
 `async review(request: ApprovalReviewRequest) -> ApprovalResponse | None`.
 Import the request and the optional `ApprovalReviewer` protocol from
-`harnessed.approvals` and `ApprovalResponse` from `harnessed.models`.
-A final reviewer answer applies to one call. `ApprovalResolvedEvent` records its
-source and optional rationale, and a denied tool result identifies the reviewer.
-The optional `review` on a resolution retains the recommendation, reason,
-risk and authorization separately from the final answer. On handoff it is
-also available to the approver as `request.review` and the UI as
+`harnessed.approvals` and `ApprovalResponse` from `harnessed.models`. A final
+reviewer answer applies to one call. `ApprovalResolvedEvent` records its source
+and optional rationale, and a denied tool result identifies the reviewer.
+
+The optional `review` on a resolution retains the recommendation, reason, risk
+and authorization separately from the final answer. On handoff it is also
+available to the approver as `request.review` and the UI as
 `ApprovalNeededEvent.review`. Written policies omit risk and authorization.
 
 When a policy returns `Decision.ASK`, the model answers `ask` under a written
-policy, or a custom reviewer returns `None`, the configured
-`approver=` takes over. Without one, the existing approval hooks and active UI
-stream can answer. A reviewer denial ends the request. A failed or timed-out
-review or a handoff without a responder leaves the call blocked. The reviewer
-and any subsequent responder share the same approval timeout.
-For actions that need review each time, UI responders should approve individual
+policy, or a custom reviewer returns `None`, the configured `approver=` takes
+over. Without one, the existing approval hooks and active UI stream can answer.
+A reviewer denial ends the request. A failed or timed-out review or a handoff
+without a responder leaves the call blocked.
+
+The reviewer and any subsequent responder share the same approval timeout. For
+actions that need review each time, UI responders should approve individual
 requests. An existing remembered grant may satisfy an approval before review.
 Forwarded child requests use the parent's approval route and conversation.
 
@@ -381,10 +392,12 @@ Expiration raises `ApprovalUnavailable` and records an unavailable resolution;
 it is distinct from an explicit `DENY`. Late answers cannot authorize the action.
 Tool-policy and in-tool approval failures produce an unavailable tool result.
 
-Time spent waiting for approval does not consume the asking task's tool execution
-timeout. Execution resumes with its remaining budget after the answer, including
-when a tool asks more than once. Concurrent tasks keep their own budgets; an
-approval requested by a background task does not suspend work in its parent task.
+Time spent waiting for approval does not consume the asking task's tool
+execution timeout. Execution resumes with its remaining budget after the answer,
+including when a tool asks more than once. Concurrent tasks keep their own
+budgets; an approval requested by a background task does not suspend work in its
+parent task.
+
 Explicit run cancellation and outer application or subagent deadlines still
 interrupt the wait. Forwarding a child's approval does not extend the child's
 existing response deadline; the parent's response timeout can end it earlier.

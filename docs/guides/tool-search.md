@@ -61,7 +61,7 @@ for example `"Im Kalender Termine und freie Zeiten prüfen."`. The model can
 then connect “Habe ich morgen Nachmittag noch was frei?” to the search term
 `list_events`. The summary only guides discovery. The search still ranks
 the original tool definitions, so keep a useful `description` on each tool.
-For MCP, pass `tool_search_description=` to
+For MCP, pass `tools=MCPTools(search_description=...)` to
 `MCP`, `MCP.http` or `MCP.stdio` to describe a server's selected tools.
 
 Only deferred tools present after session and request filtering contribute
@@ -139,13 +139,15 @@ same until the next one.
 
 ## Replacing the search
 
-The default search ranks each query on its own with BM25 over the deferred tools'
-names, descriptions and parameter names and descriptions. A word in the name
-weighs more than one in the description, and a word most tools share weighs less
-than a rare one. Names are split at underscores and camelCase, common English
-plurals match their singular, and function words such as "the" are ignored.
-Matches far below a query's best one are left out, so a word shared by chance
-does not fill the result.
+The default search ranks each query on its own with BM25 over the deferred
+tools' names, descriptions and parameter names and descriptions. A word in the
+name weighs more than one in the description, and a word most tools share weighs
+less than a rare one.
+
+Names are split at underscores and camelCase, common English plurals match their
+singular, and function words such as "the" are ignored. Matches far below a
+query's best one are left out, so a word shared by chance does not fill the
+result.
 
 The per-query rankings are interleaved, so every query contributes its best match
 before any query its second best. Tools that are not revealed yet come before

@@ -106,12 +106,14 @@ the owned process tree. Keep the session context open for background work;
 A background command may run for `background_timeout_seconds`, by default
 `max_timeout_seconds`. Both are at most 600 seconds. `max_background_commands`,
 by default 32, bounds retained commands per mount. `Shell` rejects the two
-background options without `background=True`. At capacity, a new start evicts the oldest completed
-command whose notification has been queued. If none can be evicted, the start
-fails without launching anything. An evicted ID is unavailable. Output capture
-is bounded independently for stdout and stderr by the backend's `max_output_bytes`.
-The local background backend retains the latest bytes of each stream, so progress
-and recent diagnostics remain visible after the capture limit is reached.
+background options without `background=True`. At capacity, a new start evicts
+the oldest completed command whose notification has been queued.
+
+If none can be evicted, the start fails without launching anything. An evicted
+ID is unavailable. Output capture is bounded independently for stdout and stderr
+by the backend's `max_output_bytes`. The local background backend retains the
+latest bytes of each stream, so progress and recent diagnostics remain visible
+after the capture limit is reached.
 
 Handles and captured output are live resources and are not restored from persisted
 sessions or snapshots. Conversation snapshots exclude queued notifications and never

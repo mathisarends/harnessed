@@ -15,7 +15,8 @@ from pydantic import (
     model_validator,
 )
 
-from harnessed.models.values import JSONMapping, JSONValue, to_dict
+from harnessed.errors import ConfigError
+from harnessed.models import JSONMapping, JSONValue, to_dict
 
 
 def _skill_name(value: str) -> str:
@@ -25,7 +26,7 @@ def _skill_name(value: str) -> str:
         or name != name.lower()
         or not all(group.isalnum() for group in name.split("-"))
     ):
-        raise ValueError(
+        raise ConfigError(
             "Skill names must contain 1-64 lowercase alphanumeric characters with single "
             "hyphens between groups"
         )

@@ -2,7 +2,7 @@ from enum import StrEnum
 
 import pytest
 
-from harnessed import Agent, Approvals, Decision, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, tool
 from harnessed.models import ToolCall
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolRegistry
@@ -30,19 +30,19 @@ async def test_actions_survive_method_renames_and_strict_defaults_cover_readonly
     result = await Agent(
         model=ScriptedModel([call(Documents.send), call(Documents.inspect), "done"]),
         plugins=[Documents()],
-        approvals=Approvals(allow=[DocumentAction.PUBLISH]),
+        approvals=Approvals(rules=ApprovalRules(allow=[DocumentAction.PUBLISH])),
     ).run("publish")
     assert [item.status for _, item in result.tool_calls] == ["ok", "denied"]
 
 
 def test_conflicting_rules_require_an_unambiguous_decision():
     with pytest.raises(ValueError, match="Conflicting"):
-        Approvals(allow=[DocumentAction.PUBLISH], ask=[DocumentAction.PUBLISH])
-    Approvals(allow=[DocumentAction.PUBLISH], deny=[OtherAction.PUBLISH])
+        Approvals(rules=ApprovalRules(allow=[DocumentAction.PUBLISH], ask=[DocumentAction.PUBLISH]))
+    Approvals(rules=ApprovalRules(allow=[DocumentAction.PUBLISH], deny=[OtherAction.PUBLISH]))
 
 
 async def test_method_policy_is_bound_to_the_prepared_registration():
-    policy = Approvals(allow=[Documents.send], default=Decision.DENY)
+    policy = Approvals(rules=ApprovalRules(allow=[Documents.send]), default=Decision.DENY)
     async with Agent(
         model=ScriptedModel([]), plugins=[Documents()], approvals=policy
     ).session() as session:
@@ -59,9 +59,9 @@ async def test_method_policy_is_bound_to_the_prepared_registration():
     [
         (None, ["ok", "ok"]),
         (Approvals(), ["ok", "ok"]),
-        (Approvals(allow=[]), ["denied", "denied"]),
-        (Approvals(deny=[DocumentAction.PUBLISH]), ["denied", "ok"]),
-        (Approvals(ask=[DocumentAction.PUBLISH]), ["unavailable", "ok"]),
+        (Approvals(rules=ApprovalRules(allow=[])), ["denied", "denied"]),
+        (Approvals(rules=ApprovalRules(deny=[DocumentAction.PUBLISH])), ["denied", "ok"]),
+        (Approvals(rules=ApprovalRules(ask=[DocumentAction.PUBLISH])), ["unavailable", "ok"]),
     ],
 )
 async def test_omitted_empty_and_selective_rules(policy, statuses):

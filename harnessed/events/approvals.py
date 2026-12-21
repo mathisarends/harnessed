@@ -4,7 +4,9 @@ from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
+from harnessed.errors import RecordError
 from harnessed.models import (
+    VALUE_CONFIG,
     ApprovalResponse,
     ApprovalSource,
     Decision,
@@ -12,7 +14,6 @@ from harnessed.models import (
     ReviewOutcome,
     ToolCall,
 )
-from harnessed.models.values import VALUE_CONFIG
 
 from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
@@ -30,7 +31,7 @@ class PolicySource(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ApprovalRequestedEvent(RecordedEvent):
     __hash__ = None
 
@@ -49,7 +50,7 @@ class ApprovalRequestedEvent(RecordedEvent):
 
     def __post_init__(self) -> None:
         if self.human and self.grant_id is not None:
-            raise ValueError("Human confirmation requires a fresh answer")
+            raise RecordError("Human confirmation requires a fresh answer")
 
     def allow(self, *, remember: bool = False) -> ApprovalResponse:
         return ApprovalResponse(Decision.ALLOW, remember=remember)
@@ -58,7 +59,7 @@ class ApprovalRequestedEvent(RecordedEvent):
         return Decision.DENY
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ApprovalResolvedEvent(RecordedEvent):
     __hash__ = None
 
@@ -74,25 +75,29 @@ class ApprovalResolvedEvent(RecordedEvent):
     review: ReviewOutcome | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
-        if self.remember and self.decision is not Decision.ALLOW:
-            raise ValueError("Only allow decisions can be remembered")
-        if self.remember and self.source is ApprovalSource.REVIEWER:
-            raise ValueError("Reviewer approval applies to one request")
-        if self.status == ApprovalStatus.ANSWERED and self.decision in (
-            Decision.ALLOW,
-            Decision.DENY,
-        ):
+        self._check_remembered()
+        if not self._settled():
+            raise RecordError("Approval must be answered, interrupted or unavailable")
+
+    def _check_remembered(self) -> None:
+        if not self.remember:
             return
-        if (
+        if self.decision is not Decision.ALLOW:
+            raise RecordError("Only allow decisions can be remembered")
+        if self.source is ApprovalSource.REVIEWER:
+            raise RecordError("Reviewer approval applies to one request")
+
+    def _settled(self) -> bool:
+        if self.status == ApprovalStatus.ANSWERED:
+            return self.decision in (Decision.ALLOW, Decision.DENY)
+        return (
             self.status in (ApprovalStatus.INTERRUPTED, ApprovalStatus.UNAVAILABLE)
             and self.decision is None
             and self.source is None
-        ):
-            return
-        raise ValueError("Approval must be answered, interrupted or unavailable")
+        )
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ApprovalRevokedEvent(RecordedEvent):
     __hash__ = None
 

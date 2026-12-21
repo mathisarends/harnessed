@@ -1,5 +1,6 @@
 from typing import NamedTuple
 
+from harnessed.errors import ConfigError
 from harnessed.kernel import Emit
 from harnessed.models import ModelRequest
 
@@ -23,13 +24,13 @@ class CompactionNotes:
 
     def add(self, *, key: str, text: str, min_summary_tokens: int) -> None:
         if not isinstance(key, str) or not key.strip():
-            raise ValueError("Compaction note keys must be non-empty strings")
+            raise ConfigError("Compaction note keys must be non-empty strings")
         if key in self._notes:
-            raise ValueError(f"Duplicate compaction note key: {key!r}")
+            raise ConfigError(f"Duplicate compaction note key: {key!r}")
         if not isinstance(text, str) or not text.strip():
-            raise ValueError("Compaction notes must contain text")
+            raise ConfigError("Compaction notes must contain text")
         if type(min_summary_tokens) is not int or min_summary_tokens < 1:
-            raise ValueError("Compaction notes must leave a positive summary token budget")
+            raise ConfigError("Compaction notes must leave a positive summary token budget")
         self._notes[key] = _CompactionNote(text.strip(), min_summary_tokens)
 
     def fit(self, counter: TokenCounter, ceiling: int) -> FittedNotes:

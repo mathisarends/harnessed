@@ -133,32 +133,36 @@ Read reference.md before filling a form.
 ```
 
 Names contain 1–64 Unicode alphanumeric characters and single hyphens, are
-lowercase, and have no leading or trailing hyphen. Names are trimmed and normalized
-with Unicode NFKC; directory names must match after NFKC normalization.
-Descriptions contain 1–1024 characters. Optional frontmatter is preserved in
-`SkillInfo.metadata`; nested
-metadata maps string keys to string values. Duplicate YAML keys and unsafe YAML
-tags fail explicitly. Unquoted scalar values stay strings: `name: 123`,
-`description: on` and `metadata: {version: 1.0}` retain their literal text rather
-than becoming numbers or booleans. `allowed-tools` is retained as metadata and
-grants no execution permission.
+lowercase, and have no leading or trailing hyphen. Names are trimmed and
+normalized with Unicode NFKC; directory names must match after NFKC
+normalization. Descriptions contain 1–1024 characters. Optional frontmatter is
+preserved in `SkillInfo.metadata`; nested metadata maps string keys to string
+values.
+
+Duplicate YAML keys and unsafe YAML tags fail explicitly. Unquoted scalar values
+stay strings: `name: 123`, `description: on` and `metadata: {version: 1.0}`
+retain their literal text rather than becoming numbers or booleans.
+`allowed-tools` is retained as metadata and grants no execution permission.
 
 `load_skill(name)` reads the body fresh and returns a serialized `LoadedSkill`
 with `name`, `instructions` and the resource `files`, as paths relative to the
-skill's directory. `read_skill_file(name, path)` reads one of them as UTF-8 text;
-absolute paths, traversal and escaping symlinks are rejected. `directory` is the
-absolute path of a skill directory on the filesystem. It is `None` for an inline
-skill, which has no resource files, and for a skill inside a zip archive. Scripts
-remain resource files; executing them requires a separately configured tool such
-as Shell and its approval policy, and a skill directory on the filesystem.
+skill's directory. `read_skill_file(name, path)` reads one of them as UTF-8
+text; absolute paths, traversal and escaping symlinks are rejected.
+
+`directory` is the absolute path of a skill directory on the filesystem. It is
+`None` for an inline skill, which has no resource files, and for a skill inside
+a zip archive. Scripts remain resource files; executing them requires a
+separately configured tool such as Shell and its approval policy, and a skill
+directory on the filesystem.
 
 Both tools belong to the `SkillTools` plugin in the `skill_tools` slot, which
 `Agent` lists for you. They are registered at session startup and appear in
 every model request, even while the catalog is empty, so a runtime mount that
-adds skills leaves the tool catalog unchanged. Without skills, each call returns
-an error that no skills are available. Runtime mounts add and remove entries
-that the tools resolve on each call. The tools are read-only
-with `output_limit=None`. Import `SkillTools` from `harnessed` and use
+adds skills leaves the tool catalog unchanged.
+
+Without skills, each call returns an error that no skills are available. Runtime
+mounts add and remove entries that the tools resolve on each call. The tools are
+read-only with `output_limit=None`. Import `SkillTools` from `harnessed` and use
 `SkillTools.load_skill` and `SkillTools.read_skill_file` in policies, including
 before the first skill is mounted.
 
@@ -182,12 +186,14 @@ async def inspect(agent: Agent):
 
 Loaded instructions are ordinary durable tool results. After compaction, the
 session restores them as `skill:<name>` context facts from the log. Reopening a
-session uses the previously loaded instructions for these facts, even if a source
-has changed. A subsequent load reads the new body and updates retained context.
+session uses the previously loaded instructions for these facts, even if a
+source has changed. A subsequent load reads the new body and updates retained
+context.
+
 Retained facts follow the leading system messages, before the conversation, so
-the current user input or tool result keeps its place at the end of the dialogue.
-The facts join a request only while a plugin contributes a skill of that name, so
-instructions do not outlive the tools they describe. Historical results and
-retained facts remain part of the session log.
+the current user input or tool result keeps its place at the end of the
+dialogue. The facts join a request only while a plugin contributes a skill of
+that name, so instructions do not outlive the tools they describe. Historical
+results and retained facts remain part of the session log.
 
 Run `uv run python -m examples.applications.08_skills` for an offline example.

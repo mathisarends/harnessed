@@ -27,15 +27,15 @@ class ScopeClosed(RuntimeError):
     pass
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _Binding:
     value: Any
     owner: Scope
     binding_id: str = field(default_factory=lambda: uuid4().hex)
 
 
-@dataclass
-class _Scope:
+@dataclass(slots=True)
+class _Scope:  # smelt: ignore[modeling/missing-dataclass-option] -- Live table mutated by provide.
     parent: _Scope | None = None
     services: dict[ServiceKey[Any], list[_Binding]] = field(default_factory=dict)
     event_bus: EventBus = field(default_factory=EventBus)
@@ -210,16 +210,6 @@ class Scope:
         except MissingService:
             return default
 
-    def effect(self, cleanup: Callable[[], Any]) -> Disposer:
-        self._check_open()
-        dispose = effect(cleanup)
-        self._stack.push_async_callback(dispose)
-        return dispose
-
-    async def enter[T](self, manager: AbstractAsyncContextManager[T]) -> T:
-        self._check_open()
-        return await self._stack.enter_async_context(manager)
-
     def register(self, install: Callable[[RegistrationState], Callable[[], Any]]) -> Disposer:
         self._check_open()
         registration = RegistrationState(self)
@@ -231,10 +221,6 @@ class Scope:
             await dispose()
 
         return self.effect(remove)
-
-    @property
-    def owner_name(self) -> str:
-        return self._handle.name if self._handle is not None else f"Scope@{id(self):x}"
 
     def provide[T](self, key: ServiceKey[T], implementation: T) -> Disposer:
         self._check_open()
@@ -261,6 +247,71 @@ class Scope:
         )
         self.effect(child.aclose)
         return child
+
+    async def install(
+        self,
+        plugins: Iterable[PluginLike],
+        *,
+        strict: bool = False,
+        settle: bool = False,
+    ) -> tuple[PluginHandle, ...]:
+        specs = tuple(as_plugin_spec(value) for value in plugins)
+        if strict:
+            _check_declared_dependencies(specs, self)
+        mounted, pending = await self._install_ready(specs)
+        if pending and strict:
+            for handle in reversed(mounted):
+                await handle.aclose()
+            missing = "; ".join(
+                f"{spec.name}: {', '.join(k.__name__ for k in spec.needs if k not in self)}"
+                for spec in pending
+            )
+            raise RuntimeError(f"Unresolved plugin dependencies (missing or cyclic): {missing}")
+        try:
+            for spec in pending:
+                handle = await self.plugin(spec)
+                mounted.append(handle)
+            if settle:
+                await self.settle()
+        except BaseException:
+            for handle in reversed(mounted):
+                await handle.aclose()
+            raise
+        return tuple(mounted)
+
+    async def plugin(self, spec: PluginLike) -> PluginHandle:
+        self._check_open()
+        spec = as_plugin_spec(spec)
+        handle = self._runtime.retain(spec, self)
+        retained = ref(handle)
+
+        async def close_handle() -> None:
+            current = retained()
+            if current is not None:
+                await current.aclose()
+
+        self.effect(close_handle)
+        try:
+            if handle._signature() is not None:
+                await handle._activate()
+            return handle
+        except BaseException:
+            await handle.aclose()
+            raise
+
+    def effect(self, cleanup: Callable[[], Any]) -> Disposer:
+        self._check_open()
+        dispose = effect(cleanup)
+        self._stack.push_async_callback(dispose)
+        return dispose
+
+    async def enter[T](self, manager: AbstractAsyncContextManager[T]) -> T:
+        self._check_open()
+        return await self._stack.enter_async_context(manager)
+
+    @property
+    def owner_name(self) -> str:
+        return self._handle.name if self._handle is not None else f"Scope@{id(self):x}"
 
     def fork(self) -> Self:
         self._check_open()
@@ -333,57 +384,6 @@ class Scope:
     async def __aexit__(self, *exc) -> None:
         await self.aclose()
 
-    async def plugin(self, spec: PluginLike) -> PluginHandle:
-        self._check_open()
-        spec = as_plugin_spec(spec)
-        handle = self._runtime.retain(spec, self)
-        retained = ref(handle)
-
-        async def close_handle() -> None:
-            current = retained()
-            if current is not None:
-                await current.aclose()
-
-        self.effect(close_handle)
-        try:
-            if handle._signature() is not None:
-                await handle._activate()
-            return handle
-        except BaseException:
-            await handle.aclose()
-            raise
-
-    async def install(
-        self,
-        plugins: Iterable[PluginLike],
-        *,
-        strict: bool = False,
-        settle: bool = False,
-    ) -> tuple[PluginHandle, ...]:
-        specs = tuple(as_plugin_spec(value) for value in plugins)
-        if strict:
-            _check_declared_dependencies(specs, self)
-        mounted, pending = await self._install_ready(specs)
-        if pending and strict:
-            for handle in reversed(mounted):
-                await handle.aclose()
-            missing = "; ".join(
-                f"{spec.name}: {', '.join(k.__name__ for k in spec.needs if k not in self)}"
-                for spec in pending
-            )
-            raise RuntimeError(f"Unresolved plugin dependencies (missing or cyclic): {missing}")
-        try:
-            for spec in pending:
-                handle = await self.plugin(spec)
-                mounted.append(handle)
-            if settle:
-                await self.settle()
-        except BaseException:
-            for handle in reversed(mounted):
-                await handle.aclose()
-            raise
-        return tuple(mounted)
-
     def inspect_plugins(self) -> ScopeSnapshot:
         return inspect_scope(self)
 
@@ -419,9 +419,6 @@ class Scope:
         self._closed = True
         await self._stack.aclose()
 
-    def _needs_met(self, spec: PluginSpec) -> bool:
-        return all(key in self for key in spec.needs)
-
     async def _install_ready(
         self, plugins: Iterable[PluginLike], *, partial: bool = False
     ) -> tuple[list[PluginHandle], list[PluginSpec]]:
@@ -454,6 +451,9 @@ class Scope:
                 await handle.aclose()
             raise
         return mounted, pending
+
+    def _needs_met(self, spec: PluginSpec) -> bool:
+        return all(key in self for key in spec.needs)
 
 
 def _check_declared_dependencies(specs: tuple[PluginSpec, ...], scope: Scope) -> None:

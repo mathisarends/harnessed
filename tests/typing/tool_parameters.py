@@ -2,8 +2,7 @@ from typing import assert_type
 
 from pydantic import BaseModel, Field
 
-from harnessed import Plugin, tool
-from harnessed.kernel import Inject
+from harnessed import Inject, Plugin, tool
 from harnessed.testing import call
 from harnessed.tools import ToolRegistry
 

@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from harnessed import Agent, Approvals, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 from harnessed.events import ApprovalRequestedEvent, ApprovalResolvedEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.models import ApprovalResponse, Decision, ToolCall
@@ -66,7 +66,7 @@ async def test_a_pending_request_still_needs_an_answer_after_a_crash():
 
     first = Agent(
         model=ScriptedModel([call("send", to="ana")]),
-        approvals=Approvals(ask=[Mail.send], approver=wait_forever),
+        approvals=Approvals(rules=ApprovalRules(ask=[Mail.send]), approver=wait_forever),
         plugins=[Mail()],
     )
     async with first.session(id="case", store=store) as session:
@@ -88,7 +88,7 @@ async def test_a_pending_request_still_needs_an_answer_after_a_crash():
 
     again = Agent(
         model=ScriptedModel(["sent"]),
-        approvals=Approvals(ask=[Mail.send], approver=allow),
+        approvals=Approvals(rules=ApprovalRules(ask=[Mail.send]), approver=allow),
         plugins=[Mail()],
     )
     async with again.session(id="case", store=store) as session:

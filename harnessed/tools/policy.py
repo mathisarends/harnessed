@@ -9,8 +9,10 @@ class OutputLimit(Enum):
 
 
 type OutputLimitSetting = Annotated[int, Field(ge=256)] | OutputLimit | None
-_LIMIT = TypeAdapter(OutputLimitSetting, config=ConfigDict(strict=True, hide_input_in_errors=True))
+_LIMIT_ADAPTER = TypeAdapter(
+    OutputLimitSetting, config=ConfigDict(strict=True, hide_input_in_errors=True)
+)
 
 
 def validate_output_limit(value: OutputLimitSetting) -> OutputLimitSetting:
-    return _LIMIT.validate_python(value)
+    return _LIMIT_ADAPTER.validate_python(value)

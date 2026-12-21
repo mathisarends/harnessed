@@ -2,6 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Self
 
+from harnessed.errors import ConfigError, RecordError
 from harnessed.events import (
     InboxAddedEvent,
     InboxRemovedEvent,
@@ -12,7 +13,7 @@ from harnessed.events import (
 )
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, slots=True)
 class Inbox:
     pending: tuple[InboxAddedEvent, ...]
 
@@ -23,20 +24,7 @@ class Inbox:
         return snapshot
 
     def __init__(self, events: Iterable[RecordedEvent]) -> None:
-        pending: dict[str, InboxAddedEvent] = {}
-        for event in events:
-            match event:
-                case InboxAddedEvent():
-                    if event.message.id in pending:
-                        raise ValueError(f"Duplicate pending message id: {event.message.id}")
-                    pending[event.message.id] = event
-                case InboxRemovedEvent():
-                    if event.message_id not in pending:
-                        raise ValueError(f"Removing unknown inbox message: {event.message_id}")
-                    del pending[event.message_id]
-                case UserMessageEvent() | MessageAppendedEvent():
-                    pending.pop(event.message.id, None)
-        object.__setattr__(self, "pending", tuple(pending.values()))
+        object.__setattr__(self, "pending", _replay_pending(events))
 
     @property
     def next_turn(self) -> tuple[InboxAddedEvent, ...]:
@@ -56,8 +44,25 @@ class Inbox:
 
     def for_step(self, step: int) -> tuple[InboxAddedEvent, ...]:
         if type(step) is not int or step < 1:
-            raise ValueError("Step numbers start at one")
+            raise ConfigError("Step numbers start at one")
         return (*self.next_turn[:1], *self.next_step) if step == 1 else self.next_step
+
+
+def _replay_pending(events: Iterable[RecordedEvent]) -> tuple[InboxAddedEvent, ...]:
+    pending: dict[str, InboxAddedEvent] = {}
+    for event in events:
+        match event:
+            case InboxAddedEvent():
+                if event.message.id in pending:
+                    raise RecordError(f"Duplicate pending message id: {event.message.id}")
+                pending[event.message.id] = event
+            case InboxRemovedEvent():
+                if event.message_id not in pending:
+                    raise RecordError(f"Removing unknown inbox message: {event.message_id}")
+                del pending[event.message_id]
+            case UserMessageEvent() | MessageAppendedEvent():
+                pending.pop(event.message.id, None)
+    return tuple(pending.values())
 
 
 class InboxProjection:
@@ -91,10 +96,13 @@ class InboxProjection:
         return message_id in self._pending
 
     def validate(self, event: RecordedEvent) -> None:
-        if isinstance(event, InboxAddedEvent) and event.message.id in self._pending:
-            raise ValueError(f"Duplicate pending message id: {event.message.id}")
-        if isinstance(event, InboxRemovedEvent) and event.message_id not in self._pending:
-            raise ValueError(f"Removing unknown inbox message: {event.message_id}")
+        match event:
+            case InboxAddedEvent() if event.message.id in self._pending:
+                raise RecordError(f"Duplicate pending message id: {event.message.id}")
+            case InboxRemovedEvent() if event.message_id not in self._pending:
+                raise RecordError(f"Removing unknown inbox message: {event.message_id}")
+            case _:
+                pass
 
     def apply(self, event: RecordedEvent) -> None:
         match event:

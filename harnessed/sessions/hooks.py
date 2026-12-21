@@ -17,23 +17,23 @@ class SessionPublished(Emit):
     event: TransientEvent
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SessionAppended(Emit):
     log: SessionLog
     event: RecordedEvent
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SessionAborting(Emit):
     log: SessionLog
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SessionOpened(Emit):
     session: SessionContext
     at: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SessionClosing(Emit):
     session: SessionContext

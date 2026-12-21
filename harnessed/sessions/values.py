@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any, overload, override
 
 from pydantic import TypeAdapter, ValidationError
 
+from harnessed.errors import ConfigError, SessionFormatError
 from harnessed.events import PluginValueChangedEvent
 from harnessed.kernel import ServiceView
-from harnessed.models.values import JSONValue, freeze, to_dict
+from harnessed.models import JSONValue, freeze, to_dict
 
 if TYPE_CHECKING:
     from .log import SessionLog
@@ -25,18 +26,14 @@ class PluginValues:
         self._lock = asyncio.Lock()
         self._unreadable: set[str] = set()
 
-    def raw(self, key: str) -> tuple[bool, JSONValue]:
-        values = self._log.plugin_values
-        return key in values, values.get(key)
-
-    def unreadable(self, key: str) -> None:
-        if key not in self._unreadable:
-            self._unreadable.add(key)
-            logger.warning(
-                "Stored session value %r does not match its declared type; "
-                "reading the default until the next write",
-                key,
-            )
+    async def change[T](self, declaration: SessionValue[T], candidate: Callable[[], T]) -> T:
+        with ExitStack() as guard:
+            await self._lock.acquire()
+            guard.callback(self._lock.release)
+            raw = declaration.encode(candidate())
+            value = declaration.decode(raw)
+            await self.commit(declaration.key, raw, on_committed=guard.close)
+            return value
 
     async def commit(
         self, key: str, value: JSONValue, *, on_committed: Callable[[], None] | None = None
@@ -49,14 +46,18 @@ class PluginValues:
                 return
         await self._log.append(event, on_committed=on_committed)
 
-    async def change[T](self, declaration: SessionValue[T], candidate: Callable[[], T]) -> T:
-        with ExitStack() as guard:
-            await self._lock.acquire()
-            guard.callback(self._lock.release)
-            raw = declaration.encode(candidate())
-            value = declaration.decode(raw)
-            await self.commit(declaration.key, raw, on_committed=guard.close)
-            return value
+    def raw(self, key: str) -> tuple[bool, JSONValue]:
+        values = self._log.plugin_values
+        return key in values, values.get(key)
+
+    def unreadable(self, key: str) -> None:
+        if key not in self._unreadable:
+            self._unreadable.add(key)
+            logger.warning(
+                "Stored session value %r does not match its declared type; "
+                "reading the default until the next write",
+                key,
+            )
 
 
 def _value_adapter(schema: Any, *, nullable: bool) -> TypeAdapter[Any]:
@@ -75,7 +76,7 @@ class SessionValue[T](ServiceView[PluginValues, "BoundSessionValue[T]"]):
     def __init__(self, schema: Any, *, key: str, default: Any = None) -> None:
         super().__init__(PluginValues)
         if not isinstance(key, str) or not key:
-            raise ValueError("SessionValue requires a non-empty key")
+            raise ConfigError("SessionValue requires a non-empty key")
         self.key = key
         self._adapter: TypeAdapter[T] = _value_adapter(schema, nullable=default is None)
         self._default = self.encode(default)
@@ -94,7 +95,7 @@ class SessionValue[T](ServiceView[PluginValues, "BoundSessionValue[T]"]):
         try:
             return self._adapter.validate_json(payload)
         except ValidationError as error:
-            raise ValueError(
+            raise SessionFormatError(
                 f"Stored session value {self.key!r} does not match its declared type"
             ) from error
 

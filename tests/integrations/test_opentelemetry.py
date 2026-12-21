@@ -6,12 +6,13 @@ import os
 import subprocess
 import sys
 from collections.abc import Generator
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from http.client import HTTPMessage
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread, get_ident
+from typing import NamedTuple
 
 import pytest
 from pydantic import BaseModel, JsonValue, SecretStr
@@ -24,7 +25,7 @@ pytest.importorskip("opentelemetry.sdk")
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
-from opentelemetry.sdk.trace import SpanLimits, TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -34,6 +35,7 @@ from harnessed.events import ControlState, SessionControlChangedEvent
 from harnessed.integrations.opentelemetry import (
     ContentCapture,
     OpenTelemetryTracer,
+    OTLPExport,
     OTLPTracing,
     TraceContent,
     TraceContentKind,
@@ -102,6 +104,18 @@ def shutdown_threads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
     monkeypatch.setattr(TracerProvider, "shutdown", shutdown)
     return threads
+
+
+@contextmanager
+def otlp_http_provider(endpoint: str, *, headers: dict[str, str]) -> Generator[TracerProvider]:
+    provider = TracerProvider()
+    provider.add_span_processor(
+        SimpleSpanProcessor(OTLPSpanExporter(endpoint=endpoint, headers=headers, timeout=3))
+    )
+    try:
+        yield provider
+    finally:
+        provider.shutdown()
 
 
 def exported_messages(attributes, direction: str = "input") -> list[dict[str, object]]:
@@ -797,10 +811,13 @@ async def test_malformed_filtered_messages_are_omitted_without_claiming_images(t
     assert exported_messages(first.attributes) == []
 
 
-@pytest.mark.parametrize("trace_hooks", [False, True])
-async def test_library_spans_correlate_with_waterfall_hooks_and_session_cleanup(
-    telemetry, trace_hooks
-):
+class WaterfallSpans(NamedTuple):
+    readiness: ReadableSpan
+    extraction: ReadableSpan
+    hooks: list[ReadableSpan]
+
+
+async def trace_waterfall_dispatch(telemetry, *, trace_hooks: bool) -> WaterfallSpans:
     provider, exporter = telemetry
 
     class Wrap(Waterfall[int]):
@@ -845,19 +862,26 @@ async def test_library_spans_correlate_with_waterfall_hooks_and_session_cleanup(
     assert extraction.attributes["session.id"] == session_id
     assert cleanup.attributes["session.id"] == session_id
     assert "harnessed.turn_id" not in cleanup.attributes
-    if trace_hooks:
-        assert len(hooks) == 2
-        assert extraction.parent.span_id == hooks[0].context.span_id
-        assert hooks[0].parent.span_id == readiness.context.span_id
-        assert readiness.parent.span_id == hooks[1].context.span_id
-        assert hooks[1].attributes["harnessed.hook.priority"] == 0
-    else:
-        assert hooks == []
-        assert extraction.parent.span_id == readiness.context.span_id
     with library_span("outside.session"):
         pass
     assert all(item.name != "outside.session" for item in exporter.get_finished_spans())
     assert trace.get_current_span().get_span_context().is_valid is False
+    return WaterfallSpans(readiness, extraction, hooks)
+
+
+async def test_library_spans_correlate_with_traced_waterfall_hooks_and_session_cleanup(telemetry):
+    spans = await trace_waterfall_dispatch(telemetry, trace_hooks=True)
+    assert len(spans.hooks) == 2
+    assert spans.extraction.parent.span_id == spans.hooks[0].context.span_id
+    assert spans.hooks[0].parent.span_id == spans.readiness.context.span_id
+    assert spans.readiness.parent.span_id == spans.hooks[1].context.span_id
+    assert spans.hooks[1].attributes["harnessed.hook.priority"] == 0
+
+
+async def test_library_spans_nest_directly_when_waterfall_hooks_are_untraced(telemetry):
+    spans = await trace_waterfall_dispatch(telemetry, trace_hooks=False)
+    assert spans.hooks == []
+    assert spans.extraction.parent.span_id == spans.readiness.context.span_id
 
 
 async def test_concurrent_sessions_keep_library_tracers_and_parent_spans_isolated(telemetry):
@@ -1801,14 +1825,7 @@ async def test_real_otlp_http_export_to_local_collector(
     path: str, otlp_collector: Collector
 ) -> None:
     base_url, requests = otlp_collector
-    provider = TracerProvider()
-    endpoint = f"{base_url}{path}"
-    provider.add_span_processor(
-        SimpleSpanProcessor(
-            OTLPSpanExporter(endpoint=endpoint, headers={"x-test": "harnessed"}, timeout=3)
-        )
-    )
-    try:
+    with otlp_http_provider(f"{base_url}{path}", headers={"x-test": "harnessed"}) as provider:
         await Agent(
             model=ScriptedModel([reply("done", usage=ModelUsage(8, 3, cost=0.02))]),
             plugins=[OpenTelemetryTracer(tracer_provider=provider)],
@@ -1828,8 +1845,6 @@ async def test_real_otlp_http_export_to_local_collector(
             key = "llm.cost.total" if span.name == "harnessed.model" else "harnessed.usage.cost"
             costs[span.name] = attributes[key].double_value
         assert costs == {"harnessed.model": 0.02, "harnessed.step": 0.02, "harnessed.turn": 0.02}
-    finally:
-        provider.shutdown()
 
 
 @pytest.mark.parametrize("explicit", [False, True])
@@ -1850,9 +1865,11 @@ async def test_otlp_plugin_owns_each_session_export(
     global_provider = trace.get_tracer_provider()
     plugin = (
         OTLPTracing(
-            service_name="explicit-service",
-            endpoint=f"{base_url}/explicit",
-            resource_attributes={"openinference.project.name": "my-project"},
+            export=OTLPExport(
+                service_name="explicit-service",
+                endpoint=f"{base_url}/explicit",
+                resource_attributes={"openinference.project.name": "my-project"},
+            )
         )
         if explicit
         else OTLPTracing()

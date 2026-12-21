@@ -10,6 +10,9 @@ from pydantic.dataclasses import dataclass
 from harnessed.errors import SessionFormatError
 from harnessed.events import ControlState, ModelRequestedEvent, StepOutcome
 from harnessed.models import (
+    AssetValue,
+    JSONMapping,
+    JSONValue,
     ModelInfo,
     ModelUsage,
     OutputMode,
@@ -18,8 +21,6 @@ from harnessed.models import (
     ToolRequirement,
     ToolResult,
 )
-from harnessed.models.assets import AssetValue
-from harnessed.models.values import JSONMapping, JSONValue
 
 from .documents import STORAGE_CONFIG, StoredDocument, StoredValue
 from .files import TextValue
@@ -40,7 +41,7 @@ logger = logging.getLogger(__name__)
 type Position = Annotated[int, Field(ge=0)]
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class StoredMessage(HistoryEntry, StoredValue):
     __hash__ = None
     _document_name: ClassVar[str] = "stored message"
@@ -50,27 +51,27 @@ class StoredMessage(HistoryEntry, StoredValue):
     files: tuple[TextValue, ...] = field(default=(), kw_only=True)
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class StepSpan:
     start: Position
     boundary: Position
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class TurnSpan:
     id: str
     boundary: int | None = None
     steps: tuple[StepSpan, ...] = ()
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class EarlierStep:
     start: Position
     outcome: StepOutcome
     answered: bool
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class RequestCheckpoint:
     id: str
     model: ModelInfo
@@ -96,14 +97,14 @@ class RequestCheckpoint:
         )
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class ReplyCheckpoint:
     message_id: str
     stop_reason: StopReason | None = None
     interrupted: bool = False
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class CallCheckpoint:
     id: str
     requested: bool = False
@@ -114,7 +115,7 @@ class CallCheckpoint:
     break_chain: bool = False
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class StepCheckpoint:
     number: int
     start: int
@@ -126,7 +127,7 @@ class StepCheckpoint:
     calls: tuple[CallCheckpoint, ...] = ()
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class TurnCheckpoint:
     start: TurnStart
     usage: ModelUsage | None = None
@@ -137,7 +138,7 @@ class TurnCheckpoint:
     active_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False)] = 0.0
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class SessionCheckpoint(StoredValue):
     __hash__ = None
     _document_name: ClassVar[str] = "session checkpoint"

@@ -7,7 +7,7 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.events import RecordedEvent
 from harnessed.events.base import Identifier
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG
 
 
 class RuleEventKind(StrEnum):
@@ -20,7 +20,7 @@ class RuleAction(StrEnum):
     STEER = "steer"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class RuleTriggeredEvent(RecordedEvent):
     __hash__ = None
 

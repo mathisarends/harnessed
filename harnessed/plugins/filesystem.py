@@ -8,8 +8,7 @@ from pydantic import Field
 
 from harnessed.filesystem import FileStat, FilesystemBackend, SearchResult
 from harnessed.kernel import needs
-from harnessed.models import FilesystemExecution
-from harnessed.models.execution import FilesystemExecutionProvider
+from harnessed.models import FilesystemExecution, FilesystemExecutionProvider
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.tools import tool

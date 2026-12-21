@@ -4,7 +4,18 @@ from collections.abc import Mapping
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from harnessed import Agent, Approvals, Inject, Plugin, PluginScope, Service, hook, observes, tool
+from harnessed import (
+    Agent,
+    ApprovalRules,
+    Approvals,
+    Inject,
+    Plugin,
+    PluginScope,
+    Service,
+    hook,
+    observes,
+    tool,
+)
 from harnessed.hooks import SessionClosing
 from harnessed.models import ToolDefinition, ToolResult, ToolStatus
 from harnessed.plugins import Introspection, Shell
@@ -252,7 +263,7 @@ async def test_introspection_is_opt_in_and_subject_to_approvals():
     async with Agent(model=model).session() as session:
         assert _TOOLS.isdisjoint(session.tools)
         assert session.inspection.snapshot().mounts
-    policy = Approvals(deny=[Introspection.list_plugins])
+    policy = Approvals(rules=ApprovalRules(deny=[Introspection.list_plugins]))
     agent = Agent(model=model, plugins=[Introspection()], approvals=policy)
     result = await agent.run("Inspect")
     assert result.tool_calls[0][1].status is ToolStatus.DENIED

@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 
 from pydantic import BaseModel
 
-from harnessed import ActiveTurn, Agent, Approvals, Plugin, ReActLoop, needs, tool
+from harnessed import ActiveTurn, Agent, ApprovalRules, Approvals, Plugin, ReActLoop, needs, tool
 from harnessed.events import ApprovalRequestedEvent, RecordedEvent
 from harnessed.models import (
     ApprovalResponse,
@@ -169,7 +169,7 @@ async def test_a_waiting_approval_reads_as_a_pending_record():
 
     agent = Agent(
         model=ScriptedModel([call("send", to="ana")]),
-        approvals=Approvals(ask=[Mail.send], approver=wait_forever),
+        approvals=Approvals(rules=ApprovalRules(ask=[Mail.send]), approver=wait_forever),
         plugins=[Mail()],
     )
     async with agent.session() as session:

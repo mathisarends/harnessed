@@ -5,7 +5,16 @@ from dataclasses import replace
 
 import pytest
 
-from harnessed import Agent, Approvals, Compaction, Context, Plugin, SessionStatus, tool
+from harnessed import (
+    Agent,
+    ApprovalRules,
+    Approvals,
+    Compaction,
+    Context,
+    Plugin,
+    SessionStatus,
+    tool,
+)
 from harnessed.errors import SessionFormatError
 from harnessed.events import StepOutcome, TurnEndedEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
@@ -64,7 +73,7 @@ def _desk(model: ScriptedModel | CallbackModel, *, max_files: int = 128) -> Agen
     )
     return Agent(
         model=model,
-        approvals=Approvals(allow=[Desk.read, Desk.note]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Desk.read, Desk.note])),
         context=Context(compaction=compaction),
         plugins=[
             Desk(),
@@ -209,7 +218,7 @@ async def _stored_after_a_crash_in_a_tool() -> CrashingStore:
 
     agent = Agent(
         model=ScriptedModel(["first", call("send")]),
-        approvals=Approvals(allow=[Hang.send]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Hang.send])),
         plugins=[Hang(started)],
     )
     async with agent.session(id="case", store=store) as session:
@@ -264,21 +273,22 @@ def _without_call_progress(document):
     return {**document, "turn": {**turn, "latest": latest}}
 
 
-@pytest.mark.parametrize("damage", ["turn", "open-call", "missing-progress", "text", "list"])
+_OPEN_CALL_TURN = {"turn": {"start": {"type": "turn.started"}, "latest": 7}}
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        pytest.param(lambda document: {**document, "turn": {"start": "?"}}, id="turn"),
+        pytest.param(lambda document: {**document, **_OPEN_CALL_TURN}, id="open-call"),
+        pytest.param(_without_call_progress, id="missing-progress"),
+        pytest.param(lambda _: "{not json", id="text"),
+        pytest.param(lambda _: "[]", id="list"),
+    ],
+)
 async def test_an_unreadable_checkpoint_loses_the_turn_but_not_the_conversation(damage, caplog):
     store = await _stored_after_a_crash_in_a_tool()
-    match damage:
-        case "turn":
-            _change(store, lambda document: {**document, "turn": {"start": "?"}})
-        case "open-call":
-            turn = {"turn": {"start": {"type": "turn.started"}, "latest": 7}}
-            _change(store, lambda document: {**document, **turn})
-        case "missing-progress":
-            _change(store, _without_call_progress)
-        case "text":
-            _change(store, lambda _: "{not json")
-        case "list":
-            _change(store, lambda _: "[]")
+    _change(store, damage)
     texts = await _continue(store)
     assert texts[:3] == ("Hello", "first", "Send it")
     assert texts[-2:] == ("Next", "next answer")

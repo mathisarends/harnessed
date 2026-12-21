@@ -9,7 +9,8 @@ from time import time
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from harnessed.context.tool_output_limit import ToolOutputLimit
+from harnessed.approvals import Approver
+from harnessed.context import ToolOutputLimit
 from harnessed.errors import SessionStateError
 from harnessed.events import (
     ApprovalRequestedEvent,
@@ -43,9 +44,9 @@ from harnessed.models import (
     StopReason,
     ToolCall,
     UserMessage,
+    sum_usage,
+    to_dict,
 )
-from harnessed.models.model import sum_usage
-from harnessed.models.values import to_dict
 from harnessed.sessions import ParentLink
 from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.hooks import SessionAppended
@@ -107,7 +108,7 @@ class ChildParent:
         await self._inbox.steer(message)
 
 
-class ParentApprover:
+class ParentApprover(Approver):
     def __init__(self, parent: ChildParent, child_id: str, agent: str) -> None:
         self.parent = parent
         self._approvals = parent.approvals
@@ -134,11 +135,10 @@ class ParentApprover:
         return replace(response, remember=False)
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class StatusRequest:
     id: str
     completion: asyncio.Future[ChildReport]
-    notify_late: bool = False
 
 
 class ChildExecution:
@@ -172,6 +172,7 @@ class ChildExecution:
             step_limit=limits.max_steps, token_budget=limits.token_budget
         )
         self.request: StatusRequest | None = None
+        self._late_requests: set[str] = set()
         self._messages: list[UserMessage] = []
         self._tools: dict[str, str] = {}
         self._calls: dict[str, str] = {}
@@ -270,7 +271,7 @@ class ChildExecution:
             await asyncio.wait((request.completion,), timeout=timeout_seconds)
         finally:
             if not request.completion.done():
-                request.notify_late = True
+                self._late_requests.add(request.id)
 
     async def answer(self, request_id: str, text: str) -> None:
         request = self.request
@@ -285,7 +286,8 @@ class ChildExecution:
             await self._update(replace(self.runtime, report=report))
             await self.parent.flush()
             request.completion.set_result(report)
-        if request.notify_late:
+        if request.id in self._late_requests:
+            self._late_requests.discard(request.id)
             await self._notify_parent("subagent.status", to_dict(report))
 
     async def _finish(
@@ -333,33 +335,6 @@ class ChildExecution:
             self._calls.clear()
             self._approvals.clear()
 
-    async def _deliver(self, message: UserMessage) -> None:
-        inbox = self._child_inbox
-        if self._ready and inbox is not None:
-            if not self._accepting:
-                raise ToolError("Child task has finished")
-            try:
-                await inbox.steer(message, during_run=self._run_id)
-            except SessionStateError as exc:
-                raise ToolError(
-                    "Child task has finished; use followup to start another run"
-                ) from exc
-        else:
-            self._messages.append(message)
-
-    async def _update(self, runtime: ChildRuntimeState) -> None:
-        self.runtime = runtime
-        await self.parent.record(SubagentUpdatedEvent(self.started.child_session_id, runtime))
-
-    async def _admit(self) -> None:
-        log = self.parent.log
-        await log.append(self.started)
-        await log.flush()
-        await self._update(self.runtime)
-        self.admitted.set_result(None)
-        if self._cancelled:
-            raise asyncio.CancelledError
-
     async def _execute(self) -> tuple[SubagentStatus, str]:
         request = ChildSessionRequest(
             self.started.child_session_id,
@@ -404,14 +379,6 @@ class ChildExecution:
         status = SubagentStatus.COMPLETED if result.completed else SubagentStatus.LIMITED
         return status, result.text
 
-    def _usage(self, child: ChildRuntime) -> ModelUsage:
-        descendants = (
-            run.usage
-            for run in delegation_runs(child.children)
-            if run.call_id not in self._previous_runs
-        )
-        return sum_usage((child.usage, *descendants))
-
     async def _deliver_queued(self) -> None:
         if self._accepting:
             for message in self._messages:
@@ -420,6 +387,29 @@ class ChildExecution:
                 except ToolError:
                     break
         self._messages.clear()
+
+    async def _deliver(self, message: UserMessage) -> None:
+        inbox = self._child_inbox
+        if self._ready and inbox is not None:
+            if not self._accepting:
+                raise ToolError("Child task has finished")
+            try:
+                await inbox.steer(message, during_run=self._run_id)
+            except SessionStateError as exc:
+                raise ToolError(
+                    "Child task has finished; use followup to start another run"
+                ) from exc
+        else:
+            self._messages.append(message)
+
+    async def _admit(self) -> None:
+        log = self.parent.log
+        await log.append(self.started)
+        await log.flush()
+        await self._update(self.runtime)
+        self.admitted.set_result(None)
+        if self._cancelled:
+            raise asyncio.CancelledError
 
     async def _observe(self, event: SessionAppended) -> None:
         if self.child is None:
@@ -441,6 +431,18 @@ class ChildExecution:
             state = replace(state, activity=ChildActivity.TOOL)
         state = replace(state, active_tools=tuple(self._tools.values()))
         await self._update(state)
+
+    async def _update(self, runtime: ChildRuntimeState) -> None:
+        self.runtime = runtime
+        await self.parent.record(SubagentUpdatedEvent(self.started.child_session_id, runtime))
+
+    def _usage(self, child: ChildRuntime) -> ModelUsage:
+        descendants = (
+            run.usage
+            for run in delegation_runs(child.children)
+            if run.call_id not in self._previous_runs
+        )
+        return sum_usage((child.usage, *descendants))
 
     def _advance(self, record: RecordedEvent) -> ChildRuntimeState | None:
         state = self.runtime

@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections import Counter
 
 import pytest
@@ -167,14 +168,20 @@ async def test_closing_an_interrupted_turn_keeps_what_is_known(receipt):
 
 
 @pytest.mark.parametrize(
-    ("before", "after", "runs"),
+    ("before", "after", "runs", "text", "status"),
     [
-        pytest.param(True, True, 2, id="idempotent"),
-        pytest.param(False, True, 1, id="replaced-by-idempotent"),
-        pytest.param(True, False, 1, id="replaced-by-unsafe"),
+        pytest.param(True, True, 2, r"^renamed to Ada$", ToolStatus.OK, id="idempotent"),
+        pytest.param(
+            False, True, 1, "outcome is unknown", ToolStatus.UNKNOWN, id="replaced-by-idempotent"
+        ),
+        pytest.param(
+            True, False, 1, "outcome is unknown", ToolStatus.UNKNOWN, id="replaced-by-unsafe"
+        ),
     ],
 )
-async def test_only_a_call_that_was_and_still_is_idempotent_runs_again(before, after, runs):
+async def test_only_a_call_that_was_and_still_is_idempotent_runs_again(
+    before, after, runs, text, status
+):
     store, first = CrashingStore(), Hang("rename")
     model = ScriptedModel([_calls("rename"), "finished"])
     await _crash(store, Agent(model=model, plugins=[_crm(first, idempotent=before)]), first.reached)
@@ -183,10 +190,8 @@ async def test_only_a_call_that_was_and_still_is_idempotent_runs_again(before, a
         await finish(session)
         (result,) = _results(session).values()
     assert RUNS["rename"] == runs
-    if runs == 2:
-        assert (result.text, result.status) == ("renamed to Ada", ToolStatus.OK)
-    else:
-        assert result.status is ToolStatus.UNKNOWN
+    assert re.search(text, result.text)
+    assert result.status is status
 
 
 @pytest.mark.parametrize("answer", [Decision.ALLOW, Decision.DENY])

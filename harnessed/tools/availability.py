@@ -30,7 +30,7 @@ class ToolOwnership:
         object.__setattr__(self, "registered", MappingProxyType(dict(self.registered)))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ToolExplanation:
     name: str
     availability: ToolAvailability

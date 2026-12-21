@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from examples.applications._sqlite_sessions import SQLiteSessions
-from harnessed import Agent, Approvals, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 from harnessed.models import ToolMessage
 from harnessed.testing import ScriptedModel, call
 
@@ -35,7 +35,7 @@ class Orders(Plugin):
 def _agent(model: ScriptedModel, *, crash: bool) -> Agent:
     return Agent(
         model=model,
-        approvals=Approvals(allow=[Orders.find_supplier, Orders.place_order]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Orders.find_supplier, Orders.place_order])),
         plugins=[Orders(crash=crash)],
     )
 

@@ -14,8 +14,7 @@ from harnessed import (
     hook,
     tool,
 )
-from harnessed.context import ContextState, at_ratio, every_turns
-from harnessed.context.compaction import Summary
+from harnessed.context import ContextState, Summary, at_ratio, every_turns
 from harnessed.errors import ConfigError, ContextLengthExceeded, SessionStateError
 from harnessed.events import (
     CompactionAppliedEvent,
@@ -36,8 +35,8 @@ from harnessed.models import (
     ModelUsage,
     SystemMessage,
     ToolCall,
+    UsagePurpose,
 )
-from harnessed.models.model import UsagePurpose
 from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel, reply
 from tests._audit import Audit, AuditProjection, roundtrip
@@ -426,8 +425,10 @@ async def test_running_compaction_requires_an_explicit_pause():
         await asyncio.wait_for(running, timeout=5)
 
 
-@pytest.mark.parametrize("operation", ["run", "close"])
-async def test_new_model_calls_and_close_wait_for_manual_compaction(operation):
+@pytest.mark.parametrize(
+    ("operation", "summarized", "closed"), [("run", True, False), ("close", False, True)]
+)
+async def test_new_model_calls_and_close_wait_for_manual_compaction(operation, summarized, closed):
     started, release = asyncio.Event(), asyncio.Event()
 
     class Blocked:
@@ -454,13 +455,12 @@ async def test_new_model_calls_and_close_wait_for_manual_compaction(operation):
             assert not following.done() and len(model.requests) == 3
         assert await asyncio.wait_for(compacting, 3) is not None
         await asyncio.wait_for(following, 3)
-        if operation == "run":
-            assert any(
-                message.text.startswith("Conversation summary:")
-                for message in model.requests[-1].messages
-            )
-        else:
-            assert session.status is SessionStatus.CLOSED
+        summaries = [
+            message.text.startswith("Conversation summary:")
+            for message in model.requests[-1].messages
+        ]
+        assert any(summaries) is summarized
+        assert (session.status is SessionStatus.CLOSED) is closed
 
 
 async def test_ratio_requires_known_metadata_or_a_loop_override():

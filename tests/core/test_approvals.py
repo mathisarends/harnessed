@@ -3,8 +3,8 @@ import asyncio
 import pytest
 
 from harnessed import Agent as Application
-from harnessed import Approvals, Plugin, Service, hook, tool
-from harnessed.approvals.responders import Approver, CallbackApprover
+from harnessed import ApprovalRules, Approvals, Plugin, Service, hook, tool
+from harnessed.approvals import Approver, CallbackApprover
 from harnessed.events import (
     ApprovalRequestedEvent,
     ApprovalResolvedEvent,
@@ -48,7 +48,9 @@ async def test_grants_are_cached_only_in_the_live_session_and_not_in_imported_st
                 "third",
             ]
         ),
-        approvals=Approvals(default=Decision.ALLOW, ask={Work.work}, approver=answer),
+        approvals=Approvals(
+            default=Decision.ALLOW, rules=ApprovalRules(ask={Work.work}), approver=answer
+        ),
         plugins=[Work()],
     )
     async with agent.session() as session:
@@ -87,7 +89,9 @@ async def test_single_call_answers_are_logged_without_becoming_persistent_grants
     for _ in range(2):
         harness = Application(
             model=tool_model(),
-            approvals=Approvals(default=Decision.ALLOW, ask={tools.work}, approver=answer),
+            approvals=Approvals(
+                default=Decision.ALLOW, rules=ApprovalRules(ask={tools.work}), approver=answer
+            ),
             plugins=[tools],
         )
         async with harness.session() as agent:
@@ -121,7 +125,9 @@ async def test_gate_scopes_do_not_share_persistent_permissions(tmp_path):
     for _ in range(2):
         async with Application(
             model=tool_model(),
-            approvals=Approvals(default=Decision.ALLOW, ask={tools.work}, approver=answer),
+            approvals=Approvals(
+                default=Decision.ALLOW, rules=ApprovalRules(ask={tools.work}), approver=answer
+            ),
             plugins=[tools],
         ).session() as agent:
             await agent.run("task")
@@ -174,7 +180,9 @@ async def test_cancellation_closes_an_unanswered_approval_and_does_not_execute_t
 
     async with Application(
         model=tool_model(),
-        approvals=Approvals(default=Decision.ALLOW, ask={tools.work}, approver=wait),
+        approvals=Approvals(
+            default=Decision.ALLOW, rules=ApprovalRules(ask={tools.work}), approver=wait
+        ),
         plugins=[tools],
     ).session() as agent:
         agent_audit = Audit(agent)

@@ -1,39 +1,26 @@
-from dataclasses import dataclass, field
-
 from .messages import AssistantTextPart, TextPartRef
-
-
-@dataclass
-class _Fragments:
-    part: TextPartRef
-    text: list[str] = field(default_factory=list)
 
 
 class AssistantTextBuffer:
     def __init__(self) -> None:
-        self._parts: dict[int, _Fragments] = {}
+        self._refs: dict[int, TextPartRef] = {}
+        self._text: dict[int, list[str]] = {}
 
     def append(self, text: str, part: TextPartRef | None) -> None:
         if part is None:
             if not text:
                 return
             part = TextPartRef(0)
-        fragments = self._parts.get(part.index)
-        if fragments is None:
-            fragments = _Fragments(part)
-            self._parts[part.index] = fragments
-        elif part.purpose is not None:
-            fragments.part = part
-        fragments.text.append(text)
+        if part.index not in self._refs or part.purpose is not None:
+            self._refs[part.index] = part
+        self._text.setdefault(part.index, []).append(text)
 
     def content(self) -> str | tuple[AssistantTextPart, ...]:
-        if not self._parts:
+        if not self._refs:
             return ""
-        if len(self._parts) == 1 and 0 in self._parts:
-            only = self._parts[0]
-            if only.part.purpose is None:
-                return "".join(only.text)
+        if len(self._refs) == 1 and 0 in self._refs and self._refs[0].purpose is None:
+            return "".join(self._text[0])
         return tuple(
-            AssistantTextPart("".join(fragments.text), ref=fragments.part)
-            for fragments in self._parts.values()
+            AssistantTextPart("".join(self._text[index]), ref=ref)
+            for index, ref in self._refs.items()
         )

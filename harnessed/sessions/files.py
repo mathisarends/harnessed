@@ -6,7 +6,8 @@ from typing import Annotated, NamedTuple, Protocol
 from pydantic import AfterValidator, Field, NonNegativeInt, StringConstraints, TypeAdapter
 from pydantic.dataclasses import dataclass as value_dataclass
 
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.errors import ConfigError, DeclarationError
+from harnessed.models import VALUE_CONFIG
 
 _DEVICE_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
@@ -17,7 +18,7 @@ _DEVICE_NAMES = frozenset(
 def _portable_key(key: str) -> str:
     parts = key.split("/")
     if any(part.endswith(".") or part.split(".")[0].upper() in _DEVICE_NAMES for part in parts):
-        raise ValueError("Session file keys must be portable relative names")
+        raise ConfigError("Session file keys must be portable relative names")
     return key
 
 
@@ -30,8 +31,8 @@ type FileKey = Annotated[
 ]
 type FileOffset = Annotated[int, Field(ge=0)]
 type ReadLimit = Annotated[int, Field(ge=1, le=16_000)]
-_KEY = TypeAdapter(FileKey, config=VALUE_CONFIG)
-_RANGE = TypeAdapter(tuple[FileOffset, ReadLimit], config=VALUE_CONFIG)
+_KEY_ADAPTER = TypeAdapter(FileKey, config=VALUE_CONFIG)
+_RANGE_ADAPTER = TypeAdapter(tuple[FileOffset, ReadLimit], config=VALUE_CONFIG)
 
 
 class _FileRange(NamedTuple):
@@ -40,11 +41,11 @@ class _FileRange(NamedTuple):
 
 
 def _validate_file_key(key: str) -> str:
-    return _KEY.validate_python(key)
+    return _KEY_ADAPTER.validate_python(key)
 
 
 def _validate_file_range(offset: int, limit: int) -> _FileRange:
-    return _FileRange(*_RANGE.validate_python((offset, limit)))
+    return _FileRange(*_RANGE_ADAPTER.validate_python((offset, limit)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +100,7 @@ class MemoryFiles:
     async def put(self, key: str, text: str) -> None:
         key = _validate_file_key(key)
         if not isinstance(text, str):
-            raise TypeError("Session file content must be text")
+            raise DeclarationError("Session file content must be text")
         self._values[key] = text, time_ns()
 
     async def read(self, key: str, *, offset: int = 0, limit: int = 4000) -> str:

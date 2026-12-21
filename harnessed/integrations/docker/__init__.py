@@ -1,10 +1,12 @@
 import json
+from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
 
+from harnessed.errors import ConfigError
 from harnessed.integrations.sandbox import (
     NetworkAccess,
     Sandbox,
@@ -14,12 +16,19 @@ from harnessed.integrations.sandbox import (
     Workspace,
     WorkspaceMode,
 )
-from harnessed.integrations.sandbox._runtime import RuntimeState, WorkerRuntime
 from harnessed.integrations.sandbox.bundle import worker_source
 from harnessed.integrations.sandbox.process import finish, run_process
+from harnessed.integrations.sandbox.runtime import RuntimeState, WorkerRuntime
 from harnessed.integrations.sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
 from harnessed.integrations.sandbox.workspace import seed_archive, source_root
 from harnessed.kernel import run_sync
+
+
+@dataclass(frozen=True, slots=True)
+class DockerCommands:
+    executable: str = "docker"
+    runtime: str | None = None
+    python: str = "python3"
 
 
 class _EngineInfo(BaseModel):
@@ -35,17 +44,15 @@ class DockerBackend(WorkerRuntime):
         self,
         *,
         image: str,
-        executable: str = "docker",
-        runtime: str | None = None,
-        python: str = "python3",
+        commands: DockerCommands = DockerCommands(),
     ) -> None:
         super().__init__()
         if not image or image.startswith("-"):
-            raise ValueError("An explicit container image is required")
+            raise ConfigError("An explicit container image is required")
         self.image = image
-        self.executable = executable
-        self.runtime = runtime
-        self.python = python
+        self.executable = commands.executable
+        self.runtime = commands.runtime
+        self.python = commands.python
         self.name = f"harnessed-{uuid4().hex}"
         self._attempted = False
         self._removed = False
@@ -127,7 +134,7 @@ class DockerBackend(WorkerRuntime):
             )
         else:
             if any(c in str(root) for c in (",", "\n", "\0")):
-                raise ValueError("Docker mount source contains unsupported separators")
+                raise ConfigError("Docker mount source contains unsupported separators")
             mount = f"type=bind,source={root},target=/workspace,bind-recursive=disabled"
             if config.workspace.readonly:
                 mount += ",readonly"
@@ -205,14 +212,10 @@ class DockerSandbox(Sandbox):
         limits: SandboxLimits | None = None,
         max_output_bytes: int = 1_048_576,
         startup_timeout_seconds: float = 60.0,
-        executable: str = "docker",
-        runtime: str | None = None,
-        python: str = "python3",
+        commands: DockerCommands = DockerCommands(),
     ) -> None:
         super().__init__(
-            backend=partial(
-                DockerBackend, image=image, executable=executable, runtime=runtime, python=python
-            ),
+            backend=partial(DockerBackend, image=image, commands=commands),
             workspace=workspace,
             network=network,
             env=env,
@@ -224,9 +227,6 @@ class DockerSandbox(Sandbox):
 
 __all__ = [
     "DockerBackend",
+    "DockerCommands",
     "DockerSandbox",
-    "NetworkAccess",
-    "SandboxError",
-    "SandboxLimits",
-    "Workspace",
 ]

@@ -62,7 +62,7 @@ async def test_plugin_without_an_activation_is_a_lookup_error():
         model=ScriptedModel([]), plugins=[Waiting()], plugin_validation=PluginValidation.WARN
     )
     async with agent.session() as session:
-        with pytest.raises(LookupError, match="No active Waiting"):
+        with pytest.raises(LookupError, match=r"^No active Waiting"):
             session.plugin(Waiting)
         with pytest.raises(LookupError, match="No active Recorder"):
             session.plugin(Recorder)

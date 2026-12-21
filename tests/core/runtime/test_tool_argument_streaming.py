@@ -145,7 +145,7 @@ def test_tool_previews_roundtrip_in_the_public_discriminated_stream_union():
     )
     for event in (start, delta):
         assert adapter.validate_json(adapter.dump_json(event)) == event
-    assert events.ToolArgumentsMode.REPLACE == "replace"
+    assert ToolArgumentsMode.REPLACE == "replace"
 
 
 async def test_large_argument_previews_coalesce_for_a_slow_consumer_instead_of_overflowing():

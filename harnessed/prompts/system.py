@@ -6,10 +6,10 @@ from harnessed.kernel import Disposer, PluginScope, RegistrationState, Scope
 
 from .values import PromptFormat
 
-_TEXT = TypeAdapter(str, config=ConfigDict(strict=True, hide_input_in_errors=True))
+_TEXT_ADAPTER = TypeAdapter(str, config=ConfigDict(strict=True, hide_input_in_errors=True))
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, slots=True)
 class _Snapshot:
     text: str
     registration: RegistrationState
@@ -30,7 +30,7 @@ class SystemPromptStore:
         owner: Scope | PluginScope | None = None,
     ) -> Disposer:
         owner = owner if owner is not None else Scope.current() or self._ctx
-        text = _TEXT.validate_python(text)
+        text = _TEXT_ADAPTER.validate_python(text)
         rendering = PromptFormat(format)
 
         def install(registration: RegistrationState):
@@ -41,7 +41,7 @@ class SystemPromptStore:
         return owner.register(install)
 
     def section(self, text: str, *, owner: Scope | PluginScope) -> Disposer:
-        text = _TEXT.validate_python(text)
+        text = _TEXT_ADAPTER.validate_python(text)
 
         def install(registration: RegistrationState):
             section = _Snapshot(text, registration)

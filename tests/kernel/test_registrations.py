@@ -1,5 +1,5 @@
 import inspect
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import wraps
 
 import pytest
@@ -98,8 +98,26 @@ async def test_wrapped_declarations_do_not_mutate_the_original_registrations() -
         assert second.callbacks == [scope[Wrapped].receive]
 
 
-@pytest.mark.parametrize("fail", [False, True])
-async def test_hook_composition_and_failed_activation_cleanup(fail: bool) -> None:
+async def activate(scope: Scope, plugin: PluginBase) -> None:
+    handle = await scope.plugin(plugin)
+    assert handle.status is PluginStatus.ACTIVE
+
+
+async def fail_activation(scope: Scope, plugin: PluginBase) -> None:
+    with pytest.raises(ValueError, match="registration failed"):
+        await scope.plugin(plugin)
+
+
+@pytest.mark.parametrize(
+    ("fail", "mount", "expected_calls"),
+    [(False, activate, ["ping", "ping"]), (True, fail_activation, [])],
+    ids=["active", "failed"],
+)
+async def test_hook_composition_and_failed_activation_cleanup(
+    fail: bool,
+    mount: Callable[[Scope, PluginBase], Awaitable[None]],
+    expected_calls: list[str],
+) -> None:
     listener = Listener()
     calls: list[str] = []
 
@@ -119,12 +137,7 @@ async def test_hook_composition_and_failed_activation_cleanup(fail: bool) -> Non
 
     async with Scope() as scope:
         scope.provide(str, "ready")
-        if fail:
-            with pytest.raises(ValueError, match="registration failed"):
-                await scope.plugin(Feature())
-        else:
-            handle = await scope.plugin(Feature())
-            assert handle.status is PluginStatus.ACTIVE
+        await mount(scope, Feature())
         await scope.dispatch(Ping())
-        assert calls == ([] if fail else ["ping", "ping"])
+        assert calls == expected_calls
     assert listener.cleaned == listener.callbacks

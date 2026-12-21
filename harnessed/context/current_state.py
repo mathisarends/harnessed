@@ -76,11 +76,14 @@ def _answer_with_results(
         message = entry.message
         if entry.turn_id != turn:
             continue
-        if isinstance(message, AssistantMessage) and message.id == message_id:
-            positions.add(entry.position)
-            calls.update(call.id for call in message.tool_calls)
-        elif isinstance(message, ToolMessage) and message.tool_call_id in calls:
-            positions.add(entry.position)
+        match message:
+            case AssistantMessage() if message.id == message_id:
+                positions.add(entry.position)
+                calls.update(call.id for call in message.tool_calls)
+            case ToolMessage() if message.tool_call_id in calls:
+                positions.add(entry.position)
+            case _:
+                pass
     return frozenset(positions)
 
 

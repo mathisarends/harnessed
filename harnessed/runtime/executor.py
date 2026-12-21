@@ -7,8 +7,8 @@ from typing import NamedTuple
 
 from harnessed.approvals import Approvals
 from harnessed.approvals.session import SessionApprovals
-from harnessed.context.tool_output_limit import ToolOutputLimit
-from harnessed.errors import ApprovalUnavailable
+from harnessed.context import ToolOutputLimit
+from harnessed.errors import ApprovalUnavailable, DeclarationError
 from harnessed.events import (
     PolicySource,
     ToolCallFinishedEvent,
@@ -52,8 +52,8 @@ class EarlierExecution(NamedTuple):
     reviewable: bool
 
 
-@dataclass
-class ToolBatch:
+@dataclass(slots=True)
+class ToolBatch:  # smelt: ignore[modeling/missing-dataclass-option] -- Workers share the chain flag
     broken: bool = False
     earlier: Mapping[str, EarlierExecution] = field(default_factory=dict)
 
@@ -116,9 +116,8 @@ class ToolExecutor:
 
     async def execute(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
         call = plan.call
-        execution = self.scope[ToolContexts].create(call)
-        execution.approval_identity = plan.grant_key
-        execution.execution = plan.execution
+        created = self.scope[ToolContexts].create(call)
+        execution = replace(created, approval_identity=plan.grant_key, execution=plan.execution)
         result: ToolResult | None = None
         reviewable = False
         try:
@@ -138,7 +137,7 @@ class ToolExecutor:
                 ),
             )
             if not isinstance(returned, ToolResult):
-                raise TypeError("Tool hooks must return a ToolResult")
+                raise DeclarationError("Tool hooks must return a ToolResult")
             result = returned
             reviewable = True
         except ApprovalUnavailable as exc:
@@ -157,7 +156,7 @@ class ToolExecutor:
                     batch.broken = True
             if result is not None and self.log.execution_pending(call.id):
                 limit = self._output_limit(plan)
-                receipt = limit.apply(result) if limit is not None else result
+                receipt = limit(result) if limit is not None else result
                 await self.log.append(ToolExecutionFinishedEvent(call.id, receipt))
         assert result is not None
         return result, reviewable
@@ -205,7 +204,7 @@ class ToolExecutor:
                     if result.break_chain:
                         batch.broken = True
                 if limit is not None:
-                    result = limit.apply(result)
+                    result = limit(result)
                 await self.log.append(ToolCallFinishedEvent(plan.call, result))
             finally:
                 reviewed[index].set()
@@ -303,7 +302,7 @@ class ToolExecutor:
             default=lambda: Decision.ALLOW,
         )
         if not isinstance(restriction, Decision | Denial):
-            raise TypeError("ToolPolicy hooks must return a Decision or a Denial")
+            raise DeclarationError("ToolPolicy hooks must return a Decision or a Denial")
         return restriction
 
     async def _review(
@@ -324,7 +323,7 @@ class ToolExecutor:
                 default=lambda: result,
             )
             if not isinstance(result, ToolResult):
-                raise TypeError("Tool hooks must return a ToolResult")
+                raise DeclarationError("Tool hooks must return a ToolResult")
             return result
         except Exception as exc:  # noqa: BLE001 -- A review hook failure becomes the call's error result.
             return ToolResult.error(format_tool_error(plan.call, exc, self.options.error_formatter))

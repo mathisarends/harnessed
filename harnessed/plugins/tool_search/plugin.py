@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import Field
 
+from harnessed.errors import DeclarationError
 from harnessed.kernel import PluginScope, needs
 from harnessed.models import ModelRequest, ToolDefinition, ToolKind, ToolResult
 from harnessed.plugin import Plugin, PluginConfig
@@ -76,7 +77,7 @@ class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
         result = self.search(queries, tuple(corpus.values()))
         found = await result if inspect.isawaitable(result) else result
         if isinstance(found, str):
-            raise TypeError("A tool search function must return a sequence of tool names")
+            raise DeclarationError("A tool search function must return a sequence of tool names")
         matches = dict.fromkeys(name for name in found if name in corpus)
         history = ModelRequest(self.context.messages, tools)
         revealed = set(history.revealed_tools)

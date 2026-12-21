@@ -198,11 +198,13 @@ class Files(Plugin[FilesConfig]):
 
 A plain function can also serve as the condition. Its parameters must use
 `Inject[T]` and never reach the model's tool schema. A required service missing
-from the plugin's scope makes the condition false; an optional injection receives
-None. Declare `needs` or `observes` for a service the condition reads: a restart
-of the plugin evaluates the condition again, while mutating a service's data does
-not. Conditions cannot depend on model arguments or per-call `ToolContext`. Async
-predicates are rejected, and a non-bool result or an exception fails the
+from the plugin's scope makes the condition false; an optional injection
+receives None.
+
+Declare `needs` or `observes` for a service the condition reads: a restart of
+the plugin evaluates the condition again, while mutating a service's data does
+not. Conditions cannot depend on model arguments or per-call `ToolContext`.
+Async predicates are rejected, and a non-bool result or an exception fails the
 activation. Without `when`, the tool is always offered.
 
 The tool keeps its name while disabled, so another registration still needs
@@ -301,12 +303,13 @@ class Screen(Plugin):
 With a provider that can force a call, the model calls `read_screen` in the step
 after each click and the policy never refuses anything. Claude Opus 5.5, Claude
 Sonnet 5.5 and Claude Fable 5.1 and later cannot force a call, nor can older
-Claude models with extended thinking. When PydanticAI or the provider rejects
-the request for that reason, the PydanticAI adapter sends it again without the
-requirement and logs a warning. If the model calls `click` first, the policy
-refuses it, the model reads the reason and calls `read_screen` in the next step.
-The policy also covers a custom `Model` or a provider that ignores the
-requirement.
+Claude models with extended thinking.
+
+When PydanticAI or the provider rejects the request for that reason, the
+PydanticAI adapter sends it again without the requirement and logs a warning. If
+the model calls `click` first, the policy refuses it, the model reads the reason
+and calls `read_screen` in the next step. The policy also covers a custom
+`Model` or a provider that ignores the requirement.
 
 ### Requirements
 
@@ -394,14 +397,16 @@ search = Search(config=SearchConfig(archives=False))
 ```
 
 When disabled, the property and its `required` entry are absent from both
-`session.tools` and model requests. Explicit input is rejected before the callback
-runs, even `include_archived=False`. Omission uses the declared default through
-the existing argument validation, including default constraints and per-call
-`Field(default_factory=...)` behavior. Invalid defaults still fail validation
-before invocation. Every conditional parameter must have a usable default;
-missing/required defaults fail registration even if the condition is currently true.
-The callback signature, `Field` metadata and unrelated arguments stay intact.
-Reusable `Annotated` aliases, including `type Alias = Annotated[...]`, are supported.
+`session.tools` and model requests. Explicit input is rejected before the
+callback runs, even `include_archived=False`. Omission uses the declared default
+through the existing argument validation, including default constraints and
+per-call `Field(default_factory=...)` behavior.
+
+Invalid defaults still fail validation before invocation. Every conditional
+parameter must have a usable default; missing/required defaults fail
+registration even if the condition is currently true. The callback signature,
+`Field` metadata and unrelated arguments stay intact. Reusable `Annotated`
+aliases, including `type Alias = Annotated[...]`, are supported.
 
 For a capability shared by several plugins, predicates can use `Inject[T]` to
 read an existing application service. A dedicated policy class is optional.
@@ -509,7 +514,7 @@ class WorkspaceTools(Plugin):
 The framework supplies `context` by its `Inject[ToolContext]` annotation; it is not a
 model argument. `cleanup` is the tool, and `context.approve()` is a helper that
 uses the session's approval flow. If the tool owns its confirmation in this way,
-allow the outer tool call with `Approvals(allow=[WorkspaceTools.cleanup])` to avoid
+allow the outer tool call with `Approvals(rules=ApprovalRules(allow=[WorkspaceTools.cleanup]))` to avoid
 also asking before the tool starts.
 
 `Approvals(timeout_seconds=...)` sets the response timeout for these questions too.
@@ -525,17 +530,20 @@ the question; the user's answer arrives as the next run.
 ## Cancellation and parallel work
 
 Each finished invocation writes and flushes a `tool.execution.finished` receipt
-before waiting for ordered result review. The receipt contains unreviewed output in
-the audit log; it is not a model-visible result. `ToolCallFinishedEvent`
+before waiting for ordered result review. The receipt contains unreviewed output
+in the audit log; it is not a model-visible result. `ToolCallFinishedEvent`
 (`tool.call.finished`) commits the reviewed and limited result in model order,
-once for both history and the UI stream. There is no separate completion event.
-If the process dies after execution but before review, resuming the session
-reviews the receipt without repeating the action. Audit consumers must treat execution receipts as unreviewed data.
+once for both history and the UI stream.
+
+There is no separate completion event. If the process dies after execution but
+before review, resuming the session reviews the receipt without repeating the
+action. Audit consumers must treat execution receipts as unreviewed data.
+
 Receipt text respects the tool's configured output limit, including truncation
-metadata; review hooks and ToolOutputPreview still receive the complete execution result.
-Execution and reviewed-result checkpoints drain their write and flush on cancellation,
-even if another append holds the log lock. Event observers run after that checkpoint
-and remain cancellable.
+metadata; review hooks and ToolOutputPreview still receive the complete
+execution result. Execution and reviewed-result checkpoints drain their write
+and flush on cancellation, even if another append holds the log lock. Event
+observers run after that checkpoint and remain cancellable.
 
 `@tool(timeout_seconds=120)` gives a tool an execution deadline in seconds. A finite,
 positive value overrides `ReActLoop(tool_timeout_seconds=...)`; omission or `None` inherits
@@ -590,13 +598,14 @@ still supply the types and defaults; injected or unknown parameter names are rej
 
 Tools run sequentially unless `parallel=True`. Declare shared resource keys for
 parallel tools that touch the same file or external object; overlapping keys
-serialize those calls. `ReActLoop(max_parallel_tools=...)` limits how many
-calls execute at once; a call waiting for an approval answer holds no slot, so
-calls that need no approval run meanwhile and every question of the group is
-pending together. Results commit in the model's original call order even
-when execution finishes out of order. An explicit `override=True` is required to
-replace an existing live tool name. Removing that registration restores the
-previous owner.
+serialize those calls. `ReActLoop(max_parallel_tools=...)` limits how many calls
+execute at once; a call waiting for an approval answer holds no slot, so calls
+that need no approval run meanwhile and every question of the group is pending
+together.
+
+Results commit in the model's original call order even when execution finishes
+out of order. An explicit `override=True` is required to replace an existing
+live tool name. Removing that registration restores the previous owner.
 
 See [the runnable class plugin example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/07_class_plugins.py).
 
@@ -1081,7 +1090,7 @@ the canonical result for replay.
 Use decorated method references in policies and scripted model responses:
 
 ```python
-from harnessed import Approvals
+from harnessed import ApprovalRules, Approvals
 from harnessed.plugins import Filesystem, FilesystemAction
 from harnessed.testing import ScriptedModel, call
 
@@ -1092,7 +1101,7 @@ model = ScriptedModel(
         "Read the requested ranges.",
     ]
 )
-policy = Approvals(ask=[FilesystemAction.DELETE])
+policy = Approvals(rules=ApprovalRules(ask=[FilesystemAction.DELETE]))
 ```
 
 `call(method, **arguments)` validates the model arguments immediately, excluding

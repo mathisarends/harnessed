@@ -92,6 +92,10 @@ type LogEvent = Annotated[
 ]
 
 
+def _tag(kind: type[RecordedEvent]) -> str:
+    return str(get_args(kind.__annotations__["type"])[0])
+
+
 SESSION_EVENT_TYPES: dict[str, type[RecordedEvent]] = {
-    kind.type: kind for kind in get_args(get_args(LogEvent.__value__)[0])
+    _tag(kind): kind for kind in get_args(get_args(LogEvent.__value__)[0])
 }

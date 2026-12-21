@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field
 
 from harnessed.kernel import MountInfo, PluginStatus, ServiceBinding, ServiceDependency, needs
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionInspection
 from harnessed.tools import ToolAvailability, ToolDisabledReason, tool
@@ -238,15 +238,6 @@ def _candidate(mount: MountInfo) -> ToolCandidate:
     )
 
 
-def _binding(binding: ServiceBinding) -> BoundService:
-    return BoundService(
-        key=binding.key.__name__,
-        mount_id=binding.mount_id,
-        provider=binding.provider,
-        inherited=binding.inherited,
-    )
-
-
 def _dependency(item: ServiceDependency) -> _Dependency:
     if item.binding is not None:
         return _binding(item.binding)
@@ -254,4 +245,13 @@ def _dependency(item: ServiceDependency) -> _Dependency:
         key=item.key.__name__,
         candidates=item.candidates[:_CANDIDATE_LIMIT],
         truncated=len(item.candidates) > _CANDIDATE_LIMIT,
+    )
+
+
+def _binding(binding: ServiceBinding) -> BoundService:
+    return BoundService(
+        key=binding.key.__name__,
+        mount_id=binding.mount_id,
+        provider=binding.provider,
+        inherited=binding.inherited,
     )

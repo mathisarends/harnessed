@@ -7,6 +7,7 @@ import pytest
 
 from harnessed import (
     Agent,
+    ApprovalRules,
     Approvals,
     Decision,
     Inject,
@@ -209,7 +210,7 @@ async def test_forwarded_reviewer_denial_keeps_its_source_and_reason_in_the_chil
     child_model = ScriptedModel([[ModelChunk(tool_call=ToolCall("write"))], "Blocked"])
     child = Agent(
         model=child_model,
-        approvals=Approvals(ask=[Write.write], reviewer=ChildReviewer()),
+        approvals=Approvals(rules=ApprovalRules(ask=[Write.write]), reviewer=ChildReviewer()),
         plugins=[Write()],
     )
 
@@ -259,7 +260,7 @@ async def test_forwarded_approvals_obey_both_child_and_parent_response_deadlines
 
     child = Agent(
         model=ScriptedModel([[ModelChunk(tool_call=ToolCall("write"))], "done"]),
-        approvals=Approvals(ask=[Write.write], timeout_seconds=child_timeout),
+        approvals=Approvals(rules=ApprovalRules(ask=[Write.write]), timeout_seconds=child_timeout),
         plugins=[Write()],
     )
     parent = Agent(
@@ -474,7 +475,7 @@ async def test_spawn_enforces_the_tighter_token_budget(configured, requested, ef
     child = Agent(model=child_model, plugins=[Progress()])
     parent = Agent(
         model=CallbackModel(drive),
-        approvals=Approvals(allow=[Subagents.spawn, Subagents.wait]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Subagents.spawn, Subagents.wait])),
         plugins=[Subagents({"review": child}, token_budget=configured)],
     )
     result = await parent.run("Review")
@@ -881,7 +882,7 @@ async def test_snapshot_restoration_preserves_receipts_call_limits_and_parent_li
                 "Restored",
             ]
         ),
-        approvals=Approvals(allow=[Subagents.delegate]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Subagents.delegate])),
         plugins=[Subagents({"review": child}, max_calls=1)],
     )
     async with restored.session(state=state) as session:
@@ -928,7 +929,7 @@ async def test_start_and_receipt_are_committed_before_crossing_session_boundarie
     child = Agent(model=CallbackModel(child_response))
     parent = Agent(
         model=CallbackModel(parent_response),
-        approvals=Approvals(allow=[Subagents.delegate]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Subagents.delegate])),
         plugins=[Subagents({"review": child})],
     )
     async with parent.session(id="parent", store=store) as session:
@@ -1056,7 +1057,7 @@ async def test_forwarded_human_request_bypasses_the_parent_reviewer():
 
     child = Agent(
         model=ScriptedModel([[ModelChunk(tool_call=ToolCall("release"))], "Blocked"]),
-        approvals=Approvals(human=[Release.release]),
+        approvals=Approvals(rules=ApprovalRules(human=[Release.release])),
         plugins=[Release()],
     )
     parent = Agent(

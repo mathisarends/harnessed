@@ -21,32 +21,39 @@ bindings are restored on every exit path and are never persisted.
 `traced(fn)` decorates Python functions and coroutine functions without changing
 their signature or coroutine kind. Each call uses the module-qualified function
 name and source metadata cached at decoration. Arguments and return values are
-not automatically recorded. Apply below tool/classmethod/staticmethod decorators.
+not automatically recorded. Apply below tool/classmethod/staticmethod
+decorators.
+
 Generator functions are rejected; place a `span()` inside their iteration body.
 `record(**attributes)` attaches scalar metadata to the innermost Harnessed span
 and does nothing outside a span. It restores the parent after nested work,
-exceptions and cancellation and isolates concurrent or untraced session contexts.
-Explicitly recorded attributes are outside content filtering/redaction.
+exceptions and cancellation and isolates concurrent or untraced session
+contexts. Explicitly recorded attributes are outside content
+filtering/redaction.
 
-`harnessed.integrations.opentelemetry.OTLPTracing(*, service_name=None,
-endpoint=None, resource_attributes=None, capture_content=False, max_content_length=16384,
-max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False)`
-fills the `tracer` slot with a session-owned batched OTLP/HTTP exporter. Each session
-closes its provider and waits for shutdown. Exporter and resource settings follow
-the precedence below. Span content and hook options match `OpenTelemetryTracer`.
+`harnessed.integrations.opentelemetry.OTLPTracing(*, export=OTLPExport(), capture_content=False, max_content_length=16384, max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False, max_span_attributes=None)`
+fills the `tracer` slot with a session-owned batched OTLP/HTTP exporter. Each
+session closes its provider and waits for shutdown. Exporter and resource
+settings follow the precedence below.
+`OTLPExport(service_name=None, endpoint=None, resource_attributes=None)` carries
+the `otlp_provider()` settings of the same names. Span content and hook options
+match `OpenTelemetryTracer`.
 
-`harnessed.integrations.opentelemetry.otlp_provider(*, service_name=None,
-endpoint=None, resource_attributes=None)` is an async context manager yielding an
-SDK `TracerProvider` with batched OTLP/HTTP export. It requires `harnessed[otel]`.
-Open once around all agents and sessions using the provider; exiting shuts down
-only that provider outside the event loop, including on errors and cancellation.
-It never installs a global provider. When supplied, `service_name` must contain non-whitespace
-characters and overrides `service.name` in resources and environment variables.
-`resource_attributes` accepts a mapping of OTel attribute values; explicit values
-override resource environment attributes without mutating the mapping. `endpoint`
-is a full trace ingestion URL; None uses exporter environment configuration.
-Headers, timeouts and sampling remain configured through standard OTel settings.
-Shutdown attempts to drain batches and does not confirm destination ingestion.
+`harnessed.integrations.opentelemetry.otlp_provider(*, service_name=None, endpoint=None, resource_attributes=None)`
+is an async context manager yielding an SDK `TracerProvider` with batched
+OTLP/HTTP export. It requires `harnessed[otel]`. Open once around all agents and
+sessions using the provider; exiting shuts down only that provider outside the
+event loop, including on errors and cancellation. It never installs a global
+provider.
+
+When supplied, `service_name` must contain non-whitespace characters and
+overrides `service.name` in resources and environment variables.
+`resource_attributes` accepts a mapping of OTel attribute values; explicit
+values override resource environment attributes without mutating the mapping.
+`endpoint` is a full trace ingestion URL; None uses exporter environment
+configuration. Headers, timeouts and sampling remain configured through standard
+OTel settings. Shutdown attempts to drain batches and does not confirm
+destination ingestion.
 
 `harnessed.integrations.pricing.Pricing()` requires `harnessed[pricing]`. It is a
 `PriceUsage` plugin that sets the cost of usage without one from the current
@@ -55,55 +62,64 @@ genai-prices data and keeps reported costs. Unknown models keep `cost=None`.
 that data hourly in a shared background thread until it exits. Neither starts a
 thread or makes a network call outside `live_prices()`.
 
-`harnessed.integrations.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None,
-capture_content=False, max_content_length=16384, max_image_bytes=5242880,
-full_input_messages=False, content_filter=None, trace_hooks=False)` replaces the `tracer` slot and
-requires `harnessed[otel]`. It emits nested runtime spans through the application's
-OpenTelemetry provider, without owning its exporters or shutdown. Import the
-integration explicitly; public SDK facades remain usable without the extra.
-Pass an existing application provider directly when one is already configured;
-the helper is optional. Content capture and limits stay on the plugin.
+`harnessed.integrations.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None, capture_content=False, max_content_length=16384, max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False)`
+replaces the `tracer` slot and requires `harnessed[otel]`. It emits nested
+runtime spans through the application's OpenTelemetry provider, without owning
+its exporters or shutdown. Import the integration explicitly; public SDK facades
+remain usable without the extra. Pass an existing application provider directly
+when one is already configured; the helper is optional. Content capture and
+limits stay on the plugin.
+
 `capture_content` accepts a boolean or `ContentCapture`. Use
 `ContentCapture.redacted(*secrets, include_exception_messages=False)` to capture
 portable conversation and tool content while masking registered literal text
-values, including their occurrences in subsequent model history. Each secret
-is a string or a `SecretText` wrapper with `get_secret_value() -> str`, such as
+values, including their occurrences in subsequent model history. Each secret is
+a string or a `SecretText` wrapper with `get_secret_value() -> str`, such as
 Pydantic `SecretStr`. No settings framework is required. Values are snapshotted
 at policy creation, omitted from its repr and rejected when empty or invalid.
+
 Recreate the policy on credential rotation. Matching is case-sensitive and
 covers substrings and object keys, including overlaps; encoded copies and
 unknown secrets require application rules. Exception text requires the policy's
 explicit opt-in. The boolean `True` retains plain content capture, including
 exception text. Wrapped text secrets and Pydantic `SecretBytes` encountered
 during portable conversion are masked in either mode.
-`content_filter` is a synchronous `TraceContentFilter`, taking `TraceContent` and
-returning `TraceContent | None`. These types and `TraceContentKind` are exported
-by the optional integration. The callback receives a detached portable JSON value
-before serialization or truncation, with its kind and optional tool name. It
-covers turn input/output, model input/output, tool definitions, resolved settings,
-output schemas, tool arguments/results and exception messages. Return
-None to omit a field, or replace its value while preserving its identity;
-exception messages must remain strings. Registered literals are masked after
-the callback, including in replacement values, and before serialization and
-limits. Filter and redaction failures omit the field, set a content-free marker
-and preserve the agent's original outcome. Capture must be enabled; metadata
-remains outside content filtering and redaction. `ContentCapture` and
-`SecretText` are exported by the optional integration alongside the filter types.
-Model spans export OpenInference `llm.input_messages`, `llm.output_messages`,
-`llm.tools` and `llm.invocation_parameters` attributes instead of JSON blobs.
+
+`content_filter` is a synchronous `TraceContentFilter`, taking `TraceContent`
+and returning `TraceContent | None`. These types and `TraceContentKind` are
+exported by the optional integration. The callback receives a detached portable
+JSON value before serialization or truncation, with its kind and optional tool
+name. It covers turn input/output, model input/output, tool definitions,
+resolved settings, output schemas, tool arguments/results and exception
+messages.
+
+Return None to omit a field, or replace its value while preserving its identity;
+exception messages must remain strings. Registered literals are masked after the
+callback, including in replacement values, and before serialization and limits.
+Filter and redaction failures omit the field, set a content-free marker and
+preserve the agent's original outcome.
+
+Capture must be enabled; metadata remains outside content filtering and
+redaction. `ContentCapture` and `SecretText` are exported by the optional
+integration alongside the filter types. Model spans export OpenInference
+`llm.input_messages`, `llm.output_messages`, `llm.tools` and
+`llm.invocation_parameters` attributes instead of JSON blobs.
 `max_content_length` limits each text part and tool-argument string, with an
-explicit truncation marker. Each distinct image is exported whole on the first
-model span of the session that includes it, up to `max_image_bytes`; later or
-oversized occurrences become text placeholders. By default a model span lists
-only messages that earlier model spans of the session did not show and records
-the omitted count in `harnessed.input_messages.inherited`;
-`full_input_messages=True` lists every request message. Filters see images as
-digest stand-ins and can drop them but never read their data.
-On turn and tool spans, each content field has its own serialized character
-budget. Truncated content remains valid JSON and reports original length and
-omitted-item counts after filtering/redaction. Turn summaries contain accepted
-user input and the last assistant message, including validated structured output
-and partial-result metadata.
+explicit truncation marker.
+
+Each distinct image is exported whole on the first model span of the session
+that includes it, up to `max_image_bytes`; later or oversized occurrences become
+text placeholders. By default a model span lists only messages that earlier
+model spans of the session did not show and records the omitted count in
+`harnessed.input_messages.inherited`; `full_input_messages=True` lists every
+request message.
+
+Filters see images as digest stand-ins and can drop them but never read their
+data. On turn and tool spans, each content field has its own serialized
+character budget. Truncated content remains valid JSON and reports original
+length and omitted-item counts after filtering/redaction. Turn summaries contain
+accepted user input and the last assistant message, including validated
+structured output and partial-result metadata.
 
 `trace_hooks=True` opts into `harnessed.hook` spans for invoked listeners, with
 identity metadata and inclusive Waterfall timing. Hook dispatch binds the
@@ -117,26 +133,29 @@ content capture, parent context and the emitted attributes.
 
 ## MCP client
 
-Install `harnessed[mcp]` and import `MCP` from `harnessed.plugins.mcp`.
-The extra installs FastMCP's client and the tasks extension. Harnessed consumes external MCP
-servers; server hosting and exporting Harnessed tools over MCP are outside this SDK.
-`MCP.http(name, *, url, headers=None, auth=None, ...)` connects over Streamable
-HTTP through FastMCP. `auth` accepts a bearer-token string, `"oauth"` or an
-`httpx.Auth` instance. `MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)`
-connects to an installed stdio MCP server, managing its subprocess for the client.
-Both accept `include_tools=None`, `readonly_tools=()`,
-`startup_timeout_seconds=10.0`, `call_timeout_seconds=60.0`, `parallel=False`,
-`deferred=None` and `tool_search_description=None`. With
-[`ToolSearch()`](../guides/tool-search.md), selected MCP tools are deferred
-by default. Set `deferred=False` to keep the server direct. The optional
+Install `harnessed[mcp]` and import `MCP` from `harnessed.plugins.mcp`. The
+extra installs FastMCP's client and the tasks extension. Harnessed consumes
+external MCP servers; server hosting and exporting Harnessed tools over MCP are
+outside this SDK. `MCP.http(name, *, url, headers=None, auth=None, ...)`
+connects over Streamable HTTP through FastMCP. `auth` accepts a bearer-token
+string, `"oauth"` or an `httpx.Auth` instance.
+
+`MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)` connects to an
+installed stdio MCP server, managing its subprocess for the client. Both accept
+`tools=MCPTools(include=None, readonly=(), actions={}, parallel=False, deferred=None, search_description=None)`
+and
+`timeouts=MCPTimeouts(startup_seconds=10.0, call_seconds=60.0, task_seconds=600.0)`.
+With [`ToolSearch()`](../guides/tool-search.md), selected MCP tools are deferred
+by default. Set `deferred=False` to keep the server direct. The optional search
 description summarizes the server in the search directory.
+
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
-implementing `create() -> fastmcp.client.transports.ClientTransport`.
-Each mount owns one connection and a fixed catalog of namespaced tools.
-Use `skills=True` and `server_instructions=True` to include discovered skills
-and server guidance in the session prompt. `task_timeout_seconds=600.0` bounds
-accepted background tasks. `input_handlers=MCPInputHandlers(...)` opts into
-callbacks for elicitation, sampling or roots. Import `MCPInputHandlers` from
+implementing `create() -> fastmcp.client.transports.ClientTransport`. Each mount
+owns one connection and a fixed catalog of namespaced tools. Use `skills=True`
+and `server_instructions=True` to include discovered skills and server guidance
+in the session prompt. `task_seconds` bounds accepted background tasks.
+`input_handlers=MCPInputHandlers(...)` opts into callbacks for elicitation,
+sampling or roots. Import `MCPInputHandlers`, `MCPTools` and `MCPTimeouts` from
 `harnessed.plugins.mcp`. See the [MCP guide](../guides/mcp.md).
 
 ## Session tool inspection and plugin services
@@ -146,10 +165,12 @@ Plugin lifecycle methods use `PluginScope` from `harnessed`:
 `async def teardown(self, scope: PluginScope) -> None`. The same concrete view
 shares the activation's service/event environment and cleanup stack. It exposes
 resource acquisition, owned registrations, service publication, typed hooks and
-explicit lookup, without composition or closure operations. An active plugin
-reads the same view as `self.scope`. Advanced session
+explicit lookup, without composition or closure operations.
+
+An active plugin reads the same view as `self.scope`. Advanced session
 integrations and standalone kernel plugins retain the full `Scope` and
-`session.scope`. See the [activation contract](../guides/plugins.md#activation-scope-and-lifecycle-contract).
+`session.scope`. See the [activation
+contract](../guides/plugins.md#activation-scope-and-lifecycle-contract).
 Model-visible input uses messages and `PrepareRequest` hooks; per-call services
 use `ToolContext`.
 
@@ -198,33 +219,40 @@ the supplied scope. See [method declarations](../guides/plugins.md#third-party-m
 
 Pass `approvals=Approvals.auto(model=review_model)` to `Agent` to review
 unmatched calls automatically. This combines `default=Decision.ASK` with
-`AutoReview`. The shortcut accepts `allow`, `human`, `deny`, `guard`,
-`max_risk`, `approver` and `timeout_seconds`. Its fallback stays `ASK` even
-when `allow` is supplied.
+`AutoReview`. The shortcut accepts `rules`, `guard`, `max_risk`, `approver`
+and `timeout_seconds`. Its fallback stays `ASK` even when the rules contain
+an allowlist.
 
-With the full `Approvals(...)` constructor, omitting `allow` permits unmatched
-tools by default. Supplying an allowlist makes the default denial, including for
-read-only tools. `ask`, `human` and `deny` can restrict individual actions. `default`
-sets an explicit fallback. Rules take `StrEnum` action keys and decorated methods.
-MCP clients bind remote names to the same action keys using `actions=`.
-An optional `guard(plan)` can tighten any matching rule or fallback.
-`Decision.HUMAN` and `human=True` on individual questions require a fresh
-answer through the trusted approver or live UI. Remembered approvals match
-exact arguments and execution context unless `grant_key(call)` explicitly
-groups arguments. Target matching still applies.
+`rules=ApprovalRules(allow=..., ask=..., human=..., deny=...)` lists the
+explicit rules. With the full `Approvals(...)` constructor, omitting `allow`
+permits unmatched tools by default. Supplying an allowlist makes the default
+denial, including for read-only tools. `ask`, `human` and `deny` can restrict
+individual actions. `default` sets an explicit fallback. Rules take `StrEnum`
+action keys and decorated methods.
+
+MCP clients bind remote names to the same action keys using
+`MCPTools(actions=...)`. An optional `guard(plan)` can tighten any matching rule
+or fallback. `Decision.HUMAN` and `human=True` on individual questions require a
+fresh answer through the trusted approver or live UI. Remembered approvals match
+exact arguments and execution context unless `grant_key(call)` explicitly groups
+arguments. Target matching still applies.
+
 Callbacks answer with `request.allow(remember=True)`, `request.allow()` or
-`request.deny()`. The corresponding session operations accept a request ID.
-Use `reviewer=AutoReview(model=...)` to assess the risk and user authorization
-of each pending call. Set `max_risk=` to require a human above a risk ceiling.
-`ApprovalResolvedEvent.review` keeps the recommendation across handoffs.
-Pass a sync or async `policy(request, assessment) -> Decision` for a Python
-decision rule. Import `ApprovalReviewRequest`, `ReviewAssessment`, `RiskLevel`
-and `UserAuthorization` from `harnessed.approvals`. Alternatively, pass
-`instructions=` to have the model apply a written policy. Custom reviewers
-implement `ApprovalReviewer` from `harnessed.approvals`. A deferred review
-uses the existing approval responders. Policies can inspect original admitted text in
-`request.user_instructions` and backend-supplied target metadata in `request.execution`.
-See [approval configuration and response timeouts](../guides/approvals.md).
+`request.deny()`. The corresponding session operations accept a request ID. Use
+`reviewer=AutoReview(model=...)` to assess the risk and user authorization of
+each pending call. Set `max_risk=` to require a human above a risk ceiling.
+`ApprovalResolvedEvent.review` keeps the recommendation across handoffs. Pass a
+sync or async `policy(request, assessment) -> Decision` for a Python decision
+rule.
+
+Import `ApprovalReviewRequest` and `ReviewAssessment` from
+`harnessed.approvals`, and `RiskLevel` and `UserAuthorization` from
+`harnessed.models`. Alternatively, pass `instructions=` to have the model apply
+a written policy. Custom reviewers implement `ApprovalReviewer` from
+`harnessed.approvals`. A deferred review uses the existing approval responders.
+Policies can inspect original admitted text in `request.user_instructions` and
+backend-supplied target metadata in `request.execution`. See [approval
+configuration and response timeouts](../guides/approvals.md).
 
 ## Tool presentation
 
@@ -237,23 +265,26 @@ values do not change model argument schemas or grant approval. See
 
 ## Subagents
 
-`Subagents(agents, *, max_parallel=3, max_calls=16, max_depth=1, timeout_seconds=180.0,
-max_steps=8, token_budget=None)` from `harnessed.plugins` adds
+`Subagents(agents, *, max_parallel=3, max_calls=16, max_depth=1, timeout_seconds=180.0, max_steps=8, token_budget=None)`
+from `harnessed.plugins` adds
 `spawn(agent, task, *, fork=False, token_budget=None)`,
 `followup(child_id, task, *, token_budget=None)`,
 `status(child_id, timeout_seconds=10.0)`, `send(child_id, message)`,
 `wait(child_id, timeout_seconds=30.0, *, run_id=None)`, `cancel(child_id)` and
-`delegate(agent, task, *, fork=False, token_budget=None)`.
-Each run uses the smaller of the requested and configured token budgets when both
-are set. Either may be omitted. The tool snapshot reports this local ceiling.
-The child's own `Limits` and all ancestor token budgets also apply.
-These tools are absent without the plugin. Values in `agents` implement
-`ChildSessionFactory`, including `Agent`. `spawn` returns after admission;
-`delegate` waits for a receipt. `status` asks the child for an explicit report,
-coalesces pending requests and forwards late answers through the parent inbox.
-The default depth is one; children cannot raise an inherited limit.
-See [subagents](../guides/subagents.md) for approvals, limits,
-recovery and ownership.
+`delegate(agent, task, *, fork=False, token_budget=None)`. Each run uses the
+smaller of the requested and configured token budgets when both are set.
+
+Either may be omitted. The tool snapshot reports this local ceiling. The child's
+own `Limits` and all ancestor token budgets also apply. These tools are absent
+without the plugin. Values in `agents` implement `ChildSessionFactory`,
+including `Agent`. `spawn` returns after admission; `delegate` waits for a
+receipt.
+
+`status` asks the child for an explicit report, coalesces pending requests and
+forwards late answers through the parent inbox. The default depth is one;
+children cannot raise an inherited limit. See
+[subagents](../guides/subagents.md) for approvals, limits, recovery and
+ownership.
 
 ## Workspace providers and tools
 
@@ -274,44 +305,52 @@ Import `DockerSandbox` from `harnessed.integrations.docker`, or
 `BubblewrapSandbox` from `harnessed.integrations.bubblewrap`. Both own shared
 shell/filesystem backends; compose them with `Shell()` and `Filesystem()`.
 Docker requires an explicit `image`; Bubblewrap requires a dedicated `rootfs`.
-Both accept `workspace=Workspace.copy_from(path)` or `Workspace.mount(path,
-readonly=True)`, `network=NetworkAccess.NONE`, explicit `env`, `SandboxLimits`,
-`max_output_bytes` and `startup_timeout_seconds`. No extra Python dependencies are required;
-their native runtimes must be installed separately. Docker also accepts `runtime`
-for an application-configured OCI runtime.
+Both accept `workspace=Workspace.copy_from(path)` or
+`Workspace.mount(path, readonly=True)`, `network=NetworkAccess.NONE`, explicit
+`env`, `SandboxLimits`, `max_output_bytes` and `startup_timeout_seconds`. No
+extra Python dependencies are required; their native runtimes must be installed
+separately. `commands=DockerCommands(...)` names the `docker` executable, an
+application-configured OCI `runtime` and the image's `python`;
+`commands=BubblewrapCommands(...)` names `bwrap`, `systemd-run`, `systemctl` and
+the rootfs `python`.
 
 `await sandbox.export(session, source=..., destination=...)` exports one bounded
-binary file while that recipe's session mount is live. `sandbox.services(session)`
-returns typed `SandboxServices`: assign `shell = services.shell` and
-`filesystem = services.filesystem` for direct `shell.run(...)`,
-`filesystem.read(...)`, `filesystem.read_bytes(...)` and
+binary file while that recipe's session mount is live.
+`sandbox.services(session)` returns typed `SandboxServices`: assign
+`shell = services.shell` and `filesystem = services.filesystem` for direct
+`shell.run(...)`, `filesystem.read(...)`, `filesystem.read_bytes(...)` and
 `filesystem.grep(query, pattern="**/*", limit=100)` calls. Grep returns
-`SearchResult(matches, scanned_files, notes)` and executes in one built-in worker
-request. Text ranges count Unicode characters; a range that exceeds the transfer
-byte budget raises `ValueError`. Invalid UTF-8 raises `UnicodeError`.
-`Shell` configures only its tools; set `env` and `max_output_bytes` on the
-sandbox or backend. Shell deadlines include queueing and
-launcher startup, and expired sandbox startup raises `TimeoutError`.
-`Sandbox(backend=MyBackend, workspace=...)` accepts a zero-argument constructor or
-factory returning `SandboxBackend`. Its asynchronous `start()` guarantees readiness,
-its `shell` and `filesystem` properties expose the existing typed backend contracts,
-and `aclose()` owns cleanup. Worker transport remains internal to integrations. See
-[sandboxes](../guides/sandboxes.md) for defaults, lifecycle, security boundaries,
-runtime requirements and the extension protocol.
+`SearchResult(matches, scanned_files, notes)` and executes in one built-in
+worker request.
+
+Text ranges count Unicode characters; a range that exceeds the transfer byte
+budget raises `ValueError`. Invalid UTF-8 raises `UnicodeError`. `Shell`
+configures only its tools; set `env` and `max_output_bytes` on the sandbox or
+backend. Shell deadlines include queueing and launcher startup, and expired
+sandbox startup raises `TimeoutError`.
+
+`Sandbox(backend=MyBackend, workspace=...)` accepts a zero-argument constructor
+or factory returning `SandboxBackend`. Its asynchronous `start()` guarantees
+readiness, its `shell` and `filesystem` properties expose the existing typed
+backend contracts, and `aclose()` owns cleanup. Worker transport remains
+internal to integrations. See [sandboxes](../guides/sandboxes.md) for defaults,
+lifecycle, security boundaries, runtime requirements and the extension protocol.
 
 ## Background shell commands
 
-`Shell(background=True)` adds tools for commands that keep running while the agent
-works. It requires a workspace whose shell is a `BackgroundShellBackend`, such as
-`LocalWorkspace`; any other workspace fails session startup with `ConfigError`.
-The full signature is `Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0,
-background=False, background_timeout_seconds=None, max_background_commands=None)`.
+`Shell(background=True)` adds tools for commands that keep running while the
+agent works. It requires a workspace whose shell is a `BackgroundShellBackend`,
+such as `LocalWorkspace`; any other workspace fails session startup with
+`ConfigError`. The full signature is
+`Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=False, background_timeout_seconds=None, max_background_commands=None)`.
+
 A background command may run for `background_timeout_seconds`, by default
-`max_timeout_seconds`. One mount retains 32 commands unless `max_background_commands`
-says otherwise. Both options require `background=True`.
-It adds `start_command(argv, timeout_seconds=None)`, `read_command(command_id, wait_seconds=0.0)`,
-`write_command(command_id, text="", *, eof=False)`, `terminate_command(command_id)` and
-`list_commands()` beside `run_command`.
+`max_timeout_seconds`. One mount retains 32 commands unless
+`max_background_commands` says otherwise. Both options require
+`background=True`. It adds `start_command(argv, timeout_seconds=None)`,
+`read_command(command_id, wait_seconds=0.0)`,
+`write_command(command_id, text="", *, eof=False)`,
+`terminate_command(command_id)` and `list_commands()` beside `run_command`.
 
 `start_command` returns a mount-scoped ID promptly. Completion, failure, timeout
 or cancellation queues one durable session-inbox notification and wakes an idle
@@ -359,23 +398,27 @@ See [slots and defaults](#slots-and-defaults).
 Harnessed stores nothing itself. An application implements `SessionStore` with
 two methods. `read(session_id)` returns `StoredSession(messages, checkpoint)`
 with every stored document of that session, each a dict, JSON string or JSON
-bytes, or `None` for an unknown ID. `write(commit)` stores one `SessionCommit` in
-one transaction.
+bytes, or `None` for an unknown ID. `write(commit)` stores one `SessionCommit`
+in one transaction.
+
 `SessionCommit(session_id, messages, checkpoint, events=())` carries the
 `StoredMessage` values recorded since the previous commit, keyed by `position`,
 the current `SessionCheckpoint` and the recorded events since the previous
 commit. Insert the messages, replace the checkpoint and map domain rows from
 `events` in one application-owned transaction. Harnessed never reads the events
-back. Old messages are not written again on reopening. Token deltas are excluded.
-Commits are awaited inline at input, model/tool intent, result, pause, turn-end
-and custom recorded event barriers. Other recorded events travel with the next
-barrier, `session.flush()` or close. Child sessions write through their parent's
-store. A store exception reaches run/result/stream consumers and rejects later
-admissions; reopen the session by its ID.
+back. Old messages are not written again on reopening.
+
+Token deltas are excluded. Commits are awaited inline at input, model/tool
+intent, result, pause, turn-end and custom recorded event barriers. Other
+recorded events travel with the next barrier, `session.flush()` or close. Child
+sessions write through their parent's store. A store exception reaches
+run/result/stream consumers and rejects later admissions; reopen the session by
+its ID.
+
 Opening rejects invalid messages and documents of another session with
 `SessionFormatError`. It ignores unknown fields and drops an unreadable part of
-the checkpoint with a logged warning. With a store, `state=` is accepted only for
-an ID the store does not hold. Messages, checkpoints and states are frozen
+the checkpoint with a logged warning. With a store, `state=` is accepted only
+for an ID the store does not hold. Messages, checkpoints and states are frozen
 Pydantic dataclasses with `to_dict()` / `from_dict()` and `to_json()` /
 `from_json()` canonical encodings that need no plugin catalog. The application
 owns pool lifetime and coordinates active workers per ID.
@@ -508,15 +551,17 @@ with history compaction. See
 
 ## Composition
 
-Compose an agent with a model, instructions, loop, context, approvals and
-an ordered iterable of plugins. Nested lists and tuples expand in place at
-any depth. Every leaf must be a `Plugin` instance. Two plugins claiming the
-same slot raise `PluginConflict`. Return plain lists from composition functions
-and include conditional features when building the list. `agent.describe()` exposes
-the configured model and loop and a tuple of plugin descriptions with their names,
-slots and declared dependencies. The tuple includes the plugins placed for the
-other arguments. The runtime mounts this configuration for each
-session. See [plugin composition](../guides/plugins.md).
+Compose an agent with a model, instructions, loop, context, approvals and an
+ordered iterable of plugins. Nested lists and tuples expand in place at any
+depth. Every leaf must be a `Plugin` instance. Two plugins claiming the same
+slot raise `PluginConflict`.
+
+Return plain lists from composition functions and include conditional features
+when building the list. `agent.describe()` exposes the configured model and loop
+and a tuple of plugin descriptions with their names, slots and declared
+dependencies. The tuple includes the plugins placed for the other arguments. The
+runtime mounts this configuration for each session. See [plugin
+composition](../guides/plugins.md).
 
 Start with `Agent(model="openai-responses:gpt-6.1-terra")` to select a model.
 Provider strings automatically select the PydanticAI adapter. Use `PydanticAIModel` from `harnessed.models.pydantic_ai` for generation defaults
@@ -646,15 +691,18 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | control | Advanced: the SessionControl service for plugins and external UIs |
 | log | Advanced: live SessionLog state owner, current-turn buffer and event catalog |
 
-`from harnessed.sessions.log import SessionLog` exposes the injectable log service for plugins.
-Applications read through the session views above. `session.log` exposes the same
-data for plugins and integrations; prefer the session views when both exist.
+`from harnessed.sessions.log import SessionLog` exposes the injectable log
+service for plugins. Applications read through the session views above.
+`session.log` exposes the same data for plugins and integrations; prefer the
+session views when both exist.
+
 `SessionLog.request(request_id)` returns a submitted model request or `None`;
 `request_finished(request_id)` checks completion within the current turn, and
 `execution_pending(call_id)` checks whether a tool start still needs a receipt.
 `included_observations(request)` returns retained observation sources, refs,
 turn IDs, step numbers and message IDs using exact message provenance rather
-than prompt text searches. See [automatic observations](../guides/context.md#steering-observations-and-retrieval).
+than prompt text searches. See [automatic
+observations](../guides/context.md#steering-observations-and-retrieval).
 
 `observe(UserMessage(content), source=..., refs=())` accepts text or a tuple of
 `TextPart` and `ImagePart` values in the message. A `PreStep` hook supplies snapshots
@@ -670,6 +718,13 @@ invalid in the current status raise `SessionStateError` (SessionClosed is one),
 corrupt stored records raise `SessionFormatError`, a session store write that
 exceeds `commit_timeout_seconds` raises `CommitTimeout`, and `on_max_tokens=FAIL`
 raises `OutputTokenLimit`.
+
+The other classes refine a builtin, so catching the builtin also works:
+`ConfigError` and `RecordError` (`ValueError`), `DeclarationError` (`TypeError`),
+`LifecycleError` (`RuntimeError`), `NotFoundError` (`KeyError`),
+`ProcessStartError` (`OSError`), `SandboxTimeout` (`TimeoutError`) and
+`ExtraNotInstalled` (`ImportError`).
+
 See [session boundaries and restart behavior](../guides/sessions.md).
 
 ## Turn limits
@@ -678,6 +733,7 @@ Import `Limits` and `FinalStepPolicy` from `harnessed`. Pass
 `Limits(*, max_steps=None, default_steps=None, token_budget=None, timeout_seconds=None, final_step=FinalStepPolicy.NONE)`
 to `Agent(limits=...)`. `max_steps` and `token_budget` are ceilings: a run's
 `max_steps=` and `token_budget=` may lower them but never raise them.
+
 `default_steps` is the step limit of a run that passes no `max_steps=`; a run's
 own value replaces it, up to `max_steps`. It cannot exceed `max_steps`.
 `timeout_seconds` bounds the active time of each turn, without pauses and
@@ -716,15 +772,17 @@ when the run requested structured output. See [reserved summaries](../guides/ses
 
 `ModelRequest.append_message(message)` returns an extended request without
 mutating it or adding to conversation history. Transform requests through
-`PrepareRequest`.
-`ModelRequest.tool_requirement` takes a `ToolRequirement` from `harnessed.models`:
-`auto()` (the default), `any_tool()`, `no_tool()` or `tool(name)`, with its
-`mode` as a `ToolRequirementMode`. The PydanticAI adapter sends it as the
-provider's tool choice and keeps `tools` unchanged. When PydanticAI or the
-provider rejects a request because the model cannot force a call, the adapter
-sends it again without the requirement and logs a warning. See
-[require a tool for the next step](../guides/tools.md#require-a-tool-for-the-next-step). There is no `context=` run option,
-`ContextValue` helper, or public `DynamicContext` service.
+`PrepareRequest`. `ModelRequest.tool_requirement` takes a `ToolRequirement` from
+`harnessed.models`: `auto()` (the default), `any_tool()`, `no_tool()` or
+`tool(name)`, with its `mode` as a `ToolRequirementMode`. The PydanticAI adapter
+sends it as the provider's tool choice and keeps `tools` unchanged.
+
+When PydanticAI or the provider rejects a request because the model cannot force
+a call, the adapter sends it again without the requirement and logs a warning.
+See [require a tool for the next
+step](../guides/tools.md#require-a-tool-for-the-next-step). There is no
+`context=` run option, `ContextValue` helper, or public `DynamicContext`
+service.
 
 ## Turns
 
@@ -767,26 +825,30 @@ person or plugin authored them. `ToolResult` is a tool's return value; a
 `ToolMessage` is its corresponding message in model history.
 
 A result belongs to one turn. It provides `text`, `events`, `messages`, `usage`,
-`turn_id`, typed `stop_reason` and `(ToolCall, ToolResult)` pairs in `tool_calls`.
-`completed` is true only for `StopReason.END`; check it before trusting `text`,
-because limits, stops and discards return a result instead of raising.
-Passing `output=T` adds a validated
-`output` of type `T`; an unstructured result's
-output is None. See [structured answers](../guides/structured-output.md) for retry
-limits, incomplete turns and restoration after a process restart.
-`PrepareOutput` from `harnessed.hooks` lets a session-scoped plugin return
-`OutputDecision.DEFER` for working steps and compose with `next_()` to enforce the
-declared contract after completion. It runs after `PrepareRequest`, before output
-constraints and token checks. Both native JSON and the reserved answer tool are
-deferred; the effective request schema also controls validation. The turn's
-declared output identity and ordinary correction limits remain unchanged.
-`result.require_output()` returns that original value only after successful turn
-completion. It raises `OutputUnavailable` with the stop reason for incomplete work.
-For completed unstructured runs it returns None. The `output` property remains
-available to inspect a validated value without asserting completion.
-The [UI stream](../guides/streaming.md) carries text/reasoning deltas, tool lifecycle,
-approval requests, status and one terminal result; raw log subscriptions are separate.
-StopReason includes END, MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, TIMEOUT, STOPPED, ABORTED and DISCARDED.
+`turn_id`, typed `stop_reason` and `(ToolCall, ToolResult)` pairs in
+`tool_calls`. `completed` is true only for `StopReason.END`; check it before
+trusting `text`, because limits, stops and discards return a result instead of
+raising. Passing `output=T` adds a validated `output` of type `T`; an
+unstructured result's output is None.
+
+See [structured answers](../guides/structured-output.md) for retry limits,
+incomplete turns and restoration after a process restart. `PrepareOutput` from
+`harnessed.hooks` lets a session-scoped plugin return `OutputDecision.DEFER` for
+working steps and compose with `next_()` to enforce the declared contract after
+completion. It runs after `PrepareRequest`, before output constraints and token
+checks. Both native JSON and the reserved answer tool are deferred; the
+effective request schema also controls validation.
+
+The turn's declared output identity and ordinary correction limits remain
+unchanged. `result.require_output()` returns that original value only after
+successful turn completion. It raises `OutputUnavailable` with the stop reason
+for incomplete work. For completed unstructured runs it returns None.
+
+The `output` property remains available to inspect a validated value without
+asserting completion. The [UI stream](../guides/streaming.md) carries
+text/reasoning deltas, tool lifecycle, approval requests, status and one
+terminal result; raw log subscriptions are separate. StopReason includes END,
+MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, TIMEOUT, STOPPED, ABORTED and DISCARDED.
 
 `ModelUsage` keeps input/output, cache-read/write, optional reasoning tokens and
 optional cost separate. `input_tokens` includes the cache counters, and
@@ -856,55 +918,63 @@ See [typed configuration](../guides/plugins.md#typed-configuration-without-dupli
 
 Tool parameters supplied by the framework require `Inject[T]`, including
 `Inject[ToolContext]`. An unmarked `ToolContext` is rejected at registration.
-Declare stable service bindings with `needs` and `observes` from `harnessed`; add
-`needs=(...)` for lifetime requirements without an attribute. Optional fields are
-reported as `observes`. Callable `Inject` parameters bind values without adding
-lifetime dependencies.
-Both fields are `ServiceView` descriptors. Subclass `ServiceView[S, V]` and
-override `present(service)` to expose a required service as a typed view, as
-`SessionValue` does; the binding remains a lifetime requirement of the plugin.
-Higher-level `Plugin.setup()` and `teardown()` require service fields instead of
-`Inject` parameters; standalone kernel lifecycle injection remains available.
-`session.tools.explain(...)` accepts a wire name or decorated tool method and returns a frozen `ToolExplanation` distinguishing
-available, missing-service, disabled and not-registered states through
-`ToolAvailability`. The explanation includes the current `mount_id` where known.
-`disabled_reason` distinguishes a false activation condition and an unreachable
-source. Import `ToolDisabledReason`,
-`ToolExplanation`, `ToolOwnership` and `ToolAvailability` from `harnessed.tools`.
-Model-filled parameters become a strict Pydantic form; unknown fields and invalid
-values fail before invocation. `@tool(params=MyParams)` uses a Pydantic `BaseModel`
-subclass as the top-level argument schema and passes its validated instance to the
-method's single non-injected parameter. Injected parameters remain separate.
-See [parameter objects](../guides/tools.md#pydantic-parameter-objects),
-[tools and hooks](../guides/tools.md) and
-[composition](../guides/plugins.md).
+Declare stable service bindings with `needs` and `observes` from `harnessed`;
+add `needs=(...)` for lifetime requirements without an attribute. Optional
+fields are reported as `observes`. Callable `Inject` parameters bind values
+without adding lifetime dependencies. Both fields are `ServiceView` descriptors.
+
+Subclass `ServiceView[S, V]` and override `present(service)` to expose a
+required service as a typed view, as `SessionValue` does; the binding remains a
+lifetime requirement of the plugin. Higher-level `Plugin.setup()` and
+`teardown()` require service fields instead of `Inject` parameters; standalone
+kernel lifecycle injection remains available.
+
+`session.tools.explain(...)` accepts a wire name or decorated tool method and
+returns a frozen `ToolExplanation` distinguishing available, missing-service,
+disabled and not-registered states through `ToolAvailability`. The explanation
+includes the current `mount_id` where known. `disabled_reason` distinguishes a
+false activation condition and an unreachable source. Import
+`ToolDisabledReason`, `ToolExplanation`, `ToolOwnership` and `ToolAvailability`
+from `harnessed.tools`.
+
+Model-filled parameters become a strict Pydantic form; unknown fields and
+invalid values fail before invocation. `@tool(params=MyParams)` uses a Pydantic
+`BaseModel` subclass as the top-level argument schema and passes its validated
+instance to the method's single non-injected parameter. Injected parameters
+remain separate. See [parameter
+objects](../guides/tools.md#pydantic-parameter-objects), [tools and
+hooks](../guides/tools.md) and [composition](../guides/plugins.md).
 
 `ToolPolicy` is a `Waterfall[Decision | Denial]`. `Denial(reason)` from
 `harnessed.hooks` denies a call and sends `reason` to the model as the denied
-tool result; `ToolPolicyAppliedEvent.reason` records it.
-`ToolPolicy`, `ExecuteTool` and `ReviewToolResult` expose the captured
-`ToolInfo | None` as `event.tool`; `event.tool.metadata.get(T)` returns `T | None`.
+tool result; `ToolPolicyAppliedEvent.reason` records it. `ToolPolicy`,
+`ExecuteTool` and `ReviewToolResult` expose the captured `ToolInfo | None` as
+`event.tool`; `event.tool.metadata.get(T)` returns `T | None`.
 `event.matches(selector)` and `ToolInfo.matches(selector)` compare the captured
 registration with an action enum member or decorated `@tool` method.
 `ToolChain`, `ToolInfo` and `ToolMetadata` are exported by `harnessed.tools`.
-The same hooks expose per-call `event.envelope: ToolEnvelope`. `@tool(envelope=(M,))`
-merges Pydantic model fields into a tool's schema, validates them and removes them
-before the callback; `ToolEnvelope.get(M)` returns `M | None`.
-`CallEnvelope(M, *, select=None, on_invalid=InvalidEnvelope.DROP,
-position=EnvelopePosition.LEADING)` from
-`harnessed.plugins`, with both enums from `harnessed.tools`, adds `M` to every
-selected tool, including other plugins',
-MCP and external tools, for the plugin's lifetime; it builds on
-`ToolRegistry.envelope(M, *, select, on_invalid, position, owner)`. `TRAILING`
-places the fields after the tool's parameters instead of before them. `envelope_value(call, M)`
-from `harnessed` reads `M | None` from a call's raw arguments without raising.
-See [tool call envelopes](../guides/tools.md#tool-call-envelopes) and
-[envelopes for every tool](../guides/tools.md#envelopes-for-every-tool).
-Skipped calls have `ToolStatus.SKIPPED` and retain their model-history pairing.
-`PreStep` and `PrepareRequest` expose the current `step` and an optional `budget`.
-On bounded turns the budget is a frozen `StepBudget`
-(`turn_id`, `step`, `max_steps`, `final_step`). `max_steps` is the effective turn
-limit; `remaining_steps` includes the current step, `is_last_step` indicates one
+
+The same hooks expose per-call `event.envelope: ToolEnvelope`.
+`@tool(envelope=(M,))` merges Pydantic model fields into a tool's schema,
+validates them and removes them before the callback; `ToolEnvelope.get(M)`
+returns `M | None`.
+`CallEnvelope(M, *, select=None, on_invalid=InvalidEnvelope.DROP, position=EnvelopePosition.LEADING)`
+from `harnessed.plugins`, with both enums from `harnessed.tools`, adds `M` to
+every selected tool, including other plugins', MCP and external tools, for the
+plugin's lifetime; it builds on
+`ToolRegistry.envelope(M, *, select, on_invalid, position, owner)`.
+
+`TRAILING` places the fields after the tool's parameters instead of before them.
+`envelope_value(call, M)` from `harnessed` reads `M | None` from a call's raw
+arguments without raising. See [tool call
+envelopes](../guides/tools.md#tool-call-envelopes) and [envelopes for every
+tool](../guides/tools.md#envelopes-for-every-tool). Skipped calls have
+`ToolStatus.SKIPPED` and retain their model-history pairing. `PreStep` and
+`PrepareRequest` expose the current `step` and an optional `budget`.
+
+On bounded turns the budget is a frozen `StepBudget` (`turn_id`, `step`,
+`max_steps`, `final_step`). `max_steps` is the effective turn limit;
+`remaining_steps` includes the current step, `is_last_step` indicates one
 remaining step, `is_final_step` identifies an action-free reserved summary, and
 `last_tool_step` is the last step that can execute tools. Reserved summaries
 keep application tool definitions and set `ToolRequirement.no_tool()` for
@@ -981,26 +1051,30 @@ The image API has three explicit boundaries:
 
 `session.assets` and `log.assets` are read-only references to the same backend;
 applications can store/read content but cannot replace session storage in place.
-`AssetRef.verify(data)` raises `ValueError` on a size or digest mismatch. Snapshots
-carry verified image bytes and referenced spill contents. A later live session
-creates its own resource containers. Cache controls and concrete memory stores
-are internal; the application owns storage of the exported snapshot.
-`File` and `Image` are attachment descriptors supplied to `run`/`steer`; their
-conversion methods are internal too. Use the public operations above rather than
-reaching into those implementations.
+`AssetRef.verify(data)` raises `ValueError` on a size or digest mismatch.
+Snapshots carry verified image bytes and referenced spill contents. A later live
+session creates its own resource containers.
+
+Cache controls and concrete memory stores are internal; the application owns
+storage of the exported snapshot. `File` and `Image` are attachment descriptors
+supplied to `run`/`steer`; their conversion methods are internal too. Use the
+public operations above rather than reaching into those implementations.
 
 ## SessionState
 
-`SessionState` is exported from `harnessed.sessions`. `state=None` starts a conversation
-without history. `SessionState.from_json(str_or_bytes)` validates the conversation
-and its resources. It ignores unknown fields and fills missing optional fields
-with their defaults. `state.to_json()` returns an unversioned JSON string. State
-contains retained history and provenance, plugin session values, compaction metadata,
-parent/child references and terminal child receipts, and
+`SessionState` is exported from `harnessed.sessions`. `state=None` starts a
+conversation without history. `SessionState.from_json(str_or_bytes)` validates
+the conversation and its resources. It ignores unknown fields and fills missing
+optional fields with their defaults. `state.to_json()` returns an unversioned
+JSON string.
+
+State contains retained history and provenance, plugin session values,
+compaction metadata, parent/child references and terminal child receipts, and
 referenced image/text resources. It contains no runtime handles, queued turns,
 Python validators, approval grants or historical request/event archive.
 `SessionState.from_messages(messages, assets=())` builds a state holding only
-the given messages, outside any recorded turn, from an application-owned history.
+the given messages, outside any recorded turn, from an application-owned
+history.
 
 `RunResult.state` captures that result's terminal boundary independently of later
 turns. Imported state opens idle and never re-executes recorded tool calls.
@@ -1015,7 +1089,7 @@ Reuse the same immutable state for independent continuations. See
 ## Compaction policy and services
 
 `ContextMeter` from `harnessed.context` is a session service. Plugins declare
-`needs(ContextMeter)` and call `await meter.measure(request)` to get the
+`needs(ContextMeter)` and call `await meter(request)` to get the
 `ContextState` (input tokens, reserved output, effective window, turns since
 compaction, `ratio`) that compaction triggers receive. It counts with the
 session's `TokenCounter`.
@@ -1034,8 +1108,7 @@ session's `TokenCounter`.
 
 | Argument | Default | Contract |
 | --- | --- | --- |
-| `at` / `fallback_tokens` | `0.8` / `None` | Ratio threshold and optional absolute trigger for unknown windows. |
-| `trigger` | ratio threshold | Synchronous `ContextState -> bool`; trigger ratio includes reserved output. |
+| `trigger` | `at_ratio(0.8)` | Synchronous `ContextState -> bool`. `at_ratio(at, fallback_tokens=None)` compares a ratio that includes reserved output and adds an optional absolute trigger for unknown windows; `every_turns(n)` counts turns. |
 | `llm` | `None` | Harnessed `Model` or model name; omission captures the current session model. |
 | `prompt` | `None` | Complete system prompt, or sync/async `CompactionContext -> str` factory; omission uses `DEFAULT_COMPACTION_PROMPT`. |
 | `summarizer` | `None` | Custom `Summarizer`; mutually exclusive with explicit `llm` and `prompt`. |

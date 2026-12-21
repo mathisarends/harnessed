@@ -8,6 +8,7 @@ from fastmcp.skills import SkillResource
 from mcp.types import TextResourceContents
 from pydantic import AnyUrl
 
+from harnessed.errors import RecordError
 from harnessed.skills import SkillEntry, SkillInfo
 from harnessed.tools import ToolError
 
@@ -84,11 +85,11 @@ def _manifest(uri: str, resources: list[SkillResource]) -> dict[str, SkillResour
     for entry in resources:
         path = unquote(urlsplit(entry.uri).path)
         if not path.startswith(base):
-            raise ValueError("MCP skill resource outside its directory")
+            raise RecordError("MCP skill resource outside its directory")
         relative = path[len(base) :]
         _check_path(relative)
         if relative in manifest:
-            raise ValueError(f"Duplicate MCP skill path: {relative}")
+            raise RecordError(f"Duplicate MCP skill path: {relative}")
         manifest[relative] = entry
     return manifest
 

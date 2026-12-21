@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Any, overload
 
@@ -13,16 +13,16 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.events.turn import TurnLimits
-from harnessed.models import GenerationSettings, OutputSchema, UserMessage
+from harnessed.models import OutputSchema
 from harnessed.output.contracts import OutputValues
-from harnessed.output.result import RunResult, RunResults
+from harnessed.output.result import RunResult, RunResultBuilder
 from harnessed.sessions import SessionState
-from harnessed.sessions.attachments import Attachment
 from harnessed.sessions.control import SessionControl
 from harnessed.sessions.inbox import InboxWriter
 from harnessed.sessions.log import SessionLog
 
 from .handles import RunEvents, RunHandle, RunStream, SubmittedRun
+from .options import RunRequest
 
 
 class RunSubmissions:
@@ -32,7 +32,7 @@ class RunSubmissions:
         control: SessionControl,
         writer: InboxWriter,
         *,
-        results: RunResults,
+        results: RunResultBuilder,
         values: OutputValues,
     ) -> None:
         self._log = log
@@ -47,10 +47,8 @@ class RunSubmissions:
     @overload
     async def enqueue(
         self,
-        content: str | UserMessage,
+        request: RunRequest,
         *,
-        attachments: Iterable[Attachment] = (),
-        settings: GenerationSettings | None = None,
         limits: TurnLimits,
         schema: OutputSchema | None,
         on_prepared: Callable[[InboxAddedEvent], None] | None = None,
@@ -60,10 +58,8 @@ class RunSubmissions:
     @overload
     async def enqueue(
         self,
-        content: str | UserMessage,
+        request: RunRequest,
         *,
-        attachments: Iterable[Attachment] = (),
-        settings: GenerationSettings | None = None,
         limits: TurnLimits,
         schema: OutputSchema | None,
         on_prepared: Callable[[InboxAddedEvent], None] | None = None,
@@ -72,10 +68,8 @@ class RunSubmissions:
 
     async def enqueue(
         self,
-        content: str | UserMessage,
+        request: RunRequest,
         *,
-        attachments: Iterable[Attachment] = (),
-        settings: GenerationSettings | None = None,
         limits: TurnLimits,
         schema: OutputSchema | None,
         on_prepared: Callable[[InboxAddedEvent], None] | None = None,
@@ -94,10 +88,10 @@ class RunSubmissions:
 
         try:
             await self._writer.send(
-                content,
+                request.content,
                 InboxMode.FOLLOWUP,
-                attachments=attachments,
-                settings=settings,
+                attachments=request.attachments,
+                settings=request.settings,
                 output_schema=schema,
                 limits=limits,
                 prepared=prepared,
@@ -112,29 +106,30 @@ class RunSubmissions:
 
     def observe(self, event: RecordedEvent, *, boundary: SessionState) -> None:
         submitted = None
-        if isinstance(event, TurnStartedEvent):
-            submitted = self._queued.pop(event.input_id, None)
-            if submitted is not None:
-                submitted.turn_id = event.turn_id
-                self._turns[event.turn_id] = submitted
-            return
-        if isinstance(event, InboxRemovedEvent):
-            submitted = self._queued.pop(event.message_id, None)
-            records = (submitted.input, event) if submitted is not None else ()
-        elif isinstance(event, TurnEndedEvent):
-            submitted = self._turns.get(event.turn_id)
-            records = (
-                (submitted.input, *self._log.turns[-1].events) if submitted is not None else ()
-            )
-        else:
-            return
+        match event:
+            case TurnStartedEvent():
+                submitted = self._queued.pop(event.input_id, None)
+                if submitted is not None:
+                    submitted.turn_id = event.turn_id
+                    self._turns[event.turn_id] = submitted
+                return
+            case InboxRemovedEvent():
+                submitted = self._queued.pop(event.message_id, None)
+                records = (submitted.input, event) if submitted is not None else ()
+            case TurnEndedEvent():
+                submitted = self._turns.get(event.turn_id)
+                records = (
+                    (submitted.input, *self._log.turns[-1].events) if submitted is not None else ()
+                )
+            case _:
+                return
         if submitted is not None:
             try:
                 value = (
                     SessionClosed("This session closed before the turn finished")
                     if self._control.closing
                     else self._control.error
-                ) or self._results.build(
+                ) or self._results(
                     records,
                     schema=submitted.schema,
                     state=(

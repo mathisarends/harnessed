@@ -14,13 +14,6 @@ from harnessed.sessions import (
 
 
 class CommitRecorder(SessionStore):
-    """An application-owned session store that keeps every delivered commit.
-
-    It stores each session like a database would: one row per message, keyed by
-    its position, and the latest checkpoint. Documents are JSON text, or JSON
-    objects with ``documents=True``, like text and JSONB columns.
-    """
-
     def __init__(self, *, documents: bool = False) -> None:
         self.commits: list[SessionCommit] = []
         self.before: Callable[[SessionCommit], None] | None = None
@@ -45,7 +38,6 @@ class CommitRecorder(SessionStore):
         return self.stored(session_id) if session_id in self.checkpoints else None
 
     def put(self, session_id: str, stored: StoredSession) -> None:
-        """Store documents captured earlier, as if the session had stopped there."""
         rows = map(StoredMessage.from_json, map(_text, stored.messages))
         self.messages[session_id] = {row.position: row.to_json() for row in rows}
         self.checkpoints[session_id] = stored.checkpoint
@@ -60,11 +52,9 @@ class CommitRecorder(SessionStore):
         return self.stored(session_id).load(session_id).checkpoint
 
     def history(self, session_id: str) -> tuple[HistoryEntry, ...]:
-        """The conversation the model would see after reopening."""
         return self.stored(session_id).load(session_id).context
 
     def events(self, session_id: str | None = None) -> list[RecordedEvent]:
-        """Every event handed over with a commit, in order."""
         return [
             event
             for commit in self.commits
@@ -80,8 +70,6 @@ class CommitRecorder(SessionStore):
 
 
 class Writes(SessionStore):
-    """A store that hands every commit to ``write`` and holds no sessions."""
-
     def __init__(self, write: Callable[[SessionCommit], Awaitable[None]]) -> None:
         self._write = write
 

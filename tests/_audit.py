@@ -16,9 +16,7 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.events.registry import EventRegistry
-from harnessed.models import ModelRequest, ModelUsage
-from harnessed.models.model import sum_usage
-from harnessed.models.values import to_dict
+from harnessed.models import ModelRequest, ModelUsage, sum_usage, to_dict
 from harnessed.sessions.history import derive_messages, derive_requests
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.projections.approvals import ApprovalState
@@ -28,8 +26,6 @@ from harnessed.sessions.projections.turns import Step, Turn
 
 
 class Audit:
-    """Test-owned capture; the runtime deliberately does not archive old turns."""
-
     def __init__(self, session: Session) -> None:
         self._events: list[RecordedEvent] = list(session.events)
         session.scope.on(SessionAppended, self._record)
@@ -51,8 +47,6 @@ class Audit:
 
 
 class AuditProjection:
-    """Read exported audit records without creating or restoring a runtime."""
-
     def __init__(self, events: Iterable[RecordedEvent]) -> None:
         self.events = tuple(events)
         registry = EventRegistry({type(event) for event in self.events})
@@ -120,6 +114,5 @@ def _adapter(kind: type) -> TypeAdapter[Any]:
 
 
 def roundtrip[E: RecordedEvent](event: E) -> E:
-    """Return ``event`` as an application reads it back after storing it as JSON."""
     payload = json.dumps(to_dict(event), allow_nan=False)
     return _adapter(type(event)).validate_json(payload, strict=True)

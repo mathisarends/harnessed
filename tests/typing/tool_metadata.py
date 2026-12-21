@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 from typing import assert_type
 
-from harnessed import Decision, FinalStepPolicy, Limits, Plugin, tool
+from harnessed import Decision, FinalStepPolicy, Limits, Plugin, hook, tool
 from harnessed.hooks import (
     Denial,
     ExecuteTool,
@@ -11,7 +11,6 @@ from harnessed.hooks import (
     ReviewToolResult,
     ToolPolicy,
 )
-from harnessed.kernel import hook
 from harnessed.models import ModelRequest, ToolRequirement, ToolRequirementMode, ToolResult
 from harnessed.plugins import ShellAction, ToolSearch
 from harnessed.tools import (

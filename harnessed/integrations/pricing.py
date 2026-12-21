@@ -3,6 +3,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
 
+from harnessed.errors import ExtraNotInstalled
 from harnessed.hooks import PriceUsage
 from harnessed.kernel import Next, hook
 from harnessed.models import ModelInfo, ModelUsage
@@ -43,9 +44,12 @@ def live_prices() -> Generator[None]:
         yield
 
 
+__all__ = ["Pricing", "live_prices"]
+
+
 def _require_genai_prices() -> None:
     if not _HAS_GENAI_PRICES:
-        raise ImportError("Install the pricing extra with: uv add 'harnessed[pricing]'")
+        raise ExtraNotInstalled("Install the pricing extra with: uv add 'harnessed[pricing]'")
 
 
 def _cost(usage: ModelUsage, model: ModelInfo) -> float | None:
@@ -55,6 +59,3 @@ def _cost(usage: ModelUsage, model: ModelInfo) -> float | None:
         logger.debug("No price for model %r: %s", model.name, error)
         return None
     return float(price.total_price)
-
-
-__all__ = ["Pricing", "live_prices"]

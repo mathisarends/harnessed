@@ -4,8 +4,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Self
 
-from harnessed.models import AssistantMessage, ToolMessage, UserMessage
-from harnessed.models.values import to_dict
+from harnessed.models import AssistantMessage, ToolMessage, UserMessage, to_dict
 
 from .responders import ApprovalReviewRequest
 

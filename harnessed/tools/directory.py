@@ -51,7 +51,7 @@ class ToolSearchPolicy:
         return replace(request, tools=tools)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ToolSearchSource:
     name: str
     description: str = ""
@@ -65,7 +65,7 @@ class ToolSearchSource:
 
 
 def tool_directory(groups: Mapping[ToolSearchSource, Sequence[ToolDefinition]]) -> str:
-    sections = [_Section(source, tools) for source, tools in groups.items()]
+    sections = [_SectionRenderer(source, tools) for source, tools in groups.items()]
     sections.sort(key=lambda section: (section.size, section.heading))
     available = _MAX_BYTES - _bytes(_HEADER)
     reserved = sum(section.heading_bytes for section in sections)
@@ -74,7 +74,7 @@ def tool_directory(groups: Mapping[ToolSearchSource, Sequence[ToolDefinition]]) 
     extra = available - reserved
     rows = []
     for section in sections:
-        row = section.render(section.heading_bytes + extra)
+        row = section(section.heading_bytes + extra)
         extra -= _bytes(row) - section.heading_bytes
         rows.append(row)
     return _HEADER + "".join(rows)
@@ -88,7 +88,7 @@ class _SearchDescription(Protocol):
         ...
 
 
-class _Section:
+class _SectionRenderer:
     def __init__(self, source: ToolSearchSource, tools: Sequence[ToolDefinition]) -> None:
         self.size = len(tools)
         unit = "tool" if self.size == 1 else "tools"
@@ -97,7 +97,7 @@ class _Section:
         self._description = source.description
         self._tools = sorted(tools, key=lambda tool: tool.name)
 
-    def render(self, available: int) -> str:
+    def __call__(self, available: int) -> str:
         heading = self.heading
         if self._description:
             heading += " — " + json.dumps(self._description, ensure_ascii=False)
@@ -123,7 +123,7 @@ class _Section:
         return "".join(rows)
 
 
-def _counts(sections: Sequence[_Section], available: int) -> str:
+def _counts(sections: Sequence[_SectionRenderer], available: int) -> str:
     rows = []
     for index, section in enumerate(sections):
         omitted = f"\n- {len(sections) - index} more sources. Search to discover their tools."

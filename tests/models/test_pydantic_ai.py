@@ -1,9 +1,10 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from itertools import pairwise
+from typing import NamedTuple
 
 import pytest
 
@@ -12,6 +13,7 @@ from harnessed.models import (
     AssistantTextPart,
     GenerationSettings,
     ImageDetail,
+    ModelAttemptOutcome,
     TextPartRef,
     TextPurpose,
     ToolCall,
@@ -87,10 +89,7 @@ def _stream_model(monkeypatch: pytest.MonkeyPatch, stream: object) -> PydanticAI
     return PydanticAIModel(FunctionModel(lambda messages, info: native.ModelResponse([])))
 
 
-@pytest.mark.parametrize("native_output", [True, False])
-async def test_response_contracts_use_native_schema_or_output_tools_and_repair_invalid_json(
-    native_output,
-):
+async def request_triage(*, native_output: bool):
     from pydantic import BaseModel
     from pydantic_ai import ModelProfile
 
@@ -112,15 +111,22 @@ async def test_response_contracts_use_native_schema_or_output_tools_and_repair_i
     )
     result = await Agent(model=PydanticAIModel(provider)).run("Triage", output=Triage)
     assert result.output.severity == 2 and len(seen) == 2 and result.tool_calls == ()
-    parameters = seen[0]
-    assert parameters.output_mode == ("native" if native_output else "tool")
-    if native_output:
-        assert parameters.output_object.json_schema["properties"]["severity"]["type"] == "integer"
-        assert parameters.output_tools == []
-    else:
-        assert parameters.allow_text_output is False
-        assert [tool.name for tool in parameters.output_tools] == ["final_answer"]
-        assert [tool.name for tool in parameters.function_tools] == sorted(SKILL_TOOLS)
+    return seen[0]
+
+
+async def test_response_contracts_use_native_schema_and_repair_invalid_json():
+    parameters = await request_triage(native_output=True)
+    assert parameters.output_mode == "native"
+    assert parameters.output_object.json_schema["properties"]["severity"]["type"] == "integer"
+    assert parameters.output_tools == []
+
+
+async def test_response_contracts_use_output_tools_and_repair_invalid_json():
+    parameters = await request_triage(native_output=False)
+    assert parameters.output_mode == "tool"
+    assert parameters.allow_text_output is False
+    assert [tool.name for tool in parameters.output_tools] == ["final_answer"]
+    assert [tool.name for tool in parameters.function_tools] == sorted(SKILL_TOOLS)
 
 
 class Calculator(Plugin):
@@ -636,8 +642,23 @@ async def test_native_provider_closes_and_reopens_its_own_client_between_session
     assert provider.client.is_closed()
 
 
-@pytest.mark.parametrize("fails", [False, True])
-async def test_standalone_native_requests_exit_the_model_context_on_success_and_failure(fails):
+async def request_succeeds(adapter: PydanticAIModel, request: ModelRequest) -> None:
+    assert (await adapter.request(request)).message.text == "done"
+
+
+async def request_fails(adapter: PydanticAIModel, request: ModelRequest) -> None:
+    with pytest.raises(RuntimeError, match="request failed"):
+        await adapter.request(request)
+
+
+@pytest.mark.parametrize(
+    ("fails", "send", "exit_error"),
+    [(False, request_succeeds, None), (True, request_fails, RuntimeError)],
+    ids=["success", "failure"],
+)
+async def test_standalone_native_requests_exit_the_model_context_on_success_and_failure(
+    fails, send, exit_error
+):
     depth = [0]
     errors = []
 
@@ -658,13 +679,9 @@ async def test_standalone_native_requests_exit_the_model_context_on_success_and_
 
     adapter = PydanticAIModel(ResourceModel(respond))
     request = ModelRequest((UserMessage("hi"),))
-    if fails:
-        with pytest.raises(RuntimeError, match="request failed"):
-            await adapter.request(request)
-    else:
-        assert (await adapter.request(request)).message.text == "done"
+    await send(adapter, request)
     assert depth[0] == 0
-    assert errors == [RuntimeError if fails else None]
+    assert errors == [exit_error]
 
 
 async def test_aborting_a_native_stream_closes_its_generator():
@@ -720,8 +737,28 @@ async def test_native_one_hour_cache_writes_keep_their_own_counter():
     assert (response.usage.cache_write_tokens, response.usage.cache_write_1h_tokens) == (40, 30)
 
 
-@pytest.mark.parametrize("outcome", ["failure", "abort", "success"])
-async def test_native_stream_usage_is_recorded_once_even_when_interrupted(outcome):
+async def lose_connection(session, handle) -> None:
+    with pytest.raises(RuntimeError, match="connection lost"):
+        await handle.result()
+
+
+async def abort_turn(session, handle) -> None:
+    await session.abort()
+    result = await handle.result()
+    assert result.stop_reason is StopReason.ABORTED
+
+
+async def finish_turn(session, handle) -> None:
+    result = await handle.result()
+    assert result.stop_reason is StopReason.END
+
+
+@pytest.mark.parametrize(
+    ("outcome", "end"),
+    [("failure", lose_connection), ("abort", abort_turn), ("success", finish_turn)],
+    ids=["failure", "abort", "success"],
+)
+async def test_native_stream_usage_is_recorded_once_even_when_interrupted(outcome, end):
     started = asyncio.Event()
 
     class RecordedModel(FunctionModel):
@@ -745,16 +782,7 @@ async def test_native_stream_usage_is_recorded_once_even_when_interrupted(outcom
         handle = await session.submit("hello")
         async with asyncio.timeout(3):
             await started.wait()
-            if outcome == "abort":
-                await session.abort()
-            if outcome == "failure":
-                with pytest.raises(RuntimeError, match="connection lost"):
-                    await handle.result()
-            else:
-                result = await handle.result()
-                assert result.stop_reason is (
-                    StopReason.ABORTED if outcome == "abort" else StopReason.END
-                )
+            await end(session, handle)
         usage = provider.last_stream.usage
         assert usage.input_tokens > 0 and usage.output_tokens > 0
         assert session.usage.input_tokens == usage.input_tokens
@@ -833,12 +861,22 @@ async def test_native_deepseek_provider_round_trip_with_mock_http_transport():
     assert requests[1]["messages"][-1]["tool_call_id"] == "call"
 
 
-@pytest.mark.parametrize("instrumented", [False, True])
-@pytest.mark.parametrize("exhausted", [False, True])
-async def test_real_sdk_retries_are_counted_only_when_public_http_hooks_report_them(
-    instrumented,
-    exhausted,
-):
+class RetryAttempts(NamedTuple):
+    started: list[events.ModelAttemptStartedEvent]
+    finished: list[events.ModelAttemptFinishedEvent]
+
+
+RATE_LIMIT_ENDINGS = pytest.mark.parametrize(
+    ("exhausted", "raises", "outcome"),
+    [
+        (False, nullcontext, ModelAttemptOutcome.SUCCEEDED),
+        (True, lambda: pytest.raises(RateLimited), ModelAttemptOutcome.FAILED),
+    ],
+    ids=["recovered", "exhausted"],
+)
+
+
+async def stream_through_rate_limits(*, instrumented, exhausted, raises) -> RetryAttempts:
     import httpx2
     from openai import AsyncOpenAI
     from pydantic_ai.models.openai import OpenAIChatModel
@@ -885,26 +923,37 @@ async def test_real_sdk_retries_are_counted_only_when_public_http_hooks_report_t
                     async for event in run_stream:
                         notifications.append(event)
 
-            if exhausted:
-                with pytest.raises(RateLimited):
-                    await consume()
-            else:
+            with raises():
                 await consume()
             assert requests == 3
-            starts = [e for e in notifications if isinstance(e, events.ModelAttemptStartedEvent)]
-            finished = [e for e in notifications if isinstance(e, events.ModelAttemptFinishedEvent)]
-            if instrumented:
-                assert [e.attempt for e in starts] == [1, 2, 3]
-                assert finished[-1].retry_count == 2 and finished[-1].max_retries == 2
-            else:
-                assert not starts and len(finished) == 1
-                assert finished[0].attempt is finished[0].retry_count is None
-            assert finished[-1].outcome is (
-                events.ModelAttemptOutcome.FAILED
-                if exhausted
-                else events.ModelAttemptOutcome.SUCCEEDED
-            )
             assert not any(isinstance(e, events.ModelRetryScheduledEvent) for e in notifications)
+    starts = [e for e in notifications if isinstance(e, events.ModelAttemptStartedEvent)]
+    finished = [e for e in notifications if isinstance(e, events.ModelAttemptFinishedEvent)]
+    return RetryAttempts(starts, finished)
+
+
+@RATE_LIMIT_ENDINGS
+async def test_real_sdk_retries_are_counted_when_public_http_hooks_report_them(
+    exhausted, raises, outcome
+):
+    attempts = await stream_through_rate_limits(
+        instrumented=True, exhausted=exhausted, raises=raises
+    )
+    assert [e.attempt for e in attempts.started] == [1, 2, 3]
+    assert attempts.finished[-1].retry_count == 2 and attempts.finished[-1].max_retries == 2
+    assert attempts.finished[-1].outcome is outcome
+
+
+@RATE_LIMIT_ENDINGS
+async def test_real_sdk_retries_are_not_counted_without_public_http_hooks(
+    exhausted, raises, outcome
+):
+    attempts = await stream_through_rate_limits(
+        instrumented=False, exhausted=exhausted, raises=raises
+    )
+    assert not attempts.started and len(attempts.finished) == 1
+    assert attempts.finished[0].attempt is attempts.finished[0].retry_count is None
+    assert attempts.finished[-1].outcome is outcome
 
 
 def _anthropic_sse(*, tool_call):

@@ -7,8 +7,16 @@ from typing import NamedTuple, NotRequired, TypedDict
 
 from pydantic import JsonValue
 
-from harnessed.models import ContentPart, ImagePart, ImageReference, Message, TextPart
-from harnessed.models.values import JSONMapping, JSONValue
+from harnessed.errors import DeclarationError
+from harnessed.models import (
+    ContentPart,
+    ImagePart,
+    ImageReference,
+    JSONMapping,
+    JSONValue,
+    Message,
+    TextPart,
+)
 
 type AttributeScalar = str | bool | int | float
 
@@ -168,7 +176,7 @@ class MessageAttributes:
         self, prefix: str, value: JsonValue, *, budget: int | None = None
     ) -> dict[str, AttributeScalar]:
         if not isinstance(value, list):
-            raise TypeError("Trace messages must be a list")
+            raise DeclarationError("Trace messages must be a list")
         kept = len(value) if budget is None else self._fitting(prefix, value, budget)
         self._omitted = len(value) - kept
         for index, message in enumerate(value[self._omitted :]):
@@ -178,13 +186,13 @@ class MessageAttributes:
     def commit(self) -> None:
         self._conversation.record_images(self._claimed)
 
+    def json(self, value: JsonValue) -> str:
+        return self.text(json.dumps(value, ensure_ascii=False, allow_nan=False))
+
     def text(self, value: str) -> str:
         limited = limit_text(value, self._text_limit)
         self._truncated = self._truncated or limited.truncated
         return limited.text
-
-    def json(self, value: JsonValue) -> str:
-        return self.text(json.dumps(value, ensure_ascii=False, allow_nan=False))
 
     def _fitting(self, prefix: str, messages: list[JsonValue], budget: int) -> int:
         scratch = MessageAttributes(
@@ -204,7 +212,7 @@ class MessageAttributes:
 
     def _message(self, prefix: str, message: JsonValue) -> None:
         if not isinstance(message, dict) or not isinstance(role := message.get("role"), str):
-            raise TypeError("Trace messages must be objects with a role")
+            raise DeclarationError("Trace messages must be objects with a role")
         self._attributes[f"{prefix}.role"] = role
         match message.get("content"):
             case str() as text:
@@ -215,18 +223,18 @@ class MessageAttributes:
             case None:
                 pass
             case _:
-                raise TypeError("Trace message content must be text or a part list")
+                raise DeclarationError("Trace message content must be text or a part list")
         if isinstance(call_id := message.get("tool_call_id"), str):
             self._attributes[f"{prefix}.tool_call_id"] = call_id
         calls = message.get("tool_calls", [])
         if not isinstance(calls, list):
-            raise TypeError("Trace tool calls must be a list")
+            raise DeclarationError("Trace tool calls must be a list")
         for index, call in enumerate(calls):
             self._tool_call(f"{prefix}.tool_calls.{index}.tool_call", call)
 
     def _part(self, prefix: str, part: JsonValue) -> None:
         if not isinstance(part, dict):
-            raise TypeError("Trace content parts must be objects")
+            raise DeclarationError("Trace content parts must be objects")
         match part.get("type"), part.get("text"), part.get("image"):
             case "text", str() as text, _:
                 self._attributes[f"{prefix}.type"] = "text"
@@ -240,7 +248,7 @@ class MessageAttributes:
                     self._attributes[f"{prefix}.type"] = "text"
                     self._attributes[f"{prefix}.text"] = placeholder
             case _:
-                raise TypeError("Trace content parts must be text or image stand-ins")
+                raise DeclarationError("Trace content parts must be text or image stand-ins")
 
     def _image(self, image_id: str) -> tuple[str | None, str]:
         image = self._images.get(image_id)
@@ -262,7 +270,7 @@ class MessageAttributes:
 
     def _tool_call(self, prefix: str, call: JsonValue) -> None:
         if not isinstance(call, dict):
-            raise TypeError("Trace tool calls must be objects")
+            raise DeclarationError("Trace tool calls must be objects")
         if isinstance(call_id := call.get("id"), str):
             self._attributes[f"{prefix}.id"] = call_id
         if isinstance(name := call.get("name"), str):
