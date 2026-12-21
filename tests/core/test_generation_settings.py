@@ -7,8 +7,13 @@ from pydantic import ValidationError
 from harnessed import Agent, Plugin, PluginScope
 from harnessed.events import ModelRequestedEvent
 from harnessed.hooks import PrepareRequest
-from harnessed.models import GenerationSettings, Model, ModelInfo, ModelRequest
-from harnessed.models.model import resolve_request_settings
+from harnessed.models import (
+    GenerationSettings,
+    Model,
+    ModelInfo,
+    ModelRequest,
+    resolve_request_settings,
+)
 from harnessed.testing import ScriptedModel
 from tests._audit import roundtrip
 

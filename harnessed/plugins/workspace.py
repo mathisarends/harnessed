@@ -6,6 +6,7 @@ from typing import Annotated, NamedTuple
 
 from pydantic import Field
 
+from harnessed.errors import ConfigError
 from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.kernel import PluginScope, PluginSpec, run_sync
 from harnessed.plugin import Plugin, PluginConfig
@@ -62,7 +63,7 @@ class CustomWorkspace(Plugin, slot="workspace"):
     ) -> None:
         super().__init__()
         if filesystem is None and shell is None:
-            raise ValueError("CustomWorkspace requires a filesystem or shell backend")
+            raise ConfigError("CustomWorkspace requires a filesystem or shell backend")
         self.filesystem = filesystem
         self.shell = shell
 

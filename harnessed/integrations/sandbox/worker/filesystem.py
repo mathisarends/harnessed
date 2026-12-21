@@ -15,6 +15,35 @@ from typing import TypedDict
 from .models import Operation, Request
 
 
+def import_archive(request: Request) -> None:
+    if sys.platform == "win32":
+        raise RuntimeError("The sandbox worker must execute inside a POSIX sandbox")
+    with opened(".", directory=True):
+        pass
+    data = base64.b64decode(request.text, validate=True)
+    if len(data) > request.max_transfer_bytes:
+        raise ValueError("Workspace import exceeds max_transfer_bytes")
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+        total = 0
+        for member in archive:
+            parts(member.name)
+            if member.isdir():
+                with parent(member.name + "/.seed", create=True):
+                    pass
+                continue
+            if not member.isfile():
+                raise ValueError("Workspace archives may contain only regular files")
+            total += member.size
+            if total > request.max_transfer_bytes:
+                raise ValueError("Workspace import exceeds max_transfer_bytes")
+            stream = archive.extractfile(member)
+            assert stream is not None
+            with stream:
+                write_bytes(member.name, stream.read(), request.max_transfer_bytes)
+            with opened(member.name) as fd:
+                os.fchmod(fd, member.mode & 0o777)
+
+
 def parts(path: str) -> tuple[str, ...]:
     value = PurePosixPath(path)
     if value.is_absolute() or ".." in value.parts or any(c in path for c in ("\\", ":", "\0")):
@@ -64,6 +93,59 @@ class EntryMetadata(TypedDict):
     modified: float
 
 
+def grep(request: Request) -> dict[str, list[str] | int]:
+    limit = request.limit if request.limit is not None else 100
+    if not request.text or not 1 <= limit <= 500:
+        raise ValueError("Search requires a non-empty query and a limit in [1, 500]")
+    hits: list[str] = []
+    notes: list[str] = []
+    scanned = 0
+
+    def result() -> dict[str, list[str] | int]:
+        value: dict[str, list[str] | int] = {
+            "matches": hits,
+            "scanned_files": scanned,
+            "notes": notes,
+        }
+        if len(json.dumps(value, ensure_ascii=False).encode("utf-8")) > request.max_transfer_bytes:
+            raise ValueError(
+                "Search response exceeds max_transfer_bytes; lower limit or narrow query/pattern"
+            )
+        return value
+
+    paths = _matches(request.path, 1001)
+    if len(paths) > 1000:
+        notes.append("Path limit reached; narrow the glob pattern to search further.")
+    for path in paths[:1000]:
+        if metadata(path)["is_dir"]:
+            continue
+        try:
+            text = read(
+                Request(Operation.READ, path=path, limit=200_001, max_transfer_bytes=4 * 200_001)
+            )
+        except UnicodeError:
+            continue
+        scanned += 1
+        if len(text) > 200_000:
+            notes.append(f"{path}: only the first 200000 characters were searched.")
+        for number, line in enumerate(text[:200_000].splitlines(), 1):
+            if request.text in line:
+                preview = line[:1000] + (" [line truncated]" if len(line) > 1000 else "")
+                hits.append(f"{path}:{number}: {preview}")
+                if len(hits) == limit:
+                    notes.append("Match limit reached; narrow the query or pattern.")
+                    return result()
+    return result()
+
+
+def exists(request: Request) -> bool:
+    try:
+        metadata(request.path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def metadata(path: str) -> EntryMetadata:
     with parent(path) as (fd, name):
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -75,6 +157,16 @@ def metadata(path: str) -> EntryMetadata:
         "is_dir": stat.S_ISDIR(info.st_mode),
         "modified": info.st_mtime,
     }
+
+
+def replace(request: Request) -> None:
+    if not request.old:
+        raise ValueError("The text to replace must not be empty")
+    text = read(request)
+    count = text.count(request.old)
+    if count != 1:
+        raise ValueError(f"Expected one match; found {count}")
+    write(request.path, text.replace(request.old, request.new, 1), request.max_transfer_bytes)
 
 
 def read(request: Request) -> str:
@@ -122,72 +214,9 @@ def write_bytes(path: str, data: bytes, maximum: int) -> None:
                 os.unlink(temporary, dir_fd=fd)
 
 
-def grep(request: Request) -> dict[str, list[str] | int]:
-    limit = request.limit if request.limit is not None else 100
-    if not request.text or not 1 <= limit <= 500:
-        raise ValueError("Search requires a non-empty query and a limit in [1, 500]")
-    hits: list[str] = []
-    notes: list[str] = []
-    scanned = 0
-
-    def result() -> dict[str, list[str] | int]:
-        value: dict[str, list[str] | int] = {
-            "matches": hits,
-            "scanned_files": scanned,
-            "notes": notes,
-        }
-        if len(json.dumps(value, ensure_ascii=False).encode("utf-8")) > request.max_transfer_bytes:
-            raise ValueError(
-                "Search response exceeds max_transfer_bytes; lower limit or narrow query/pattern"
-            )
-        return value
-
-    paths = _matches(request.path, 1001)
-    if len(paths) > 1000:
-        notes.append("Path limit reached; narrow the glob pattern to search further.")
-    for path in paths[:1000]:
-        if metadata(path)["is_dir"]:
-            continue
-        try:
-            text = read(
-                Request(Operation.READ, path=path, limit=200_001, max_transfer_bytes=4 * 200_001)
-            )
-        except UnicodeError:
-            continue
-        scanned += 1
-        if len(text) > 200_000:
-            notes.append(f"{path}: only the first 200000 characters were searched.")
-        for number, line in enumerate(text[:200_000].splitlines(), 1):
-            if request.text in line:
-                preview = line[:1000] + (" [line truncated]" if len(line) > 1000 else "")
-                hits.append(f"{path}:{number}: {preview}")
-                if len(hits) == limit:
-                    notes.append("Match limit reached; narrow the query or pattern.")
-                    return result()
-    return result()
-
-
-def replace(request: Request) -> None:
-    if not request.old:
-        raise ValueError("The text to replace must not be empty")
-    text = read(request)
-    count = text.count(request.old)
-    if count != 1:
-        raise ValueError(f"Expected one match; found {count}")
-    write(request.path, text.replace(request.old, request.new, 1), request.max_transfer_bytes)
-
-
 def delete(request: Request) -> None:
     with parent(request.path) as (fd, name):
         os.unlink(name, dir_fd=fd)
-
-
-def exists(request: Request) -> bool:
-    try:
-        metadata(request.path)
-    except FileNotFoundError:
-        return False
-    return True
 
 
 def list_entries(request: Request) -> list[EntryMetadata]:
@@ -215,45 +244,6 @@ def read_bytes(request: Request) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-def import_archive(request: Request) -> None:
-    if sys.platform == "win32":
-        raise RuntimeError("The sandbox worker must execute inside a POSIX sandbox")
-    with opened(".", directory=True):
-        pass
-    data = base64.b64decode(request.text, validate=True)
-    if len(data) > request.max_transfer_bytes:
-        raise ValueError("Workspace import exceeds max_transfer_bytes")
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
-        total = 0
-        for member in archive:
-            parts(member.name)
-            if member.isdir():
-                with parent(member.name + "/.seed", create=True):
-                    pass
-                continue
-            if not member.isfile():
-                raise ValueError("Workspace archives may contain only regular files")
-            total += member.size
-            if total > request.max_transfer_bytes:
-                raise ValueError("Workspace import exceeds max_transfer_bytes")
-            stream = archive.extractfile(member)
-            assert stream is not None
-            with stream:
-                write_bytes(member.name, stream.read(), request.max_transfer_bytes)
-            with opened(member.name) as fd:
-                os.fchmod(fd, member.mode & 0o777)
-
-
-def _match_path(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
-    if not pattern:
-        return not path
-    if pattern[0] == "**":
-        return _match_path(path, pattern[1:]) or bool(path and _match_path(path[1:], pattern))
-    return bool(
-        path and fnmatch.fnmatchcase(path[0], pattern[0]) and _match_path(path[1:], pattern[1:])
-    )
-
-
 def _matches(pattern: str, limit: int) -> list[str]:
     if sys.platform == "win32":
         raise RuntimeError("The sandbox worker must execute inside a POSIX sandbox")
@@ -278,3 +268,13 @@ def _matches(pattern: str, limit: int) -> list[str]:
                     if len(result) == limit:
                         return result
     return result
+
+
+def _match_path(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
+    if not pattern:
+        return not path
+    if pattern[0] == "**":
+        return _match_path(path, pattern[1:]) or bool(path and _match_path(path[1:], pattern))
+    return bool(
+        path and fnmatch.fnmatchcase(path[0], pattern[0]) and _match_path(path[1:], pattern[1:])
+    )

@@ -27,8 +27,8 @@ _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
 def rank_tools(queries: Sequence[str], tools: Sequence[ToolDefinition]) -> list[str]:
-    index = KeywordIndex(tools)
-    rankings = [index.rank(query) for query in queries]
+    rank = KeywordRanker(tools)
+    rankings = [rank(query) for query in queries]
     depth = max((len(ranking) for ranking in rankings), default=0)
     names: dict[str, None] = {}
     for position in range(depth):
@@ -38,14 +38,14 @@ def rank_tools(queries: Sequence[str], tools: Sequence[ToolDefinition]) -> list[
     return list(names)
 
 
-class KeywordIndex:
+class KeywordRanker:
     def __init__(self, tools: Sequence[ToolDefinition]) -> None:
         self._documents = tuple(_Document.of(tool) for tool in tools)
         lengths = [document.length for document in self._documents]
         self._average_length = sum(lengths) / max(len(lengths), 1)
         self._weights = self._term_weights()
 
-    def rank(self, query: str) -> list[str]:
+    def __call__(self, query: str) -> list[str]:
         terms = set(_terms_of(query))
         scores = [self._score(document, terms) for document in self._documents]
         best = max(scores, default=0.0)

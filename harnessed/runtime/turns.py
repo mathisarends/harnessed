@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Callable
 from uuid import uuid4
 
+from harnessed.errors import LifecycleError
 from harnessed.events import TurnOutcome
 from harnessed.kernel import Scope
 from harnessed.sessions import SessionContext
@@ -33,10 +34,6 @@ class TurnRunner:
         self._steps = steps
         self._trace: tuple[str, Span] | None = None
 
-    def record_turn(self, turn: Turn) -> None:
-        if self._trace is not None and self._trace[0] == turn.id:
-            self._trace[1].set_attribute("turn", turn)
-
     async def run(self) -> None:
         previous = self.log.open_turn
         turn_id = previous.id if previous is not None else uuid4().hex
@@ -63,6 +60,10 @@ class TurnRunner:
                 finally:
                     self._trace = None
 
+    def record_turn(self, turn: Turn) -> None:
+        if self._trace is not None and self._trace[0] == turn.id:
+            self._trace[1].set_attribute("turn", turn)
+
     async def _drive(self, loop: Loop, turn: ActiveTurn) -> None:
         clock = self.log.turn_time
         allowance = self._allowance_seconds()
@@ -86,7 +87,9 @@ class TurnRunner:
             await self._time_out(turn)
             return
         if not turn.ended:
-            raise RuntimeError(f"{type(loop).__name__}.run_turn() returned without ending the turn")
+            raise LifecycleError(
+                f"{type(loop).__name__}.run_turn() returned without ending the turn"
+            )
 
     def _allowance_seconds(self) -> float | None:
         opened = self.log.open_turn

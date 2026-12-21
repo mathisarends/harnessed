@@ -1,22 +1,22 @@
 import hashlib
 import json
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, ClassVar, Protocol, Self
 
 from pydantic import ConfigDict, Field, TypeAdapter
 
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.kernel import PluginScope
-from harnessed.models import Decision, ExecutionContext, Model, ToolCall
-from harnessed.models.messages import RiskLevel
-from harnessed.models.values import to_dict
+from harnessed.models import Decision, ExecutionContext, Model, RiskLevel, ToolCall, to_dict
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.tools import PreparedToolCall, ToolRegistry
 from harnessed.tools.references import ToolReference, ToolSelector, tool_selector
 
 from .responders import ApprovalCallback, ApprovalReviewer, Approver, CallbackApprover
 
-_APPROVAL_TIMEOUT = TypeAdapter(
+_APPROVAL_TIMEOUT_ADAPTER = TypeAdapter(
     Annotated[float, Field(gt=0)],
     config=ConfigDict(
         title="approval_timeout", strict=True, allow_inf_nan=False, hide_input_in_errors=True
@@ -25,7 +25,7 @@ _APPROVAL_TIMEOUT = TypeAdapter(
 
 
 def validate_approval_timeout(value: float) -> None:
-    _APPROVAL_TIMEOUT.validate_python(value)
+    _APPROVAL_TIMEOUT_ADAPTER.validate_python(value)
 
 
 class ApprovalsConfig(PluginConfig):
@@ -41,6 +41,40 @@ class _ReviewerFactory(Protocol):
         ...
 
 
+def _selector_snapshot(items: Iterable[ToolSelector]) -> tuple[ToolSelector, ...]:
+    if isinstance(items, str):
+        raise DeclarationError(
+            "Approval rules require a collection of action enum members or decorated tools"
+        )
+    return tuple(items)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ApprovalRules:
+    allow: Iterable[ToolSelector] | None = None
+    ask: Iterable[ToolSelector] = ()
+    human: Iterable[ToolSelector] = ()
+    deny: Iterable[ToolSelector] = ()
+
+    def __post_init__(self) -> None:
+        if self.allow is not None:
+            object.__setattr__(self, "allow", _selector_snapshot(self.allow))
+        object.__setattr__(self, "ask", _selector_snapshot(self.ask))
+        object.__setattr__(self, "human", _selector_snapshot(self.human))
+        object.__setattr__(self, "deny", _selector_snapshot(self.deny))
+
+    def decisions(self) -> tuple[tuple[Iterable[ToolSelector], Decision], ...]:
+        return (
+            (() if self.allow is None else self.allow, Decision.ALLOW),
+            (self.ask, Decision.ASK),
+            (self.human, Decision.HUMAN),
+            (self.deny, Decision.DENY),
+        )
+
+
+_NO_RULES = ApprovalRules()
+
+
 class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)):
     reviewer_factory: ClassVar[_ReviewerFactory]
 
@@ -48,10 +82,7 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
         self,
         *,
         default: Decision | None = None,
-        allow: Iterable[ToolSelector] | None = None,
-        ask: Iterable[ToolSelector] = (),
-        human: Iterable[ToolSelector] = (),
-        deny: Iterable[ToolSelector] = (),
+        rules: ApprovalRules = _NO_RULES,
         approver: Approver | ApprovalCallback | None = None,
         reviewer: ApprovalReviewer | None = None,
         policy: Callable[[ToolCall], Decision | None] | None = None,
@@ -59,34 +90,16 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
         grant_key: Callable[[ToolCall], str | None] | None = None,
         timeout_seconds: float = DEFAULT_APPROVALS.timeout_seconds,
     ) -> None:
-        if default is not None and not isinstance(default, Decision):
-            raise TypeError("default must be a Decision")
-        if default is None:
-            default = Decision.ALLOW if allow is None else Decision.DENY
+        default = _default_decision(default, rules)
         super().__init__(config=ApprovalsConfig(timeout_seconds=timeout_seconds))
         self.default = default
-        if reviewer is not None and not isinstance(reviewer, ApprovalReviewer):
-            raise TypeError("reviewer must implement ApprovalReviewer")
-        self.reviewer = reviewer
-        self.approver = (
-            approver
-            if approver is None or isinstance(approver, Approver)
-            else CallbackApprover(approver)
-        )
+        self.reviewer = _validated_reviewer(reviewer)
+        self.approver = _approver(approver)
         self.policy = policy
         self.guard = guard
         self.grant_key = grant_key
-        self.rules: list[tuple[StrEnum | ToolReference, Decision]] = []
-        for items, decision in (
-            (() if allow is None else allow, Decision.ALLOW),
-            (ask, Decision.ASK),
-            (human, Decision.HUMAN),
-            (deny, Decision.DENY),
-        ):
-            if isinstance(items, str):
-                raise TypeError(
-                    "Approval rules require a collection of action enum members or decorated tools"
-                )
+        self.selectors: list[tuple[StrEnum | ToolReference, Decision]] = []
+        for items, decision in rules.decisions():
             for item in items:
                 self._add(tool_selector(item), decision)
 
@@ -95,9 +108,7 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
         cls,
         *,
         model: Model | str,
-        allow: Iterable[ToolSelector] = (),
-        human: Iterable[ToolSelector] = (),
-        deny: Iterable[ToolSelector] = (),
+        rules: ApprovalRules = _NO_RULES,
         max_risk: RiskLevel | None = None,
         approver: Approver | ApprovalCallback | None = None,
         guard: Callable[[PreparedToolCall], Decision] | None = None,
@@ -106,27 +117,25 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
         return cls(
             default=Decision.ASK,
             reviewer=cls.reviewer_factory(model=model, max_risk=max_risk),
-            allow=allow,
-            human=human,
-            deny=deny,
+            rules=rules,
             approver=approver,
             guard=guard,
             timeout_seconds=timeout_seconds,
         )
 
     def _add(self, selector: StrEnum | ToolReference, decision: Decision) -> None:
-        for existing, configured in self.rules:
+        for existing, configured in self.selectors:
             if type(existing) is type(selector) and existing == selector:
                 if configured is not decision:
-                    raise ValueError("Conflicting approval rules for the same action")
+                    raise ConfigError("Conflicting approval rules for the same action")
                 return
-        self.rules.append((selector, decision))
+        self.selectors.append((selector, decision))
 
     async def setup(self, scope: PluginScope) -> None:
         policy = self.recipe
         scope.provide(ApprovalsConfig, policy.config)
         scope.provide(Approvals, policy)
-        for selector, _ in policy.rules:
+        for selector, _ in policy.selectors:
             if isinstance(selector, ToolReference):
                 scope[ToolRegistry].reference(selector, owner=scope)
 
@@ -139,18 +148,18 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
     def _rule(self, plan: PreparedToolCall) -> Decision:
         decisions = {
             decision
-            for selector, decision in self.rules
+            for selector, decision in self.selectors
             if plan.tool is not None and plan.tool.matches(selector)
         }
         if len(decisions) > 1:
-            raise ValueError("Conflicting approval rules match this registration")
+            raise ConfigError("Conflicting approval rules match this registration")
         if decisions:
             return decisions.pop()
         if self.policy is not None:
             decision = self.policy(plan.call)
             if decision is not None:
                 if not isinstance(decision, Decision):
-                    raise TypeError("Approval policies must return Decision or None")
+                    raise DeclarationError("Approval policies must return Decision or None")
                 return decision
         return self.default
 
@@ -164,7 +173,7 @@ def grant_identity(
 ) -> str:
     custom = key(call) if key is not None else None
     if custom is not None and (not isinstance(custom, str) or not custom):
-        raise ValueError("grant_key must return a non-empty string or None")
+        raise ConfigError("grant_key must return a non-empty string or None")
     boundary = {"arguments": to_dict(call.arguments)} if custom is None else {"key": custom}
     payload = {
         "identity": identity,
@@ -174,3 +183,23 @@ def grant_identity(
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return "grant:v1:" + hashlib.sha256(encoded).hexdigest()
+
+
+def _default_decision(default: Decision | None, rules: ApprovalRules) -> Decision:
+    if default is None:
+        return Decision.ALLOW if rules.allow is None else Decision.DENY
+    if not isinstance(default, Decision):
+        raise DeclarationError("default must be a Decision")
+    return default
+
+
+def _validated_reviewer(reviewer: ApprovalReviewer | None) -> ApprovalReviewer | None:
+    if reviewer is not None and not isinstance(reviewer, ApprovalReviewer):
+        raise DeclarationError("reviewer must implement ApprovalReviewer")
+    return reviewer
+
+
+def _approver(approver: Approver | ApprovalCallback | None) -> Approver | None:
+    if approver is None or isinstance(approver, Approver):
+        return approver
+    return CallbackApprover(approver)

@@ -1,5 +1,3 @@
-from harnessed.models.assets import AssetValue
-
 from .budgets import TokenBudget
 from .checkpoint import SessionCheckpoint, StoredMessage
 from .commit import SessionCommit
@@ -16,7 +14,6 @@ from .values import BoundSessionValue, SessionValue
 __all__ = [
     "ApprovalGrant",
     "ApprovalRequests",
-    "AssetValue",
     "BoundSessionValue",
     "ChildRun",
     "ChildSession",

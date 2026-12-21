@@ -5,8 +5,7 @@ import pytest
 from harnessed import Agent, Plugin, hook
 from harnessed.events import ModelUsageRecordedEvent, TurnEndedEvent
 from harnessed.hooks import Next, PriceUsage
-from harnessed.models import ModelChunk, ModelInfo, ModelUsage
-from harnessed.models.model import sum_usage
+from harnessed.models import ModelChunk, ModelInfo, ModelUsage, sum_usage
 from harnessed.testing import ScriptedModel, reply
 from tests._audit import Audit, AuditProjection, roundtrip
 

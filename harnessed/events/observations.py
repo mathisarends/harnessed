@@ -5,9 +5,7 @@ from typing import Literal
 from pydantic import PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import UserMessage
-from harnessed.models.messages import SpillRef
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG, SpillRef, UserMessage
 
 from .base import Identifier, RecordedEvent, StepNumber
 from .kinds import EventKind
@@ -18,7 +16,7 @@ class SpillExpirationReason(StrEnum):
     MISSING = "missing"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ObservationRecordedEvent(RecordedEvent):
     __hash__ = None
 
@@ -32,7 +30,7 @@ class ObservationRecordedEvent(RecordedEvent):
     refs: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class IncludedObservation:
     source: str
     refs: tuple[str, ...]
@@ -41,7 +39,7 @@ class IncludedObservation:
     message_id: Identifier = field(kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ObservationsIncludedEvent(RecordedEvent):
     __hash__ = None
 
@@ -52,7 +50,7 @@ class ObservationsIncludedEvent(RecordedEvent):
     observations: tuple[IncludedObservation, ...]
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ObservationPolicyAppliedEvent(RecordedEvent):
     __hash__ = None
 
@@ -62,7 +60,7 @@ class ObservationPolicyAppliedEvent(RecordedEvent):
     max_observations: PositiveInt | None = None
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SpillCreatedEvent(RecordedEvent):
     __hash__ = None
 
@@ -72,7 +70,7 @@ class SpillCreatedEvent(RecordedEvent):
     tokens: int
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SpillExpiredEvent(RecordedEvent):
     __hash__ = None
     type: Literal[EventKind.SPILL_EXPIRED] = field(default=EventKind.SPILL_EXPIRED, kw_only=True)

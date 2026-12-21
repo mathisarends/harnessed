@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from harnessed.errors import ApprovalUnavailable
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ReviewValidity:
     instructions: tuple[str, ...]
     current: Callable[[], tuple[str, ...]]

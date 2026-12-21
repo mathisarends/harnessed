@@ -8,13 +8,11 @@ from typing import Annotated, Protocol
 
 from pydantic import Field
 
-from harnessed.context import TokenCounter
-from harnessed.context.budget import truncate
+from harnessed.context import TokenCounter, truncate
 from harnessed.events import SpillCreatedEvent, SpillExpirationReason, SpillExpiredEvent
 from harnessed.hooks import ReviewToolResult
 from harnessed.kernel import Next, PluginScope, Priority, hook, needs
-from harnessed.models import ToolResult
-from harnessed.models.messages import SpillRef
+from harnessed.models import SpillRef, ToolResult
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.sessions.files import FileOffset, ReadLimit, SessionFiles
@@ -59,6 +57,27 @@ class _SessionSpills:
         }
         await self._make_room(0, extra_files=0)
 
+    async def _make_room(self, size: int, *, extra_files: int = 1, exclude: str = "") -> None:
+        entries = sorted(
+            (
+                entry
+                for entry in await self.files.entries()
+                if entry.key.startswith("spills/") and entry.key != exclude
+            ),
+            key=lambda entry: (entry.modified_ns, entry.key),
+        )
+        total = sum(entry.size_bytes for entry in entries)
+        count = len(entries)
+        for entry in entries:
+            if (
+                total + size <= self.config.max_bytes
+                and count + extra_files <= self.config.max_files
+            ):
+                break
+            await self._expire(entry.key)
+            count -= 1
+            total -= entry.size_bytes
+
     async def _expire(
         self, key: str, *, reason: SpillExpirationReason = SpillExpirationReason.RETENTION
     ) -> None:
@@ -100,27 +119,6 @@ class _SessionSpills:
             raise ToolError(
                 "Stored tool output is unavailable. Rerun the source with smaller ranges."
             ) from None
-
-    async def _make_room(self, size: int, *, extra_files: int = 1, exclude: str = "") -> None:
-        entries = sorted(
-            (
-                entry
-                for entry in await self.files.entries()
-                if entry.key.startswith("spills/") and entry.key != exclude
-            ),
-            key=lambda entry: (entry.modified_ns, entry.key),
-        )
-        total = sum(entry.size_bytes for entry in entries)
-        count = len(entries)
-        for entry in entries:
-            if (
-                total + size <= self.config.max_bytes
-                and count + extra_files <= self.config.max_files
-            ):
-                break
-            await self._expire(entry.key)
-            count -= 1
-            total -= entry.size_bytes
 
 
 class SpillConfig(PluginConfig):

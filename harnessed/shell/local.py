@@ -10,6 +10,7 @@ from typing import Annotated, NamedTuple, override
 
 from pydantic import Field
 
+from harnessed.errors import ConfigError, LifecycleError
 from harnessed.models import ShellExecution
 from harnessed.plugin import PluginConfig
 
@@ -74,7 +75,7 @@ class LocalShell:
     ) -> _LocalProcess:
         command = _Command(argv=argv, timeout_seconds=timeout_seconds)
         if command.timeout_seconds > self.options.max_timeout_seconds:
-            raise ValueError(
+            raise ConfigError(
                 f"timeout must not exceed {self.options.max_timeout_seconds:g} seconds"
             )
         process = _LocalProcess(self, command, self.root / cwd, interactive=interactive)
@@ -176,36 +177,9 @@ class _LocalProcess:
         self._writes = asyncio.Lock()
         self._task = asyncio.create_task(self._run(backend), name="harnessed:shell-process")
 
-    def snapshot(self) -> ProcessSnapshot:
-        output = self.protocol.output()
-        return ProcessSnapshot(
-            self.state,
-            self.returncode,
-            output.stdout,
-            output.stderr,
-            (
-                f"{type(self.failure).__name__}: {self.failure}"
-                if self.failure is not None
-                else None
-            ),
-        )
-
     async def wait(self) -> ProcessSnapshot:
         await asyncio.shield(self._task)
         return self.snapshot()
-
-    async def write(self, text: str, *, eof: bool = False) -> None:
-        async with self._writes:
-            await self.launched.wait()
-            if self.transport is None or self.state != ProcessState.RUNNING:
-                raise ValueError("Command is no longer running")
-            pipe = self.transport.get_pipe_transport(0)
-            if not isinstance(pipe, asyncio.WriteTransport) or pipe.is_closing():
-                raise ValueError("Command stdin is closed")
-            pipe.write(text.encode("utf-8"))
-            if eof:
-                pipe.write_eof()
-            await self.protocol.drained()
 
     async def terminate(self) -> ProcessSnapshot:
         if not self._task.done() and not self._task.cancelling():
@@ -221,6 +195,33 @@ class _LocalProcess:
         else:
             self._task.result()
         return self.snapshot()
+
+    def snapshot(self) -> ProcessSnapshot:
+        output = self.protocol.output()
+        return ProcessSnapshot(
+            self.state,
+            self.returncode,
+            output.stdout,
+            output.stderr,
+            (
+                f"{type(self.failure).__name__}: {self.failure}"
+                if self.failure is not None
+                else None
+            ),
+        )
+
+    async def write(self, text: str, *, eof: bool = False) -> None:
+        async with self._writes:
+            await self.launched.wait()
+            if self.transport is None or self.state != ProcessState.RUNNING:
+                raise LifecycleError("Command is no longer running")
+            pipe = self.transport.get_pipe_transport(0)
+            if not isinstance(pipe, asyncio.WriteTransport) or pipe.is_closing():
+                raise LifecycleError("Command stdin is closed")
+            pipe.write(text.encode("utf-8"))
+            if eof:
+                pipe.write_eof()
+            await self.protocol.drained()
 
     async def _run(self, backend: LocalShell) -> None:
         self.started.set()

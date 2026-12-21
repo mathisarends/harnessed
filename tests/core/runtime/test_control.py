@@ -1,9 +1,10 @@
 import asyncio
 from contextlib import asynccontextmanager
+from typing import NamedTuple
 
 import pytest
 
-from harnessed import Agent, Approvals, Inject, Plugin, ToolContext, tool
+from harnessed import Agent, Approvals, Inject, Plugin, RunResult, Session, ToolContext, tool
 from harnessed.errors import SessionClosed, SessionStateError
 from harnessed.events import ControlState, SessionControlChangedEvent, ToolCallFinishedEvent
 from harnessed.models import Decision, ModelChunk, StopReason, ToolCall
@@ -86,35 +87,71 @@ async def test_pause_waits_for_a_whole_step_and_resume_keeps_its_turn(phase):
         assert session.status is SessionStatus.IDLE
 
 
-@pytest.mark.parametrize("immediate", [False, True])
-async def test_stop_and_abort_return_distinct_results_and_discard_waiting_runs(immediate):
+class WaitingRuns(NamedTuple):
+    running: asyncio.Task[RunResult[None]]
+    queued: asyncio.Task[RunResult[None]]
+
+
+async def start_a_run_and_queue_another(session: Session, model: GatedModel) -> WaitingRuns:
+    running = asyncio.create_task(session.run("first"))
+    await wait(model.started.wait())
+    queued = asyncio.create_task(session.run("queued"))
+    await asyncio.sleep(0)
+    return WaitingRuns(running, queued)
+
+
+async def assert_queued_run_discarded_and_session_reusable(
+    session: Session,
+    session_audit: Audit,
+    model: GatedModel,
+    *,
+    queued: asyncio.Task[RunResult[None]],
+) -> None:
+    assert (await wait(queued)).stop_reason is StopReason.DISCARDED
+    assert model.closed.is_set() and session.status is SessionStatus.IDLE
+    assert not session.inbox.pending
+    prefix = session_audit.events
+    await session.stop()
+    await session.abort()
+    await session.resume()
+    assert session_audit.events == prefix
+    assert (await session.run("new task")).text == "fresh task"
+
+
+async def test_stop_finishes_the_step_and_discards_waiting_runs():
     model = GatedModel(["a complete step", "fresh task"])
     async with Agent(model=model).session() as session:
         session_audit = Audit(session)
-        running = asyncio.create_task(session.run("first"))
-        await wait(model.started.wait())
-        queued = asyncio.create_task(session.run("queued"))
+        runs = await start_a_run_and_queue_another(session, model)
+        terminate = asyncio.create_task(session.stop())
         await asyncio.sleep(0)
-        terminate = asyncio.create_task(session.abort() if immediate else session.stop())
-        await asyncio.sleep(0)
-        if not immediate:
-            await wait_stopping(session)
-            assert session.status is SessionStatus.STOPPING and not terminate.done()
-            assert not model.closed.is_set()
-            model.release.set()
+        await wait_stopping(session)
+        assert session.status is SessionStatus.STOPPING and not terminate.done()
+        assert not model.closed.is_set()
+        model.release.set()
         await wait(terminate)
-        result = await wait(running)
-        assert result.stop_reason is (StopReason.ABORTED if immediate else StopReason.STOPPED)
-        assert result.text == ("" if immediate else "a complete step")
-        assert (await wait(queued)).stop_reason is StopReason.DISCARDED
-        assert model.closed.is_set() and session.status is SessionStatus.IDLE
-        assert not session.inbox.pending
-        prefix = session_audit.events
-        await session.stop()
-        await session.abort()
-        await session.resume()
-        assert session_audit.events == prefix
-        assert (await session.run("new task")).text == "fresh task"
+        result = await wait(runs.running)
+        assert result.stop_reason is StopReason.STOPPED
+        assert result.text == "a complete step"
+        await assert_queued_run_discarded_and_session_reusable(
+            session, session_audit, model, queued=runs.queued
+        )
+
+
+async def test_abort_cancels_the_step_and_discards_waiting_runs():
+    model = GatedModel(["a complete step", "fresh task"])
+    async with Agent(model=model).session() as session:
+        session_audit = Audit(session)
+        runs = await start_a_run_and_queue_another(session, model)
+        terminate = asyncio.create_task(session.abort())
+        await asyncio.sleep(0)
+        await wait(terminate)
+        result = await wait(runs.running)
+        assert result.stop_reason is StopReason.ABORTED
+        assert result.text == ""
+        await assert_queued_run_discarded_and_session_reusable(
+            session, session_audit, model, queued=runs.queued
+        )
 
 
 async def test_abort_overtakes_a_graceful_stop_without_repeated_cancellation():

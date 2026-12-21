@@ -3,20 +3,34 @@ from collections.abc import AsyncIterator
 from dataclasses import fields
 from typing import TypeAliasType, get_args, get_origin
 
-from harnessed.events import LogEvent, ToolArgumentsDeltaEvent
+from harnessed.events import (
+    AssistantMessageEvent,
+    LogEvent,
+    ModelRequestFailedEvent,
+    ToolArgumentsDeltaEvent,
+)
 from harnessed.events.stream import StreamEvent, StreamItem
 
 
 async def read_through_first_preview(
     stream: AsyncIterator[StreamItem[None]],
 ) -> list[StreamItem[None]]:
-    """Leave the stream open so the test can inspect the run before generation resumes."""
     received: list[StreamItem[None]] = []
     async for event in stream:
         received.append(event)
         if isinstance(event, ToolArgumentsDeltaEvent):
             return received
     raise AssertionError("The stream ended before the first argument preview")
+
+
+def describe_completion(event: AssistantMessageEvent | ModelRequestFailedEvent) -> str:
+    match event:
+        case AssistantMessageEvent(interrupted=True):
+            return f"interrupted: {event.message.text}"
+        case AssistantMessageEvent():
+            return f"completed: {event.message.text}"
+        case ModelRequestFailedEvent():
+            return f"failed: {event.outcome}"
 
 
 def builtin_event_types() -> tuple[type, ...]:

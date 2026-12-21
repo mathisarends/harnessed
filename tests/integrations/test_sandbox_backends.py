@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -29,8 +30,17 @@ ENGINE = json.dumps(
 ).encode()
 
 
-@pytest.mark.parametrize("readonly", [None, True, False])
-async def test_docker_configuration_and_partial_startup_cleanup(tmp_path, monkeypatch, readonly):
+@pytest.mark.parametrize(
+    ("readonly", "mount_flags", "operation"),
+    [
+        (None, [], "import"),
+        (True, [(True, True)], "stat"),
+        (False, [(False, True)], "stat"),
+    ],
+)
+async def test_docker_configuration_and_partial_startup_cleanup(
+    tmp_path, monkeypatch, readonly, mount_flags, operation
+):
     calls = []
 
     async def run(argv, *, timeout_seconds, input=b"", max_output_bytes=1_048_576):
@@ -55,7 +65,9 @@ async def test_docker_configuration_and_partial_startup_cleanup(tmp_path, monkey
         if readonly is None
         else Workspace.mount(tmp_path, readonly=readonly)
     )
-    backend = docker.DockerBackend(image="python:3.12-slim", runtime="runsc")
+    backend = docker.DockerBackend(
+        image="python:3.12-slim", commands=docker.DockerCommands(runtime="runsc")
+    )
     with pytest.raises(SandboxError, match="not ready"):
         _ = backend.shell
     with pytest.raises(SandboxError, match="not ready"):
@@ -79,12 +91,12 @@ async def test_docker_configuration_and_partial_startup_cleanup(tmp_path, monkey
     assert create[create.index("--pull") + 1] == "never"
     assert "EXPLICIT=value" in create
     assert not any("docker.sock" in value for value in create)
-    if readonly is not None:
-        mount = create[create.index("--mount") + 1]
-        assert (",readonly" in mount) is readonly
-        assert "bind-recursive=disabled" in mount
+    mounts = [create[index + 1] for index, arg in enumerate(create) if arg == "--mount"]
+    assert [(",readonly" in mount, "bind-recursive=disabled" in mount) for mount in mounts] == (
+        mount_flags
+    )
     request = json.loads(next(payload for argv, payload in calls if "exec" in argv))
-    assert request["operation"] == ("import" if readonly is None else "stat")
+    assert request["operation"] == operation
     await backend.aclose()
     await backend.aclose()
     assert sum("rm" in call for call, _ in calls) == 1
@@ -202,10 +214,13 @@ async def test_docker_typed_services_handle_connection_loss_without_replaying(
     assert sum("exec" in argv for argv in calls) == 2
 
 
-@pytest.mark.parametrize("close_during_start", [False, True])
-async def test_docker_publishes_services_after_readiness_and_cannot_reopen_after_close(
-    tmp_path, monkeypatch, close_during_start
-):
+class StartingDocker(NamedTuple):
+    backend: docker.DockerBackend
+    starting: asyncio.Task[None]
+    ready: asyncio.Event
+
+
+async def start_docker_until_worker(tmp_path, monkeypatch) -> StartingDocker:
     reached_worker = asyncio.Event()
     ready = asyncio.Event()
 
@@ -230,31 +245,39 @@ async def test_docker_publishes_services_after_readiness_and_cannot_reopen_after
         _ = backend.shell
     with pytest.raises(SandboxError, match="not ready"):
         _ = backend.filesystem
-    if close_during_start:
-        await backend.aclose()
-    ready.set()
-    if close_during_start:
-        with pytest.raises(SandboxError, match="stopped during startup"):
-            await asyncio.wait_for(starting, timeout=5)
-        with pytest.raises(SandboxError, match="closed"):
-            _ = backend.filesystem
-    else:
-        await asyncio.wait_for(starting, timeout=5)
-        assert backend.shell is backend.filesystem
-        await backend.aclose()
+    return StartingDocker(backend, starting, ready)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Bubblewrap command composition requires Linux")
-@pytest.mark.parametrize("disconnect", [False, True])
-async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls(
-    tmp_path, monkeypatch, disconnect
-):
-    calls = []
-    verified = []
+async def test_docker_publishes_services_after_readiness(tmp_path, monkeypatch):
+    docker_start = await start_docker_until_worker(tmp_path, monkeypatch)
+    docker_start.ready.set()
+    await asyncio.wait_for(docker_start.starting, timeout=5)
+    assert docker_start.backend.shell is docker_start.backend.filesystem
+    await docker_start.backend.aclose()
+
+
+async def test_docker_closed_during_startup_cannot_reopen(tmp_path, monkeypatch):
+    docker_start = await start_docker_until_worker(tmp_path, monkeypatch)
+    await docker_start.backend.aclose()
+    docker_start.ready.set()
+    with pytest.raises(SandboxError, match="stopped during startup"):
+        await asyncio.wait_for(docker_start.starting, timeout=5)
+    with pytest.raises(SandboxError, match="closed"):
+        _ = docker_start.backend.filesystem
+
+
+class BubblewrapHost(NamedTuple):
+    calls: list[list[str]]
+    verified: list[str]
+
+
+@pytest.fixture
+def bubblewrap_host(monkeypatch) -> BubblewrapHost:
+    host = BubblewrapHost([], [])
 
     class Channel:
         async def start(self, argv, *, timeout_seconds, maximum):
-            calls.append(argv)
+            host.calls.append(argv)
 
         async def request(self, payload, *, timeout_seconds, maximum):
             if json.loads(payload)["operation"] != "import":
@@ -262,19 +285,33 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
             return ProcessOutput(0, b'{"value":null,"error":null,"error_type":null}', b"")
 
         async def aclose(self):
-            calls.append(["channel closed"])
+            host.calls.append(["channel closed"])
 
     async def run(argv, *, timeout_seconds):
-        calls.append(argv)
+        host.calls.append(argv)
         return ProcessOutput(0, b"/user.slice/test.scope\n", b"")
 
     monkeypatch.setattr(bubblewrap, "WorkerProcess", Channel)
     monkeypatch.setattr(bubblewrap, "run_process", run)
     # smelt: ignore-next[tests/private-access] -- Control group files exist only on Linux hosts.
-    monkeypatch.setattr(bubblewrap, "_verify_limits", lambda group, limits: verified.append(group))
+    monkeypatch.setattr(
+        bubblewrap, "_verify_limits", lambda group, limits: host.verified.append(group)
+    )
+    return host
+
+
+def assert_bubblewrap_killed_and_disconnected(host: BubblewrapHost) -> None:
+    assert any("kill" in call and "--signal=KILL" in call for call in host.calls)
+    assert host.calls[-1] == ["channel closed"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Bubblewrap command composition requires Linux")
+async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls(
+    tmp_path, bubblewrap_host
+):
     backend = bubblewrap.BubblewrapBackend(rootfs=tmp_path)
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
-    argv = calls[0]
+    argv = bubblewrap_host.calls[0]
     for option in [
         "--unshare-user",
         "--unshare-pid",
@@ -292,17 +329,25 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
     assert sizes == ["67108864", "134217728"]
     assert "--property=CPUQuota=100%" in argv
     assert "--property=TasksMax=128" in argv
-    assert verified == ["/user.slice/test.scope"]
-    if disconnect:
-        filesystem = backend.filesystem
-        with pytest.raises(SandboxError, match="connection was lost"):
-            await filesystem.read(Path("file.txt"))
-        with pytest.raises(SandboxError, match="closed"):
-            await filesystem.read(Path("file.txt"))
+    assert bubblewrap_host.verified == ["/user.slice/test.scope"]
     await backend.aclose()
     await backend.aclose()
-    assert any("kill" in call and "--signal=KILL" in call for call in calls)
-    assert calls[-1] == ["channel closed"]
+    assert_bubblewrap_killed_and_disconnected(bubblewrap_host)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Bubblewrap command composition requires Linux")
+async def test_bubblewrap_lost_worker_closes_the_filesystem(tmp_path, bubblewrap_host):
+    backend = bubblewrap.BubblewrapBackend(rootfs=tmp_path)
+    await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
+    assert bubblewrap_host.verified == ["/user.slice/test.scope"]
+    filesystem = backend.filesystem
+    with pytest.raises(SandboxError, match="connection was lost"):
+        await filesystem.read(Path("file.txt"))
+    with pytest.raises(SandboxError, match="closed"):
+        await filesystem.read(Path("file.txt"))
+    await backend.aclose()
+    await backend.aclose()
+    assert_bubblewrap_killed_and_disconnected(bubblewrap_host)
 
 
 def test_bubblewrap_cgroup_limits_must_actually_be_effective(tmp_path):

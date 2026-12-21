@@ -9,7 +9,7 @@ from argparse import ArgumentParser
 
 from harnessed import Agent
 from harnessed.models import ModelChunk, ToolCall
-from harnessed.plugins.mcp import MCP
+from harnessed.plugins.mcp import MCP, MCPTools
 from harnessed.testing import ScriptedModel
 
 
@@ -17,8 +17,7 @@ async def main(url: str) -> None:
     docs = MCP.http(
         "docs",
         url=url,
-        include_tools=("search",),
-        readonly_tools=("search",),
+        tools=MCPTools(include=("search",), readonly=("search",)),
     )
     model = ScriptedModel(
         [

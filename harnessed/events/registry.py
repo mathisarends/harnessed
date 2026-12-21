@@ -3,6 +3,8 @@ from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
 from typing import Literal, Self, get_args, get_origin, get_type_hints
 
+from harnessed.errors import ConfigError, DeclarationError
+
 from .base import (
     RecordedEvent,
     TransientEvent,
@@ -32,7 +34,7 @@ class EventRegistry:
             if kind not in self._registrations_per_class and kind not in added:
                 tag = self._check(kind)
                 if tag in proposed:
-                    raise ValueError(f"Duplicate event tag: {tag}")
+                    raise ConfigError(f"Duplicate event tag: {tag}")
                 proposed[tag] = kind
             added[kind] += 1
         self._types = proposed
@@ -52,27 +54,27 @@ class EventRegistry:
 
     def validate(self, event: RecordedEvent | TransientEvent) -> None:
         if self._types.get(event.type) is not type(event):
-            raise TypeError("Only registered frozen event instances may be emitted")
+            raise DeclarationError("Only registered frozen event instances may be emitted")
 
     def _check(self, kind: object) -> str:
         if not isinstance(kind, type) or not issubclass(kind, RecordedEvent | TransientEvent):
-            raise TypeError("Events must derive from RecordedEvent or TransientEvent")
+            raise DeclarationError("Events must derive from RecordedEvent or TransientEvent")
         parameters = getattr(kind, "__dataclass_params__", None)
         if not is_dataclass(kind) or parameters is None or not parameters.frozen:
-            raise TypeError("Custom events must be frozen dataclasses")
+            raise DeclarationError("Custom events must be frozen dataclasses")
         if any(issubclass(kind, builtin) for builtin in self._builtin_types):
-            raise TypeError("Custom events must not subclass built-in event kinds")
+            raise DeclarationError("Custom events must not subclass built-in event kinds")
         tag = _tag(kind)
         if not isinstance(tag, str) or "." not in tag or any(not part for part in tag.split(".")):
-            raise ValueError("Custom event tags must be nonempty namespaced strings")
+            raise ConfigError("Custom event tags must be nonempty namespaced strings")
         tag_field = next((item for item in fields(kind) if item.name == "type"), None)
         if tag_field is None or tag_field.default != tag:
-            raise ValueError("Event discriminator default must match its Literal tag")
+            raise ConfigError("Event discriminator default must match its Literal tag")
         return tag
 
 
 def _tag(kind: type) -> str:
     hint = get_type_hints(kind, include_extras=True).get("type")
     if get_origin(hint) is not Literal or len(get_args(hint)) != 1:
-        raise TypeError("Custom events require a single Literal type discriminator")
+        raise DeclarationError("Custom events require a single Literal type discriminator")
     return get_args(hint)[0]

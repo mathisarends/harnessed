@@ -5,8 +5,8 @@ from typing import Literal
 from pydantic import PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import ModelUsage, StopReason, UserMessage
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.errors import RecordError
+from harnessed.models import VALUE_CONFIG, ModelUsage, StopReason, UserMessage
 
 from .base import Identifier, RecordedEvent, StepNumber
 from .child_status import ChildRuntimeState
@@ -23,7 +23,7 @@ class SubagentStatus(StrEnum):
     INTERRUPTED = "interrupted"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SubagentLinkedEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_LINKED] = field(
         default=EventKind.SUBAGENT_LINKED, kw_only=True
@@ -36,7 +36,7 @@ class SubagentLinkedEvent(RecordedEvent):
     depth_limit: StepNumber
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SubagentStartedEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_STARTED] = field(
         default=EventKind.SUBAGENT_STARTED, kw_only=True
@@ -53,7 +53,7 @@ class SubagentStartedEvent(RecordedEvent):
     requested_token_budget: PositiveInt | None = field(default=None, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SubagentUpdatedEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_UPDATED] = field(
         default=EventKind.SUBAGENT_UPDATED, kw_only=True
@@ -62,7 +62,7 @@ class SubagentUpdatedEvent(RecordedEvent):
     runtime: ChildRuntimeState
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SubagentMessageSentEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_MESSAGE_SENT] = field(
         default=EventKind.SUBAGENT_MESSAGE_SENT, kw_only=True
@@ -71,7 +71,7 @@ class SubagentMessageSentEvent(RecordedEvent):
     message: UserMessage
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SubagentFinishedEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_FINISHED] = field(
         default=EventKind.SUBAGENT_FINISHED, kw_only=True
@@ -86,10 +86,10 @@ class SubagentFinishedEvent(RecordedEvent):
 
     def __post_init__(self) -> None:
         if self.status is SubagentStatus.RUNNING:
-            raise ValueError("A finished subagent requires a terminal status")
+            raise RecordError("A finished subagent requires a terminal status")
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SubagentApprovalRequestedEvent(RecordedEvent):
     type: Literal[EventKind.SUBAGENT_APPROVAL_REQUESTED] = field(
         default=EventKind.SUBAGENT_APPROVAL_REQUESTED, kw_only=True

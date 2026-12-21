@@ -6,6 +6,7 @@ import pytest
 
 from harnessed import (
     Agent,
+    ApprovalRules,
     Approvals,
     AutoReview,
     Compaction,
@@ -15,12 +16,7 @@ from harnessed import (
     hook,
     tool,
 )
-from harnessed.approvals import (
-    ApprovalReviewRequest,
-    ReviewAssessment,
-    RiskLevel,
-    UserAuthorization,
-)
+from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment
 from harnessed.events import ApprovalRequestedEvent, ApprovalResolvedEvent
 from harnessed.hooks import ExecuteTool
 from harnessed.models import (
@@ -29,10 +25,12 @@ from harnessed.models import (
     FilesystemExecution,
     InputOrigin,
     ModelChunk,
+    RiskLevel,
     ShellExecution,
     ToolCall,
     ToolMessage,
     ToolStatus,
+    UserAuthorization,
     UserMessage,
     user,
 )
@@ -98,7 +96,7 @@ async def test_auto_keeps_reviewing_other_tools_when_some_are_allowed():
         plugins=[Documents()],
         approvals=Approvals.auto(
             model=reviewer,
-            allow=[Documents.inspect_revision],
+            rules=ApprovalRules(allow=[Documents.inspect_revision]),
             max_risk=RiskLevel.LOW,
             approver=confirm,
         ),
@@ -124,8 +122,9 @@ async def test_auto_respects_human_and_denied_rules_before_review():
         plugins=[Documents()],
         approvals=Approvals.auto(
             model=reviewer,
-            deny=[Documents.inspect_revision],
-            human=[Documents.publish_revision],
+            rules=ApprovalRules(
+                deny=[Documents.inspect_revision], human=[Documents.publish_revision]
+            ),
         ),
     )
     result = await agent.run("Check and publish revision 42.")
@@ -152,7 +151,7 @@ async def test_auto_review_receives_the_pending_call_and_retained_conversation()
         ),
         instructions="private worker instructions",
         approvals=Approvals(
-            ask=[Documents.publish_revision],
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
             reviewer=AutoReview(model=review_model, instructions="Require explicit permission."),
         ),
         plugins=[Documents()],
@@ -200,7 +199,7 @@ async def test_auto_review_can_defer_to_an_approver(approver_answers, status):
     agent = Agent(
         model=worker_model,
         approvals=Approvals(
-            ask=[Documents.publish_revision],
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
             reviewer=AutoReview(model=review_model, instructions="Escalate uncertain requests."),
             approver=approve if approver_answers else None,
         ),
@@ -218,7 +217,7 @@ async def test_policy_denial_bypasses_a_configured_reviewer():
     agent = Agent(
         model=worker_model,
         approvals=Approvals(
-            deny=[Documents.publish_revision],
+            rules=ApprovalRules(deny=[Documents.publish_revision]),
             reviewer=AutoReview(model=review_model, instructions="Review publication."),
         ),
         plugins=[Documents()],
@@ -243,7 +242,7 @@ async def test_context_callback_can_transform_and_extend_the_transcript(written_
     agent = Agent(
         model=worker_model,
         approvals=Approvals(
-            ask=[Documents.publish_revision],
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
             reviewer=AutoReview(
                 model=review_model,
                 instructions="Check the release window." if written_policy else None,
@@ -342,7 +341,7 @@ async def test_python_policy_receives_the_assessment_and_can_require_human_confi
     agent = Agent(
         model=worker,
         approvals=Approvals(
-            ask=[Documents.publish_revision],
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
             reviewer=AutoReview(
                 model=reviewer, policy=async_release if async_policy else release_policy
             ),
@@ -362,7 +361,7 @@ async def test_incomplete_risk_assessment_cannot_authorize_a_call():
     agent = Agent(
         model=ScriptedModel([call(Documents.publish_revision, revision="42"), "Stopped."]),
         approvals=Approvals(
-            ask=[Documents.publish_revision],
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
             reviewer=AutoReview(model=review_model),
             approver=lambda request: request.allow(),
         ),
@@ -416,7 +415,9 @@ async def test_default_review_requires_nonempty_human_instructions(origin, conte
     )
     agent = Agent(
         model=ScriptedModel([call(Documents.publish_revision, revision="42"), "Stopped."]),
-        approvals=Approvals(ask=[Documents.publish_revision], reviewer=AutoReview(model=model)),
+        approvals=Approvals(
+            rules=ApprovalRules(ask=[Documents.publish_revision]), reviewer=AutoReview(model=model)
+        ),
         plugins=[Documents()],
     )
     result = await agent.run(UserMessage(content, origin=origin))
@@ -454,7 +455,8 @@ async def test_steering_invalidates_an_allow_until_dispatch(wait_in_hook):
         model=ScriptedModel([call(Documents.publish_revision, revision="42"), "Stopped."]),
         plugins=[Documents(), DispatchGate()],
         approvals=Approvals(
-            ask=[Documents.publish_revision], reviewer=AutoReview(model=model, policy=hold)
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
+            reviewer=AutoReview(model=model, policy=hold),
         ),
     )
     async with asyncio.timeout(_REVIEW_TIMEOUT_SECONDS), agent.session() as session:
@@ -480,7 +482,8 @@ async def test_local_shell_context_is_shared_with_policy_and_review_model(tmp_pa
         model=ScriptedModel([call(Shell.run_command, argv=["git", "status"]), "Done."]),
         plugins=[LocalWorkspace(tmp_path), Shell(cwd="release")],
         approvals=Approvals(
-            ask=[Shell.run_command], reviewer=AutoReview(model=review_model, policy=inspect)
+            rules=ApprovalRules(ask=[Shell.run_command]),
+            reviewer=AutoReview(model=review_model, policy=inspect),
         ),
     )
     result = await agent.run("Read the release workspace status.")
@@ -514,7 +517,8 @@ async def test_original_restriction_survives_compaction_and_reopen():
         model=ScriptedModel([call(Documents.publish_revision, revision="42"), "Stopped."]),
         plugins=[Documents()],
         approvals=Approvals(
-            ask=[Documents.publish_revision], reviewer=AutoReview(model=review_model)
+            rules=ApprovalRules(ask=[Documents.publish_revision]),
+            reviewer=AutoReview(model=review_model),
         ),
     )
     async with resumed.session(state=state) as session:
@@ -533,7 +537,9 @@ async def test_filesystem_review_uses_the_backend_root(tmp_path):
             [call(Filesystem.write_file, path="report.txt", text="new"), "Stopped."]
         ),
         plugins=[LocalWorkspace(tmp_path), Filesystem()],
-        approvals=Approvals(ask=[Filesystem.write_file], reviewer=AutoReview(model=reviewer)),
+        approvals=Approvals(
+            rules=ApprovalRules(ask=[Filesystem.write_file]), reviewer=AutoReview(model=reviewer)
+        ),
     )
     result = await agent.run("Read only.")
     question = next(event for event in result.events if isinstance(event, ApprovalRequestedEvent))

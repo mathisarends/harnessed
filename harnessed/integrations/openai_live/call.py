@@ -35,15 +35,15 @@ class CallResult:
 class CallFeed:
     def __init__(self, transcript: Transcript, *, buffer_size: int) -> None:
         self.transcript = transcript
-        self._projection = StreamProjection()
+        self._project = StreamProjection()
         self._events: EventBuffer[StreamItem[Any] | None] = EventBuffer(buffer_size, merge=_merge)
         loop = asyncio.get_running_loop()
         self._outcome: asyncio.Future[CallResult | Exception] = loop.create_future()
 
     def publish(self, event: RecordedEvent | TransientEvent) -> None:
         if isinstance(event, TurnStartedEvent):
-            self._projection = StreamProjection()
-        item = self._projection.project(event)
+            self._project = StreamProjection()
+        item = self._project(event)
         if item is not None:
             self._events.put(item)
         if isinstance(event, TurnEndedEvent):

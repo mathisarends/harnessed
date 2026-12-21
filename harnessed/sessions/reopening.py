@@ -13,7 +13,7 @@ class CompletedTool(NamedTuple):
     status: ToolStatus
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RestoredTurn:
     checkpoint: TurnCheckpoint
     answers: tuple[AssistantMessage | None, ...]

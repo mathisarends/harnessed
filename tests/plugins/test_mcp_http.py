@@ -1,10 +1,13 @@
 import asyncio
 import json
+import re
 import socket
 import sys
 from base64 import urlsafe_b64encode
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager, suppress
 from hashlib import sha256
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -32,7 +35,7 @@ from harnessed import Agent, Approvals, Compaction, Context, Decision, Plugin, S
 from harnessed.errors import PluginConflict
 from harnessed.events import ToolProgressEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins.mcp import MCP, MCPInputHandlers
+from harnessed.plugins.mcp import MCP, MCPInputHandlers, MCPTimeouts, MCPTools
 from harnessed.skills import SkillCatalog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
 from harnessed.tools import ToolAnnotations as LocalToolAnnotations
@@ -121,6 +124,43 @@ def serve_http():
     return serve
 
 
+@asynccontextmanager
+async def running_module(module: str, *args: str) -> AsyncIterator[asyncio.subprocess.Process]:
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        module,
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        yield process
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await asyncio.wait_for(process.wait(), 5)
+
+
+@asynccontextmanager
+async def released_on_exit(
+    release: asyncio.Event, *work: Coroutine[Any, Any, object]
+) -> AsyncIterator[list[asyncio.Task[object]]]:
+    tasks = [asyncio.create_task(item) for item in work]
+    try:
+        yield tasks
+    finally:
+        release.set()
+        async with asyncio.timeout(5):
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def tool_outcome(result: object) -> object:
+    if isinstance(result, BaseException):
+        return type(result)
+    return result.status
+
+
 @pytest.mark.parametrize("stateless", [False, True])
 async def test_native_fastmcp_http_with_bearer_auth(serve_http, stateless):
     server = FastMCPServer("native-http")
@@ -151,7 +191,14 @@ async def test_native_fastmcp_http_with_bearer_auth(serve_http, stateless):
         )
         agent = Agent(
             model=model,
-            plugins=[MCP.http("native", url=url, auth="native-token", readonly_tools=["echo"])],
+            plugins=[
+                MCP.http(
+                    "native",
+                    url=url,
+                    auth="native-token",
+                    tools=MCPTools(readonly=("echo",)),
+                )
+            ],
         )
         async with agent.session() as session:
             registry = session.scope[ToolRegistry]
@@ -179,23 +226,12 @@ async def test_mcp_example_consumes_an_external_server(serve_http):
         calls.append(query)
         return "External documentation search result"
 
-    async with serve_http(server.http_app(path="/mcp")) as url:
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "examples.applications.09_mcp",
-            "--url",
-            url,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            async with asyncio.timeout(30):
-                stdout, stderr = await process.communicate()
-        finally:
-            if process.returncode is None:
-                process.kill()
-                await asyncio.wait_for(process.wait(), 5)
+    async with (
+        serve_http(server.http_app(path="/mcp")) as url,
+        running_module("examples.applications.09_mcp", "--url", url) as process,
+        asyncio.timeout(30),
+    ):
+        stdout, stderr = await process.communicate()
     assert process.returncode == 0, stderr.decode("utf-8", errors="replace")
     assert calls == ["MCP"]
     assert b"External documentation search result" in stdout
@@ -235,7 +271,7 @@ async def test_socket_http_sessions_results_progress_and_shutdown(
                     "web",
                     url=url,
                     headers={"Authorization": "Bearer test-token"},
-                    readonly_tools=["echo"],
+                    tools=MCPTools(readonly=("echo",)),
                 ),
             ],
         ).run("echo")
@@ -264,7 +300,8 @@ async def test_http_startup_rejection_releases_connection(serve_http, status):
         model = ScriptedModel(["unused"])
         with pytest.raises(MCPError, match="Server returned an error response"):
             await Agent(
-                model=model, plugins=[MCP.http("web", url=url, startup_timeout_seconds=1)]
+                model=model,
+                plugins=[MCP.http("web", url=url, timeouts=MCPTimeouts(startup_seconds=1))],
             ).run("x")
         assert model.requests == []
     assert requests == ["POST", "POST"]
@@ -290,13 +327,10 @@ async def test_http_shutdown_does_not_wait_forever_for_delete(serve_http, monkey
         Agent(model=ScriptedModel(["unused"])).session() as session,
     ):
         handle = await session.mount(MCP.http("web", url=url))
-        closing = asyncio.create_task(handle.aclose())
-        try:
+        async with released_on_exit(release, handle.aclose()) as (closing,):
             await asyncio.wait_for(deleting.wait(), 2)
             done, _ = await asyncio.wait([closing], timeout=0.3)
-        finally:
-            release.set()
-            await asyncio.wait_for(closing, timeout=5)
+        assert closing.exception() is None
         assert done, "Closing the mount waited indefinitely for the server's DELETE response"
 
 
@@ -321,7 +355,7 @@ async def test_http_protocol_failure_disables_tools_without_retry(serve_http):
             await inner(scope, receive, send)
 
     async with serve_http(app) as url, Agent(model=ScriptedModel(["unused"])).session() as session:
-        await session.mount(MCP.http("web", url=url, readonly_tools=["echo"]))
+        await session.mount(MCP.http("web", url=url, tools=MCPTools(readonly=("echo",))))
         registry = session.scope[ToolRegistry]
         fail = True
         result = await registry.execute(ToolCall("web__echo", {"query": "once"}))
@@ -368,7 +402,7 @@ async def test_malformed_http_response_fails_without_waiting_for_call_timeout(se
             await inner(scope, receive, send)
 
     async with serve_http(app) as url, Agent(model=ScriptedModel(["unused"])).session() as session:
-        await session.mount(MCP.http("web", url=url, call_timeout_seconds=1))
+        await session.mount(MCP.http("web", url=url, timeouts=MCPTimeouts(call_seconds=1)))
         fail = True
         registry = session.scope[ToolRegistry]
         async with asyncio.timeout(0.5):
@@ -389,7 +423,10 @@ async def test_http_startup_timeout_cleans_up_pending_request(serve_http):
     app = Starlette(routes=[Route("/mcp", hang, methods=["POST"])])
     async with serve_http(app) as url:
         model = ScriptedModel(["unused"])
-        agent = Agent(model=model, plugins=[MCP.http("web", url=url, startup_timeout_seconds=0.5)])
+        agent = Agent(
+            model=model,
+            plugins=[MCP.http("web", url=url, timeouts=MCPTimeouts(startup_seconds=0.5))],
+        )
         opening = asyncio.create_task(agent.run("x"))
         with release_on_exit(release):
             await asyncio.wait_for(received.wait(), 2)
@@ -457,7 +494,7 @@ async def test_http_same_origin_redirect_preserves_post_and_credentials(serve_ht
                     "web",
                     url=url.removesuffix("/mcp") + "/redirect",
                     headers={"Authorization": "Bearer test"},
-                    readonly_tools=["echo"],
+                    tools=MCPTools(readonly=("echo",)),
                 )
             ],
         ).run("x")
@@ -490,7 +527,7 @@ async def test_parallel_http_calls_keep_results_and_sessions_isolated(serve_http
         await inner(scope, receive, send)
 
     async with serve_http(app, legacy=True) as url:
-        recipe = MCP.http("web", url=url, parallel=True, readonly_tools=["echo"])
+        recipe = MCP.http("web", url=url, tools=MCPTools(readonly=("echo",), parallel=True))
         agent = Agent(model=ScriptedModel(["unused"]), plugins=[recipe])
         async with agent.session() as first, agent.session() as second:
             tasks = [
@@ -507,8 +544,17 @@ async def test_parallel_http_calls_keep_results_and_sessions_isolated(serve_http
     assert len(ids) == 2
 
 
-@pytest.mark.parametrize("action", ["timeout", "abort", "unmount"])
-async def test_http_timeout_abort_and_unmount_wake_shared_connection_waiters(serve_http, action):
+@pytest.mark.parametrize(
+    ("action", "call_timeout_seconds", "first_outcome", "second_outcomes"),
+    [
+        ("timeout", 0.5, ToolStatus.TIMEOUT, {ToolStatus.ERROR, ToolStatus.TIMEOUT}),
+        ("abort", 10, asyncio.CancelledError, {ToolStatus.ERROR}),
+        ("unmount", 10, ToolStatus.ERROR, {ToolStatus.ERROR}),
+    ],
+)
+async def test_http_timeout_abort_and_unmount_wake_shared_connection_waiters(
+    serve_http, action, call_timeout_seconds, first_outcome, second_outcomes
+):
     server = MCPServer("http")
     started = asyncio.Event()
     release = asyncio.Event()
@@ -530,14 +576,16 @@ async def test_http_timeout_abort_and_unmount_wake_shared_connection_waiters(ser
             MCP.http(
                 "web",
                 url=url,
-                parallel=True,
-                call_timeout_seconds=0.5 if action == "timeout" else 10,
+                tools=MCPTools(parallel=True),
+                timeouts=MCPTimeouts(call_seconds=call_timeout_seconds),
             )
         )
         registry = session.scope[ToolRegistry]
-        first = asyncio.create_task(registry.execute(ToolCall("web__slow", {"query": "one"})))
-        second = asyncio.create_task(registry.execute(ToolCall("web__slow", {"query": "two"})))
-        try:
+        async with released_on_exit(
+            release,
+            registry.execute(ToolCall("web__slow", {"query": "one"})),
+            registry.execute(ToolCall("web__slow", {"query": "two"})),
+        ) as (first, second):
             await asyncio.wait_for(started.wait(), 2)
             if action == "abort":
                 first.cancel()
@@ -545,21 +593,9 @@ async def test_http_timeout_abort_and_unmount_wake_shared_connection_waiters(ser
                 await mount.aclose()
             async with asyncio.timeout(2):
                 results = await asyncio.gather(first, second, return_exceptions=True)
-            if action == "abort":
-                assert isinstance(results[0], asyncio.CancelledError)
-            elif action == "timeout":
-                assert results[0].status is ToolStatus.TIMEOUT
-            else:
-                assert results[0].status is ToolStatus.ERROR
-            assert results[1].status in (
-                {ToolStatus.ERROR, ToolStatus.TIMEOUT}
-                if action == "timeout"
-                else {ToolStatus.ERROR}
-            )
+            assert tool_outcome(results[0]) is first_outcome
+            assert tool_outcome(results[1]) in second_outcomes
             assert own_tools(registry.definitions) == ()
-        finally:
-            release.set()
-            await asyncio.gather(first, second, return_exceptions=True)
     assert sorted(calls) == ["one", "two"]
 
 
@@ -689,7 +725,7 @@ async def test_oauth_discovery_authorization_and_token_reuse_over_http(
             redirect_handler=redirect_handler,
             callback_handler=callback_handler,
         )
-        recipe = MCP.http("web", url=url, auth=auth, readonly_tools=["echo"])
+        recipe = MCP.http("web", url=url, auth=auth, tools=MCPTools(readonly=("echo",)))
         for query in ("first mount", "second mount"):
             model = ScriptedModel(
                 [
@@ -763,15 +799,31 @@ async def test_oauth_issuer_binding_prevents_credential_disclosure(serve_http, s
         with pytest.raises((OAuthFlowError, RuntimeError), match="issuer"):
             await Agent(
                 model=model,
-                plugins=[MCP.http("web", url=url, auth=auth, startup_timeout_seconds=2)],
+                plugins=[
+                    MCP.http("web", url=url, auth=auth, timeouts=MCPTimeouts(startup_seconds=2))
+                ],
             ).run("x")
     assert metadata_requests
     assert token_requests == []
     assert model.requests == []
 
 
-@pytest.mark.parametrize("dynamic", [False, True], ids=["manifest", "dynamic"])
-async def test_server_skills_and_instructions_share_mount_lifetime(serve_http, dynamic):
+@pytest.mark.parametrize(
+    ("dynamic", "files", "reread_status", "reread_text"),
+    [
+        pytest.param(
+            False,
+            ["SKILL.md", "severity.md"],
+            ToolStatus.ERROR,
+            r".*integrity.*",
+            id="manifest",
+        ),
+        pytest.param(True, [], ToolStatus.OK, r"Severity two\.", id="dynamic"),
+    ],
+)
+async def test_server_skills_and_instructions_share_mount_lifetime(
+    serve_http, dynamic, files, reread_status, reread_text
+):
     main = "skill://docs/triage/SKILL.md"
     reference = "skill://docs/triage/severity.md"
     resources = {
@@ -844,7 +896,7 @@ async def test_server_skills_and_instructions_share_mount_lifetime(serve_http, d
                 assert result.tool_calls[0][1].status == ToolStatus.OK, result.tool_calls[0][1].text
                 loaded = json.loads(result.tool_calls[0][1].text)
                 assert loaded["instructions"] == "Check severity.\n"
-                assert loaded["files"] == ([] if dynamic else ["SKILL.md", "severity.md"])
+                assert loaded["files"] == files
                 assert result.tool_calls[1][1].text == "Severity one."
                 assert await session.compact() is not None
                 traversal = await session.scope[ToolRegistry].execute(
@@ -858,11 +910,8 @@ async def test_server_skills_and_instructions_share_mount_lifetime(serve_http, d
                     for m in model.requests[-1].messages
                 )
                 assert reads == [main, reference, reference]
-                if dynamic:
-                    assert changed.tool_calls[0][1].text == "Severity two."
-                else:
-                    assert changed.tool_calls[0][1].status == ToolStatus.ERROR
-                    assert "integrity" in changed.tool_calls[0][1].text
+                assert changed.tool_calls[0][1].status == reread_status
+                assert re.fullmatch(reread_text, changed.tool_calls[0][1].text, re.DOTALL)
             assert await session.prompt.render() == before
             assert session.scope[SkillCatalog].entries == ()
 
@@ -948,8 +997,7 @@ async def test_task_progress_deadline_and_cancellation(
                 MCP.http(
                     "docs",
                     url=url,
-                    call_timeout_seconds=0.25,
-                    task_timeout_seconds=3.0 if finish else 0.2,
+                    timeouts=MCPTimeouts(call_seconds=0.25, task_seconds=3.0 if finish else 0.2),
                 ),
             ],
         )

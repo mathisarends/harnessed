@@ -7,32 +7,33 @@ from typing import ClassVar, override
 from unicodedata import normalize
 
 from harnessed.errors import ConfigError
-from harnessed.models.values import JSONValue
+from harnessed.models import JSONValue
 
 from .values import SkillInfo
 
 
 def read_skill(root: Traversable, *, body: bool = False) -> tuple[SkillInfo, str | None]:
+    require_yaml()
     path = root / "SKILL.md"
     try:
         path = _resource(root, "SKILL.md")
         with _open_text(path) as stream:
             if stream.readline().lstrip("\ufeff").strip() != "---":
-                raise ValueError("SKILL.md must begin with YAML frontmatter")
+                raise ConfigError("SKILL.md must begin with YAML frontmatter")
             header = []
             for line in stream:
                 if line.rstrip("\r\n \t") == "---":
                     break
                 header.append(line)
             else:
-                raise ValueError("Skill frontmatter has no closing --- delimiter")
+                raise ConfigError("Skill frontmatter has no closing --- delimiter")
             data = _metadata("".join(header))
             name, description = data.pop("name", None), data.pop("description", None)
             compatibility = data.get("compatibility")
             if "compatibility" in data and (
                 not isinstance(compatibility, str) or not 1 <= len(compatibility) <= 500
             ):
-                raise ValueError("compatibility must contain 1-500 characters")
+                raise ConfigError("compatibility must contain 1-500 characters")
             metadata = data.get("metadata")
             if "metadata" in data and (
                 not isinstance(metadata, dict)
@@ -40,17 +41,15 @@ def read_skill(root: Traversable, *, body: bool = False) -> tuple[SkillInfo, str
                     not isinstance(k, str) or not isinstance(v, str) for k, v in metadata.items()
                 )
             ):
-                raise ValueError("metadata must map string keys to string values")
+                raise ConfigError("metadata must map string keys to string values")
             for field in ("license", "allowed-tools"):
                 if field in data and not isinstance(data[field], str):
-                    raise ValueError(f"{field} must be a string")
+                    raise ConfigError(f"{field} must be a string")
             info = SkillInfo(name=name, description=description, metadata=data)
             if info.name != normalize("NFKC", root.name):
-                raise ValueError("Skill name must match its directory name")
+                raise ConfigError("Skill name must match its directory name")
             return info, stream.read() if body else None
     except Exception as error:
-        if isinstance(error, ConfigError):
-            raise
         raise ConfigError(f"Invalid skill at {path}: {error}") from error
 
 
@@ -58,7 +57,7 @@ def skill_root(source: Traversable) -> Traversable:
     try:
         root = source.expanduser().resolve(strict=True) if isinstance(source, Path) else source
         if not root.is_dir():
-            raise ValueError("Source is not a directory")
+            raise ConfigError("Source is not a directory")
         return root
     except (OSError, ValueError, RuntimeError) as error:
         raise ConfigError(f"Invalid skill source {source}: {error}") from error
@@ -127,13 +126,13 @@ def _metadata(text: str) -> dict[str, JSONValue]:
             for key, value in node.value:
                 name = self.construct_object(key, deep=deep)
                 if name in result:
-                    raise ValueError(f"Duplicate frontmatter key: {name}")
+                    raise ConfigError(f"Duplicate frontmatter key: {name}")
                 result[name] = self.construct_object(value, deep=deep)
             return result
 
     value = yaml.load(text, Loader=UniqueLoader)
     if not isinstance(value, dict):
-        raise ValueError("Skill frontmatter must be a mapping")
+        raise ConfigError("Skill frontmatter must be a mapping")
     return value
 
 
@@ -143,7 +142,7 @@ def _resource(root: Traversable, relative: str) -> Traversable:
         return _inside(root, parts)
     resource = root.joinpath(*parts)
     if not resource.is_file():
-        raise ValueError("Skill file paths must name regular files inside their skill directory")
+        raise ConfigError("Skill file paths must name regular files inside their skill directory")
     return resource
 
 
@@ -151,16 +150,16 @@ def _relative_parts(relative: str) -> tuple[str, ...]:
     windows = PureWindowsPath(relative)
     parts = tuple(part for part in relative.replace("\\", "/").split("/") if part not in {"", "."})
     if not parts or ".." in parts or Path(relative).is_absolute() or windows.drive or windows.root:
-        raise ValueError("Skill file paths must stay inside their skill directory")
+        raise ConfigError("Skill file paths must stay inside their skill directory")
     return parts
 
 
 def _inside(root: Path, parts: tuple[str, ...]) -> Path:
     if root.resolve() != root:
-        raise ValueError("The skill directory changed its resolved location")
+        raise ConfigError("The skill directory changed its resolved location")
     path = root.joinpath(*parts).resolve()
     if not path.is_relative_to(root) or not path.is_file():
-        raise ValueError("Skill file paths must name regular files inside their skill directory")
+        raise ConfigError("Skill file paths must name regular files inside their skill directory")
     return path
 
 

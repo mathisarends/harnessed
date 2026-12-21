@@ -3,20 +3,21 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
+from harnessed.errors import ConfigError
 from harnessed.filesystem import FileStat, SearchResult, search_files
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcResult, ShellBackend
 from harnessed.tools import ToolError
 
 
 def _path(path: PurePath | str) -> str:
     text = str(path).replace("\\", "/")
     if PurePosixPath(text).is_absolute() or PureWindowsPath(text).is_absolute():
-        raise ValueError("Fake filesystem paths must be workspace-relative")
+        raise ConfigError("Fake filesystem paths must be workspace-relative")
     parts = []
     for part in PurePosixPath(text).parts:
         if part == "..":
             if not parts:
-                raise ValueError("Path is outside the workspace")
+                raise ConfigError("Path is outside the workspace")
             parts.pop()
         elif part != ".":
             parts.append(part)
@@ -46,9 +47,21 @@ class InMemoryFS:
                 entries[key] = FileStat(key, 0, is_dir=True, modified=0)
         return entries
 
+    async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
+        if limit is not None and limit < 0:
+            raise ConfigError("File ranges must be non-negative")
+        text = await self.read(path)
+        return text.encode("utf-8")[:limit]
+
+    async def replace(self, path: PurePath, old: str, new: str) -> None:
+        text = await self.read(path)
+        if not old or text.count(old) != 1:
+            raise ToolError("An edit must match exactly one non-empty text fragment")
+        await self.write(path, text.replace(old, new, 1))
+
     async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         if offset < 0 or (limit is not None and limit < 0):
-            raise ValueError("File ranges must be non-negative")
+            raise ConfigError("File ranges must be non-negative")
         key = _path(path)
         if key not in self.files:
             raise FileNotFoundError(key)
@@ -63,12 +76,6 @@ class InMemoryFS:
                 raise NotADirectoryError(str(parent))
         self.files[key] = text
 
-    async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
-        if limit is not None and limit < 0:
-            raise ValueError("File ranges must be non-negative")
-        text = await self.read(path)
-        return text.encode("utf-8")[:limit]
-
     async def list(self, path: PurePath):
         key = _path(path)
         if not (await self.stat(path)).is_dir:
@@ -81,7 +88,7 @@ class InMemoryFS:
 
     async def glob(self, pattern: str, *, limit: int = 1000):
         if limit < 1:
-            raise ValueError("Glob limit must be positive")
+            raise ConfigError("Glob limit must be positive")
         normalized = _path(pattern)
         return tuple(
             PurePosixPath(path)
@@ -109,12 +116,6 @@ class InMemoryFS:
             raise FileNotFoundError(key)
         del self.files[key]
 
-    async def replace(self, path: PurePath, old: str, new: str) -> None:
-        text = await self.read(path)
-        if not old or text.count(old) != 1:
-            raise ToolError("An edit must match exactly one non-empty text fragment")
-        await self.write(path, text.replace(old, new, 1))
-
 
 @dataclass(frozen=True, slots=True)
 class CommandCall:
@@ -123,7 +124,7 @@ class CommandCall:
     timeout_seconds: float
 
 
-class FakeShell:
+class FakeShell(ShellBackend):
     def __init__(self, responses: Mapping[str, str | ProcResult] | None = None) -> None:
         self.responses = dict(responses if responses is not None else {})
         self.calls: list[CommandCall] = []

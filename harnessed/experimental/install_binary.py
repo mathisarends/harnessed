@@ -14,11 +14,6 @@ class _HttpsOnly(BaseHandler):
     ftp_request = http_request
 
 
-def _digest(path: Path) -> str:
-    with path.open("rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
-
-
 def _install(name: str, digest: str, token: str, *, payload: list[str]) -> None:
     directory = Path.home() / ".local" / "bin"
     if str(directory) not in os.get_exec_path():
@@ -51,6 +46,11 @@ def _install(name: str, digest: str, token: str, *, payload: list[str]) -> None:
     except BaseException:
         stage.unlink(missing_ok=True)
         raise
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 if __name__ == "__main__":

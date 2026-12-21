@@ -12,6 +12,7 @@ from harnessed.errors import (
     ProviderError,
     ProviderUnavailable,
     RateLimited,
+    RecordError,
 )
 from harnessed.models.assistant_text import AssistantTextBuffer
 from harnessed.models.messages import (
@@ -57,15 +58,6 @@ if TYPE_CHECKING:
 
 _SEARCH_TOOLS = "search_tools"
 _TOOL_SEARCH_KIND = "tool-search"
-
-
-def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
-    opening: list[Message] = []
-    for message in request.messages:
-        if message.role != Role.SYSTEM:
-            break
-        opening.append(message)
-    return tuple(opening)
 
 
 def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> list[NativeMessage]:
@@ -137,6 +129,15 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
     return request
 
 
+def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
+    opening: list[Message] = []
+    for message in request.messages:
+        if message.role != Role.SYSTEM:
+            break
+        opening.append(message)
+    return tuple(opening)
+
+
 def request_parameters(
     request: ModelRequest,
     *,
@@ -185,19 +186,6 @@ def request_parameters(
             ]
             parameters.allow_text_output = False
     return parameters
-
-
-def text_part_ref(
-    index: int, details: dict[str, Any] | None, *, responses_api: bool
-) -> TextPartRef:
-    purpose = None
-    if responses_api and details is not None:
-        match details.get("phase"):
-            case "commentary":
-                purpose = TextPurpose.PROGRESS
-            case "final_answer":
-                purpose = TextPurpose.ANSWER
-    return TextPartRef(index, purpose)
 
 
 def model_response(
@@ -250,6 +238,19 @@ def model_response(
         model_usage(response.usage),
         reason,
     )
+
+
+def text_part_ref(
+    index: int, details: dict[str, Any] | None, *, responses_api: bool
+) -> TextPartRef:
+    purpose = None
+    if responses_api and details is not None:
+        match details.get("phase"):
+            case "commentary":
+                purpose = TextPurpose.PROGRESS
+            case "final_answer":
+                purpose = TextPurpose.ANSWER
+    return TextPartRef(index, purpose)
 
 
 def model_usage(usage: NativeUsage) -> ModelUsage:
@@ -309,16 +310,6 @@ def provider_error(error: Exception) -> ProviderError | None:
     )
 
 
-def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
-    from pydantic_ai import ToolDefinition as NativeToolDefinition
-
-    return NativeToolDefinition(
-        name=tool.name,
-        description=tool.description,
-        parameters_json_schema=to_dict(tool.parameters),
-    )
-
-
 def _searches_tools(request: ModelRequest) -> bool:
     search = request.tool_search
     return search is not None and search.name == _SEARCH_TOOLS
@@ -359,6 +350,16 @@ def _visible_tool(tool: ToolDefinition) -> NativeToolDefinition:
     return native
 
 
+def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
+    from pydantic_ai import ToolDefinition as NativeToolDefinition
+
+    return NativeToolDefinition(
+        name=tool.name,
+        description=tool.description,
+        parameters_json_schema=to_dict(tool.parameters),
+    )
+
+
 def _replayable(state: ProviderState, info: ModelInfo) -> bool:
     return (
         state.format == "pydantic-ai.response"
@@ -377,7 +378,7 @@ def _restored_response(
         json.dumps([to_dict(state.data)], allow_nan=False)
     )[0]
     if not isinstance(restored, native.ModelResponse):
-        raise ValueError("Assistant provider state must contain a response")
+        raise RecordError("Assistant provider state must contain a response")
     original = model_response(restored, info, responses_api=responses_api).message
     content = original.content
     if state.version == 1 and not isinstance(content, str):

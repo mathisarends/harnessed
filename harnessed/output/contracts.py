@@ -7,18 +7,17 @@ from typing import Any, cast, get_origin
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError, create_model
 
-from harnessed.errors import ConfigError
-from harnessed.models import OutputSchema
-from harnessed.models.values import freeze, to_dict
+from harnessed.errors import ConfigError, OutputValidationError
+from harnessed.models import OutputSchema, freeze, to_dict
 
 FINAL_ANSWER = "final_answer"
 
 
 def _reject_constant(value: str) -> None:
-    raise ValueError(f"Non-finite JSON constant: {value}")
+    raise OutputValidationError(f"Non-finite JSON constant: {value}")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompiledOutput[T]:
     definition: OutputSchema
     output_type: type[T]
@@ -72,6 +71,9 @@ class OutputTypes:
         self._types[key] = compiled
         return compiled
 
+    def schema(self, key: str) -> OutputSchema:
+        return self.resolve(key).definition
+
     def resolve(self, key: str) -> CompiledOutput[Any]:
         if known := self._types.get(key):
             return known
@@ -79,9 +81,6 @@ class OutputTypes:
             f"Restore output type {key!r} before resuming: "
             "agent.session(id, restore_outputs=[YourOutputType])"
         )
-
-    def schema(self, key: str) -> OutputSchema:
-        return self.resolve(key).definition
 
 
 class OutputValues:

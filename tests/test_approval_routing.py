@@ -3,12 +3,29 @@ from pathlib import Path
 
 import pytest
 
-from harnessed import Agent, Approvals, AutoReview, Decision, Inject, Plugin, ToolContext, tool
-from harnessed.approvals import RiskLevel, UserAuthorization
+from harnessed import (
+    Agent,
+    ApprovalRules,
+    Approvals,
+    AutoReview,
+    Decision,
+    Inject,
+    Plugin,
+    ToolContext,
+    tool,
+)
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import ApprovalNeededEvent, ApprovalRequestedEvent, ApprovalResolvedEvent
 from harnessed.hooks import RequestApproval, ToolPolicy
-from harnessed.models import ApprovalResponse, ApprovalSource, ShellExecution, ToolCall, ToolStatus
+from harnessed.models import (
+    ApprovalResponse,
+    ApprovalSource,
+    RiskLevel,
+    ShellExecution,
+    ToolCall,
+    ToolStatus,
+    UserAuthorization,
+)
 from harnessed.plugins import CustomWorkspace, Shell, ShellAction
 from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel, call
@@ -57,7 +74,7 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
         model=model,
         plugins=[CustomWorkspace(shell=backend), Shell()],
         approvals=Approvals(
-            ask=[ShellAction.EXECUTE],
+            rules=ApprovalRules(ask=[ShellAction.EXECUTE]),
             reviewer=AutoReview(model=reviews, instructions="Keep it local"),
             approver=lambda request: request.allow(remember=True),
         ),
@@ -126,7 +143,7 @@ async def test_human_request_ignores_an_existing_grant_and_cannot_create_one():
 async def test_human_confirmation_uses_live_ui_even_with_automatic_hooks(in_tool, status, text):
     reviews = ScriptedModel([])
     approvals = Approvals(
-        human=[Publication.publish],
+        rules=ApprovalRules(human=[Publication.publish]),
         reviewer=AutoReview(model=reviews),
         guard=lambda plan: Decision.ALLOW,
     )
@@ -167,7 +184,9 @@ async def test_guard_restricts_explicit_rules_without_weakening_them():
             [call(Publication.publish, revision=str(i)) for i in (1, 2)] + ["done"]
         ),
         approvals=Approvals(
-            ask=[Publication.publish], guard=guard, reviewer=AutoReview(model=reviews)
+            rules=ApprovalRules(ask=[Publication.publish]),
+            guard=guard,
+            reviewer=AutoReview(model=reviews),
         ),
         plugins=[Publication()],
     )
@@ -176,9 +195,19 @@ async def test_guard_restricts_explicit_rules_without_weakening_them():
     assert not reviews.requests
 
 
-@pytest.mark.parametrize("replace_reviewer", [False, True])
+async def publish_decision(request) -> object:
+    try:
+        return await request(ToolCall("publish"), "publish")
+    except ApprovalUnavailable as error:
+        return type(error)
+
+
+@pytest.mark.parametrize(
+    ("replace_reviewer", "replaced_decision"),
+    [(False, ApprovalUnavailable), (True, Decision.DENY)],
+)
 async def test_replacing_policy_removes_old_responders_and_restores_them_on_unmount(
-    replace_reviewer,
+    replace_reviewer, replaced_decision
 ):
     model = ScriptedModel([call("final_answer", decision="allow", reason="original")])
     original = Approvals(approver=lambda req: req.allow())
@@ -189,11 +218,7 @@ async def test_replacing_policy_removes_old_responders_and_restores_them_on_unmo
     async with Agent(model=ScriptedModel([]), approvals=original).session() as session:
         request = session.approvals.request
         async with session.mount(replacement):
-            if replace_reviewer:
-                assert await request(ToolCall("publish"), "publish") is Decision.DENY
-            else:
-                with pytest.raises(ApprovalUnavailable):
-                    await request(ToolCall("publish"), "publish")
+            assert await publish_decision(request) is replaced_decision
             assert not model.requests
         assert await request(ToolCall("publish"), "publish") is Decision.ALLOW
 

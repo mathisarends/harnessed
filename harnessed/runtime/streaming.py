@@ -56,7 +56,7 @@ class StreamProjection:
         self._control_calls: set[str] = set()
         self._status: SessionStatus | None = None
 
-    def project(self, event: RecordedEvent | TransientEvent) -> StreamItem[Any] | None:
+    def __call__(self, event: RecordedEvent | TransientEvent) -> StreamItem[Any] | None:
         shown: StreamItem[Any] | None = None
         match event:
             case (
@@ -89,10 +89,10 @@ async def project_stream_events(
     *,
     completion: Callable[[], Awaitable[RunResult[Any]]],
 ) -> AsyncGenerator[StreamItem[Any], None]:
-    projection = StreamProjection()
+    project = StreamProjection()
     try:
         async for event in raw:
-            item = projection.project(event)
+            item = project(event)
             if item is not None:
                 yield item
         result = await completion()

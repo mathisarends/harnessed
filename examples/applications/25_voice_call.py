@@ -3,7 +3,7 @@
 import asyncio
 
 from examples.applications._simulated_openai import SimulatedOpenAI
-from harnessed import Agent, Approvals, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 from harnessed.events import ApprovalNeededEvent, ToolCallFinishedEvent
 from harnessed.integrations.openai_live import SpeechEvent, VoiceAgent
 from harnessed.testing import ScriptedModel, call
@@ -31,7 +31,7 @@ async def main() -> None:
         model=ScriptedModel(
             [call(Calendar.book, day="Thursday"), "You are booked for Thursday at 14:00."]
         ),
-        approvals=Approvals(ask=[Calendar.book]),
+        approvals=Approvals(rules=ApprovalRules(ask=[Calendar.book])),
         plugins=[Calendar()],
     )
     # With a real call, omit client= and pass the browser's WebRTC offer.

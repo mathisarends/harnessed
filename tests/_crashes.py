@@ -7,15 +7,10 @@ WAIT_SECONDS = 5
 
 
 class ProcessDied(Exception):
-    """Stop the session at the first commit the dying process could not write."""
+    pass
 
 
 class CrashingStore(CommitRecorder):
-    """A store whose process dies: nothing written afterwards survives.
-
-    ``writes`` kills the process at a commit, so it also starts no further tool.
-    """
-
     def __init__(self, *, writes: int | None = None) -> None:
         super().__init__(documents=True)
         self.alive = True

@@ -26,15 +26,6 @@ class RunHandle[T]:
         self._cancel = cancel
         self._cancellation: asyncio.Task[Exception | None] | None = None
 
-    def done(self) -> bool:
-        return self._completion.done()
-
-    async def result(self) -> RunResult[T]:
-        value = await asyncio.shield(self._completion)
-        if isinstance(value, Exception):
-            raise value
-        return value
-
     async def cancel(self) -> None:
         if self._cancellation is None:
             if self.done():
@@ -43,6 +34,15 @@ class RunHandle[T]:
         error = await asyncio.shield(self._cancellation)
         if error is not None:
             raise error
+
+    def done(self) -> bool:
+        return self._completion.done()
+
+    async def result(self) -> RunResult[T]:
+        value = await asyncio.shield(self._completion)
+        if isinstance(value, Exception):
+            raise value
+        return value
 
     async def _request_cancellation(self) -> Exception | None:
         try:
@@ -74,8 +74,8 @@ class RunStream[T](RunHandle[T]):
         await self._events.aclose()
 
 
-@dataclass
-class SubmittedRun:
+@dataclass(slots=True)
+class SubmittedRun:  # smelt: ignore[modeling/missing-dataclass-option] -- Learns its turn on start.
     input: InboxAddedEvent
     schema: OutputSchema | None
     cancel: Callable[[RunHandle[Any]], Awaitable[None]]

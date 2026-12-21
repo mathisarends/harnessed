@@ -3,13 +3,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from harnessed.errors import DeclarationError
 from harnessed.kernel import PluginBase, binding_plan
-from harnessed.models.values import JSONValue
+from harnessed.models import JSONValue
 
 from .arguments import ToolArguments
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ToolReference:
     name: str
     declaration: Callable = field(repr=False)
@@ -33,30 +34,32 @@ class ToolReference:
 type ToolSelector = StrEnum | Callable[..., Any] | ToolReference
 
 
+def tool_selector(value: ToolSelector) -> StrEnum | ToolReference:
+    match value:
+        case StrEnum():
+            return value
+        case str():
+            raise DeclarationError("Tool selectors require an action enum member or @tool method")
+        case _:
+            return tool_reference(value)
+
+
+def tool_name(value: Callable | ToolReference) -> str:
+    return tool_reference(value).name
+
+
 def tool_reference(value: Callable | ToolReference) -> ToolReference:
     if isinstance(value, ToolReference):
         return value
     declaration = getattr(value, "__func__", value)
     spec = getattr(declaration, "_harnessed_tool", None)
     if spec is None:
-        raise TypeError("Tool references must point to a @tool method")
+        raise DeclarationError("Tool references must point to a @tool method")
     return ToolReference(
         spec.name or getattr(declaration, "__name__", ""),
         declaration,
         getattr(value, "__self__", None),
     )
-
-
-def tool_selector(value: ToolSelector) -> StrEnum | ToolReference:
-    if isinstance(value, StrEnum):
-        return value
-    if isinstance(value, str):
-        raise TypeError("Tool selectors require an action enum member or @tool method")
-    return tool_reference(value)
-
-
-def tool_name(value: Callable | ToolReference) -> str:
-    return tool_reference(value).name
 
 
 def call_arguments(
@@ -76,7 +79,7 @@ def _declared_arguments(reference: ToolReference) -> ToolArguments:
 
     spec = getattr(reference.declaration, "_harnessed_tool", None)
     if spec is None:
-        raise TypeError("Tool references must point to a @tool method")
+        raise DeclarationError("Tool references must point to a @tool method")
     return ToolArguments.from_signature(
         reference.name,
         signature,

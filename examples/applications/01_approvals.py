@@ -4,7 +4,7 @@ import asyncio
 from enum import StrEnum
 from time import perf_counter
 
-from harnessed import Agent, Approvals, Decision, Plugin, hook, tool
+from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, hook, tool
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import ApprovalResolvedEvent, ApprovalStatus, ToolCallFinishedEvent
 from harnessed.hooks import RequestApproval, ToolPolicy
@@ -27,7 +27,7 @@ async def without_ui():
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("publish"))], "Approval unavailable."])
     async with Agent(
         model=model,
-        approvals=Approvals(ask=[DocumentAction.PUBLISH]),
+        approvals=Approvals(rules=ApprovalRules(ask=[DocumentAction.PUBLISH])),
         plugins=[tools],
     ).session() as session:
         result = await session.run("Publish the artifact.")
@@ -55,7 +55,7 @@ async def remembered_approval():
     model = ScriptedModel([call("publish"), call("publish"), "Published twice."])
     agent = Agent(
         model=model,
-        approvals=Approvals(ask=[DocumentAction.PUBLISH], approver=approve),
+        approvals=Approvals(rules=ApprovalRules(ask=[DocumentAction.PUBLISH]), approver=approve),
         plugins=[Publisher()],
     )
     result = await agent.run("Publish the artifact twice.")
@@ -97,7 +97,7 @@ async def listener_and_priorities():
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("publish"))], "Published."])
     agent = Agent(
         model=model,
-        approvals=Approvals(ask=[DocumentAction.PUBLISH]),
+        approvals=Approvals(rules=ApprovalRules(ask=[DocumentAction.PUBLISH])),
         plugins=[ApprovedTools()],
     )
 

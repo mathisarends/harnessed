@@ -2,8 +2,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from harnessed.models import Decision
-from harnessed.models.messages import RiskLevel, UserAuthorization
+from harnessed.models import Decision, RiskLevel, UserAuthorization
 
 
 class ReviewAssessment(BaseModel):

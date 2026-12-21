@@ -7,6 +7,7 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import (
+    ApprovalRules,
     Approvals,
     Inject,
     Plugin,
@@ -503,7 +504,7 @@ async def test_invalid_resource_resolver_is_a_bounded_tool_error():
         agent_audit = Audit(agent)
         await agent.run("go")
         result = next(e.result for e in agent_audit.events if isinstance(e, ToolCallFinishedEvent))
-        assert result.is_error and result.content == "invalid failed: ValueError"
+        assert result.is_error and result.content == "invalid failed: ConfigError"
 
 
 async def test_replaced_tool_registration_cannot_run_with_stale_parallel_metadata():
@@ -590,7 +591,9 @@ async def test_calls_waiting_for_approval_do_not_hold_parallel_slots():
     async with Application(
         model=model,
         loop=ReActLoop(max_parallel_tools=2),
-        approvals=Approvals(ask=[tools.publish], default=Decision.ALLOW, approver=approver),
+        approvals=Approvals(
+            rules=ApprovalRules(ask=[tools.publish]), default=Decision.ALLOW, approver=approver
+        ),
         plugins=[tools],
     ).session() as session:
         session_audit = Audit(session)
@@ -628,7 +631,7 @@ async def test_more_approval_questions_than_slots_are_pending_together():
     async with Application(
         model=model,
         loop=ReActLoop(max_parallel_tools=slots),
-        approvals=Approvals(ask=[tools.publish], approver=approver),
+        approvals=Approvals(rules=ApprovalRules(ask=[tools.publish]), approver=approver),
         plugins=[tools],
     ).session() as session:
         async with asyncio.timeout(_RUN_TIMEOUT_SECONDS), blocked_run(session, release) as run:

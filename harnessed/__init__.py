@@ -2,7 +2,7 @@ import logging
 
 from . import events
 from .agent import Agent
-from .approvals import Approvals
+from .approvals import ApprovalRules, Approvals
 from .auto_review import AutoReview
 from .context import (
     Compaction,
@@ -39,6 +39,7 @@ Approvals.reviewer_factory = AutoReview
 __all__ = [
     "ActiveTurn",
     "Agent",
+    "ApprovalRules",
     "Approvals",
     "AutoReview",
     "Compaction",

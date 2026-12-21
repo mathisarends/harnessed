@@ -1,7 +1,6 @@
 from typing import Annotated, assert_type
 
-from harnessed import Plugin, PluginConfig, tool
-from harnessed.kernel import Inject
+from harnessed import Inject, Plugin, PluginConfig, tool
 from harnessed.tools import ToolParameter
 
 

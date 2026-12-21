@@ -264,15 +264,16 @@ with live_prices():
     ...
 ```
 
-`Pricing()` sets the cost of usage that has none from the current price data.
-It keeps a cost the model reports, starts no thread and makes no network call. A
+`Pricing()` sets the cost of usage that has none from the current price data. It
+keeps a cost the model reports, starts no thread and makes no network call. A
 model that genai-prices does not know keeps `cost=None`; pricing never fails a
-request. `live_prices()` downloads new prices now and every hour until it exits,
-from the genai-prices default source (`genai-prices.pydantic.dev` since
-genai-prices 0.3).
-Downloads never block a request, and a failed one keeps the last prices. Enter
-it once per application rather than per session. It also updates the costs that
-PydanticAI models report. For another URL or interval, use
+request.
+
+`live_prices()` downloads new prices now and every hour until it exits, from the
+genai-prices default source (`genai-prices.pydantic.dev` since genai-prices
+0.3). Downloads never block a request, and a failed one keeps the last prices.
+Enter it once per application rather than per session. It also updates the costs
+that PydanticAI models report. For another URL or interval, use
 `genai_prices.UpdatePrices` directly.
 
 A cost is set once, when the usage is recorded. Later price changes do not
@@ -305,11 +306,13 @@ Custom `Model` implementations expose `info: ModelInfo`, immutable
 `settings: GenerationSettings`, `request(ModelRequest) -> ModelResponse`, and
 `stream(ModelRequest)` as an asynchronous context manager. The configured object
 selects the model; the request carries messages, tools, resolved settings, an
-optional output schema and a `tool_requirement`. Map the requirement to the
-provider's tool choice and send `tools` unchanged so the cached prefix survives.
-A model that cannot force a call may leave the choice to the model; a
-`ToolPolicy` hook enforces the order. See
-[requiring a tool](tools.md#require-a-tool-for-the-next-step) and the [offline model example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py).
+optional output schema and a `tool_requirement`.
+
+Map the requirement to the provider's tool choice and send `tools` unchanged so
+the cached prefix survives. A model that cannot force a call may leave the
+choice to the model; a `ToolPolicy` hook enforces the order. See [requiring a
+tool](tools.md#require-a-tool-for-the-next-step) and the [offline model
+example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/18_models.py).
 
 Custom `ModelStream` implementations expose a `usage` property containing the
 cumulative `ModelUsage` snapshot, or `None` while usage is unknown. Keep this
@@ -369,14 +372,16 @@ request changes in `PrepareRequest` so constraints, budgets and audit records
 include them. Replacing a transport retains the configured model's identity and
 capabilities; configure a different `Model` when those change.
 
-The runtime still consumes chunks, schedules application tools and records usage,
-diagnostics and the final assistant message. Context managers must release their
-resources on success, failure and cancellation, propagate exceptions, and keep
-`stream.usage` readable after exit. Use `try/finally` for cleanup when entry itself
-fails or is cancelled. The hook applies once per agent-loop model invocation,
-including runtime retries; provider-internal retries remain inside that stream.
-Standalone `Model.request()` / `Model.stream()` calls and compaction summarizer
-requests do not dispatch it. This is a control hook, not a recorded or UI event.
+The runtime still consumes chunks, schedules application tools and records
+usage, diagnostics and the final assistant message. Context managers must
+release their resources on success, failure and cancellation, propagate
+exceptions, and keep `stream.usage` readable after exit. Use `try/finally` for
+cleanup when entry itself fails or is cancelled.
+
+The hook applies once per agent-loop model invocation, including runtime
+retries; provider-internal retries remain inside that stream. Standalone
+`Model.request()` / `Model.stream()` calls and compaction summarizer requests do
+not dispatch it. This is a control hook, not a recorded or UI event.
 
 ## Streaming tool calls
 
@@ -397,13 +402,15 @@ being converted into executable placeholder arguments. See the
 
 ## Content and errors
 
-The bridge supports text, thinking, function calls, and user/tool-result image URLs or data URLs.
-Native assistant response state is preserved in the log, including reasoning
-signatures needed on later tool rounds and replay. `Assistant.provider_state` is
-`ProviderState | None`, with `format`, `version`, `provider`, `model` and frozen
-`data`. Only the model that wrote this state replays it. After a model switch, the
-new model receives the message's text and tool calls without the original
-reasoning, so a saved session continues with a different model or provider.
+The bridge supports text, thinking, function calls, and user/tool-result image
+URLs or data URLs. Native assistant response state is preserved in the log,
+including reasoning signatures needed on later tool rounds and replay.
+`Assistant.provider_state` is `ProviderState | None`, with `format`, `version`,
+`provider`, `model` and frozen `data`.
+
+Only the model that wrote this state replays it. After a model switch, the new
+model receives the message's text and tool calls without the original reasoning,
+so a saved session continues with a different model or provider.
 
 Editing an assistant's content, reasoning or tool calls while retaining its original
 `provider_state` raises `InvalidRequest` before sending. Clear `provider_state` when

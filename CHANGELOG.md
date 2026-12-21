@@ -10,9 +10,17 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   live captions of both speakers. It requires `harnessed[openai-live]`.
 - [Tool search](docs/guides/tool-search.md#before-the-first-search) lists deferred
   tools before the first search when the model lacks native hints. Plugins and MCP
-  servers can supply a `tool_search_description` to summarize a group of tools.
+  servers can supply a description to summarize a group of tools.
 - [`SystemPrompt.from_sections()`](docs/guides/context.md#compose-content-and-select-a-renderer)
   builds a prompt from a mapping of titles to text, using Markdown headings by default.
+- SDK failures now derive from `HarnessedError`. New classes in `harnessed.errors`
+  are `DeclarationError`, `RecordError`, `LifecycleError`, `NotFoundError`,
+  `ExtraNotInstalled`, `ProcessStartError` and `SandboxTimeout`. Each one also
+  derives from the builtin it replaces, so existing `except` clauses keep working.
+- `harnessed.context` exports the contracts for custom summarizers and token
+  counters, and `harnessed.approvals` exports `Approver` and `CallbackApprover`.
+- Development uses Smelt 0.31.0 with the shared House Policy. The configuration
+  file is now `smelt.yml`.
 
 ### Migration
 
@@ -22,6 +30,46 @@ frequently used tools direct with `ToolSearch(direct=[Calendar.list_events])`
 or declare `deferred=False` on a tool or server. Without `ToolSearch()`, all
 schemas stay direct and `session.tools` reports `deferred=False` even for
 explicit `deferred=True` declarations.
+
+Long constructor signatures now take grouped values:
+
+| Before | Now |
+| --- | --- |
+| `Approvals(allow=..., ask=..., human=..., deny=...)`, also on `Approvals.auto()` | `Approvals(rules=ApprovalRules(allow=..., ask=..., human=..., deny=...))` |
+| `Approvals(...).rules`, the resolved pairs | `Approvals(...).selectors` |
+| `Compaction(at=0.7, fallback_tokens=n)` | `Compaction(trigger=at_ratio(0.7, fallback_tokens=n))` |
+| `MCP(include_tools=, readonly_tools=, actions=, parallel=, deferred=, tool_search_description=)` | `MCP(tools=MCPTools(include=, readonly=, actions=, parallel=, deferred=, search_description=))` |
+| `MCP(startup_timeout_seconds=, call_timeout_seconds=, task_timeout_seconds=)` | `MCP(timeouts=MCPTimeouts(startup_seconds=, call_seconds=, task_seconds=))` |
+| `DockerSandbox(executable=, runtime=, python=)` | `DockerSandbox(commands=DockerCommands(...))` |
+| `BubblewrapSandbox(executable=, systemd_run=, systemctl=, python=)` | `BubblewrapSandbox(commands=BubblewrapCommands(...))` |
+| `OTLPTracing(service_name=, endpoint=, resource_attributes=)` | `OTLPTracing(export=OTLPExport(...))` |
+
+The `MCP` rows also apply to `MCP.http()` and `MCP.stdio()`, and the sandbox rows
+to `DockerBackend` and `BubblewrapBackend`.
+
+Each public name has one import home:
+
+- Import `RiskLevel`, `UserAuthorization`, `AssetValue`, `UsagePurpose`,
+  `ToolArgumentsMode`, `ModelAttemptOutcome`, `RetryKind` and `RetryReason` from
+  `harnessed.models`, no longer from `approvals`, `sessions` or `events`.
+- Import `Workspace`, `SandboxLimits`, `SandboxError` and `NetworkAccess` from
+  `harnessed.integrations.sandbox`, no longer from the Docker or Bubblewrap module.
+- `harnessed.context.tool_output_limit` is now `harnessed.context.output_limit`;
+  import `ToolOutputLimit` from `harnessed.context`.
+
+Other changes:
+
+- Call a `ContextMeter` directly, `await meter(request)`, instead of
+  `meter.measure(request)`. `ToolOutputLimit.apply(result)` is now `limit(result)`.
+- Dataclasses are slotted. Read an event tag from an instance or
+  `dataclasses.fields()`, because `SomeEvent.type` no longer returns it, and do
+  not assign undeclared attributes. `ToolContext` is frozen; copy it with
+  `dataclasses.replace()`.
+- `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
+  `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
+  `RuntimeError`, instead of `ValueError`.
+- A failed tool names the new class in the text the model reads, such as
+  `ConfigError` instead of `ValueError`.
 
 ## 0.38.0 (2026-12-17)
 

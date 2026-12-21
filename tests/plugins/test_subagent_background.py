@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from harnessed import Agent, Approvals, Decision, Plugin, PluginScope, tool
+from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, PluginScope, tool
 from harnessed.events import (
     ApprovalNeededEvent,
     ChildActivity,
@@ -32,13 +32,15 @@ def _parent(child, model, **limits):
     return Agent(
         model=model,
         approvals=Approvals(
-            allow=[
-                Subagents.spawn,
-                Subagents.status,
-                Subagents.wait,
-                Subagents.send,
-                Subagents.cancel,
-            ]
+            rules=ApprovalRules(
+                allow=[
+                    Subagents.spawn,
+                    Subagents.status,
+                    Subagents.wait,
+                    Subagents.send,
+                    Subagents.cancel,
+                ]
+            )
         ),
         plugins=[Subagents({"review": child}, **limits)],
     )
@@ -93,15 +95,15 @@ async def test_spawn_returns_before_child_and_completion_wakes_idle_coordinator(
 
 
 @pytest.mark.parametrize(
-    "timeout_seconds,save_delay",
+    ("timeout_seconds", "save_delay", "states", "first_tool_running"),
     [
-        pytest.param(0.0, 0.0, id="poll"),
-        pytest.param(5.0, 0.0, id="wait"),
-        pytest.param(5.0, 0.2, id="slow-checkpoints"),
+        pytest.param(0.0, 0.0, ["pending", "pending"], True, id="poll"),
+        pytest.param(5.0, 0.0, ["answered"], False, id="wait"),
+        pytest.param(5.0, 0.2, ["answered"], False, id="slow-checkpoints"),
     ],
 )
 async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
-    timeout_seconds, save_delay
+    timeout_seconds, save_delay, states, first_tool_running
 ):
     coordination_timeout = 15
     blocked, release, continue_work, report_notified = [asyncio.Event() for _ in range(4)]
@@ -224,18 +226,17 @@ async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
             if call.name == "status"
         ]
         assert status_requested.is_set()
-        if timeout_seconds == 0:
-            assert len(reports) == 2
-            assert {report["state"] for report in reports} == {"pending"}
-            assert len({report["request_id"] for report in reports}) == 1
-            assert session.children[0].runtime.activity is ChildActivity.TOOL
-            assert len(child_requests) == 1
+        assert [report["state"] for report in reports] == states
+        assert len({report["request_id"] for report in reports}) == 1
+        in_first_tool = (
+            session.children[0].runtime.activity is ChildActivity.TOOL and len(child_requests) == 1
+        )
+        assert in_first_tool is first_tool_running
+        assert not report_notified.is_set()
+        if first_tool_running:
             release.set()
             await asyncio.wait_for(report_notified.wait(), coordination_timeout)
             await asyncio.wait_for(session.wait_until_idle(), coordination_timeout)
-        else:
-            assert reports[0]["state"] == "answered"
-            assert not report_notified.is_set()
         assert session.children[0].status is SubagentStatus.RUNNING
         assert session.children[0].runtime.report.text == "Login checked; inspecting refresh races."
         await session.flush()
@@ -250,8 +251,33 @@ async def test_status_asks_child_coalesces_requests_and_does_not_finish_task(
         assert len(child_requests) == 3
 
 
-@pytest.mark.parametrize("action", ["abort", "close", "unmount", "cancel"])
-async def test_background_children_are_drained_even_when_parent_is_idle(action):
+async def abort_parent(session, mount):
+    await session.abort()
+
+
+async def close_parent(session, mount):
+    await session.aclose()
+
+
+async def unmount_subagents(session, mount):
+    await mount.aclose()
+
+
+async def cancel_child(session, mount):
+    result = await session.run("Cancel")
+    return json.loads(result.tool_calls[0][1].text)["status"]
+
+
+@pytest.mark.parametrize(
+    ("end", "cancel_status"),
+    [
+        pytest.param(abort_parent, None, id="abort"),
+        pytest.param(close_parent, None, id="close"),
+        pytest.param(unmount_subagents, None, id="unmount"),
+        pytest.param(cancel_child, "cancelled", id="cancel"),
+    ],
+)
+async def test_background_children_are_drained_even_when_parent_is_idle(end, cancel_status):
     started, cleaned = asyncio.Event(), asyncio.Event()
     child_id = None
 
@@ -284,15 +310,7 @@ async def test_background_children_are_drained_even_when_parent_is_idle(action):
         )
         await session.run("Start")
         await asyncio.wait_for(started.wait(), 2)
-        if action == "abort":
-            await asyncio.wait_for(session.abort(), 2)
-        elif action == "close":
-            await asyncio.wait_for(session.aclose(), 2)
-        elif action == "unmount":
-            await asyncio.wait_for(mount.aclose(), 2)
-        else:
-            result = await asyncio.wait_for(session.run("Cancel"), 2)
-            assert json.loads(result.tool_calls[0][1].text)["status"] == "cancelled"
+        assert await asyncio.wait_for(end(session, mount), 2) == cancel_status
         assert cleaned.is_set()
         assert session.children[0].status is SubagentStatus.CANCELLED
 
@@ -414,7 +432,8 @@ async def test_status_while_awaiting_child_approval_returns_facts_then_terminal_
     parent = Agent(
         model=CallbackModel(parent_response),
         approvals=Approvals(
-            allow=[Subagents.spawn, Subagents.status, Subagents.wait], approver=approver
+            rules=ApprovalRules(allow=[Subagents.spawn, Subagents.status, Subagents.wait]),
+            approver=approver,
         ),
         plugins=[
             Subagents(
@@ -503,45 +522,61 @@ async def test_queued_child_accepts_guidance_and_status_without_starting_an_extr
         assert session.children[1].status is SubagentStatus.COMPLETED
 
 
-@pytest.mark.parametrize(
-    ("ending", "notification_timing"),
-    [
-        ("timeout", "during_turn"),
-        ("timeout", "after_turn"),
-        ("startup_timeout", "during_turn"),
-        ("startup_timeout", "after_turn"),
-        ("parent_error", None),
-    ],
-)
-async def test_background_timeout_or_parent_failure_drains_children(ending, notification_timing):
-    started, cleaned, notified = [asyncio.Event() for _ in range(3)]
-    startup_entered, startup_cleaned = asyncio.Event(), asyncio.Event()
-    notification_queued, parent_finished = asyncio.Event(), asyncio.Event()
-    parent_calls = 0
+class DrainScenario:
+    def __init__(
+        self, *, slow_startup: bool, parent_fails: bool, notification_timing: str | None
+    ) -> None:
+        self.slow_startup = slow_startup
+        self.parent_fails = parent_fails
+        self.notification_timing = notification_timing
+        self.started = asyncio.Event()
+        self.cleaned = asyncio.Event()
+        self.notified = asyncio.Event()
+        self.startup_entered = asyncio.Event()
+        self.startup_cleaned = asyncio.Event()
+        self.notification_queued = asyncio.Event()
+        self.parent_finished = asyncio.Event()
+        self.parent_calls = 0
 
-    class SlowStartup(Plugin):
-        async def setup(self, scope: PluginScope) -> None:
-            startup_entered.set()
-            try:
-                await asyncio.wait_for(asyncio.Event().wait(), 3)
-            finally:
-                startup_cleaned.set()
+    def agent(self) -> Agent:
+        scenario = self
 
-    async def child_response(request):
-        started.set()
+        class SlowStartup(Plugin):
+            async def setup(self, scope: PluginScope) -> None:
+                scenario.startup_entered.set()
+                try:
+                    await asyncio.wait_for(asyncio.Event().wait(), 3)
+                finally:
+                    scenario.startup_cleaned.set()
+
+        return _parent(
+            Agent(
+                model=CallbackModel(self.child_response),
+                plugins=[SlowStartup()] if self.slow_startup else (),
+            ),
+            CallbackModel(self.parent_response),
+            timeout_seconds=5 if self.parent_fails else 0.1,
+        )
+
+    def watch(self, session) -> None:
+        session.scope.on(InboxAddedEvent, self.notification_admitted)
+        session.scope.on(ToolCallFinishedEvent, self.wait_for_early_notification)
+        session.scope.on(SubagentFinishedEvent, self.defer_late_notification)
+
+    async def child_response(self, request):
+        self.started.set()
         try:
             await asyncio.wait_for(asyncio.Event().wait(), 3)
             yield ModelChunk(text="unreachable")
         finally:
-            cleaned.set()
+            self.cleaned.set()
 
-    async def parent_response(request):
-        nonlocal parent_calls
-        parent_calls += 1
-        if parent_calls == 1:
+    async def parent_response(self, request):
+        self.parent_calls += 1
+        if self.parent_calls == 1:
             yield ModelChunk(tool_call=_spawn())
-        elif ending == "parent_error":
-            await asyncio.wait_for(started.wait(), 2)
+        elif self.parent_fails:
+            await asyncio.wait_for(self.started.wait(), 2)
             raise RuntimeError("Coordinator failed")
         else:
             notifications = [
@@ -552,50 +587,59 @@ async def test_background_timeout_or_parent_failure_drains_children(ending, noti
             if notifications:
                 assert len(notifications) == 1
                 assert notifications[0]["data"]["status"] == "timed_out"
-                notified.set()
+                self.notified.set()
                 yield ModelChunk(text="Child timed out")
             else:
                 yield ModelChunk(text="Continue")
 
-    parent = _parent(
-        Agent(
-            model=CallbackModel(child_response),
-            plugins=[SlowStartup()] if ending == "startup_timeout" else (),
-        ),
-        CallbackModel(parent_response),
-        timeout_seconds=5 if ending == "parent_error" else 0.1,
+    def notification_admitted(self, event) -> None:
+        if event.message.text.startswith('{"type": "subagent.finished"'):
+            self.notification_queued.set()
+
+    async def wait_for_early_notification(self, event) -> None:
+        if self.notification_timing == "during_turn" and event.call.name == "spawn":
+            await asyncio.wait_for(self.notification_queued.wait(), 2)
+
+    async def defer_late_notification(self, event) -> None:
+        if self.notification_timing == "after_turn":
+            await asyncio.wait_for(self.parent_finished.wait(), 2)
+
+
+@pytest.mark.parametrize(
+    ("slow_startup", "child_can_start"),
+    [pytest.param(False, True, id="timeout"), pytest.param(True, False, id="startup_timeout")],
+)
+@pytest.mark.parametrize(
+    ("notification_timing", "notified_during_turn"),
+    [("during_turn", True), ("after_turn", False)],
+)
+async def test_background_timeout_drains_children(
+    slow_startup, child_can_start, notification_timing, notified_during_turn
+):
+    scenario = DrainScenario(
+        slow_startup=slow_startup, parent_fails=False, notification_timing=notification_timing
     )
-    async with parent.session() as session:
+    async with scenario.agent().session() as session:
+        scenario.watch(session)
+        with release_on_exit(scenario.parent_finished):
+            await session.run("Start")
+            assert scenario.notified.is_set() is notified_during_turn
+        await asyncio.wait_for(scenario.notified.wait(), 2)
+        assert session.children[0].status is SubagentStatus.TIMED_OUT
+        assert scenario.cleaned.is_set() == scenario.started.is_set()
+        assert scenario.startup_cleaned.is_set() == scenario.startup_entered.is_set()
+        assert child_can_start or not scenario.started.is_set()
 
-        @session.scope.on(InboxAddedEvent)
-        def notification_admitted(event):
-            if event.message.text.startswith('{"type": "subagent.finished"'):
-                notification_queued.set()
 
-        @session.scope.on(ToolCallFinishedEvent)
-        async def wait_for_early_notification(event):
-            if notification_timing == "during_turn" and event.call.name == "spawn":
-                await asyncio.wait_for(notification_queued.wait(), 2)
-
-        @session.scope.on(SubagentFinishedEvent)
-        async def defer_late_notification(event):
-            if notification_timing == "after_turn":
-                await asyncio.wait_for(parent_finished.wait(), 2)
-
-        if ending == "parent_error":
-            with pytest.raises(RuntimeError, match="Coordinator failed"):
-                await asyncio.wait_for(session.run("Start"), 2)
-            assert session.children[0].status is SubagentStatus.CANCELLED
-        else:
-            with release_on_exit(parent_finished):
-                await session.run("Start")
-                assert notified.is_set() == (notification_timing == "during_turn")
-            await asyncio.wait_for(notified.wait(), 2)
-            assert session.children[0].status is SubagentStatus.TIMED_OUT
-        assert cleaned.is_set() == started.is_set()
-        assert startup_cleaned.is_set() == startup_entered.is_set()
-        if ending == "startup_timeout":
-            assert not started.is_set()
+async def test_parent_failure_drains_background_children():
+    scenario = DrainScenario(slow_startup=False, parent_fails=True, notification_timing=None)
+    async with scenario.agent().session() as session:
+        scenario.watch(session)
+        with pytest.raises(RuntimeError, match="Coordinator failed"):
+            await asyncio.wait_for(session.run("Start"), 2)
+        assert session.children[0].status is SubagentStatus.CANCELLED
+        assert scenario.cleaned.is_set() == scenario.started.is_set()
+        assert scenario.startup_cleaned.is_set() == scenario.startup_entered.is_set()
 
 
 async def test_a_session_responder_approves_a_turn_started_by_a_child_notification():
@@ -626,7 +670,7 @@ async def test_a_session_responder_approves_a_turn_started_by_a_child_notificati
 
     parent = Agent(
         model=CallbackModel(parent_response),
-        approvals=Approvals(allow=[Subagents.spawn], ask=[Publish.publish]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Subagents.spawn], ask=[Publish.publish])),
         plugins=[Subagents({"review": Agent(model=CallbackModel(child_response))}), Publish()],
     )
     async with parent.session() as session, session.approvals.responder():

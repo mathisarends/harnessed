@@ -181,6 +181,7 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "ActiveTurn",
         "Agent",
         "ReActLoop",
+        "ApprovalRules",
         "Approvals",
         "AutoReview",
         "Compaction",

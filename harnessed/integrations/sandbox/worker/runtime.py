@@ -78,6 +78,17 @@ def command(request: Request) -> CommandResult:
     return CommandResult(process.returncode, text("stdout"), text("stderr"), timed_out)
 
 
+def main() -> None:
+    if sys.version_info < (3, 12):  # noqa: UP036 -- Executed in application-supplied images.
+        raise RuntimeError("Sandbox helpers require Python 3.12+")
+    if "--serve" in sys.argv:
+        print('{"ready":true}', flush=True)
+        for line in sys.stdin:
+            print(response(line), flush=True)
+    else:
+        print(response(sys.stdin.read()), flush=True)
+
+
 def response(payload: str) -> str:
     try:
         data: RequestDocument = json.loads(payload)
@@ -90,17 +101,6 @@ def response(payload: str) -> str:
     except (OSError, ValueError, UnicodeError) as error:
         response = {"value": None, "error": str(error), "error_type": type(error).__name__}
     return json.dumps(response, ensure_ascii=True, default=asdict)
-
-
-def main() -> None:
-    if sys.version_info < (3, 12):  # noqa: UP036 -- Executed in application-supplied images.
-        raise RuntimeError("Sandbox helpers require Python 3.12+")
-    if "--serve" in sys.argv:
-        print('{"ready":true}', flush=True)
-        for line in sys.stdin:
-            print(response(line), flush=True)
-    else:
-        print(response(sys.stdin.read()), flush=True)
 
 
 def _dispatch(request: Request) -> object:

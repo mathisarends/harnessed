@@ -8,7 +8,7 @@ import pytest
 from openai.types.live import BuiltInVoice
 
 from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
-from harnessed import Agent, Approvals, Plugin, hook, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, hook, tool
 from harnessed.errors import (
     AuthError,
     ConfigError,
@@ -103,7 +103,11 @@ def _user_texts(request: ModelRequest) -> list[str]:
 async def test_a_spoken_request_runs_the_agent_and_its_answer_is_spoken(simulated):
     openai, client = simulated
     model = ScriptedModel([call(Calendar.book, day="Thursday"), "Thursday is booked."])
-    agent = Agent(model=model, approvals=Approvals(allow=[Calendar.book]), plugins=[Calendar()])
+    agent = Agent(
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(allow=[Calendar.book])),
+        plugins=[Calendar()],
+    )
 
     async with VoiceAgent(agent, client=client).stream("offer") as phone:
         await openai.caller("Book Thursday")
@@ -172,7 +176,11 @@ async def test_the_voice_prompt_names_the_tools_and_closes_the_browser_channel(s
 async def test_an_approval_is_announced_and_a_spoken_yes_does_not_grant_it(simulated):
     openai, client = simulated
     model = ScriptedModel([call(Calendar.book, day="Thursday"), "Thursday is booked."])
-    agent = Agent(model=model, approvals=Approvals(ask=[Calendar.book]), plugins=[Calendar()])
+    agent = Agent(
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(ask=[Calendar.book])),
+        plugins=[Calendar()],
+    )
 
     async with VoiceAgent(agent, client=client).stream("offer") as phone:
         await openai.caller("Book Thursday")
@@ -211,7 +219,9 @@ async def test_a_correction_joins_the_running_turn(simulated):
 
     model = ScriptedModel([call(SlowCalendar.look_up), "Friday is free."])
     agent = Agent(
-        model=model, approvals=Approvals(allow=[SlowCalendar.look_up]), plugins=[SlowCalendar()]
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(allow=[SlowCalendar.look_up])),
+        plugins=[SlowCalendar()],
     )
 
     async with VoiceAgent(agent, client=client).stream("offer"):

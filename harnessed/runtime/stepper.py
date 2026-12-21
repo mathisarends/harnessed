@@ -2,9 +2,14 @@ import asyncio
 from dataclasses import replace
 from uuid import uuid4
 
-from harnessed.context import ContextStrategy, TokenCounter
-from harnessed.context.budget import ContextBudget
-from harnessed.errors import ContextLengthExceeded, OutputValidationError, SessionStateError
+from harnessed.context import ContextBudget, ContextStrategy, TokenCounter
+from harnessed.errors import (
+    ContextLengthExceeded,
+    DeclarationError,
+    OutputValidationError,
+    RecordError,
+    SessionStateError,
+)
 from harnessed.events import (
     InboxAddedEvent,
     InboxRemovalReason,
@@ -43,8 +48,8 @@ from harnessed.models import (
     RetryKind,
     Role,
     UserMessage,
+    resolve_request_settings,
 )
-from harnessed.models.model import resolve_request_settings
 from harnessed.output.contracts import OutputTypes
 from harnessed.output.handler import OutputHandler
 from harnessed.prompts import SystemPromptStore
@@ -167,65 +172,6 @@ class StepRunner:
             interrupted=self.log.activity,
         )
 
-    def _output_schema(self, start: TurnStart) -> OutputSchema | None:
-        if start.output_type is None:
-            return None
-        return self.scope[OutputTypes].schema(start.output_type)
-
-    def _step_input(self, start: TurnStart, step: int) -> tuple[InboxAddedEvent, ...]:
-        inbox = self.log.inbox
-        earlier = self.log.current_turn().steps
-        unrecorded = all(item.unanswered for item in earlier) and any(
-            item.message.id == start.input_id for item in inbox.next_turn
-        )
-        return inbox.for_step(1 if unrecorded else step)
-
-    async def _start_step(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
-        turn = start.turn_id
-        pending = self._step_input(start, step)
-        incoming = tuple(item.message for item in pending)
-        decision = await self.scope.dispatch(
-            PreStep(self.context, incoming, step, budget=budget),
-            default=lambda incoming=incoming: StepDecision(incoming),
-        )
-        if not decision.accepted:
-            for item in pending:
-                await self.log.append(
-                    InboxRemovedEvent(item.message.id, InboxRemovalReason.REJECTED)
-                )
-            await self.log.append(TurnEndedEvent(turn, TurnOutcome.REJECTED))
-            return False
-        await self.log.append(StepStartedEvent(turn, step))
-        prompt = await self.scope[SystemPromptStore].render()
-        previous_event = self.log.last(SystemMessageEvent)
-        previous = previous_event.content if previous_event is not None else None
-        if prompt != previous:
-            await self.log.append(SystemMessageEvent(prompt))
-        await self._record_input(pending, decision.messages)
-        observations = self.observations.drain()
-        for source, message, refs in observations:
-            await self.log.append(ObservationRecordedEvent(message, source, turn, step, refs))
-        return True
-
-    async def _record_input(
-        self, pending: tuple[InboxAddedEvent, ...], accepted: tuple[Message, ...]
-    ) -> None:
-        accepted_ids = {message.id for message in accepted}
-        if len(accepted_ids) != len(accepted) or any(
-            message.role not in (Role.USER, Role.SYSTEM) for message in accepted
-        ):
-            raise ValueError("PreStep must return unique user or system messages")
-        for message in accepted:
-            event = (
-                UserMessageEvent(message)
-                if isinstance(message, UserMessage)
-                else MessageAppendedEvent(message)
-            )
-            await self.log.append(event)
-        for item in pending:
-            if item.message.id not in accepted_ids:
-                await self.log.append(InboxRemovedEvent(item.message.id))
-
     async def _prepare_request(
         self,
         settings: GenerationSettings,
@@ -272,10 +218,69 @@ class StepRunner:
             default=lambda: OutputDecision.ENFORCE,
         )
         if not isinstance(output_decision, OutputDecision):
-            raise TypeError("PrepareOutput must return an OutputDecision")
+            raise DeclarationError("PrepareOutput must return an OutputDecision")
         return self.outputs.prepare(
             request, schema, model=model, enforce=output_decision is OutputDecision.ENFORCE
         )
+
+    def _output_schema(self, start: TurnStart) -> OutputSchema | None:
+        if start.output_type is None:
+            return None
+        return self.scope[OutputTypes].schema(start.output_type)
+
+    async def _start_step(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
+        turn = start.turn_id
+        pending = self._step_input(start, step)
+        incoming = tuple(item.message for item in pending)
+        decision = await self.scope.dispatch(
+            PreStep(self.context, incoming, step, budget=budget),
+            default=lambda incoming=incoming: StepDecision(incoming),
+        )
+        if not decision.accepted:
+            for item in pending:
+                await self.log.append(
+                    InboxRemovedEvent(item.message.id, InboxRemovalReason.REJECTED)
+                )
+            await self.log.append(TurnEndedEvent(turn, TurnOutcome.REJECTED))
+            return False
+        await self.log.append(StepStartedEvent(turn, step))
+        prompt = await self.scope[SystemPromptStore].render()
+        previous_event = self.log.last(SystemMessageEvent)
+        previous = previous_event.content if previous_event is not None else None
+        if prompt != previous:
+            await self.log.append(SystemMessageEvent(prompt))
+        await self._record_input(pending, decision.messages)
+        observations = self.observations.drain()
+        for source, message, refs in observations:
+            await self.log.append(ObservationRecordedEvent(message, source, turn, step, refs))
+        return True
+
+    def _step_input(self, start: TurnStart, step: int) -> tuple[InboxAddedEvent, ...]:
+        inbox = self.log.inbox
+        earlier = self.log.current_turn().steps
+        unrecorded = all(item.unanswered for item in earlier) and any(
+            item.message.id == start.input_id for item in inbox.next_turn
+        )
+        return inbox.for_step(1 if unrecorded else step)
+
+    async def _record_input(
+        self, pending: tuple[InboxAddedEvent, ...], accepted: tuple[Message, ...]
+    ) -> None:
+        accepted_ids = {message.id for message in accepted}
+        if len(accepted_ids) != len(accepted) or any(
+            message.role not in (Role.USER, Role.SYSTEM) for message in accepted
+        ):
+            raise RecordError("PreStep must return unique user or system messages")
+        for message in accepted:
+            event = (
+                UserMessageEvent(message)
+                if isinstance(message, UserMessage)
+                else MessageAppendedEvent(message)
+            )
+            await self.log.append(event)
+        for item in pending:
+            if item.message.id not in accepted_ids:
+                await self.log.append(InboxRemovedEvent(item.message.id))
 
     async def _recover_context(
         self,
@@ -366,7 +371,7 @@ class StepRunner:
             await self.log.append(record)
             await self.log.append(ObservationsIncludedEvent(request_id, included))
             await self._retries.started(record)
-            return await self._responder.respond(request, model=model, request_id=request_id)
+            return await self._responder(request, model=model, request_id=request_id)
         except BaseException as error:
             if self.log.request(request_id) is not None and not self.log.request_finished(
                 request_id

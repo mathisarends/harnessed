@@ -5,10 +5,9 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Context, Decision, Plugin, hook, tool
-from harnessed.context.tool_output_limit import ToolOutputLimit
+from harnessed.context import ToolOutputLimit
 from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent
-from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus
-from harnessed.models.values import to_dict
+from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus, to_dict
 from harnessed.plugins import Filesystem, LocalWorkspace, Shell, ToolOutputPreview
 from harnessed.sessions.files import SessionFiles
 from harnessed.testing import ScriptedModel
@@ -20,9 +19,9 @@ from tests._audit import Audit, AuditProjection, roundtrip
 def test_output_limit_includes_notice_keeps_head_and_tail_and_is_idempotent():
     limit = ToolOutputLimit(max_chars=512)
     unchanged = ToolResult("x" * 512, exit_code=0)
-    assert limit.apply(unchanged) is unchanged
+    assert limit(unchanged) is unchanged
     source = ToolResult("HEAD\n" + "x" * 2000 + "\nTAIL ERROR", ToolStatus.ERROR, exit_code=3)
-    result = limit.apply(source)
+    result = limit(source)
     assert len(result.content) == 512
     assert result.content.startswith("HEAD\n") and result.content.endswith("\nTAIL ERROR")
     assert "Output truncated" in result.content and "offset/limit" in result.content
@@ -31,7 +30,7 @@ def test_output_limit_includes_notice_keeps_head_and_tail_and_is_idempotent():
     assert result.truncation.retained_chars < 512
     assert result.truncation.max_chars == 512
     assert result.with_note("reviewed").truncation == result.truncation
-    assert limit.apply(result) is result
+    assert limit(result) is result
 
 
 @pytest.mark.parametrize("max_chars", [0, 255, True, 512.5])

@@ -4,13 +4,14 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 
+from harnessed.errors import NotFoundError
 from harnessed.events import InboxAddedEvent, InboxMode, InboxRemovalReason, InboxRemovedEvent
 from harnessed.events.turn import TurnLimits
 from harnessed.models import GenerationSettings, InputOrigin, OutputSchema, UserMessage, user
-from harnessed.sessions.log import SessionLog
 
 from .attachments import Attachment, prepare_input
 from .control import SessionControl
+from .log import SessionLog
 
 
 class InboxKind(StrEnum):
@@ -106,12 +107,12 @@ class SessionInbox:
     async def remove(self, item_id: str) -> None:
         self.control.check_open()
         if not any(item.id == item_id for item in self.pending):
-            raise KeyError(item_id)
+            raise NotFoundError(item_id)
         try:
             await self.log.append(InboxRemovedEvent(item_id, InboxRemovalReason.DISCARDED))
         except ValueError:
             if not any(item.id == item_id for item in self.pending):
-                raise KeyError(item_id) from None
+                raise NotFoundError(item_id) from None
             raise
 
     async def steer(

@@ -11,9 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import JsonSchemaValue
 
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.kernel import PluginScope, RegistrationState, Scope
-from harnessed.models.messages import result_content
-from harnessed.models.values import to_dict
+from harnessed.models import result_content, to_dict
 
 from .conditions import evaluate_condition
 from .context import ToolContext
@@ -31,10 +31,10 @@ _CONFIG = ConfigDict(
     allow_inf_nan=False,
     hide_input_in_errors=True,
 )
-_SERIALIZER = TypeAdapter(Any, config=ConfigDict(ser_json_inf_nan="constants"))
+_SERIALIZER_ADAPTER = TypeAdapter(Any, config=ConfigDict(ser_json_inf_nan="constants"))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _ConditionalParameter:
     internal: str
     name: str
@@ -64,12 +64,12 @@ class ToolArguments:
         params: type[BaseModel] | None = None,
     ) -> Self:
         if params is not None and parameter_fields is not None:
-            raise ValueError("params cannot be combined with parameter_fields; use model fields")
+            raise ConfigError("params cannot be combined with parameter_fields; use model fields")
         _reject_uninjected_context(signature, hints, injected=injected)
         parameter_fields = parameter_fields or {}
         unknown = parameter_fields.keys() - (signature.parameters.keys() - injected)
         if unknown:
-            raise ValueError(f"Unknown model parameters in parameter_fields: {sorted(unknown)}")
+            raise ConfigError(f"Unknown model parameters in parameter_fields: {sorted(unknown)}")
         parameters = _model_parameters(signature, injected=injected)
         if params is not None:
             return cls._from_params(params, parameters, hints)
@@ -83,13 +83,17 @@ class ToolArguments:
             condition = parameter_condition(hints.get(parameter.name, parameter.annotation))
             if condition is not None:
                 if parameter.default is inspect.Parameter.empty:
-                    raise TypeError(f"Conditional parameter {parameter.name!r} requires a default")
+                    raise DeclarationError(
+                        f"Conditional parameter {parameter.name!r} requires a default"
+                    )
                 conditions.append(_ConditionalParameter(internal, parameter.name, condition))
         model = create_model(f"{name}Arguments", __config__=_CONFIG, **fields)
         model.model_json_schema()
         for conditional in conditions:
             if model.model_fields[conditional.internal].is_required():
-                raise TypeError(f"Conditional parameter {conditional.name!r} requires a default")
+                raise DeclarationError(
+                    f"Conditional parameter {conditional.name!r} requires a default"
+                )
         return cls(model, names, conditions=tuple(conditions))
 
     def activate(
@@ -122,7 +126,7 @@ class ToolArguments:
                 root = schema["$defs"][schema.pop("$ref").removeprefix("#/$defs/")]
                 schema.update(root)
             if schema.get("type") != "object":
-                raise TypeError("params must define an object JSON schema")
+                raise DeclarationError("params must define an object JSON schema")
             schema["additionalProperties"] = False
         return schema
 
@@ -150,15 +154,17 @@ class ToolArguments:
         hints: Mapping[str, Any],
     ) -> Self:
         if len(parameters) != 1:
-            raise TypeError("params requires exactly one non-injected tool parameter")
+            raise DeclarationError("params requires exactly one non-injected tool parameter")
         parameter = parameters[0]
         reject_model_conditions(params)
         if parameter_condition(hints.get(parameter.name, parameter.annotation)) is not None:
-            raise TypeError("ToolParameter supports signature parameters, not params models")
+            raise DeclarationError("ToolParameter supports signature parameters, not params models")
         if _unwrap(hints.get(parameter.name, parameter.annotation)) is not params:
-            raise TypeError(f"Tool parameter {parameter.name!r} must be annotated with params")
+            raise DeclarationError(
+                f"Tool parameter {parameter.name!r} must be annotated with params"
+            )
         if parameter.default is not inspect.Parameter.empty:
-            raise TypeError("The params parameter must not have a default; use model fields")
+            raise DeclarationError("The params parameter must not have a default; use model fields")
         arguments = cls(params, {}, parameter.name)
         _ = arguments.schema
         return arguments
@@ -167,7 +173,22 @@ class ToolArguments:
 def tool_result_content(value: Any) -> str:
     if isinstance(value, str):
         return value
-    return result_content(_SERIALIZER.dump_python(value, mode="json"))
+    return result_content(_SERIALIZER_ADAPTER.dump_python(value, mode="json"))
+
+
+def _reject_uninjected_context(
+    signature: inspect.Signature, hints: Mapping[str, Any], *, injected: Set[str]
+) -> None:
+    for parameter in signature.parameters.values():
+        original = hints.get(parameter.name, parameter.annotation)
+        if parameter.name in injected and parameter_condition(original) is not None:
+            raise DeclarationError("ToolParameter cannot annotate an injected parameter")
+        annotation = _unwrap(original)
+        if annotation is ToolContext and parameter.name not in injected:
+            raise DeclarationError(
+                f"Tool parameter {parameter.name!r} must use Inject[ToolContext] "
+                "to mark framework-provided arguments"
+            )
 
 
 def _unwrap(annotation: Any) -> Any:
@@ -179,21 +200,6 @@ def _unwrap(annotation: Any) -> Any:
     return annotation
 
 
-def _reject_uninjected_context(
-    signature: inspect.Signature, hints: Mapping[str, Any], *, injected: Set[str]
-) -> None:
-    for parameter in signature.parameters.values():
-        original = hints.get(parameter.name, parameter.annotation)
-        if parameter.name in injected and parameter_condition(original) is not None:
-            raise TypeError("ToolParameter cannot annotate an injected parameter")
-        annotation = _unwrap(original)
-        if annotation is ToolContext and parameter.name not in injected:
-            raise TypeError(
-                f"Tool parameter {parameter.name!r} must use Inject[ToolContext] "
-                "to mark framework-provided arguments"
-            )
-
-
 def _model_parameters(
     signature: inspect.Signature, *, injected: Set[str]
 ) -> list[inspect.Parameter]:
@@ -203,7 +209,7 @@ def _model_parameters(
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             inspect.Parameter.KEYWORD_ONLY,
         ):
-            raise TypeError(
+            raise DeclarationError(
                 "Tools must have named parameters (no *args, **kwargs or positional-only)"
             )
         if parameter.name not in injected:
@@ -218,7 +224,7 @@ def _field_definition(
 ) -> tuple[Any, FieldInfo]:
     annotation = hints.get(parameter.name, parameter.annotation)
     if annotation is inspect.Parameter.empty:
-        raise TypeError(f"Tool parameter {parameter.name} requires a type annotation")
+        raise DeclarationError(f"Tool parameter {parameter.name} requires a type annotation")
     if get_origin(annotation) is Annotated:
         base, *metadata = get_args(annotation)
         descriptions = [item for item in metadata if isinstance(item, str)]

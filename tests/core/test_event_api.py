@@ -20,8 +20,7 @@ from harnessed.events import (
 )
 from harnessed.events.registry import EventRegistry
 from harnessed.events.stream import StreamEvent, TurnResultEvent
-from harnessed.models import ModelChunk, ToolCall
-from harnessed.models.values import to_dict
+from harnessed.models import ModelChunk, ToolCall, to_dict
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, roundtrip
 from tests._events import builtin_event_types, default_tag, tag_from_class_name
@@ -194,8 +193,8 @@ def test_namespaced_log_events_use_canonical_tags_only():
     assert record["type"] == "turn.started"
     with pytest.raises(ValidationError):
         TypeAdapter(events.LogEvent).validate_python({**record, "type": "TurnStartedEvent"})
-    assert events.CompactionAppliedEvent.type == "compaction.applied"
-    assert events.SpillCreatedEvent.type == "spill.created"
+    assert default_tag(events.CompactionAppliedEvent) == "compaction.applied"
+    assert default_tag(events.SpillCreatedEvent) == "spill.created"
 
 
 def test_live_notifications_cannot_spoof_a_different_registered_discriminator():

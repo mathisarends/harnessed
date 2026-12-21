@@ -5,12 +5,20 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from harnessed.agent import Agent
-from harnessed.approvals import ApprovalReviewRequest, ReviewAssessment, RiskLevel
-from harnessed.approvals.transcript import review_transcript
-from harnessed.models import ApprovalResponse, ApprovalSource, Decision, Model, ReviewOutcome
-from harnessed.models.values import to_dict
-from harnessed.runtime.react_loop import ReActLoop
+from .agent import Agent
+from .approvals import ApprovalReviewer, ApprovalReviewRequest, ReviewAssessment
+from .approvals.transcript import review_transcript
+from .errors import ConfigError, DeclarationError
+from .models import (
+    ApprovalResponse,
+    ApprovalSource,
+    Decision,
+    Model,
+    ReviewOutcome,
+    RiskLevel,
+    to_dict,
+)
+from .runtime.react_loop import ReActLoop
 
 _MAX_AUTHORIZATION_CHARS = 32_000
 _ASSESS_INSTRUCTIONS = (
@@ -36,7 +44,7 @@ _REVIEW_INSTRUCTIONS = (
 )
 
 
-class AutoReview:
+class AutoReview(ApprovalReviewer):
     def __init__(
         self,
         *,
@@ -105,7 +113,7 @@ class AutoReview:
         answer = self._policy(request, assessment)
         decision = await answer if inspect.isawaitable(answer) else answer
         if not isinstance(decision, Decision):
-            raise TypeError("Review policies must return a Decision")
+            raise DeclarationError("Review policies must return a Decision")
         return decision
 
     def _evidence(self, request: ApprovalReviewRequest) -> str:
@@ -145,9 +153,9 @@ def _risk_ceiling(max_risk: RiskLevel | None, instructions: str | None) -> RiskL
     if max_risk is None:
         return None
     if not isinstance(max_risk, RiskLevel):
-        raise TypeError("max_risk must be a RiskLevel")
+        raise DeclarationError("max_risk must be a RiskLevel")
     if instructions is not None:
-        raise ValueError("max_risk requires a structured risk assessment")
+        raise ConfigError("max_risk requires a structured risk assessment")
     return max_risk
 
 
@@ -155,5 +163,5 @@ def _review_prompt(instructions: str | None, *, has_policy: bool) -> str:
     if instructions is None:
         return _ASSESS_INSTRUCTIONS
     if has_policy:
-        raise ValueError("Choose either instructions or a Python review policy")
+        raise ConfigError("Choose either instructions or a Python review policy")
     return f"{_REVIEW_INSTRUCTIONS}\n\nApplication policy:\n{instructions}"

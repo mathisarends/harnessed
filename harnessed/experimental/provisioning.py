@@ -8,11 +8,9 @@ from typing import NamedTuple, override
 from pydantic import Field, InstanceOf
 from pydantic.dataclasses import dataclass
 
-from harnessed.errors import PluginConflict
+from harnessed.errors import DeclarationError, PluginConflict
 from harnessed.kernel import PluginScope, PluginState, RegistrationState, needs
-from harnessed.models import ShellExecution
-from harnessed.models.execution import ShellExecutionProvider
-from harnessed.models.values import VALUE_CONFIG, NonEmptyText
+from harnessed.models import VALUE_CONFIG, NonEmptyText, ShellExecution, ShellExecutionProvider
 from harnessed.plugin import InstallableRegistry, InstallableSpec, Plugin, PluginConfig
 from harnessed.shell import SANDBOX_SHELL
 from harnessed.tools import ToolError, tool
@@ -21,7 +19,7 @@ from .installable import Installable
 from .packages import Recipe
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class InstallableInfo:
     manager: NonEmptyText
     name: NonEmptyText
@@ -112,7 +110,7 @@ class Installables(Plugin[_Config], slot="installables", provides=True):
         recipes: list[Recipe] = []
         for item in items:
             if not isinstance(item, Installable):
-                raise TypeError("installables() must return Installable values")
+                raise DeclarationError("installables() must return Installable values")
             recipe = await item.resolve(plugin)
             recipes.append(recipe)
         if self.config.on_mount:

@@ -19,7 +19,7 @@ class ToolOutputLimit:
     def __init__(self, max_chars: int = _DEFAULTS.max_chars) -> None:
         self.max_chars = ToolOutputLimitConfig(max_chars=max_chars).max_chars
 
-    def apply(self, result: ToolResult) -> ToolResult:
+    def __call__(self, result: ToolResult) -> ToolResult:
         text = result.text
         if len(text) <= self.max_chars:
             return result

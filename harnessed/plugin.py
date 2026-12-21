@@ -21,8 +21,9 @@ from typing import (
 
 from pydantic import BaseModel, ConfigDict
 
-from harnessed.events import RecordedEvent, TransientEvent
-from harnessed.kernel import (
+from .errors import DeclarationError
+from .events import RecordedEvent, TransientEvent
+from .kernel import (
     Key,
     PluginScope,
     PluginSpec,
@@ -30,11 +31,11 @@ from harnessed.kernel import (
     as_plugin_spec,
     binding_plan,
 )
-from harnessed.kernel import PluginBase as KernelPlugin
-from harnessed.models import Model
-from harnessed.prompts.values import InstructionContent, PromptContribution
-from harnessed.skills import SkillContribution, SkillRegistry, SkillSource
-from harnessed.tools import (
+from .kernel import PluginBase as KernelPlugin
+from .models import Model
+from .prompts.values import InstructionContent, PromptContribution
+from .skills import SkillContribution, SkillRegistry, SkillSource
+from .tools import (
     ToolRegistry,
     ToolSpec,
     activation_tool,
@@ -115,37 +116,28 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         name: str | None = None,
     ) -> None:
         super().__init__(name=name)
-        schema = self._configuration_type
-        if config is None:
-            if schema is not None and schema is not PluginConfig:
-                raise TypeError(f"{type(self).__name__} requires config={schema.__name__}(...)")
-            config = cast(ConfigT, PluginConfig())
-        if not isinstance(config, BaseModel):
-            raise TypeError("config must be a frozen Pydantic model instance")
-        if schema is not None and not isinstance(config, schema):
-            raise TypeError(f"{type(self).__name__} requires a {schema.__name__} config instance")
-        if not config.model_config.get("frozen"):
-            raise TypeError("Plugin Config models must be frozen; inherit PluginConfig")
-        self.config = config
+        self.config = self._validated_config(config)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if "Config" in vars(cls):
-            raise TypeError("Config aliases were removed; declare Plugin[YourConfig] instead")
+            raise DeclarationError(
+                "Config aliases were removed; declare Plugin[YourConfig] instead"
+            )
         if cls.tool_search_description is not None and not isinstance(
             cls.tool_search_description, str
         ):
-            raise TypeError("tool_search_description must be a string or None")
+            raise DeclarationError("tool_search_description must be a string or None")
         cls._configuration_type = cls._configuration_schema()
         cls._collect_emitted_events()
         providers = ("instructions", "skills", "mcp_servers", "installables")
         for provider in providers:
             if provider in vars(cls) and not _synchronous(vars(cls)[provider]):
-                raise TypeError(f"{provider}() must be a synchronous content provider")
+                raise DeclarationError(f"{provider}() must be a synchronous content provider")
         for name, member in tuple(vars(cls).items()):
             if callable(member) and isinstance(getattr(member, "_harnessed_tool", None), ToolSpec):
                 if name in providers:
-                    raise TypeError(f"{name}() is reserved for plugin contributions")
+                    raise DeclarationError(f"{name}() is reserved for plugin contributions")
                 setattr(cls, name, activation_tool(member))
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -155,7 +147,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     def create_instance(self) -> Self:
         if "config" not in vars(self):
-            raise TypeError("Plugin constructors must call super().__init__()")
+            raise DeclarationError("Plugin constructors must call super().__init__()")
         instance: Self = super().create_instance()
         object.__setattr__(instance, "config", self.config)
         return instance
@@ -189,6 +181,24 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
     async def teardown(self, scope: PluginScope) -> None:
         pass
 
+    def _validated_config(self, config: ConfigT | None) -> ConfigT:
+        schema = self._configuration_type
+        if config is None:
+            if schema is not None and schema is not PluginConfig:
+                raise DeclarationError(
+                    f"{type(self).__name__} requires config={schema.__name__}(...)"
+                )
+            config = cast(ConfigT, PluginConfig())
+        if not isinstance(config, BaseModel):
+            raise DeclarationError("config must be a frozen Pydantic model instance")
+        if schema is not None and not isinstance(config, schema):
+            raise DeclarationError(
+                f"{type(self).__name__} requires a {schema.__name__} config instance"
+            )
+        if not config.model_config.get("frozen"):
+            raise DeclarationError("Plugin Config models must be frozen; inherit PluginConfig")
+        return config
+
     @classmethod
     def _collect_emitted_events(cls) -> None:
         bases = [base for base in cls.__bases__ if issubclass(base, Plugin)]
@@ -196,10 +206,10 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             return
         declared = cls.emits if "emits" in vars(cls) else ()
         if not isinstance(declared, tuple):
-            raise TypeError(f"{cls.__name__}.emits must be a tuple of event classes")
+            raise DeclarationError(f"{cls.__name__}.emits must be a tuple of event classes")
         for kind in declared:
             if not isinstance(kind, type) or not issubclass(kind, RecordedEvent | TransientEvent):
-                raise TypeError(
+                raise DeclarationError(
                     f"{cls.__name__}.emits requires RecordedEvent or TransientEvent classes"
                 )
         kinds: dict[type[RecordedEvent | TransientEvent], None] = {}
@@ -210,14 +220,16 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     def _configured_copy(self) -> Self:
         if self.recipe is not self:
-            raise TypeError("Configure the plugin recipe before mounting it")
+            raise DeclarationError("Configure the plugin recipe before mounting it")
         configured: Self = copy(self)
         if (
             configured is self
             or type(configured) is not type(self)
             or configured.recipe is not configured
         ):
-            raise TypeError("Copying a plugin recipe must return a fresh recipe of the same class")
+            raise DeclarationError(
+                "Copying a plugin recipe must return a fresh recipe of the same class"
+            )
         return configured
 
     @classmethod
@@ -229,7 +241,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             (model for model in models if all(issubclass(model, other) for other in models)), None
         )
         if selected is None:
-            raise TypeError("Plugin bases declare incompatible configuration models")
+            raise DeclarationError("Plugin bases declare incompatible configuration models")
         return selected
 
     @staticmethod
@@ -247,7 +259,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             if model is BaseModel:
                 return []
             if not isinstance(model, type) or not issubclass(model, BaseModel):
-                raise TypeError("Plugin[...] requires a Pydantic configuration model")
+                raise DeclarationError("Plugin[...] requires a Pydantic configuration model")
             return [model]
         bindings = dict(substitutions)
         parameters = vars(origin).get("__parameters__", ())
@@ -273,7 +285,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         for name, callback in (("setup", self.setup), ("teardown", self.teardown)):
             plan = binding_plan(callback)
             if plan.dependencies:
-                raise TypeError(
+                raise DeclarationError(
                     f"{type(self).__name__}.{name}() cannot use Inject parameters; "
                     "declare plugin service fields with needs(T) or observes(T)"
                 )
@@ -284,7 +296,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
                 or parameters[0].kind
                 not in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
             ):
-                raise TypeError(
+                raise DeclarationError(
                     f"{type(self).__name__}.{name}() must be async and accept "
                     "one scope: PluginScope parameter"
                 )
@@ -306,7 +318,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             await registry.activate(self.recipe, owner=scope)
         for server in self.mcp_servers():
             if not isinstance(server, MCPServerContribution):
-                raise TypeError("mcp_servers() must return MCP server recipes")
+                raise DeclarationError("mcp_servers() must return MCP server recipes")
             await server.register_mcp_tools(scope.plugin_scope, scope[ToolRegistry])
 
     async def _teardown(self, scope: Scope) -> None:

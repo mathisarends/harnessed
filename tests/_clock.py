@@ -3,8 +3,6 @@ import math
 
 
 class AdvancingClock:
-    """Skip elapsed time while retaining real-time progress for local deadlines."""
-
     def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
         self._real_time = loop.time
@@ -18,6 +16,5 @@ class AdvancingClock:
             raise ValueError("Clock advances must be finite and non-negative")
         self._offset += seconds
         checkpoint = asyncio.Event()
-        # Older expired deadlines run before this checkpoint resumes the caller.
         self._loop.call_later(0, checkpoint.set)
         await checkpoint.wait()

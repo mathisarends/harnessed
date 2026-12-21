@@ -1,7 +1,6 @@
 from typing import assert_type
 
-from harnessed import Agent, Instructions, Plugin, Session, SystemPrompt
-from harnessed.kernel import PluginScope
+from harnessed import Agent, Instructions, Plugin, PluginScope, Session, SystemPrompt
 from harnessed.prompts import PromptFormat
 from harnessed.prompts.values import PromptPart
 

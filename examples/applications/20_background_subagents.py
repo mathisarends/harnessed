@@ -3,7 +3,7 @@
 import asyncio
 import json
 
-from harnessed import Agent, Approvals, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 from harnessed.events import ChildReportState, SubagentUpdatedEvent
 from harnessed.models import ModelChunk, ModelRequest, ToolCall
 from harnessed.plugins import SubagentAction, Subagents
@@ -85,7 +85,9 @@ async def main() -> None:
     coordinator = Agent(
         model=CallbackModel(coordinator_model),
         approvals=Approvals(
-            allow=[SubagentAction.SPAWN, SubagentAction.STATUS, SubagentAction.WAIT]
+            rules=ApprovalRules(
+                allow=[SubagentAction.SPAWN, SubagentAction.STATUS, SubagentAction.WAIT]
+            )
         ),
         plugins=[Subagents({"review": reviewer})],
     )

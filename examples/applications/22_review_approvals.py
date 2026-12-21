@@ -5,9 +5,8 @@ import asyncio
 from pathlib import Path
 
 from harnessed import Agent, Approvals, Decision
-from harnessed.approvals import RiskLevel
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
-from harnessed.models import ApprovalSource, ShellExecution
+from harnessed.models import ApprovalSource, RiskLevel, ShellExecution
 from harnessed.plugins import CustomWorkspace, Shell
 from harnessed.shell import ProcResult
 from harnessed.testing import ScriptedModel, call

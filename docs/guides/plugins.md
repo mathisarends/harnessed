@@ -44,14 +44,14 @@ yours. Each session owns its registrations and resources.
 ## Configure the loop and add features
 
 ```python
-from harnessed import Agent, Approvals, Context, Limits, ReActLoop
+from harnessed import Agent, ApprovalRules, Approvals, Context, Limits, ReActLoop
 from harnessed.plugins import Filesystem, FilesystemAction, LocalWorkspace
 
 agent = Agent(
     model=model,
     plugins=[LocalWorkspace(root="."), Filesystem()],
     limits=Limits(max_steps=50),
-    approvals=Approvals(ask=[FilesystemAction.DELETE]),
+    approvals=Approvals(rules=ApprovalRules(ask=[FilesystemAction.DELETE])),
     context=Context(max_tool_output_chars=16_000),
     loop=ReActLoop(max_parallel_tools=4),
 )
@@ -136,11 +136,13 @@ agent = Agent(model=model, loop=SingleStep())
 `turn.start()` records the start of the queued turn, or keeps the recorded start
 of a turn that continues after an interruption. It returns the start as a
 `TurnStart`, with the turn's input ID, settings, output type key and limits.
+
 `turn.step()` runs one model step with its tools, hooks, approvals and output
-validation, and returns the
-recorded step. It returns `None` when a policy ends the turn or a `PreStep` hook rejects its input. `turn.may_stop()` is `False` while steered input waits
-or a plugin's `TurnStopping` hook continues the turn. `turn.end(outcome)`
-records the end. A loop that returns without ending its turn fails the run.
+validation, and returns the recorded step. It returns `None` when a policy ends
+the turn or a `PreStep` hook rejects its input. `turn.may_stop()` is `False`
+while steered input waits or a plugin's `TurnStopping` hook continues the turn.
+`turn.end(outcome)` records the end. A loop that returns without ending its turn
+fails the run.
 
 Use [`Agent(limits=Limits(max_steps=50))`](sessions.md#set-limits-on-an-agent)
 for a ceiling that `run(max_steps=...)` can only lower, and
@@ -239,12 +241,14 @@ class Todos(Plugin):
 the first write. Without `default=`, the value type includes `None`.
 `await set(value)` commits a new value. Writing an equal value appends nothing.
 `await update(change)` applies a synchronous function to a copy of the current
-value and commits the result atomically. A callback or validation failure
-leaves the current value intact. Values must round-trip through the declared
-schema as JSON. A stored value that no longer matches the schema, such as an
-`int` stored before the schema became a model, reads as the default and logs a
-warning. The next write replaces it. Give a value whose loss matters, such as a
-spent budget, a new key instead of an incompatible schema.
+value and commits the result atomically. A callback or validation failure leaves
+the current value intact.
+
+Values must round-trip through the declared schema as JSON. A stored value that
+no longer matches the schema, such as an `int` stored before the schema became a
+model, reads as the default and logs a warning. The next write replaces it. Give
+a value whose loss matters, such as a spent budget, a new key instead of an
+incompatible schema.
 
 The key is the stored identity. Every instance of the plugin class shares it,
 so give it a namespace you own and keep it stable: renaming the key orphans the
@@ -298,11 +302,13 @@ class BrowserPlugin(Plugin):
 
 The browser types and options above belong to the integrating library. This is
 the shape of its setup method, with its constructor and event declarations
-omitted. `ChromeBrowser` supplies an async context manager: `scope.enter()` opens
-it now and owns its eventual exit. Merely constructing the reusable plugin must
-not open the browser. A connection to an external browser can close its own
-connection on exit while a locally launched browser can also stop its process;
-that distinction belongs to the resource's context manager.
+omitted. `ChromeBrowser` supplies an async context manager: `scope.enter()`
+opens it now and owns its eventual exit.
+
+Merely constructing the reusable plugin must not open the browser. A connection
+to an external browser can close its own connection on exit while a locally
+launched browser can also stop its process; that distinction belongs to the
+resource's context manager.
 
 The lifecycle contract is:
 
@@ -444,21 +450,25 @@ Declare lifecycle services as fields: `Plugin.setup()` and `teardown()` reject
 parameter to acquire and own resources. Standalone kernel `PluginBase` and function
 plugins retain their general callable injection support.
 
-`observes(T)` does not block activation. It captures the visible
-service or `None` for that activation. Appearance, disappearance or replacement
-restarts the activation and resets its state. When a plugin in the same list
-declares the service with `provides=`, it starts before its observers, whatever
-their order, so a fixed composition starts each plugin once. A service published
-only through `scope.provide()` is not declared, so its observers restart when it
-appears. Optional keys appear under `observes`
-in `agent.describe()` and `PluginSpec`; they are distinct from hard `needs`.
-Mutating the same service object does not change its binding or restart the plugin.
+`observes(T)` does not block activation. It captures the visible service or
+`None` for that activation. Appearance, disappearance or replacement restarts
+the activation and resets its state. When a plugin in the same list declares the
+service with `provides=`, it starts before its observers, whatever their order,
+so a fixed composition starts each plugin once.
+
+A service published only through `scope.provide()` is not declared, so its
+observers restart when it appears. Optional keys appear under `observes` in
+`agent.describe()` and `PluginSpec`; they are distinct from hard `needs`.
+Mutating the same service object does not change its binding or restart the
+plugin.
+
 Optionality permits absence; provider and setup failures still propagate.
 Additional `needs=(Readiness,)` requirements remain continuous lifetime
 requirements without an attribute value. Instance `needs=` replaces the extra
 requirements, while field and registration requirements always remain included.
-Duplicate keys normalize once; hard requirements take precedence over observations.
-Use `needs(Key[T]("name"))` with a shared key to distinguish providers.
+Duplicate keys normalize once; hard requirements take precedence over
+observations. Use `needs(Key[T]("name"))` with a shared key to distinguish
+providers.
 
 `provides=True` registers the mounted instance under the declaring class before
 setup. Subclasses inherit that key: a subclass of Activity still provides Activity.
@@ -490,23 +500,27 @@ class Lookup(Plugin):
 ```
 
 `Service(Database, implementation)` provides the structural dependency.
-`database = needs(Database)` declares the plugin's temporal requirement: a missing
-service leaves it waiting, removing the service tears it down, and replacing or
-restoring it restarts the plugin. Tool and hook parameters may deliberately use
-`Inject[T]` to resolve the current service on each invocation. That declaration
-does not require the service for the plugin's lifetime or restart the plugin when
-the provider changes. Prefer a field when the entire plugin needs the service.
-Tool declarations contribute their own registration requirement for `ToolRegistry`.
+`database = needs(Database)` declares the plugin's temporal requirement: a
+missing service leaves it waiting, removing the service tears it down, and
+replacing or restoring it restarts the plugin.
+
+Tool and hook parameters may deliberately use `Inject[T]` to resolve the current
+service on each invocation. That declaration does not require the service for
+the plugin's lifetime or restart the plugin when the provider changes. Prefer a
+field when the entire plugin needs the service. Tool declarations contribute
+their own registration requirement for `ToolRegistry`.
 
 `Inject[T | None]` is optional and returns None while the service is absent.
 Optional injections do not suspend a plugin unless the service is also declared
-in `needs`. A required injection without a matching service raises `MissingService`
-when resolved; required tool injections instead hide only that tool while missing.
+in `needs`. A required injection without a matching service raises
+`MissingService` when resolved; required tool injections instead hide only that
+tool while missing.
+
 Use `session.tools.explain(name)` to inspect its missing services. Call-scoped
-values such as `Inject[ToolContext]` are supplied for tool
-execution and do not belong in plugin `needs`. Named `Key[T]` values distinguish
-two implementations of the same contract. A narrow Protocol is the service
-contract; third-party implementations need no Harnessed base class.
+values such as `Inject[ToolContext]` are supplied for tool execution and do not
+belong in plugin `needs`. Named `Key[T]` values distinguish two implementations
+of the same contract. A narrow Protocol is the service contract; third-party
+implementations need no Harnessed base class.
 
 `Service(Contract, instance)` makes an existing object available; ordinary service
 registration does not acquire or close that caller-owned resource. A resource-owning
@@ -515,11 +529,13 @@ plugin acquires its resource in `setup()` and registers cleanup on its scope.
 `async with session.mount(plugin) as handle` mounts a capability for a bounded
 context, removing it on normal exit, an exception or cancellation. Use
 `handle = await session.mount(plugin)` when the application manages its lifetime
-manually, then `await handle.aclose()` to remove it. The mounted plugin's instructions join the
-system prompt until it is removed, as if it had been listed when building the agent.
-Use `PrepareRequest` hooks for changing runtime facts.
-See [system prompt composition](context.md#instructions-of-runtime-mounts) for ordering,
-rendering and the effect on provider prompt caches. [Extensions](extensions.md) let the
+manually, then `await handle.aclose()` to remove it.
+
+The mounted plugin's instructions join the system prompt until it is removed, as
+if it had been listed when building the agent. Use `PrepareRequest` hooks for
+changing runtime facts. See [system prompt
+composition](context.md#instructions-of-runtime-mounts) for ordering, rendering
+and the effect on provider prompt caches. [Extensions](extensions.md) let the
 agent itself mount plugins it writes.
 
 ## Submit a turn from a plugin
@@ -571,12 +587,14 @@ Validation checks the same normalized hard requirements used by activation and
 inspection: dependency fields, extra `needs` and registration requirements.
 Optional observations never block startup. Callable `Inject` parameters do not
 add lifetime requirements.
-After publishing `Session`, `SessionLog` and the other session services, it waits
-for dependency-driven setup to settle and checks the full service scope, including
-nested plugin installs. A waiting plugin raises `PluginDependencyError` before
-the runtime starts, a model request is made or queued work resumes. Acquired
-resources and the session lease are closed normally on failure. Persisted queued
-the input state remains unchanged and can be supplied after correcting the composition.
+
+After publishing `Session`, `SessionLog` and the other session services, it
+waits for dependency-driven setup to settle and checks the full service scope,
+including nested plugin installs. A waiting plugin raises
+`PluginDependencyError` before the runtime starts, a model request is made or
+queued work resumes. Acquired resources and the session lease are closed
+normally on failure. Persisted queued the input state remains unchanged and can
+be supplied after correcting the composition.
 
 The error is a `ConfigError`, importable from `harnessed.errors`. Its `.issues`
 tuple lists every waiting plugin, including transitively blocked plugins. Each

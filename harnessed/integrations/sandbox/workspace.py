@@ -6,14 +6,9 @@ import tarfile
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from harnessed.errors import ConfigError
+
 from .types import SandboxError, Workspace
-
-
-def source_root(workspace: Workspace) -> Path:
-    root = workspace.path.resolve(strict=True)
-    if not root.is_dir():
-        raise ValueError("Workspace source must be a directory")
-    return root
 
 
 def seed_archive(workspace: Workspace, maximum: int) -> bytes:
@@ -61,6 +56,13 @@ def seed_archive(workspace: Workspace, maximum: int) -> bytes:
     if len(value) > maximum:
         raise SandboxError("Workspace archive exceeds max_transfer_bytes")
     return value
+
+
+def source_root(workspace: Workspace) -> Path:
+    root = workspace.path.resolve(strict=True)
+    if not root.is_dir():
+        raise ConfigError("Workspace source must be a directory")
+    return root
 
 
 def export_file(destination: Path, data: bytes) -> None:

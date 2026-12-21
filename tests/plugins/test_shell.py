@@ -1,5 +1,8 @@
 import asyncio
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -53,51 +56,70 @@ async def test_capture_is_bounded_before_results_are_created(tmp_path):
     assert "stderr truncated: kept 2048 of 4000000 bytes" in result.stderr
 
 
-@pytest.mark.parametrize("end", ["timeout", "cancel", "parent_exit"])
-async def test_descendants_end_with_the_command(tmp_path, end):
-    (tmp_path / "child.py").write_text(
+@asynccontextmanager
+async def command_tree(
+    root: Path, *, parent_waits: bool, timeout_seconds: float
+) -> AsyncIterator[asyncio.Task[ProcResult]]:
+    (root / "child.py").write_text(
         "import time\n"
         "with open('heartbeat', 'a') as stream:\n"
         "    while True:\n"
         "        stream.write('.'); stream.flush(); time.sleep(.02)\n"
     )
-    (tmp_path / "parent.py").write_text(
+    (root / "parent.py").write_text(
         "import subprocess, sys, time\nfrom pathlib import Path\n"
         "subprocess.Popen([sys.executable, '-u', 'child.py'])\n"
         "while not Path('heartbeat').exists(): time.sleep(.01)\n"
-        "Path('ready').touch()\n" + ("time.sleep(30)\n" if end != "parent_exit" else "")
+        "Path('ready').touch()\n" + ("time.sleep(30)\n" if parent_waits else "")
     )
     task = asyncio.create_task(
         LocalShell().run(
-            [sys.executable, "-u", "parent.py"],
-            cwd=tmp_path,
-            timeout_seconds=1.5 if end == "timeout" else 10,
+            [sys.executable, "-u", "parent.py"], cwd=root, timeout_seconds=timeout_seconds
         )
     )
     try:
         for _ in range(300):
-            if (tmp_path / "ready").exists() or task.done():
+            if (root / "ready").exists() or task.done():
                 break
             await asyncio.sleep(0.01)
-        if end == "cancel":
+        yield task
+    finally:
+        if not task.done():
             task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await asyncio.wait_for(task, 3)
-        elif end == "timeout":
-            with pytest.raises(TimeoutError):
-                await asyncio.wait_for(task, 4)
-        else:
-            assert (await asyncio.wait_for(task, 3)).returncode == 0
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def command_outcome(task: asyncio.Task[ProcResult]) -> object:
+    try:
+        result = await asyncio.wait_for(task, 4)
+    except (asyncio.CancelledError, TimeoutError) as error:
+        return type(error)
+    return result.returncode
+
+
+@pytest.mark.parametrize(
+    ("parent_waits", "timeout_seconds", "cancel", "outcome"),
+    [
+        pytest.param(True, 1.5, False, TimeoutError, id="timeout"),
+        pytest.param(True, 10, True, asyncio.CancelledError, id="cancel"),
+        pytest.param(False, 10, False, 0, id="parent_exit"),
+    ],
+)
+async def test_descendants_end_with_the_command(
+    tmp_path, parent_waits, timeout_seconds, cancel, outcome
+):
+    async with command_tree(
+        tmp_path, parent_waits=parent_waits, timeout_seconds=timeout_seconds
+    ) as task:
+        if cancel:
+            task.cancel()
+        assert await command_outcome(task) == outcome
         heartbeat = tmp_path / "heartbeat"
         assert heartbeat.exists(), "Child never started, so tree cleanup was not exercised"
         before = heartbeat.read_bytes()
         # smelt: ignore-next[tests/real-time-wait] -- A stopped process signals nothing to await.
         await asyncio.sleep(0.2)
         assert heartbeat.read_bytes() == before, "Descendant survived its parent command"
-    finally:
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_shell_limits_are_schema_visible_and_configured_backends_are_used(tmp_path):

@@ -71,17 +71,17 @@ def check_unique(entries: Iterable[SkillEntry]) -> None:
         claimed[name] = entry.plugin
 
 
+def _shadowed(prior: SkillEntry, later: SkillEntry) -> SkillEntry:
+    origin = _label(later.source) if isinstance(later.source, SkillDirectory) else "inline"
+    return SkillEntry(prior.info, prior.plugin, prior.source, shadows=(*prior.shadows, origin))
+
+
 def _label(source: SkillSource) -> str:
     match source:
         case Skill():
             return source.name
         case SkillDirectory(root) | SkillCollection(root):
             return str(root)
-
-
-def _shadowed(prior: SkillEntry, later: SkillEntry) -> SkillEntry:
-    origin = _label(later.source) if isinstance(later.source, SkillDirectory) else "inline"
-    return SkillEntry(prior.info, prior.plugin, prior.source, shadows=(*prior.shadows, origin))
 
 
 def _source_entries(source: SkillSource, plugin: str) -> list[SkillEntry]:

@@ -4,10 +4,12 @@ from typing import Annotated, Protocol, Self
 from pydantic import ConfigDict, Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
+from harnessed.errors import DeclarationError, RecordError
+
 from .values import VALUE_CONFIG
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class AssetRef:
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     media_type: Annotated[str, Field(pattern=r"^[a-z0-9.+-]+/[a-z0-9.+-]+$")]
@@ -15,11 +17,11 @@ class AssetRef:
 
     def verify(self, data: bytes) -> None:
         if len(data) != self.size_bytes or hashlib.sha256(data).hexdigest() != self.sha256:
-            raise ValueError(f"Asset content does not match {self.sha256}")
+            raise RecordError(f"Asset content does not match {self.sha256}")
 
     def require_image(self) -> Self:
         if not self.media_type.startswith("image/"):
-            raise ValueError("Image references require an image asset")
+            raise RecordError("Image references require an image asset")
         return self
 
 
@@ -42,7 +44,7 @@ class AssetStore(Protocol):
 _ASSET_CONFIG = ConfigDict(**VALUE_CONFIG, ser_json_bytes="base64", val_json_bytes="base64")
 
 
-@dataclass(frozen=True, config=_ASSET_CONFIG)
+@dataclass(frozen=True, config=_ASSET_CONFIG, slots=True)
 class AssetValue:
     ref: AssetRef
     data: bytes
@@ -72,7 +74,7 @@ class MemoryAssets:
 
     async def put(self, data: bytes, *, media_type: str) -> AssetRef:
         if not isinstance(data, bytes):
-            raise TypeError("Asset content must be bytes")
+            raise DeclarationError("Asset content must be bytes")
         ref = AssetRef(hashlib.sha256(data).hexdigest(), media_type, len(data))
         self._values.setdefault(ref.sha256, AssetValue(ref, data))
         return ref

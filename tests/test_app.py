@@ -4,7 +4,16 @@ import weakref
 
 import pytest
 
-from harnessed import Agent, Approvals, Instructions, Plugin, PluginScope, SystemPrompt, tool
+from harnessed import (
+    Agent,
+    ApprovalRules,
+    Approvals,
+    Instructions,
+    Plugin,
+    PluginScope,
+    SystemPrompt,
+    tool,
+)
 from harnessed.errors import PluginConflict
 from harnessed.events import (
     ApprovalResolvedEvent,
@@ -158,14 +167,28 @@ def test_explicit_duplicate_slots_raise_instead_of_silently_overriding():
 
 
 @pytest.mark.parametrize(
-    ("source", "denied_by", "message"),
+    ("source", "denied_by", "message", "applied_source", "resolved"),
     [
-        (None, "policy", "Denied by policy"),
-        (ApprovalSource.USER, "user", "User declined this action"),
-        (ApprovalSource.REVIEWER, "reviewer", "Reviewer declined this action"),
+        (None, "policy", "Denied by policy", "policy", []),
+        (
+            ApprovalSource.USER,
+            "user",
+            "User declined this action",
+            "approval",
+            [(ApprovalSource.USER, None)],
+        ),
+        (
+            ApprovalSource.REVIEWER,
+            "reviewer",
+            "Reviewer declined this action",
+            "approval",
+            [(ApprovalSource.REVIEWER, "The destination is outside the workspace.")],
+        ),
     ],
 )
-async def test_denial_provenance_is_recorded_in_log_and_result(source, denied_by, message):
+async def test_denial_provenance_is_recorded_in_log_and_result(
+    source, denied_by, message, applied_source, resolved
+):
     class Write(Plugin):
         @tool
         async def write(self) -> str:
@@ -182,9 +205,9 @@ async def test_denial_provenance_is_recorded_in_log_and_result(source, denied_by
         pytest.fail("A policy denial must bypass the approver")
 
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("write"))], "blocked"])
-    policy = Approvals(deny=[Write.write], approver=respond)
+    policy = Approvals(rules=ApprovalRules(deny=[Write.write]), approver=respond)
     if source is not None:
-        policy = Approvals(ask=[Write.write], approver=respond)
+        policy = Approvals(rules=ApprovalRules(ask=[Write.write]), approver=respond)
     async with Agent(model=model, approvals=policy, plugins=[Write()]).session() as session:
         result = await session.run("Write")
         denied = result.tool_calls[0][1]
@@ -192,19 +215,10 @@ async def test_denial_provenance_is_recorded_in_log_and_result(source, denied_by
         assert denied.content == message
         applied = session.last(ToolPolicyAppliedEvent)
         assert applied.decision is Decision.DENY
-        assert applied.source == ("policy" if source is None else "approval")
-        resolution = session.last(ApprovalResolvedEvent)
-        if source is None:
-            assert resolution is None
-        else:
-            assert resolution.source is source
-            expected_reason = (
-                "The destination is outside the workspace."
-                if source is ApprovalSource.REVIEWER
-                else None
-            )
-            assert resolution.reason == expected_reason
-            assert roundtrip(resolution) == resolution
+        assert applied.source == applied_source
+        resolutions = [event for event in result.events if isinstance(event, ApprovalResolvedEvent)]
+        assert [(event.source, event.reason) for event in resolutions] == resolved
+        assert [roundtrip(event) for event in resolutions] == resolutions
 
 
 async def test_feature_instruction_state_survives_compaction_without_creating_messages():

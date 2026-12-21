@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack
 
 import pytest
@@ -43,6 +43,7 @@ from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
 from tests._coordination import release_on_exit
+from tests._events import describe_completion
 
 
 class Work(Plugin):
@@ -57,11 +58,16 @@ class Work(Plugin):
         return "done"
 
 
-@pytest.mark.parametrize("partial", [False, True])
-async def test_model_failure_raises_without_a_terminal_ui_event(partial: bool) -> None:
+@pytest.mark.parametrize(
+    ("streamed", "completion"),
+    [("", f"failed: {ModelRequestOutcome.FAILED}"), ("partial", "interrupted: partial")],
+)
+async def test_model_failure_raises_without_a_terminal_ui_event(
+    streamed: str, completion: str
+) -> None:
     async def respond(request: ModelRequest) -> AsyncIterator[ModelChunk]:
-        if partial:
-            yield ModelChunk(text="partial")
+        if streamed:
+            yield ModelChunk(text=streamed)
         raise ValueError("model failed")
 
     async with Agent(model=CallbackModel(respond)).session() as session:
@@ -73,9 +79,8 @@ async def test_model_failure_raises_without_a_terminal_ui_event(partial: bool) -
                     received.append(event)
 
         assert not any(isinstance(event, TurnResultEvent) for event in received)
-        assert "".join(event.text for event in received if isinstance(event, TextDeltaEvent)) == (
-            "partial" if partial else ""
-        )
+        deltas = [event.text for event in received if isinstance(event, TextDeltaEvent)]
+        assert "".join(deltas) == streamed
         requested = session.last(ModelRequestedEvent)
         assert requested is not None
         completions = [
@@ -84,14 +89,7 @@ async def test_model_failure_raises_without_a_terminal_ui_event(partial: bool) -
             if isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
             and event.request_id == requested.request_id
         ]
-        assert len(completions) == 1
-        completion = completions[0]
-        if partial:
-            assert isinstance(completion, AssistantMessageEvent)
-            assert completion.interrupted and completion.message.text == "partial"
-        else:
-            assert isinstance(completion, ModelRequestFailedEvent)
-            assert completion.outcome is ModelRequestOutcome.FAILED
+        assert [describe_completion(event) for event in completions] == [completion]
 
 
 async def test_stream_result_is_available_without_consuming_events_and_survives_context_exit():
@@ -163,9 +161,24 @@ async def test_stream_handle_cancels_its_own_turn_and_keeps_the_next_run():
         assert (await asyncio.wait_for(next_run.result(), timeout=3)).text == "second"
 
 
-@pytest.mark.parametrize("close_explicitly", [False, True])
+async def assert_detached(stream: RunStream[None]) -> None:
+    with pytest.raises(StopAsyncIteration):
+        await anext(stream)
+    assert not stream.done()
+
+
+async def leave_open(stream: RunStream[None]) -> None:
+    pass
+
+
+async def close_and_detach(stream: RunStream[None]) -> None:
+    await stream.aclose()
+    await assert_detached(stream)
+
+
+@pytest.mark.parametrize("close", [leave_open, close_and_detach])
 async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
-    close_explicitly: bool,
+    close: Callable[[RunStream[None]], Awaitable[None]],
 ) -> None:
     release = asyncio.Event()
 
@@ -182,14 +195,8 @@ async def test_closing_the_ui_stream_does_not_cancel_the_model_request(
                         break
                 else:
                     pytest.fail("The stream ended without text")
-                if close_explicitly:
-                    await stream.aclose()
-                    with pytest.raises(StopAsyncIteration):
-                        await anext(stream)
-                    assert not stream.done()
-            assert not stream.done()
-            with pytest.raises(StopAsyncIteration):
-                await anext(stream)
+                await close(stream)
+            await assert_detached(stream)
             requested = session.last(ModelRequestedEvent)
             assert requested is not None
             assert not session.log.request_finished(requested.request_id)

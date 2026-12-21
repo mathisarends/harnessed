@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 from examples.plugin_authoring.training.events import ProgressEvent
 from harnessed import Agent as AppAgent
-from harnessed import Limits, Plugin, ToolContext, Turns, tool
+from harnessed import Limits, Plugin, PluginValidation, RunResult, Session, ToolContext, Turns, tool
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     AssistantMessageEvent,
@@ -13,13 +13,11 @@ from harnessed.events import (
     CompactionOutcome,
     IncludedObservation,
     ModelAttemptFinishedEvent,
-    ModelAttemptOutcome,
     ModelAttemptStartedEvent,
     ModelRequestFailedEvent,
     ModelRequestOutcome,
     ModelRetryScheduledEvent,
     ObservationsIncludedEvent,
-    RetryKind,
     SpillCreatedEvent,
     TextDeltaEvent,
     ToolArgumentsDeltaEvent,
@@ -42,8 +40,10 @@ from harnessed.kernel import (
 )
 from harnessed.models import (
     AssistantMessage,
+    ModelAttemptOutcome,
     ModelRequest,
     ModelResponse,
+    RetryKind,
     ToolArgumentsMode,
     ToolCallDelta,
     ToolCallStart,
@@ -51,7 +51,6 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
-from harnessed.output.result import RunResult
 from harnessed.plugins import BudgetHints, Introspection, ToolOutputPreview
 from harnessed.plugins.introspection import (
     PluginDetails,
@@ -61,9 +60,7 @@ from harnessed.plugins.introspection import (
     UnknownMount,
 )
 from harnessed.plugins.rules import RuleTriggeredEvent
-from harnessed.runtime.composition import PluginValidation
 from harnessed.runtime.handles import RunHandle, RunStream
-from harnessed.runtime.session import Session
 from harnessed.sessions import InspectionSnapshot, SessionInspection, ToolDiagnostic
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import SessionTools, ToolAvailability, ToolExplanation
@@ -273,8 +270,7 @@ async def typed_stream(session: Session) -> None:
         assert_type(await stream.result(), RunResult[Triage])
 
 
-async def functional_scope(scope: Scope) -> None:
-    # The standalone kernel Scope stays independent of agent tools.
+async def standalone_kernel_scope(scope: Scope) -> None:
     assert_type(scope.extend(), Scope)
 
 

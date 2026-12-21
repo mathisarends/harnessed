@@ -4,7 +4,8 @@ from typing import Annotated, TypedDict
 
 from pydantic import Field
 
-from harnessed.models import GenerationSettings, TokenLimitBehavior
+from harnessed.events.turn import TurnLimits
+from harnessed.models import GenerationSettings, TokenLimitBehavior, UserMessage
 from harnessed.plugin import PluginConfig
 from harnessed.sessions.attachments import Attachment
 from harnessed.tools import ErrorFormatter
@@ -15,6 +16,21 @@ class RunOptions(TypedDict, total=False):
     settings: GenerationSettings | None
     max_steps: int | None
     token_budget: int | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RunRequest:
+    content: str | UserMessage
+    attachments: Iterable[Attachment] = ()
+    settings: GenerationSettings | None = None
+    max_steps: int | None = None
+    token_budget: int | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "attachments", tuple(self.attachments))
+
+    def limits(self) -> TurnLimits:
+        return TurnLimits(self.max_steps, self.token_budget)
 
 
 class ReActLoopConfig(PluginConfig):

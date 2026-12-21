@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from harnessed.sessions.log import SessionLog
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class ToolContext:
     call: ToolCall
     log: SessionLog
@@ -60,7 +60,7 @@ class ToolContexts(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BoundToolContexts:
     log: SessionLog
     inbox: SessionInbox

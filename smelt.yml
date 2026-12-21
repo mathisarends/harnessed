@@ -1,5 +1,6 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.30.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.31.0/smelt.schema.json
 version: 4
+extends: [pkg:house_policy/base.yml]
 
 project:
   root_packages: [harnessed]
@@ -13,30 +14,23 @@ project:
     scripts/**: Maintainer tools are checked by Ruff, ty and the wheel smoke check.
 
 architecture:
-  # Every plugin is a feature; none may import another.
   features: {root: harnessed.plugins, include_modules: true}
-  default_third_party: deny
   layers:
     kernel:
       modules: [harnessed.kernel]
       may_depend_on: []
-    tracing:
-      modules: [harnessed.tracing]
-      may_depend_on: [kernel]
     contracts:
       modules: [harnessed.errors, harnessed.models]
       may_depend_on: [kernel]
       third_party: {allow: [pydantic]}
+    tracing:
+      modules: [harnessed.tracing]
+      may_depend_on: [kernel, contracts]
     events:
       modules: [harnessed.events]
       may_depend_on: [kernel, contracts]
       third_party: {allow: [pydantic]}
-    # The engine is cut into layers, from session state up to the runtime that
-    # drives turns. Annotation-only references count for these boundaries.
     state:
-      # Session records and live services, tool, prompt, skill and output
-      # declarations, and the event registry and stream catalog.
-      # Sessions and tools reference each other in annotations only.
       modules:
         - harnessed.output
         - harnessed.prompts
@@ -48,10 +42,8 @@ architecture:
         - harnessed.events.registry
         - harnessed.events.stream
       may_depend_on: [kernel, tracing, contracts, events]
-      # Only skills/files.py imports YAML, on demand; higher layers reach it through the engine.
       third_party: {allow: [pydantic, yaml]}
     plugin:
-      # The plugin base that every built-in feature and application plugin extends.
       modules: [harnessed.plugin]
       may_depend_on: [kernel, tracing, contracts, events, state]
       third_party: {allow: [pydantic, yaml]}
@@ -66,12 +58,10 @@ architecture:
       may_depend_on: [kernel, tracing, contracts, events, state, plugin]
       third_party: {allow: [pydantic, yaml]}
     hooks:
-      # Defines the agent loop's hook points and catalogs those of every domain.
       modules: [harnessed.hooks]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features]
       third_party: {allow: [pydantic, yaml]}
     runtime:
-      # SkillTools hooks request preparation and is mounted by the agent.
       modules: [harnessed.runtime, harnessed.skills.tools]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks]
       third_party: {allow: [pydantic, yaml]}
@@ -80,7 +70,6 @@ architecture:
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters]
       third_party: {allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]}
     experimental:
-      # Outside the compatibility policy. Nothing in the SDK may come to depend on it.
       modules: [harnessed.experimental]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
       third_party: {allow: [pydantic, yaml]}
@@ -93,7 +82,6 @@ architecture:
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
       third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices, openai, websockets]}
     sdk:
-      # The root package is the SDK facade. More specific prefixes take precedence.
       modules: [harnessed]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters]
       third_party: {allow: [pydantic, yaml, pydantic_ai]}
@@ -104,12 +92,8 @@ architecture:
   import_graph:
     type_checking: include
     transitive: true
-    # Exact module cycles catch runtime coupling without conflating subpackages.
-    # Annotation dependencies still participate in every boundary check.
     cycles: [layers, modules]
     type_checking_cycles: ignore
-
-  # Layers admit these dependencies transitively. Direct imports stay with the module that owns them.
   importers:
     pydantic_ai:
       only: [harnessed.models.pydantic_ai.**]
@@ -134,8 +118,6 @@ architecture:
     harnessed.runtime.session:
       only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
       reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
-
-  # Entry points that import without the extra. Runtime smoke tests cover parent packages and calls.
   optional_imports:
     default_entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing]
     extras:
@@ -156,21 +138,28 @@ architecture:
       openai-live:
         add_entries: [harnessed.integrations.openai_live]
         imports: [openai, websockets]
-      # Development tools that no extra installs.
       pytest:
         entries: [harnessed.testing, harnessed.testing.contracts]
         imports: [pytest]
-
+  canonical_exports:
+    harnessed.models.hooks.PriceUsage: harnessed.hooks.PriceUsage
+    harnessed.tools.hooks.ReviewToolResult: harnessed.hooks.ReviewToolResult
   packages:
     context-api:
       match: harnessed.context
-      required: [config, meter, tokens, budget, compaction, compaction_notes, tool_output_limit]
+      required: [config, meter, tokens, budget, compaction, compaction_notes, output_limit]
     approval-api:
       match: harnessed.approvals
       required: [policy, responders, session, stream]
+      min_imports_to_bundle: 3
+      min_importers_to_export: 3
     children-engine:
       match: harnessed.children
       required: [contracts, execution, reports, supervisor]
+    model-contracts:
+      match: harnessed.models
+      min_imports_to_bundle: 3
+      min_importers_to_export: 3
     output-api:
       match: harnessed.output
       required: [contracts, handler]
@@ -192,65 +181,73 @@ architecture:
       public: ['.']
 
 style:
-  forbidden_names: [utils, helpers]
-  # api/prefer-facade-import reads these installed packages' public APIs; run Smelt in the locked environment.
+  errors:
+    base: harnessed.errors.HarnessedError
+    allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
   third_party_reexports: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
-  # Process pipes and the MCP and OpenAI clients are standard SDK API, not Harnessed collaborators.
   navigation:
     namespace_types:
       - asyncio.subprocess.Process
       - fastmcp.Client
       - openai.AsyncOpenAI
       - openai.resources.live.sideband.AsyncSidebandConnection
-  future_annotations: when-needed
-  # Names, types, tests and smelt.yaml say what a comment would. Tool directives keep their reason.
-  comments: forbid
-  module_logger_name: logger
-  module_docstrings: forbid
-  docstrings: interfaces
-  ordering:
-    constants_first: true
-    module: [docstring, future-imports, imports, type-vars, public, private, dunder-assignments, main-guard]
-    fix: safe-only
-  str_enum_values: explicit
-  type_dispatch: {style: match}
-  reexports: all
-  file_naming:
-    yaml_extension: yaml
 
 overrides:
-  plugin-imports:
-    match: harnessed.plugins
-    rules:
-      layout/import-style-convention: error
-    style:
-      imports: {style: relative, max_relative_level: 1}
-  model-adapter-structure:
-    match: harnessed.models.pydantic_ai
-    rules:
-      complexity/excess-constructor-decisions: error
-  mcp-structure:
-    match: harnessed.plugins.mcp
-    rules:
-      complexity/excess-constructor-decisions: error
-  worker-structure:
-    match: harnessed.integrations.sandbox.worker
-    rules:
-      complexity/excess-constructor-decisions: error
   kernel-cooperation:
     match: harnessed.kernel
     style:
       private_attribute_boundary:
         value: package
         reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
+      errors: {}
+  sandbox-worker:
+    match: harnessed.integrations.sandbox.worker
+    style:
+      errors: {}
+  testing-assertions:
+    match: harnessed.testing
+    style:
+      errors: {base: harnessed.errors.HarnessedError, allow: [AssertionError, FileNotFoundError, IsADirectoryError, NotADirectoryError]}
 
 docs:
+  markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
   budgets:
     ".agents/skills/*/SKILL.md": 500
+    README.md: 1000
+    CONTRIBUTING.md: 200
     docs/index.md: 400
+    docs/releases.md: 200
+    "docs/benchmarks/*.md": 200
+    "docs/concepts/*.md": 500
+    "docs/contributing/*.md": 1400
+    docs/guides/approvals.md: 2500
+    docs/guides/background-shell.md: 1000
+    docs/guides/compaction.md: 2000
+    docs/guides/context.md: 2100
+    docs/guides/events.md: 2400
+    docs/guides/examples.md: 1500
+    docs/guides/extensions.md: 1200
+    docs/guides/installables.md: 1400
+    docs/guides/mcp.md: 1800
+    docs/guides/models.md: 3000
+    docs/guides/output.md: 500
+    docs/guides/plugins.md: 5100
+    docs/guides/sandboxes.md: 2000
+    docs/guides/sessions.md: 4800
+    docs/guides/skills.md: 1200
+    docs/guides/streaming.md: 2300
+    docs/guides/structured-output.md: 700
+    docs/guides/subagents.md: 2500
+    docs/guides/testing.md: 1000
+    docs/guides/tool-search.md: 1300
+    docs/guides/tools.md: 6400
+    docs/guides/tracing.md: 3700
+    docs/guides/voice.md: 1500
+    docs/reference/events.md: 1900
+    docs/reference/sdk.md: 9200
 
 tests:
-  layout: none  # Topic groups and consumer typing contracts need not mirror modules.
+  layout: none
   forbidden_mock_paths: [tests/test_architecture.py, tests/test_examples.py]
 
 ignore:
@@ -267,126 +264,44 @@ ignore:
       - harnessed/integrations/pricing.py
     reason: These single-module paths are documented facades; the integrations load optional extras and cannot be re-exported eagerly from a package.
   - rule: layout/file-name-convention
-    paths: [.github/workflows/release.yml]
-    reason: PyPI trusted publishing is registered for this exact workflow filename.
+    paths: [.github/workflows/tests.yaml]
+    reason: The README and the descriptions of published PyPI releases link this workflow's status badge by its filename.
   - rule: layout/forbidden-docstring
     paths: [tests/core/tools/test_registry.py]
     reason: Its tools carry docstrings to prove that none reaches the model as a description.
+  - rule: complexity/excess-module-imports
+    paths: [harnessed/runtime/session.py, harnessed/runtime/stepper.py, harnessed/sessions/log.py]
+    reason: The session, its step runner and its log compose the engine's narrow services, each imported from its canonical module.
+  - rule: meta/uncovered-package-facade
+    paths: [harnessed/output/__init__.py, harnessed/runtime/__init__.py]
+    reason: These internal packages have empty initializers; applications import their public types from the SDK root.
+  - rule: meta/uncovered-package-facade
+    paths:
+      - harnessed/events/__init__.py
+      - harnessed/prompts/__init__.py
+      - harnessed/sessions/__init__.py
+      - harnessed/sessions/projections/__init__.py
+    reason: Re-exporting the live services, streams and projections would close import cycles through harnessed.output.result, harnessed.plugin and harnessed.sessions.checkpoint.
+  - rule: modeling/prefer-domain-exception
+    paths: [harnessed/experimental/install_binary.py]
+    reason: The script runs alone through `python3 -I -c` inside the sandbox, where Harnessed is not installed.
+  - rule: pydantic/prefer-model
+    paths: [harnessed/integrations/sandbox/worker/filesystem.py, harnessed/integrations/sandbox/worker/models.py]
+    reason: Smelt bug, fix pending. The standard-library worker does not import Pydantic.
+  - rule: pydantic/prefer-model
+    paths: [harnessed/integrations/openinference.py]
+    reason: The module owns the OpenInference message wire format; content filters receive and return these JSON mappings.
   - rule: tests/private-access
     paths: [tests/core/session/test_image_cache.py]
     reason: Cache unit tests measure private byte/entry bounds and eviction. SDK behavior is tested in test_image_assets.py.
 
-# Declared policies enable their checks. List additional rules, limits and severity changes here.
 rules:
-  # Architecture and imports
-  architecture/uncovered-source: error
-  architecture/unclassified-module: error
-  architecture/import-cycle: error
-  meta/unused-allowance: error
-  meta/unused-suppression: error
-  meta/missing-rule-policy: error
-  api/prefer-facade-import: error
   api/excess-package-import-paths: error
-  api/deep-reexport: error
-  api/misplaced-dunder-all: error
-  api/reexport-only-module: error
-  api/reexport-convention: error
-  meta/uncovered-package-facade: hint
-  # Source structure
-  layout/definition-order: error
-  layout/misplaced-static-helper: error
-  layout/misplaced-module-logger: error
-  layout/misplaced-private-constant: error
-  layout/redundant-module-name: error
-  layout/redundant-comment: error
-  layout/missing-interface-docstring: error
-  typing/redundant-future-annotations: error
-  idioms/bundled-instance-assignment: error
-  idioms/prefer-match-type-dispatch: error
-  idioms/prefer-explicit-else: error
-  idioms/inline-dict-lookup: error
-  idioms/fallback-on-falsy-value: error
-  idioms/redundant-name-alias: error
-  idioms/conditional-dict-unpacking: error
-  idioms/duplicate-narrowing-assert: error
-  idioms/redundant-getattr: error
-  idioms/loop-invariant-collection: error
-  visibility/foreign-private-access: error
-  visibility/redundant-private-delegate: error
-  complexity/inline-call-argument: error
-  complexity/repeated-numeric-factor: error
-  complexity/inline-constructor-receiver: error
-  complexity/forbidden-nested-conditional: error
-  complexity/duplicate-function: error
-  complexity/unused-definition: error
-  complexity/excess-positional-parameters: {severity: error, max: 3}
-  complexity/excess-private-definitions: {severity: error, max: 12}
-  complexity/excess-comprehension-steps: {severity: error, max: 1}
-  complexity/excess-attribute-depth: error
-  complexity/excess-boolean-terms: {severity: error, max: 5}
-  complexity/excess-boolean-nesting: {severity: error, max: 1}
-  complexity/forbidden-generator-unpacking: error
-  typing/deprecated-async-contextmanager-return: error
-  typing/prefer-unquoted-annotations: error
-  meta/missing-tool-suppression-reason: error
-  modeling/duplicate-class-name: error
-  modeling/parallel-record-fields: error
-  modeling/parallel-mapping-fields: error
-  modeling/excess-literal-key-lookups: error
-  modeling/mutable-field-in-frozen-dataclass: error
-  modeling/dataclass-field-mutation: error
-  # Naming and types
-  modeling/forbidden-class-affix: error
-  modeling/prefer-error-name: error
-  modeling/redundant-str-enum-value: error
-  modeling/str-enum-value-convention: error
-  modeling/prefer-str-enum-discriminator: error
-  modeling/prefer-str-enum-alias: error
-  modeling/prefer-str-enum-dispatch: error
-  modeling/implicit-duration-unit: error
-  modeling/anonymous-tuple-record: error
-  modeling/anonymous-dict-return: error
-  typing/duplicate-literal-type: error
-  typing/prefer-named-mapping-key: error
-  typing/prefer-narrow-string-parameter: error
-  typing/implicit-keyword-contract: error
-  typing/prefer-inline-type-parameters: error
-  typing/literal-duplicates-enum: error
-  typing/untyped-dict-return: error
-  typing/untyped-dict-field: error
-  pydantic/prefer-secret-type: error
-  # Public API surface, including APIs exposed only for tests
-  visibility/prefer-private-symbol: error
-  # Tests
-  tests/private-access: error
-  tests/stubbed-subject: error
-  tests/echoed-expectation: error
-  tests/string-patch-target: error
-  tests/excess-patches: {severity: error, max: 3}
-  tests/missing-outcome-check: error
-  tests/vacuous-assertion: error
-  tests/unbounded-wait: {severity: error, polling_loops: true}
-  tests/real-time-wait: error
-  tests/elapsed-time-assertion: error
-  tests/missing-await-assertion: error
-  tests/nondeterministic-data: error
-  tests/missing-skip-reason: error
-  tests/independent-case-loop: {severity: error, exception_loops: true}
-  tests/bundled-exception-cases: error
-  tests/missing-case-id: {severity: error, max_string_length: 100}
-  tests/redundant-parametrization: error
-  tests/opaque-assertion: error
-  tests/duplicate-test-double: error
-  tests/missing-mock-spec: error
-  tests/fixture-shadowing: error
-  # Cleanup of one scenario stays in its test; a lifecycle repeated across a module belongs in a fixture.
-  tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
-  # Agent instructions may not grow; a new rule replaces prose that a check now enforces.
-  docs/excess-instruction-words: {severity: error, max: 2300}
-  # Design reviews
-  complexity/excess-constructor-parameters: hint
-  complexity/excess-constructor-decisions: {severity: hint, max: 2}
-  complexity/duplicate-parameter-group: hint
-  tests/parameter-dependent-branch: {severity: hint, expected_values: true}
-  # Review ownership before changing a supported SDK import path.
-  api/foreign-reexport: hint
+  api/missing-facade-export: error
+  modeling/prefer-domain-exception: error
+  docs/excess-instruction-words: {severity: error, max: 2250}
+  docs/missing-document-budget: error
+  docs/excess-paragraph-words: {severity: error, max: 80}
+  complexity/excess-module-imports: {severity: error, max: 20}
+  layout/duplicate-module-prefix: error
+  layout/excess-module-name-parts: error

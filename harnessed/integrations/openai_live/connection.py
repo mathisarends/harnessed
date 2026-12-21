@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple, Self, cast
 from harnessed.errors import (
     AuthError,
     ConfigError,
+    ExtraNotInstalled,
     InvalidRequest,
     ProviderError,
     ProviderUnavailable,
@@ -186,7 +187,9 @@ class LiveConnection:
 
 def require_openai() -> None:
     if not _HAS_OPENAI:
-        raise ImportError("Install the openai-live extra with: uv add 'harnessed[openai-live]'")
+        raise ExtraNotInstalled(
+            "Install the openai-live extra with: uv add 'harnessed[openai-live]'"
+        )
 
 
 def create_client() -> AsyncOpenAI:

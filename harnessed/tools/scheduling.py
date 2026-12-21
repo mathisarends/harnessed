@@ -6,8 +6,8 @@ from typing import Annotated
 from pydantic import AfterValidator
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import ExecutionContext, ToolCall, ToolResult
-from harnessed.models.values import VALUE_CONFIG, NonEmptyText
+from harnessed.errors import DeclarationError
+from harnessed.models import VALUE_CONFIG, ExecutionContext, NonEmptyText, ToolCall, ToolResult
 
 from .info import ToolEnvelope, ToolInfo
 from .policy import OutputLimit, OutputLimitSetting
@@ -19,7 +19,7 @@ def _distinct(keys: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(keys))
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolScheduling:
     parallel: bool = False
     resources: Annotated[tuple[NonEmptyText, ...], AfterValidator(_distinct)] = ()
@@ -28,12 +28,12 @@ class ToolScheduling:
 def resource_spec(resources: ResourceSpec) -> ResourceSpec:
     if callable(resources):
         if inspect.iscoroutinefunction(resources):
-            raise TypeError("Resource resolvers must be synchronous")
+            raise DeclarationError("Resource resolvers must be synchronous")
         return resources
     return ToolScheduling(resources=resources).resources
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PreparedToolCall:
     call: ToolCall
     scheduling: ToolScheduling

@@ -287,18 +287,13 @@ async def test_cancellation_racing_with_completion_does_not_abort_the_next_turn(
         await asyncio.wait_for(started[0].wait(), timeout=3)
         second = await session.submit("second")
         cancel = asyncio.create_task(first.cancel())
-        try:
+        with release_on_exit(admit_cancellation, *release):
             await asyncio.wait_for(cancelling.wait(), timeout=3)
             release[0].set()
             await asyncio.wait_for(started[1].wait(), timeout=3)
             admit_cancellation.set()
             await asyncio.wait_for(cancel, timeout=3)
             assert not second.done()
-        finally:
-            admit_cancellation.set()
-            for gate in release:
-                gate.set()
-            await asyncio.wait_for(cancel, timeout=3)
         assert (await first.result()).text == "answer 0"
         assert (await asyncio.wait_for(second.result(), timeout=3)).text == "answer 1"
 

@@ -57,13 +57,13 @@ class Emit(Event[None]):
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PluginFailed(Emit):
     plugin: str
     error: Exception
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PluginActivated(Emit):
     handle: PluginHandle
 
@@ -100,7 +100,7 @@ class Parallel(Event[None]):
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HookInvocation:
     event: type[Event[Any]]
     registered_event: type[Event[Any]]
@@ -117,8 +117,8 @@ class HookInstrumentation(Protocol):
         ...
 
 
-@dataclass(eq=False)
-class _Listener:
+@dataclass(eq=False, slots=True)
+class _Listener:  # smelt: ignore[modeling/missing-dataclass-option] -- Live flag read by dispatch.
     event: type[Event[Any]]
     callback: Any
     owner: Scope
@@ -153,6 +153,33 @@ class EventBus:
 
         return owner.effect(remove)
 
+    async def dispatch[R](
+        self,
+        scope: Scope,
+        event: Event[R],
+        *,
+        default: Callable[[], R | Awaitable[R]] | None = None,
+    ) -> R:
+        listeners = self.matching(event)
+        invoke = partial(
+            _invoke, scope=scope, instrumentation=scope.get(HookInstrumentation), kind=type(event)
+        )
+        match event:
+            case Waterfall():
+                result = await _waterfall(listeners, event, invoke, default=default)
+                return cast(R, result)
+            case Parallel():
+                async with asyncio.TaskGroup() as group:
+                    for listener in listeners:
+                        group.create_task(invoke(listener, event))
+                return cast(R, None)
+            case _:
+                for listener in listeners:
+                    result = await invoke(listener, event)
+                    if isinstance(event, Bail) and result is not None:
+                        return cast(R, result)
+                return cast(R, None)
+
     def matching(self, event):
         inherited = self.parent.matching(event) if self.parent is not None else []
         return sorted(
@@ -166,35 +193,6 @@ class EventBus:
             ],
             key=lambda listener: listener.priority,
         )
-
-    async def dispatch[R](
-        self,
-        scope: Scope,
-        event: Event[R],
-        *,
-        default: Callable[[], R | Awaitable[R]] | None = None,
-    ) -> R:
-        listeners = self.matching(event)
-        invoke = partial(
-            _invoke, scope=scope, instrumentation=scope.get(HookInstrumentation), kind=type(event)
-        )
-        if isinstance(event, Waterfall):
-            result = await _waterfall(listeners, event, invoke, default=default)
-            return cast(R, result)
-        if isinstance(event, Parallel):
-            async with asyncio.TaskGroup() as group:
-                for listener in listeners:
-                    group.create_task(invoke(listener, event))
-            return cast(R, None)
-        for listener in listeners:
-            result = await invoke(listener, event)
-            if isinstance(event, Bail) and result is not None:
-                return cast(R, result)
-        return cast(R, None)
-
-
-def _listening(listener: _Listener) -> bool:
-    return listener.active and listener.owner._registrations_active()
 
 
 async def _invoke(
@@ -220,6 +218,10 @@ async def _invoke(
         with instrumentation.invoke(scope, invocation):
             bound = listener.plan.bind(scope, args)
             return await resolve(listener.callback(*bound.args, **bound.kwargs))
+
+
+def _listening(listener: _Listener) -> bool:
+    return listener.active and listener.owner._registrations_active()
 
 
 async def _waterfall(

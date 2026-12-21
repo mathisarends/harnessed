@@ -5,8 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import GenerationSettings, ModelUsage, OutputSchema
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG, GenerationSettings, ModelUsage, OutputSchema
 
 from .base import Identifier, RecordedEvent, StepNumber
 from .kinds import EventKind
@@ -36,14 +35,14 @@ class StepOutcome(StrEnum):
     CONTEXT_LIMIT = "context_limit"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class TurnLimits:
     max_steps: PositiveInt | None = None
     token_budget: PositiveInt | None = None
     timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class TurnStartedEvent(RecordedEvent):
     __hash__ = None
 
@@ -57,7 +56,7 @@ class TurnStartedEvent(RecordedEvent):
     prior_tokens: NonNegativeInt = field(default=0, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class TurnEndedEvent(RecordedEvent):
     __hash__ = None
 
@@ -67,7 +66,7 @@ class TurnEndedEvent(RecordedEvent):
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0), kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class StepStartedEvent(RecordedEvent):
     __hash__ = None
 
@@ -76,7 +75,7 @@ class StepStartedEvent(RecordedEvent):
     step: StepNumber
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class StepEndedEvent(RecordedEvent):
     __hash__ = None
 

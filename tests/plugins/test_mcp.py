@@ -35,13 +35,12 @@ from mcp.types import (
 )
 
 import harnessed.plugins.mcp.transport as mcp_transport
-from harnessed import Agent, Approvals, Plugin, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 from harnessed.errors import ToolNameConflict
 from harnessed.events import ApprovalRequestedEvent, ToolProgressEvent
-from harnessed.models import ExternalExecution, ModelChunk, ToolCall, ToolStatus
-from harnessed.models.values import to_dict
+from harnessed.models import ExternalExecution, ModelChunk, ToolCall, ToolStatus, to_dict
 from harnessed.plugins import ToolSearch
-from harnessed.plugins.mcp import MCP
+from harnessed.plugins.mcp import MCP, MCPTimeouts, MCPTools
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
 from tests._skills import own_tools
@@ -212,7 +211,7 @@ async def test_deferred_server_without_search_exposes_all_schemas():
             Tool(name="other", input_schema={"type": "object"}),
         ]
     )
-    result, model = await run_tool(transport, deferred=True)
+    result, model = await run_tool(transport, tools=MCPTools(deferred=True))
 
     assert result.tool_calls[0][1].text == "hello"
     tools = own_tools(model.requests[0].tools)
@@ -232,8 +231,10 @@ async def test_search_defers_mcp_by_default_with_server_and_action_exceptions():
     agent = Agent(
         model=model,
         plugins=[
-            MCP("docs", transport=transport, actions={"search": RemoteAction.SEARCH}),
-            MCP("calendar", transport=MemoryTransport(), deferred=False),
+            MCP(
+                "docs", transport=transport, tools=MCPTools(actions={"search": RemoteAction.SEARCH})
+            ),
+            MCP("calendar", transport=MemoryTransport(), tools=MCPTools(deferred=False)),
             ToolSearch(direct=[RemoteAction.SEARCH]),
         ],
     )
@@ -254,8 +255,7 @@ async def test_contributed_servers_have_independent_filtered_search_descriptions
                 Tool(name="delete", description="Erase documents", input_schema=SCHEMA),
             ]
         ),
-        include_tools=["search"],
-        tool_search_description="Find reference material.",
+        tools=MCPTools(include=("search",), search_description="Find reference material."),
     )
     calendar = MCP(
         "calendar",
@@ -268,7 +268,7 @@ async def test_contributed_servers_have_independent_filtered_search_descriptions
                 ),
             ]
         ),
-        deferred=True,
+        tools=MCPTools(deferred=True),
     )
     model = ScriptedModel(["done"])
     await Agent(model=model, plugins=[Docs(docs, calendar), ToolSearch()]).run("Meetings?")
@@ -333,7 +333,9 @@ async def test_filters_readonly_and_runtime_unmount():
     )
     agent = Agent(model=ScriptedModel(["done"]))
     async with agent.session() as session:
-        handle = await session.mount(MCP("docs", transport=transport, include_tools=["search"]))
+        handle = await session.mount(
+            MCP("docs", transport=transport, tools=MCPTools(include=("search",)))
+        )
         registry = session.scope[ToolRegistry]
         assert [tool.name for tool in own_tools(registry.definitions)] == ["docs__search"]
         assert not registry.is_readonly("docs__search")
@@ -341,7 +343,7 @@ async def test_filters_readonly_and_runtime_unmount():
         await handle.aclose()
         assert own_tools(registry.definitions) == ()
         replacement = await session.mount(
-            MCP("docs", transport=transport, readonly_tools=["search"])
+            MCP("docs", transport=transport, tools=MCPTools(readonly=("search",)))
         )
         assert registry.is_readonly("docs__search")
         result = await registry.execute(plan.call, _expected=plan.binding)
@@ -352,7 +354,7 @@ async def test_filters_readonly_and_runtime_unmount():
 
 async def test_empty_filter_registers_no_tools():
     transport = MemoryTransport()
-    result, model = await run_tool(transport, include_tools=())
+    result, model = await run_tool(transport, tools=MCPTools(include=()))
     assert own_tools(model.requests[0].tools) == ()
     assert transport.calls == []
     assert result.tool_calls[0][1].is_error
@@ -366,9 +368,15 @@ async def test_policy_denial_happens_before_remote_execution():
     agent = Agent(
         model=model,
         approvals=Approvals(
-            default=Decision.ALLOW, ask=[RemoteAction.SEARCH], approver=lambda request: False
+            default=Decision.ALLOW,
+            rules=ApprovalRules(ask=[RemoteAction.SEARCH]),
+            approver=lambda request: False,
         ),
-        plugins=[MCP("docs", transport=transport, actions={"search": RemoteAction.SEARCH})],
+        plugins=[
+            MCP(
+                "docs", transport=transport, tools=MCPTools(actions={"search": RemoteAction.SEARCH})
+            )
+        ],
     )
     result = await agent.run("search")
     assert result.tool_calls[0][1].status is ToolStatus.DENIED
@@ -380,8 +388,8 @@ async def test_policy_denial_happens_before_remote_execution():
 @pytest.mark.parametrize(
     "options",
     [
-        pytest.param({"include_tools": ["missing"]}, id="included"),
-        pytest.param({"readonly_tools": ["missing"]}, id="readonly"),
+        pytest.param({"tools": MCPTools(include=("missing",))}, id="included"),
+        pytest.param({"tools": MCPTools(readonly=("missing",))}, id="readonly"),
     ],
 )
 async def test_missing_tools_fail_startup_and_release_connection(options):
@@ -408,7 +416,7 @@ async def test_recipe_isolated_between_concurrent_sessions():
 
 async def test_call_timeout_and_abort_propagate_cancellation():
     transport = MemoryTransport(delay=30)
-    result, _ = await run_tool(transport, call_timeout_seconds=0.02)
+    result, _ = await run_tool(transport, timeouts=MCPTimeouts(call_seconds=0.02))
     assert result.tool_calls[0][1].status is ToolStatus.TIMEOUT
     assert len(transport.calls) == 1
     assert transport.cancelled.is_set()
@@ -447,7 +455,9 @@ async def test_startup_timeout_drains_connection_task():
     with pytest.raises(TimeoutError):
         await Agent(
             model=ScriptedModel(["unused"]),
-            plugins=[MCP("slow", transport=SlowTransport(), startup_timeout_seconds=0.02)],
+            plugins=[
+                MCP("slow", transport=SlowTransport(), timeouts=MCPTimeouts(startup_seconds=0.02))
+            ],
         ).run("x")
     assert closed.is_set()
 
@@ -528,7 +538,10 @@ if __name__ == "__main__":
         approvals=Approvals(default=Decision.ALLOW),
         plugins=[
             MCP.stdio(
-                "local", command=sys.executable, args=[str(server)], startup_timeout_seconds=15
+                "local",
+                command=sys.executable,
+                args=[str(server)],
+                timeouts=MCPTimeouts(startup_seconds=15),
             )
         ],
     )
@@ -566,7 +579,7 @@ if __name__ == "__main__":
                 args=[str(server), argument],
                 cwd=tmp_path,
                 env={"HARNESS_MCP_TEST_MODE": "explicit"},
-                startup_timeout_seconds=15,
+                timeouts=MCPTimeouts(startup_seconds=15),
             )
         )
         result = await session.scope[ToolRegistry].execute(ToolCall("local__inspect", {}))
@@ -603,7 +616,7 @@ if __name__ == "__main__":
                 "local",
                 command=sys.executable,
                 args=[str(server), failure],
-                startup_timeout_seconds=15,
+                timeouts=MCPTimeouts(startup_seconds=15),
             )
         )
         registry = session.scope[ToolRegistry]
@@ -685,7 +698,7 @@ async def test_http_transport_with_real_mcp_server_and_auth(monkeypatch):
                 url="http://127.0.0.1:8000/mcp",
                 headers={"X-Project": "docs"},
                 auth=httpx2.BasicAuth("user", "password"),
-                readonly_tools=("echo",),
+                tools=MCPTools(readonly=("echo",)),
             ),
         ],
     )
@@ -806,16 +819,21 @@ async def test_output_contract_is_validated(output):
 @pytest.mark.parametrize(
     "options",
     [
-        pytest.param({"include_tools": "search"}, id="text-include-tools"),
-        pytest.param({"readonly_tools": "search"}, id="text-readonly-tools"),
-        pytest.param({"startup_timeout_seconds": 0}, id="zero-startup-timeout"),
-        pytest.param({"call_timeout_seconds": float("inf")}, id="infinite-call-timeout"),
+        pytest.param(lambda: {"tools": MCPTools(include="search")}, id="text-include-tools"),
+        pytest.param(lambda: {"tools": MCPTools(readonly="search")}, id="text-readonly-tools"),
+        pytest.param(
+            lambda: {"timeouts": MCPTimeouts(startup_seconds=0)}, id="zero-startup-timeout"
+        ),
+        pytest.param(
+            lambda: {"timeouts": MCPTimeouts(call_seconds=float("inf"))},
+            id="infinite-call-timeout",
+        ),
     ],
 )
 def test_invalid_configuration_does_not_open_a_connection(options):
     transport = MemoryTransport()
     with pytest.raises((ValueError, TypeError)):
-        MCP("docs", transport=transport, **options)
+        MCP("docs", transport=transport, **options())
     assert transport.opened == 0
 
 
@@ -828,10 +846,11 @@ def guard(event, args):
         raise AssertionError(f"Unexpected I/O during recipe construction: {event}")
 
 sys.addaudithook(guard)
-from harnessed.plugins.mcp import MCP
+from harnessed.plugins.mcp import MCP, MCPTimeouts, MCPTools
 
-http = MCP.http('docs', url='https://example.com/mcp', skills=True, tool_search_description='Read')
-stdio = MCP.stdio('local', command='unavailable-server', tool_search_description='Edit')
+read = MCPTools(search_description='Read')
+http = MCP.http('docs', url='https://example.com/mcp', skills=True, tools=read)
+stdio = MCP.stdio('local', command='unavailable-server', tools=MCPTools(search_description='Edit'))
 assert http.config.skills and http.config.tool_search_description == 'Read'
 assert stdio.config.server_name == 'local' and stdio.config.tool_search_description == 'Edit'
 """
@@ -893,7 +912,7 @@ async def test_malformed_stdio_startup_fails_before_startup_timeout(tmp_path: Pa
                         "broken",
                         command=sys.executable,
                         args=[str(server)],
-                        startup_timeout_seconds=15,
+                        timeouts=MCPTimeouts(startup_seconds=15),
                     )
                 ],
             ).run("x")

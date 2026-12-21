@@ -1,5 +1,7 @@
 import asyncio
-from dataclasses import replace
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -12,11 +14,10 @@ from harnessed import (
     Limits,
     Plugin,
     Service,
+    Session,
     tool,
 )
-from harnessed.context import at_ratio, every_turns
-from harnessed.context.budget import ContextBudget
-from harnessed.context.compaction import Summary
+from harnessed.context import ContextBudget, Summary, at_ratio, every_turns
 from harnessed.errors import ContextBudgetExceeded, ContextLengthExceeded
 from harnessed.events import (
     AssistantMessageEvent,
@@ -330,8 +331,16 @@ async def test_budget_reserve_uses_maximum_and_keeps_the_stricter_window_limit()
     assert len(model.requests) == 1
 
 
-@pytest.mark.parametrize("default_steps,run_steps", [(1, 3), (3, 1)])
-async def test_context_overflow_retry_uses_the_effective_turn_step_limit(default_steps, run_steps):
+@dataclass(frozen=True, slots=True)
+class OverflowingSession:
+    session: Session
+    model: CallbackModel
+    summaries: RecordingCompactor
+    audit: Audit
+
+
+@asynccontextmanager
+async def overflow_on_third_request(default_steps: int) -> AsyncIterator[OverflowingSession]:
     async def respond(request):
         if len(model.requests) == 3:
             raise ContextLengthExceeded("Provider context exceeded")
@@ -351,70 +360,91 @@ async def test_context_overflow_retry_uses_the_effective_turn_step_limit(default
         session_audit = Audit(session)
         await session.run("old question " * 100)
         await session.run("retained")
-        if run_steps == 1:
-            with pytest.raises(ContextLengthExceeded):
-                await session.run("new question", max_steps=run_steps)
-            assert not summaries.sources
-            assert len(model.requests) == 3
-        else:
-            result = await session.run("new question", max_steps=run_steps)
-            assert result.completed and result.text == "recovered"
-            assert len(summaries.sources) == 1
-            assert len(model.requests) == 4
-        requests = [e for e in session_audit.events if isinstance(e, ModelRequestedEvent)]
-        assert len({e.request_id for e in requests}) == len(model.requests)
-        failure = next(
-            e for e in reversed(session_audit.events) if isinstance(e, ModelRequestFailedEvent)
-        )
-        assert failure.request_id == requests[2].request_id
-        assert failure.outcome is ModelRequestOutcome.CONTEXT_EXCEEDED
-        for request in requests:
-            assert (
-                sum(
-                    isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
-                    and event.request_id == request.request_id
-                    for event in session_audit.events
-                )
-                == 1
+        yield OverflowingSession(session, model, summaries, session_audit)
+
+
+def assert_each_request_ends_once(overflow: OverflowingSession) -> None:
+    events = overflow.audit.events
+    requests = [e for e in events if isinstance(e, ModelRequestedEvent)]
+    assert len({e.request_id for e in requests}) == len(overflow.model.requests)
+    failure = next(e for e in reversed(events) if isinstance(e, ModelRequestFailedEvent))
+    assert failure.request_id == requests[2].request_id
+    assert failure.outcome is ModelRequestOutcome.CONTEXT_EXCEEDED
+    for request in requests:
+        assert (
+            sum(
+                isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
+                and event.request_id == request.request_id
+                for event in events
             )
+            == 1
+        )
 
 
-@pytest.mark.parametrize("initial_window,replacement_window", [(8000, 300), (300, 8000)])
-async def test_model_replacement_refreshes_request_names_and_context_windows(
-    initial_window, replacement_window
-):
-    original = ScriptedModel(["first", "restored"], info=ModelInfo("original", initial_window))
-    replacement = ScriptedModel(["second"], info=ModelInfo("replacement", replacement_window))
-    windows = []
-    async with Application(
-        model=original,
+async def test_context_overflow_without_a_spare_run_step_fails_without_compacting():
+    async with overflow_on_third_request(default_steps=3) as overflow:
+        with pytest.raises(ContextLengthExceeded):
+            await overflow.session.run("new question", max_steps=1)
+        assert not overflow.summaries.sources
+        assert len(overflow.model.requests) == 3
+        assert_each_request_ends_once(overflow)
+
+
+async def test_context_overflow_retry_uses_the_run_step_limit_over_the_default():
+    async with overflow_on_third_request(default_steps=1) as overflow:
+        result = await overflow.session.run("new question", max_steps=3)
+        assert result.completed and result.text == "recovered"
+        assert len(overflow.summaries.sources) == 1
+        assert len(overflow.model.requests) == 4
+        assert_each_request_ends_once(overflow)
+
+
+def window_recording_app(model: ScriptedModel, windows: list[int | None]) -> Application:
+    return Application(
+        model=model,
         context=Context(
             compaction=Compaction(
                 trigger=lambda state: windows.append(state.context_window) or False
             )
         ),
-    ).session() as session:
+    )
+
+
+async def test_replacement_model_with_a_smaller_window_applies_its_limit_until_unmounted():
+    original = ScriptedModel(["first", "restored"], info=ModelInfo("original", 8000))
+    replacement = ScriptedModel(["second"], info=ModelInfo("replacement", 300))
+    windows = []
+    async with window_recording_app(original, windows).session() as session:
         await session.run("hello")
-        assert windows[-1] == initial_window
+        assert windows[-1] == 8000
         handle = await session.mount(Service(Model, replacement))
-        if replacement_window == 300:
-            with pytest.raises(ContextBudgetExceeded) as error:
-                await session.run("x" * 1000)
-            assert error.value.limit == replacement_window
-            assert not replacement.requests
-        else:
-            assert (await session.run("x" * 1000)).text == "second"
-            assert session.last(ModelRequestedEvent).model.name == "replacement"
-        assert windows[-1] == replacement_window
+        with pytest.raises(ContextBudgetExceeded) as error:
+            await session.run("x" * 1000)
+        assert error.value.limit == 300
+        assert not replacement.requests
+        assert windows[-1] == 300
         await handle.aclose()
-        if initial_window == 300:
-            with pytest.raises(ContextBudgetExceeded) as error:
-                await session.run("again")
-            assert error.value.limit == initial_window
-        else:
-            assert (await session.run("again")).text == "restored"
-            assert session.last(ModelRequestedEvent).model.name == "original"
-        assert windows[-1] == initial_window
+        assert (await session.run("again")).text == "restored"
+        assert session.last(ModelRequestedEvent).model.name == "original"
+        assert windows[-1] == 8000
+
+
+async def test_unmounting_a_larger_replacement_window_restores_the_original_limit():
+    original = ScriptedModel(["first", "restored"], info=ModelInfo("original", 300))
+    replacement = ScriptedModel(["second"], info=ModelInfo("replacement", 8000))
+    windows = []
+    async with window_recording_app(original, windows).session() as session:
+        await session.run("hello")
+        assert windows[-1] == 300
+        handle = await session.mount(Service(Model, replacement))
+        assert (await session.run("x" * 1000)).text == "second"
+        assert session.last(ModelRequestedEvent).model.name == "replacement"
+        assert windows[-1] == 8000
+        await handle.aclose()
+        with pytest.raises(ContextBudgetExceeded) as error:
+            await session.run("again")
+        assert error.value.limit == 300
+        assert windows[-1] == 300
 
 
 async def test_explicit_loop_window_still_wins_after_model_replacement():

@@ -7,7 +7,7 @@ from typing import ClassVar, Self
 from pydantic.dataclasses import dataclass as validated
 
 from harnessed.kernel import run_sync
-from harnessed.models.values import VALUE_CONFIG, NonEmptyText
+from harnessed.models import VALUE_CONFIG, NonEmptyText
 from harnessed.plugin import Plugin
 
 from .executables import Binary, BundleSource, RequiredCommand

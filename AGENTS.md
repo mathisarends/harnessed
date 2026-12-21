@@ -21,9 +21,9 @@ behavior. Text the model reads, such as a schema description, is explicit data.
 
 ## Imports
 
-Use absolute `harnessed` imports when crossing package boundaries. Parent-relative
-imports (`from ..` and `from ...`, including deeper forms) are not allowed.
-Use single-dot relative imports for re-exports from the same package.
+Import modules of the same package and its direct subpackages with one leading
+dot, and everything else with an absolute `harnessed` import. Parent-relative
+imports (`from ..` and deeper forms) are not allowed.
 
 ```python
 from harnessed.kernel import Scope, Inject, hook
@@ -73,7 +73,7 @@ YAML. Internal modules import their owning layer, not the root facade.
 layers only, and no other SDK module imports it. Do not re-export its names from
 `harnessed.plugins` or the root; moving a feature out is a deliberate API change.
 
-Follow `docs/reference/sdk.md`, the topic guides and the executable `smelt.yaml`
+Follow `docs/reference/sdk.md`, the topic guides and the executable `smelt.yml`
 policy. Its rationale lives in `docs/contributing/smelt.md`.
 Future scope belongs in `docs/contributing/roadmap.md`; those proposals are not
 implemented API contracts. Subagents use isolated, parent-owned child sessions
@@ -157,7 +157,7 @@ keys and helpers that configure it; it does not re-export domain types.
 
 Place `logger = logging.getLogger(__name__)` immediately after the imports.
 Write independent attribute assignments on separate lines. Only package initializers and the
-single-module public facades listed in `smelt.yaml` declare `__all__`, at the
+single-module public facades listed in `smelt.yml` declare `__all__`, at the
 bottom. Single-dot sibling imports remain preferred within a package;
 cross-package imports stay absolute.
 
@@ -201,7 +201,8 @@ validator; the type registered now decides validation.
 
 ## Architecture and convention checks
 
-`smelt.yaml` is the executable policy and `uv.lock` pins Smelt CLI 0.30.0.
+`smelt.yml` extends the House Policy and holds only project knowledge; `uv.lock`
+pins both to Smelt 0.31.0.
 Layer assignments live in `architecture.layers.<layer>.modules`, and package APIs
 live under `architecture.packages`. Declared policies activate their checks.
 Use `rules` for additional checks, severity changes and limits.
@@ -215,42 +216,35 @@ Before editing, run `uv run smelt context <module-or-path> --guide` to inspect i
 role and the active rules for writing it. Preview machine-readable repairs with
 `uv run smelt check --diff`; review `--unsafe-fixes` and `--suggestions` by hand.
 After editing, run `uv run smelt check --changed --base origin/main --format json`.
-After upgrading Smelt, update the schema URL in `smelt.yaml`, refresh the bundled
+After upgrading Smelt, update the policy tag and schema URL, refresh the bundled
 skill and review `uv run smelt rules --unconfigured --counts`.
-Before finishing, run `uv run smelt check --show-hints --fail-on warning`,
+Before finishing, run `uv run smelt check --fail-on warning`,
 `uv run ruff check .`, `uv run ruff format --check .`,
 `uv run pylint harnessed examples scripts`, `uv run ty check --error-on-warning`
-and the relevant tests. Prek and CI run the same static checks. Smelt also checks
-concrete runtime module cycles; annotation imports still count for boundaries.
-Unnecessary future imports and implicit truthiness defaults are errors. Write no
-comments: names, types and tests carry the intent. Give every `noqa`,
-`type: ignore`, `pylint: disable` and Smelt suppression its reason inline after
-` -- `. Skip, xfail and flaky markers reference an issue;
-a conditional environment skip names its limit. Call a collaborator's own
-operations instead of reaching through its attributes.
-Document placeholder Protocol/abstract methods. A broad exception handler raises
-again, logs the traceback or names its reason in `# noqa: BLE001 -- reason`.
-Expand nested conditional expressions into explicit branches while
-preserving evaluation order. Duplicate functions, class names and repeated
-attribute-narrowing assertions are errors. Use named durations for waits and
-include units in numeric duration constants, fields and parameters.
-Store related envelope metadata as named records instead of parallel sequences.
-Only a stateful owner mutates its dataclass fields.
-Frozen dataclasses with shared collections must own a read-only snapshot.
-Hoist loop-invariant collections without changing guards, empty-loop
-behavior or the timing of evaluation.
-Name awaited results, eager comprehensions and built-in reductions of generators
-before passing them to calls. Smelt checks private
-member access across module boundaries; only cooperating kernel implementations
-share an immediate-package boundary. Modules contain at most twelve private
-top-level definitions; split cohesive responsibilities into packages while keeping
-facades small. Comprehensions have one loop; extract cohesive steps while
-preserving generator laziness. The PydanticAI, MCP and worker packages allow at
-most two constructor decisions. Elsewhere, review that hint for cohesive
-extraction, preserving constructor validation and optional-import boundaries.
+and the relevant tests. Prek and CI run the same static checks.
 
-Fix errors in code; do not introduce a debt baseline. Review warnings in context,
-especially public APIs that static usage analysis cannot see. Keep direct kernel
+Write no comments: names, types and tests carry the intent. Give every `noqa`,
+`type: ignore`, `pylint: disable` and Smelt suppression its reason inline after
+` -- `. Skip, xfail and flaky markers reference an issue; a conditional
+environment skip names its limit. A broad exception handler raises again, logs
+the traceback or names its reason in `# noqa: BLE001 -- reason`.
+
+Raise a subclass of `HarnessedError` that also derives from the builtin it
+refines. The kernel and the sandbox worker raise builtins, because they run
+without the rest of the SDK. Dataclasses are frozen and slotted: read a default
+through `dataclasses.fields`, never `Cls.field`, and do not call `super()`
+without arguments in their methods, which fails on Python 3.12 and 3.13. Only a
+stateful owner with a reasoned suppression mutates its fields. Frozen dataclasses
+with shared collections own a read-only snapshot.
+
+Call a collaborator's own operations instead of reaching through its attributes.
+Extract named steps from constructors, comprehensions and nested conditions
+while preserving evaluation order, validation, generator laziness and
+optional-import boundaries. Hoist loop-invariant collections without changing
+guards or empty-loop behavior. Split cohesive responsibilities into packages
+while keeping facades small.
+
+Fix errors in code; do not introduce a debt baseline. Keep direct kernel
 dependencies within the standard library. A necessary exception must
 name its specific invariant beside the code (`# smelt: ignore[tests/private-access] -- reason`)
 or in a narrowly scoped, reasoned config entry. Do not expose helpers just to

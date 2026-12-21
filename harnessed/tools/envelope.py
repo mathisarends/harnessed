@@ -12,8 +12,8 @@ from typing import Any, NamedTuple, Self
 
 from pydantic import BaseModel, RootModel
 
-from harnessed.models import ToolCall, ToolDefinition
-from harnessed.models.values import JSONValue, freeze, to_dict
+from harnessed.errors import ConfigError, DeclarationError
+from harnessed.models import JSONValue, ToolCall, ToolDefinition, freeze, to_dict
 
 from .info import ToolEnvelope, ToolInfo
 
@@ -50,18 +50,18 @@ def envelope_value[T: BaseModel](call: ToolCall, model: type[T]) -> T | None:
 
 def envelope_selector(select: EnvelopeSelector | None) -> EnvelopeSelector | None:
     if select is not None and (not callable(select) or inspect.iscoroutinefunction(select)):
-        raise TypeError("Envelope select must be a synchronous callable receiving ToolInfo")
+        raise DeclarationError("Envelope select must be a synchronous callable receiving ToolInfo")
     return select
 
 
 def envelope_models(models: Iterable[type[BaseModel]]) -> tuple[type[BaseModel], ...]:
     if isinstance(models, type):
-        raise TypeError("envelope must be a tuple of Pydantic models")
+        raise DeclarationError("envelope must be a tuple of Pydantic models")
     resolved = tuple(models)
     for model in resolved:
         _validate_envelope_model(model)
     if len(set(resolved)) != len(resolved):
-        raise ValueError("Tool envelope models must be distinct")
+        raise ConfigError("Tool envelope models must be distinct")
     return resolved
 
 
@@ -72,11 +72,13 @@ def _validate_envelope_model(model: object) -> None:
         or model is BaseModel
         or issubclass(model, RootModel)
     ):
-        raise TypeError("Tool envelopes must be Pydantic BaseModel subclasses, not RootModel")
+        raise DeclarationError(
+            "Tool envelopes must be Pydantic BaseModel subclasses, not RootModel"
+        )
     _ = _envelope_schema(model)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class EnvelopeLayout:
     definition: ToolDefinition
     bindings: tuple[_EnvelopeBinding, ...] = ()
@@ -99,25 +101,25 @@ class EnvelopeLayout:
         if "$ref" in parameters or parameters.get("type", "object") != "object":
             error = f"Tool {definition.name!r} needs an object parameter schema to accept envelopes"
             if models or not skip_conflicts:
-                raise ValueError(error)
+                raise ConfigError(error)
             logger.warning("Skipping registry envelopes: %s", error)
             return cls(definition)
         own: dict[str, Any] = parameters.get("properties", {})
-        claims = _Claims(
+        admit = _EnvelopeAdmission(
             definition.name, set(own) | reserved_names, definition.parameters.get("$defs", {})
         )
         declared = [EnvelopePart(model, InvalidEnvelope.ERROR) for model in models]
         for part in declared:
-            if (conflict := claims.admit(part.model)) is not None:
-                raise ValueError(conflict)
+            if (conflict := admit(part.model)) is not None:
+                raise ConfigError(conflict)
         accepted: list[EnvelopePart] = []
         for part in shared:
-            if (conflict := claims.admit(part.model)) is None:
+            if (conflict := admit(part.model)) is None:
                 accepted.append(part)
             elif skip_conflicts:
                 logger.warning("Skipping registry envelope: %s", conflict)
             else:
-                raise ValueError(conflict)
+                raise ConfigError(conflict)
         leading = (
             *(part for part in accepted if part.position is EnvelopePosition.LEADING),
             *declared,
@@ -137,8 +139,8 @@ class EnvelopeLayout:
         ]
         if not parameters["required"]:
             del parameters["required"]
-        if claims.definitions:
-            parameters["$defs"] = claims.definitions
+        if admit.definitions:
+            parameters["$defs"] = admit.definitions
         merged = replace(definition, parameters=parameters)
         return cls(
             merged,
@@ -176,14 +178,14 @@ class _EnvelopeBinding(NamedTuple):
     on_invalid: InvalidEnvelope
 
 
-class _Claims:
+class _EnvelopeAdmission:
     def __init__(self, tool: str, names: set[str], definitions: Mapping[str, Any]) -> None:
         self._tool = tool
         self._parameters = frozenset(names)
         self._names = set(names)
         self.definitions = dict(definitions)
 
-    def admit(self, model: type[BaseModel]) -> str | None:
+    def __call__(self, model: type[BaseModel]) -> str | None:
         schema = _envelope_schema(model)
         for name in schema.properties:
             if name in self._parameters:
@@ -240,7 +242,7 @@ def _validate[T: BaseModel](
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _EnvelopeSchema:
     properties: Mapping[str, JSONValue]
     required: tuple[str, ...]
@@ -255,7 +257,7 @@ def _envelope_schema(model: type[BaseModel]) -> _EnvelopeSchema:
         schema = dict(definitions[schema["$ref"].removeprefix("#/$defs/")])
     properties: dict[str, Any] = schema.get("properties", {})
     if schema.get("type") != "object" or not properties:
-        raise TypeError(f"Envelope {model.__name__} must define object fields")
+        raise DeclarationError(f"Envelope {model.__name__} must define object fields")
     return _EnvelopeSchema(
         freeze(properties), tuple(schema.get("required", ())), freeze(definitions)
     )

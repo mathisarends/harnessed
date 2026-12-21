@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import ceil
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TokenBudget:
     limit: int
     spent: int
@@ -16,20 +16,9 @@ class TokenBudget:
         return max(0, self.limit - self.spent - self.reserved)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BudgetThresholds:
     summarize_at: float
-
-
-@dataclass
-class _Account:
-    limit: int
-    work_limit: int
-    spent: int
-    reserved: int = 0
-
-    def snapshot(self, *, final: bool) -> TokenBudget:
-        return TokenBudget(self.limit if final else self.work_limit, self.spent, self.reserved)
 
 
 class TokenLedger:
@@ -73,7 +62,7 @@ class TokenLedger:
 
     def record(self, tokens: int) -> None:
         for account in self.accounts:
-            account.spent += tokens
+            account.charge(tokens)
 
     def conclude(self) -> None:
         self._concluded = True
@@ -106,12 +95,12 @@ class TokenLedger:
             return None
         tokens = input_tokens + output
         for account in self.accounts:
-            account.reserved += tokens
+            account.hold(tokens)
         return TokenReservation(self, tokens, output)
 
     def release(self, tokens: int) -> None:
         for account in self.accounts:
-            account.reserved -= tokens
+            account.hold(-tokens)
         self.changed.set()
         self.changed.clear()
 
@@ -132,7 +121,28 @@ class TokenLedger:
         return min(budgets, key=lambda budget: budget.remaining)
 
 
-@dataclass(frozen=True)
+class _Account:
+    def __init__(self, limit: int, work_limit: int, spent: int) -> None:
+        self.limit = limit
+        self.work_limit = work_limit
+        self._spent = spent
+        self._reserved = 0
+
+    @property
+    def spent(self) -> int:
+        return self._spent
+
+    def snapshot(self, *, final: bool) -> TokenBudget:
+        return TokenBudget(self.limit if final else self.work_limit, self._spent, self._reserved)
+
+    def charge(self, tokens: int) -> None:
+        self._spent += tokens
+
+    def hold(self, tokens: int) -> None:
+        self._reserved += tokens
+
+
+@dataclass(frozen=True, slots=True)
 class TokenReservation:
     ledger: TokenLedger
     tokens: int

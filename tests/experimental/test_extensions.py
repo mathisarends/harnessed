@@ -4,11 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from harnessed import Agent, Approvals, Decision
+from harnessed import Agent, ApprovalRules, Approvals, Decision
 from harnessed.experimental import ExtensionAction, Extensions
 from harnessed.experimental.extensions import ExtensionRecord
-from harnessed.models import ModelRequest, Role
-from harnessed.models.values import to_dict
+from harnessed.models import ModelRequest, Role, to_dict
 from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
@@ -325,7 +324,7 @@ async def test_loading_is_gated_by_its_approval_action(tmp_path):
     (tmp_path / "extensions").mkdir()
     (tmp_path / "extensions" / "counting.py").write_text(WORD_COUNT, encoding="utf-8")
     model = ScriptedModel([call("load_extension", name="counting"), "denied"])
-    approvals = Approvals(default=Decision.ALLOW, deny=[ExtensionAction.LOAD])
+    approvals = Approvals(default=Decision.ALLOW, rules=ApprovalRules(deny=[ExtensionAction.LOAD]))
     configured = Agent(
         model=model, approvals=approvals, plugins=[Extensions(tmp_path / "extensions")]
     )

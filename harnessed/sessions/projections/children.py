@@ -1,6 +1,7 @@
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
+from harnessed.errors import RecordError
 from harnessed.events import (
     ChildActivity,
     ChildReportState,
@@ -18,7 +19,7 @@ from harnessed.models import ModelUsage
 from harnessed.sessions.records import ParentLink
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ChildRun:
     id: str
     agent: str
@@ -39,20 +40,12 @@ class ChildRun:
         return self.call_id
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ChildSession(ChildRun):
     followups: tuple[ChildRun, ...] = ()
 
     def __post_init__(self) -> None:
-        for previous, current in zip(self.runs, self.followups, strict=False):
-            if (
-                previous.status is SubagentStatus.RUNNING
-                or current.id != self.id
-                or current.agent != self.agent
-                or current.depth != self.depth
-                or current.fork
-            ):
-                raise ValueError("A followup must continue a finished run of the same child")
+        self._check_followups()
 
     @property
     def runs(self) -> tuple[ChildRun, ...]:
@@ -61,6 +54,17 @@ class ChildSession(ChildRun):
     @property
     def latest(self) -> ChildRun:
         return self.followups[-1] if self.followups else self
+
+    def _check_followups(self) -> None:
+        for previous, current in zip(self.runs, self.followups, strict=False):
+            if (
+                previous.status is SubagentStatus.RUNNING
+                or current.id != self.id
+                or current.agent != self.agent
+                or current.depth != self.depth
+                or current.fork
+            ):
+                raise RecordError("A followup must continue a finished run of the same child")
 
 
 def delegation_runs(children: Iterable[ChildSession]) -> Iterator[ChildRun]:
@@ -73,25 +77,21 @@ class ChildProjection:
         self, children: Iterable[ChildSession] = (), parent: ParentLink | None = None
     ) -> None:
         self.children = {child.id: child for child in children}
-        runs = list(delegation_runs(self.children.values()))
-        self.calls = {run.call_id for run in runs}
-        if len(self.calls) != len(runs):
-            raise ValueError("Delegations require distinct call IDs")
-        if parent is not None and not 1 <= parent.depth <= parent.depth_limit:
-            raise ValueError("A child requires one valid parent link")
+        self.calls = _distinct_calls(self.children.values())
+        _check_parent(parent)
         self.parent = parent
 
     def validate(self, event: RecordedEvent) -> None:
         match event:
             case SubagentLinkedEvent():
                 if self.parent is not None or not 1 <= event.depth <= event.depth_limit:
-                    raise ValueError("A child requires one valid parent link")
+                    raise RecordError("A child requires one valid parent link")
             case SubagentStartedEvent():
                 child = self.children.get(event.child_session_id)
                 if event.followup and (child is None or not _can_follow_up(child, event)):
-                    raise ValueError("A followup requires a terminal run of the same child")
+                    raise RecordError("A followup requires a terminal run of the same child")
                 if (child is not None and not event.followup) or event.call_id in self.calls:
-                    raise ValueError("A delegation requires distinct child and call IDs")
+                    raise RecordError("A delegation requires distinct child and call IDs")
             case (
                 SubagentFinishedEvent()
                 | SubagentApprovalRequestedEvent()
@@ -100,13 +100,13 @@ class ChildProjection:
             ):
                 child = self.children.get(event.child_session_id)
                 if child is None or child.latest.status is not SubagentStatus.RUNNING:
-                    raise ValueError("A child receipt or approval requires a running child")
+                    raise RecordError("A child receipt or approval requires a running child")
                 if (
                     isinstance(event, SubagentFinishedEvent)
                     and event.run_id is not None
                     and event.run_id != child.latest.call_id
                 ):
-                    raise ValueError("Receipt belongs to another run")
+                    raise RecordError("Receipt belongs to another run")
 
     def apply(self, event: RecordedEvent) -> None:
         match event:
@@ -164,6 +164,19 @@ class ChildProjection:
             self.children[child.id] = run
         else:
             self.children[child.id] = replace(child, followups=(*child.followups[:-1], run))
+
+
+def _distinct_calls(children: Iterable[ChildSession]) -> set[str]:
+    runs = list(delegation_runs(children))
+    calls = {run.call_id for run in runs}
+    if len(calls) != len(runs):
+        raise RecordError("Delegations require distinct call IDs")
+    return calls
+
+
+def _check_parent(parent: ParentLink | None) -> None:
+    if parent is not None and not 1 <= parent.depth <= parent.depth_limit:
+        raise RecordError("A child requires one valid parent link")
 
 
 def _can_follow_up(child: ChildSession, event: SubagentStartedEvent) -> bool:

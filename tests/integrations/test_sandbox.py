@@ -256,21 +256,26 @@ async def test_startup_timeout_preserves_timeout_error_and_drains_start(tmp_path
     assert backend.closed
 
 
-@pytest.mark.parametrize("end", ["cancel", "timeout"])
-async def test_interrupted_commands_close_sandbox(tmp_path, end):
+async def cancel_command(shell: ShellBackend, backend: MemoryBackend) -> None:
+    pending = asyncio.create_task(shell.run(["wait"], cwd=Path(), timeout_seconds=10))
+    await backend.block.wait()
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(pending, timeout=5)
+
+
+async def time_out_command(shell: ShellBackend, backend: MemoryBackend) -> None:
+    with pytest.raises(TimeoutError):
+        await shell.run(["timeout"], cwd=Path(), timeout_seconds=1)
+
+
+@pytest.mark.parametrize("interrupt", [cancel_command, time_out_command], ids=["cancel", "timeout"])
+async def test_interrupted_commands_close_sandbox(tmp_path, interrupt):
     backend = MemoryBackend()
     sandbox = Sandbox(backend=lambda: backend, workspace=Workspace.copy_from(tmp_path))
     async with app(sandbox).session() as session:
         shell = session.scope[ShellBackend]
-        if end == "timeout":
-            with pytest.raises(TimeoutError):
-                await shell.run(["timeout"], cwd=Path(), timeout_seconds=1)
-        else:
-            pending = asyncio.create_task(shell.run(["wait"], cwd=Path(), timeout_seconds=10))
-            await backend.block.wait()
-            pending.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await asyncio.wait_for(pending, timeout=5)
+        await interrupt(shell, backend)
         assert backend.closed
         with pytest.raises(SandboxError, match="closed"):
             await shell.run(["test"], cwd=Path(), timeout_seconds=1)

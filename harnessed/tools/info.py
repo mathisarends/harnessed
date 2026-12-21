@@ -6,8 +6,8 @@ from typing import Literal, cast
 from pydantic import BaseModel, ConfigDict
 from pydantic.dataclasses import dataclass as validated_dataclass
 
-from harnessed.models import ToolDefinition
-from harnessed.models.values import JSONMapping, freeze
+from harnessed.errors import ConfigError, DeclarationError
+from harnessed.models import JSONMapping, ToolDefinition, freeze
 
 from .references import ToolReference, ToolSelector, tool_selector
 
@@ -33,7 +33,7 @@ class ToolIcon:
     theme: Literal["light", "dark"] | None = None
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, slots=True)
 class ToolPresentation:
     title: str | None
     tags: frozenset[str]
@@ -50,36 +50,56 @@ class ToolPresentation:
         annotations: ToolAnnotations | None = None,
         meta: JSONMapping | None = None,
     ) -> None:
-        if title is not None and not isinstance(title, str):
-            raise TypeError("Tool title must be a string or None")
-        if isinstance(tags, str):
-            raise TypeError("Tool tags must be a collection of strings")
-        frozen_tags = frozenset(tags)
-        if any(not isinstance(tag, str) or not tag for tag in frozen_tags):
-            raise TypeError("Tool tags must be nonempty strings")
-        frozen_icons = tuple(icons)
-        if any(not isinstance(icon, ToolIcon) for icon in frozen_icons):
-            raise TypeError("Tool icons must be ToolIcon values")
-        if annotations is not None and not isinstance(annotations, ToolAnnotations):
-            raise TypeError("Tool annotations must be ToolAnnotations or None")
-        if meta is not None and not isinstance(meta, Mapping):
-            raise TypeError("Tool meta must be a JSON object or None")
-        object.__setattr__(self, "title", title)
-        object.__setattr__(self, "tags", frozen_tags)
-        object.__setattr__(self, "icons", frozen_icons)
-        object.__setattr__(self, "annotations", annotations)
-        object.__setattr__(self, "meta", freeze({} if meta is None else meta))
+        object.__setattr__(self, "title", _presentation_title(title))
+        object.__setattr__(self, "tags", _presentation_tags(tags))
+        object.__setattr__(self, "icons", _presentation_icons(icons))
+        object.__setattr__(self, "annotations", _presentation_annotations(annotations))
+        object.__setattr__(self, "meta", _presentation_meta(meta))
 
 
-@dataclass(frozen=True)
+def _presentation_title(title: object) -> str | None:
+    if title is not None and not isinstance(title, str):
+        raise DeclarationError("Tool title must be a string or None")
+    return title
+
+
+def _presentation_tags(tags: Iterable[str]) -> frozenset[str]:
+    if isinstance(tags, str):
+        raise DeclarationError("Tool tags must be a collection of strings")
+    frozen_tags = frozenset(tags)
+    if any(not isinstance(tag, str) or not tag for tag in frozen_tags):
+        raise DeclarationError("Tool tags must be nonempty strings")
+    return frozen_tags
+
+
+def _presentation_icons(icons: Iterable[ToolIcon]) -> tuple[ToolIcon, ...]:
+    frozen_icons = tuple(icons)
+    if any(not isinstance(icon, ToolIcon) for icon in frozen_icons):
+        raise DeclarationError("Tool icons must be ToolIcon values")
+    return frozen_icons
+
+
+def _presentation_annotations(annotations: object) -> ToolAnnotations | None:
+    if annotations is not None and not isinstance(annotations, ToolAnnotations):
+        raise DeclarationError("Tool annotations must be ToolAnnotations or None")
+    return annotations
+
+
+def _presentation_meta(meta: object) -> JSONMapping:
+    if meta is None:
+        return freeze({})
+    if not isinstance(meta, Mapping):
+        raise DeclarationError("Tool meta must be a JSON object or None")
+    return freeze(meta)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolMetadata:
     values: tuple[object, ...] = ()
 
     def __post_init__(self) -> None:
         values = tuple(self.values)
-        kinds = [type(value) for value in values]
-        if len(set(kinds)) != len(kinds):
-            raise ValueError("Tool metadata requires one value per exact type")
+        _require_distinct_types(values, "Tool metadata requires one value per exact type")
         object.__setattr__(self, "values", values)
 
     def get[T](self, kind: type[T]) -> T | None:
@@ -89,17 +109,14 @@ class ToolMetadata:
         return None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ToolEnvelope:
     values: tuple[BaseModel, ...] = ()
 
     def __post_init__(self) -> None:
         values = tuple(self.values)
-        if any(not isinstance(value, BaseModel) for value in values):
-            raise TypeError("Tool envelope values must be Pydantic models")
-        kinds = [type(value) for value in values]
-        if len(set(kinds)) != len(kinds):
-            raise ValueError("Tool envelopes require one value per exact type")
+        _require_models(values)
+        _require_distinct_types(values, "Tool envelopes require one value per exact type")
         object.__setattr__(self, "values", values)
 
     def get[T: BaseModel](self, kind: type[T]) -> T | None:
@@ -109,7 +126,18 @@ class ToolEnvelope:
         return None
 
 
-@dataclass(frozen=True)
+def _require_models(values: tuple[object, ...]) -> None:
+    if any(not isinstance(value, BaseModel) for value in values):
+        raise DeclarationError("Tool envelope values must be Pydantic models")
+
+
+def _require_distinct_types(values: tuple[object, ...], message: str) -> None:
+    kinds = [type(value) for value in values]
+    if len(set(kinds)) != len(kinds):
+        raise ConfigError(message)
+
+
+@dataclass(frozen=True, slots=True)
 class ToolInfo:
     definition: ToolDefinition
     metadata: ToolMetadata

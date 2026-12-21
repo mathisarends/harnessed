@@ -5,9 +5,8 @@ import pytest
 
 from harnessed import Agent as Application
 from harnessed import Approvals, Plugin, PluginScope
-from harnessed.approvals.responders import Approver
-from harnessed.context import TokenCounter
-from harnessed.context.compaction import Summarizer
+from harnessed.approvals import Approver
+from harnessed.context import Summarizer, TokenCounter
 from harnessed.events import ToolCallFinishedEvent
 from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Decision, Model, ModelChunk, ToolCall

@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import PlainSerializer, PlainValidator, TypeAdapter, ValidationInfo, WithJsonSchema
 
-from harnessed.errors import OutputUnavailable
+from harnessed.errors import OutputUnavailable, RecordError
 from harnessed.events import (
     AssistantMessageEvent,
     CompactionAppliedEvent,
@@ -20,8 +20,15 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.events.unions import SESSION_EVENT_TYPES
-from harnessed.models import Message, ModelUsage, OutputSchema, StopReason, ToolCall, ToolResult
-from harnessed.models.values import to_dict
+from harnessed.models import (
+    Message,
+    ModelUsage,
+    OutputSchema,
+    StopReason,
+    ToolCall,
+    ToolResult,
+    to_dict,
+)
 from harnessed.sessions import SessionState
 from harnessed.sessions.history import derive_messages
 from harnessed.sessions.projections.turns import recorded_usage
@@ -29,7 +36,7 @@ from harnessed.sessions.projections.turns import recorded_usage
 from .contracts import OutputTypes, OutputValues
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _NoOutput:
     type: Literal[EventKind.OUTPUT_UNAVAILABLE] = EventKind.OUTPUT_UNAVAILABLE
 
@@ -56,11 +63,11 @@ def _result_event(value: Any, info: ValidationInfo) -> RecordedEvent:
         return value
     tag = value.get("type") if isinstance(value, dict) else None
     if not isinstance(tag, str):
-        raise ValueError("Result events require tagged data")
+        raise RecordError("Result events require tagged data")
     catalog = info.context.get("events") if isinstance(info.context, dict) else None
     kind = catalog.kind(tag) if isinstance(catalog, EventCatalog) else SESSION_EVENT_TYPES.get(tag)
     if kind is None or not issubclass(kind, RecordedEvent):
-        raise ValueError(f"Unknown result event type: {tag}")
+        raise RecordError(f"Unknown result event type: {tag}")
     payload = json.dumps(value, allow_nan=False)
     return _event_adapter(kind).validate_json(payload, strict=True)
 
@@ -75,7 +82,7 @@ type ResultEvent = Annotated[
 ]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RunResult[T]:
     __hash__ = None
     text: str
@@ -161,12 +168,12 @@ def _result_from_events(
     )
 
 
-class RunResults:
+class RunResultBuilder:
     def __init__(self, outputs: OutputTypes, values: OutputValues) -> None:
         self.outputs = outputs
         self.values = values
 
-    def build(
+    def __call__(
         self,
         events: tuple[RecordedEvent, ...],
         *,

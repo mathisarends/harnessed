@@ -26,29 +26,31 @@ from harnessed.events import (
     TurnStartedEvent,
     UserMessageEvent,
 )
-from harnessed.models import AssistantMessage, Message, ModelRequest, SystemMessage, ToolMessage
-from harnessed.models.messages import SpillRef
-from harnessed.models.values import JSONValue
+from harnessed.models import (
+    AssistantMessage,
+    JSONValue,
+    Message,
+    ModelRequest,
+    SpillRef,
+    SystemMessage,
+    ToolMessage,
+)
 
 from .state import HistoryEntry, HistoryStep, SessionState, resource_refs
 from .store import StoredConversation
 
 
 class WorkingHistory:
-    def __init__(self, state: SessionState | None = None) -> None:
-        self._items: dict[int, HistoryEntry] = (
-            {entry.position: entry for entry in state.history} if state is not None else {}
-        )
+    def __init__(self, state: SessionState) -> None:
+        self._items: dict[int, HistoryEntry] = {entry.position: entry for entry in state.history}
         self._system: SystemMessage | None = None
-        self.next_position = state.next_position if state is not None else 0
-        self.plugin_values: dict[str, JSONValue] = (
-            dict(state.plugin_values) if state is not None else {}
-        )
+        self.next_position = state.next_position
+        self.plugin_values: dict[str, JSONValue] = dict(state.plugin_values)
         self._snapshot: tuple[Message, ...] | None = None
         self._turn: str | None = None
         self._step_start = 0
-        self.completed_steps = list(state.steps) if state is not None else []
-        self.max_observations = state.observation_limit if state is not None else None
+        self.completed_steps = list(state.steps)
+        self.max_observations = state.observation_limit
         self._expired: dict[str, set[int]] = {}
         self._added = [self._items[pos] for pos in sorted(self._items)]
 
@@ -104,18 +106,25 @@ class WorkingHistory:
 
     def apply(self, event: RecordedEvent) -> None:
         self._snapshot = None
-        if isinstance(event, _BOUNDARY_EVENTS):
-            self._apply_boundary(event)
-        elif isinstance(event, _MESSAGE_EVENTS):
-            self._apply_message(event)
-        else:
-            self._apply_context(event)
-
-    def items(self) -> tuple[HistoryEntry, ...]:
-        def position(item: HistoryEntry) -> int:
-            return -1 if item.summary else item.position
-
-        return tuple(sorted(self._items.values(), key=position))
+        match event:
+            case (
+                TurnStartedEvent()
+                | StepStartedEvent()
+                | StepEndedEvent()
+                | TurnEndedEvent()
+                | CompactionAppliedEvent()
+            ):
+                self._apply_boundary(event)
+            case (
+                SystemMessageEvent()
+                | UserMessageEvent()
+                | AssistantMessageEvent()
+                | ToolCallFinishedEvent()
+                | MessageAppendedEvent()
+            ):
+                self._apply_message(event)
+            case _:
+                self._apply_context(event)
 
     def fork_entries(self, call_id: str) -> tuple[HistoryEntry, ...]:
         items = self.items()
@@ -137,16 +146,25 @@ class WorkingHistory:
                 isinstance(message, SystemMessage) and not entry.summary
             ):
                 continue
-            if isinstance(message, AssistantMessage):
-                message = replace(message, provider_state=None, reasoning="")
-            elif isinstance(message, ToolMessage):
-                message = replace(message, revealed_tools=())
+            match message:
+                case AssistantMessage():
+                    message = replace(message, provider_state=None, reasoning="")
+                case ToolMessage():
+                    message = replace(message, revealed_tools=())
+                case _:
+                    pass
             retained.append(
                 HistoryEntry(
                     len(retained), message, resources=entry.resources, summary=entry.summary
                 )
             )
         return tuple(retained)
+
+    def items(self) -> tuple[HistoryEntry, ...]:
+        def position(item: HistoryEntry) -> int:
+            return -1 if item.summary else item.position
+
+        return tuple(sorted(self._items.values(), key=position))
 
     def snapshot(self) -> tuple[Message, ...]:
         if self._snapshot is None:
@@ -293,17 +311,17 @@ class WorkingHistory:
         self._added.append(summary)
         return (*kept, summary)
 
-    def _allocate(self) -> int:
-        position = self.next_position
-        self.next_position += 1
-        return position
-
     def _put(self, message: Message, **metadata: Unpack[_EntryMetadata]) -> None:
         entry = HistoryEntry(self._allocate(), message, self._turn, **metadata)
         for ref in entry.resources:
             self._expired.pop(ref.path, None)
         self._items[entry.position] = entry
         self._added.append(entry)
+
+    def _allocate(self) -> int:
+        position = self.next_position
+        self.next_position += 1
+        return position
 
     def _limit_observations(self) -> None:
         if self.max_observations is None:
@@ -319,24 +337,6 @@ class WorkingHistory:
 
 
 _SYSTEM_OFFSET = -1
-
-
-_BOUNDARY_EVENTS = (
-    TurnStartedEvent,
-    StepStartedEvent,
-    StepEndedEvent,
-    TurnEndedEvent,
-    CompactionAppliedEvent,
-)
-
-
-_MESSAGE_EVENTS = (
-    SystemMessageEvent,
-    UserMessageEvent,
-    AssistantMessageEvent,
-    ToolCallFinishedEvent,
-    MessageAppendedEvent,
-)
 
 
 _RECORDING_EVENTS = (
@@ -387,13 +387,74 @@ def derive_messages(events: Iterable[RecordedEvent]) -> tuple[Message, ...]:
     return tuple(message for _, message in _derive_message_entries(events))
 
 
+def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int, Message], ...]:
+    events = tuple(events)
+    active_turn = _active_turn(events)
+    visible_observations = _visible_observations(events)
+    positions = _positions(events)
+    turns = dict(positions.values())
+    summaries = {
+        positions[index][0]
+        for index, event in enumerate(events)
+        if isinstance(event, CompactionAppliedEvent)
+    }
+    entries: list[tuple[int, Message]] = []
+    originals: list[tuple[int, Message]] = []
+
+    def add(index: int, message: Message) -> None:
+        position, _ = positions[index]
+        entries.append((position, message))
+        originals.append((position, message))
+
+    for index, event in enumerate(events):
+        match event:
+            case SystemMessageEvent(content=content):
+                entries = [(offset, m) for offset, m in entries if offset != _SYSTEM_OFFSET]
+                if content:
+                    entries.insert(0, (_SYSTEM_OFFSET, SystemMessage(content, id="system")))
+            case UserMessageEvent(message=message) | AssistantMessageEvent(message=message):
+                add(index, message)
+            case MessageAppendedEvent(message=message, lifetime=lifetime, turn_id=turn_id):
+                if lifetime == MessageLifetime.SESSION or turn_id == active_turn:
+                    add(index, message)
+            case ObservationRecordedEvent(message=message):
+                if message.content and index in visible_observations:
+                    add(index, message)
+            case ToolCallFinishedEvent(call_id=call_id, result=result):
+                add(
+                    index,
+                    ToolMessage(
+                        result.content,
+                        tool_call_id=call_id,
+                        id=call_id,
+                        status=result.status,
+                        exit_code=result.exit_code,
+                        revealed_tools=result.revealed_tools,
+                    ),
+                )
+            case CompactionAppliedEvent():
+                position, _ = positions[index]
+                entries = _compact_entries(
+                    event,
+                    position,
+                    entries=entries,
+                    originals=originals,
+                    turns=turns,
+                    summaries=summaries,
+                )
+    return tuple(entries)
+
+
 def _active_turn(events: tuple[RecordedEvent, ...]) -> str | None:
     active_turn = None
     for event in events:
-        if isinstance(event, TurnStartedEvent):
-            active_turn = event.turn_id
-        elif isinstance(event, TurnEndedEvent):
-            active_turn = None
+        match event:
+            case TurnStartedEvent():
+                active_turn = event.turn_id
+            case TurnEndedEvent():
+                active_turn = None
+            case _:
+                pass
     return active_turn
 
 
@@ -401,10 +462,13 @@ def _visible_observations(events: tuple[RecordedEvent, ...]) -> set[int]:
     max_observations = None
     observations: dict[str, list[int]] = {}
     for index, event in enumerate(events):
-        if isinstance(event, ObservationPolicyAppliedEvent):
-            max_observations = event.max_observations
-        elif isinstance(event, ObservationRecordedEvent):
-            observations.setdefault(event.source, []).append(index)
+        match event:
+            case ObservationPolicyAppliedEvent():
+                max_observations = event.max_observations
+            case ObservationRecordedEvent():
+                observations.setdefault(event.source, []).append(index)
+            case _:
+                pass
     visible: set[int] = set()
     for indices in observations.values():
         visible.update(indices if max_observations is None else indices[-max_observations:])
@@ -464,64 +528,6 @@ def _compact_entries(
         ),
     )
     return entries
-
-
-def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int, Message], ...]:
-    events = tuple(events)
-    active_turn = _active_turn(events)
-    visible_observations = _visible_observations(events)
-    positions = _positions(events)
-    turns = dict(positions.values())
-    summaries = {
-        positions[index][0]
-        for index, event in enumerate(events)
-        if isinstance(event, CompactionAppliedEvent)
-    }
-    entries: list[tuple[int, Message]] = []
-    originals: list[tuple[int, Message]] = []
-
-    def add(index: int, message: Message) -> None:
-        position, _ = positions[index]
-        entries.append((position, message))
-        originals.append((position, message))
-
-    for index, event in enumerate(events):
-        match event:
-            case SystemMessageEvent(content=content):
-                entries = [(offset, m) for offset, m in entries if offset != _SYSTEM_OFFSET]
-                if content:
-                    entries.insert(0, (_SYSTEM_OFFSET, SystemMessage(content, id="system")))
-            case UserMessageEvent(message=message) | AssistantMessageEvent(message=message):
-                add(index, message)
-            case MessageAppendedEvent(message=message, lifetime=lifetime, turn_id=turn_id):
-                if lifetime == MessageLifetime.SESSION or turn_id == active_turn:
-                    add(index, message)
-            case ObservationRecordedEvent(message=message):
-                if message.content and index in visible_observations:
-                    add(index, message)
-            case ToolCallFinishedEvent(call_id=call_id, result=result):
-                add(
-                    index,
-                    ToolMessage(
-                        result.content,
-                        tool_call_id=call_id,
-                        id=call_id,
-                        status=result.status,
-                        exit_code=result.exit_code,
-                        revealed_tools=result.revealed_tools,
-                    ),
-                )
-            case CompactionAppliedEvent():
-                position, _ = positions[index]
-                entries = _compact_entries(
-                    event,
-                    position,
-                    entries=entries,
-                    originals=originals,
-                    turns=turns,
-                    summaries=summaries,
-                )
-    return tuple(entries)
 
 
 def _survives(applied: CompactionAppliedEvent, position: int, turn_id: str | None) -> bool:

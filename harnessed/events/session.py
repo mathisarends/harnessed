@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.errors import RecordError
+from harnessed.models import VALUE_CONFIG
 
 from .base import RecordedEvent, TransientEvent
 from .kinds import EventKind
@@ -27,7 +28,7 @@ class ControlState(StrEnum):
     STOPPED = "stopped"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SessionControlChangedEvent(RecordedEvent):
     __hash__ = None
 
@@ -43,7 +44,7 @@ class SessionControlChangedEvent(RecordedEvent):
             ControlState.ABORTING,
             ControlState.STOPPED,
         ):
-            raise ValueError("keep_inbox applies only to stop or abort requests")
+            raise RecordError("keep_inbox applies only to stop or abort requests")
 
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)
