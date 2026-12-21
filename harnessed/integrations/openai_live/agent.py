@@ -4,9 +4,10 @@ from collections.abc import AsyncGenerator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, Protocol
 
-from harnessed.errors import ConfigError, SessionStateError
+from harnessed.errors import SessionStateError
 
 from .call import CallFeed, VoiceCall
+from .config import CallConfig, Voice, VoiceModel
 from .connection import LiveConnection, create_client, require_openai
 from .driver import CallDriver
 from .line import VoiceLine
@@ -16,11 +17,8 @@ from .transcript import Transcript
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
-    from openai.types.live import MediaSessionConfigParam
 
     from harnessed.runtime.session import Session
-
-_OWNED_OPTIONS = frozenset({"model", "instructions", "delegation"})
 
 
 class SessionFactory(Protocol):
@@ -34,23 +32,19 @@ class VoiceAgent:
         self,
         agent: SessionFactory,
         *,
-        model: str = "gpt-live-1.2",
-        voice: str = "marin",
+        model: VoiceModel | str = VoiceModel.GPT_LIVE_1_2,
+        voice: Voice | str = Voice.MARIN,
         instructions: str = DEFAULT_PERSONA,
         provider_options: Mapping[str, Any] | None = None,
         client: AsyncOpenAI | None = None,
     ) -> None:
         require_openai()
-        options = dict(provider_options) if provider_options is not None else {}
-        owned = sorted(_OWNED_OPTIONS & options.keys())
-        if owned:
-            raise ConfigError(f"VoiceAgent sets these options itself: {', '.join(owned)}")
+        options = provider_options if provider_options is not None else {}
         self._agent = agent
-        self._model = model
-        self._voice = voice
-        self._instructions = instructions
-        self._provider_options = options
         self._client = client
+        self._config = CallConfig.create(
+            options, model=model, voice=voice, instructions=instructions
+        )
 
     @asynccontextmanager
     async def stream(
@@ -74,19 +68,9 @@ class VoiceAgent:
                 active.mount(SpokenReplies(line)),
                 active.approvals.responder(),
             ):
-                config = self._configuration(active)
+                prompt = voice_instructions(self._config.instructions, active.tools.values())
+                config = self._config.with_instructions(prompt)
                 connection = await LiveConnection.open(client, config, offer=offer)
                 driver = CallDriver(active, connection, line=line)
                 async with driver.serve(feed):
                     yield VoiceCall(active, feed, answer=connection.answer)
-
-    def _configuration(self, session: Session) -> MediaSessionConfigParam:
-        config: MediaSessionConfigParam = {
-            "audio": {"output": {"voice": self._voice}},
-            "client": {"data_channel": {"allowed_client_events": [], "allowed_server_events": []}},
-            **self._provider_options,
-            "model": self._model,
-            "instructions": voice_instructions(self._instructions, session.tools.values()),
-            "delegation": {"type": "client"},
-        }
-        return config

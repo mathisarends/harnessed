@@ -1,9 +1,11 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import get_args
 
 import httpx2
 import pytest
+from openai.types.live import BuiltInVoice
 
 from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent, Approvals, Plugin, hook, tool
@@ -26,6 +28,7 @@ from harnessed.integrations.openai_live import (
     CallEndReason,
     SpeechDeltaEvent,
     SpeechEvent,
+    Voice,
     VoiceAgent,
     VoiceCall,
 )
@@ -145,9 +148,9 @@ async def test_the_voice_prompt_names_the_tools_and_closes_the_browser_channel(s
     openai, client = simulated
     voice = VoiceAgent(
         Agent(model=ScriptedModel([]), plugins=[Calendar()]),
-        voice="cedar",
+        voice=Voice.CEDAR,
         instructions="You are Nova.",
-        provider_options={"store": True},
+        provider_options={"store": True, "delegation": {"acknowledgement_delay_ms": 300}},
         client=client,
     )
 
@@ -156,7 +159,8 @@ async def test_the_voice_prompt_names_the_tools_and_closes_the_browser_channel(s
 
     assert session["instructions"].startswith("You are Nova.\n")
     assert "- book: Book an appointment for a day." in session["instructions"]
-    assert session["delegation"] == {"type": "client"}
+    assert session["model"] == "gpt-live-1.2"
+    assert session["delegation"] == {"type": "client", "acknowledgement_delay_ms": 300}
     assert session["audio"] == {"output": {"voice": "cedar"}}
     assert session["store"] is True
     assert session["client"]["data_channel"] == {
@@ -463,11 +467,37 @@ async def test_a_call_reports_every_turn_and_plugins_see_the_speech(simulated):
     ]
 
 
-def test_a_voice_agent_keeps_its_own_options():
-    options = {"delegation": {"type": "responses"}}
-
-    with pytest.raises(ConfigError, match="delegation"):
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        pytest.param({"model": "gpt-live-1.1"}, "sets these options itself: model", id="owned"),
+        pytest.param({"delegation": {"type": "responses"}}, "delegation.type", id="delegation"),
+        pytest.param(
+            {"client": {"data_channel": {"allowed_client_events": "some"}}},
+            "client.data_channel.allowed_client_events",
+            id="browser-events",
+        ),
+    ],
+)
+def test_invalid_options_fail_before_a_call(options, message):
+    with pytest.raises(ConfigError, match=message):
         VoiceAgent(Agent(model=ScriptedModel([])), provider_options=options)
+
+
+def test_voices_include_every_voice_of_the_client():
+    voices = set(get_args(BuiltInVoice))
+
+    assert voices <= set(Voice)
+
+
+async def test_other_voices_and_models_are_plain_strings(simulated):
+    openai, client = simulated
+    agent = Agent(model=ScriptedModel([]))
+
+    async with VoiceAgent(agent, model="gpt-live-9", voice="nova", client=client).stream("offer"):
+        session = openai.session
+
+    assert (session["model"], session["audio"]) == ("gpt-live-9", {"output": {"voice": "nova"}})
 
 
 async def test_a_missing_api_key_is_a_configuration_error(monkeypatch):

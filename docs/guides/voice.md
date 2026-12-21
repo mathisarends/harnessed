@@ -20,10 +20,10 @@ from collections.abc import Awaitable, Callable
 
 from harnessed import Agent
 from harnessed.events import ApprovalNeededEvent, ToolExecutionStartedEvent
-from harnessed.integrations.openai_live import CallResult, SpeechEvent, VoiceAgent
+from harnessed.integrations.openai_live import CallResult, SpeechEvent, Voice, VoiceAgent
 
 agent = Agent(model="openai-responses:gpt-6.1-terra", plugins=[Calendar()])
-voice = VoiceAgent(agent, voice="marin", instructions="You are Nova, friendly and brief.")
+voice = VoiceAgent(agent, voice=Voice.MARIN, instructions="You are Nova, friendly and brief.")
 
 
 async def take_call(offer: str, send_answer: Callable[[str], Awaitable[None]]) -> CallResult:
@@ -145,10 +145,15 @@ resume, the call is hung up, and both the iteration and `call.result()` raise
 
 ## Options
 
-`model` defaults to `gpt-live-1.2`. The delegation prompt needs `gpt-live-1.1` or later.
+`voice` takes a `Voice`, such as `Voice.MARIN` or the German `Voice.JUNI`, and `model` a
+`VoiceModel`. Both also accept a string for names the enums do not list yet. The
+delegation prompt needs `gpt-live-1.1` or later.
+
 `provider_options` passes further
 [session settings](https://developers.openai.com/api/docs/guides/live-conversations)
-to OpenAI. This one asks the voice to speak first:
+to OpenAI, such as `{"speech_eagerness": "low"}` for callers who pause often. Invalid
+values for `audio`, `client` and `delegation` raise a `ConfigError` before the call. This
+option asks the voice to speak first:
 
 ```python
 text = "Greet the caller now in English and ask how you can help. Then pause and listen."

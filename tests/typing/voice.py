@@ -9,11 +9,15 @@ from harnessed.integrations.openai_live import (
     SpeechEvent,
     SpeechFragment,
     Transcript,
+    Voice,
     VoiceAgent,
     VoiceCall,
+    VoiceModel,
 )
 
-voice = VoiceAgent(Agent(), voice="cedar", instructions="Be brief.")
+voice = VoiceAgent(Agent(), voice=Voice.CEDAR, instructions="Be brief.")
+VoiceAgent(Agent(), model=VoiceModel.GPT_LIVE_1_1, voice="cedar")
+VoiceAgent(Agent(), voice=5)  # ty: ignore[invalid-argument-type]
 VoiceAgent("agent")  # ty: ignore[invalid-argument-type]
 
 

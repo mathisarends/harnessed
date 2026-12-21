@@ -302,9 +302,9 @@ runtime requirements and the extension protocol.
 ## Voice calls
 
 `harnessed.integrations.openai_live` requires `harnessed[openai-live]`.
-`VoiceAgent(agent, *, model="gpt-live-1.2", voice="marin", instructions=...,
+`VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2, voice=Voice.MARIN, instructions=...,
 provider_options=None, client=None)` lets callers speak with an `Agent` through
-OpenAI's GPT-Live. `async with voice.stream(offer, *, session=None,
+OpenAI's GPT-Live. `model` and `voice` also accept strings. `async with voice.stream(offer, *, session=None,
 buffer_size=256) as call` takes a WebRTC offer and yields a `VoiceCall`:
 
 - `call.answer` is the WebRTC answer for the browser.

@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from enum import StrEnum
-from typing import TYPE_CHECKING, NamedTuple, Self
+from typing import TYPE_CHECKING, NamedTuple, Self, cast
 
 from harnessed.errors import (
     AuthError,
@@ -16,6 +16,7 @@ from harnessed.errors import (
     RateLimited,
 )
 
+from .config import CallConfig
 from .events import DelegationEvent, Speaker
 from .line import Reply, ReplyChannel, VoiceLine
 from .transcript import SpeechFragment
@@ -79,12 +80,11 @@ class LiveConnection:
         self._received: set[str] = set()
 
     @classmethod
-    async def open(
-        cls, client: AsyncOpenAI, config: MediaSessionConfigParam, *, offer: str
-    ) -> Self:
+    async def open(cls, client: AsyncOpenAI, config: CallConfig, *, offer: str) -> Self:
+        session = cast("MediaSessionConfigParam", config.model_dump(mode="json"))
         try:
             created = await client.live.create(
-                session=config, transport={"type": "webrtc", "sdp": offer}
+                session=session, transport={"type": "webrtc", "sdp": offer}
             )
         except openai.APIError as error:
             raise _provider_error(error) from error
