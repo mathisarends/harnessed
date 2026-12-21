@@ -1,0 +1,164 @@
+# Voice calls
+
+`VoiceAgent` puts a voice in front of an `Agent`. OpenAI's GPT-Live model holds the
+conversation and delegates work to your agent, which is the text-based backend with
+its own model, tools, approvals and session. Install the extra and set
+`OPENAI_API_KEY`:
+
+```bash
+uv add 'harnessed[openai,openai-live]'
+```
+
+## Take a call
+
+The browser sends a WebRTC offer and receives the answer. Both are plain strings,
+and your application transports them. Audio flows directly between the browser and
+OpenAI. Harnessed ships no web server and no browser code.
+
+```python
+from collections.abc import Awaitable, Callable
+
+from harnessed import Agent
+from harnessed.events import ApprovalNeededEvent, ToolExecutionStartedEvent
+from harnessed.integrations.openai_live import CallResult, SpeechEvent, VoiceAgent
+
+agent = Agent(model="openai-responses:gpt-6.1-terra", plugins=[Calendar()])
+voice = VoiceAgent(agent, voice="marin", instructions="You are Nova, friendly and brief.")
+
+
+async def take_call(offer: str, send_answer: Callable[[str], Awaitable[None]]) -> CallResult:
+    async with voice.stream(offer) as call:
+        await send_answer(call.answer)
+        async for event in call:
+            match event:
+                case SpeechEvent(speaker=speaker, text=text):
+                    print(f"{speaker}: {text}")
+                case ToolExecutionStartedEvent(call_id=call_id):
+                    print("Working:", call_id)
+                case ApprovalNeededEvent(request_id=request_id):
+                    await call.session.approvals.allow(request_id)
+    return await call.result()
+```
+
+The stream carries the same events as [`session.stream()`](streaming.md), for every
+turn of the call, plus the speech events below. It ends with the call. Instead of a
+`TurnResultEvent`, `SessionStatusChangedEvent` reports when the agent is running or idle.
+
+`instructions` describe how the voice speaks. The instructions of the `Agent` stay
+with the agent. `VoiceAgent` tells the voice which tools the agent has and when to
+hand over to it.
+
+## Read the transcript
+
+GPT-Live delivers short text fragments of both speakers, without marking where a
+sentence or a turn ends. The integration assembles them into utterances. An
+utterance ends when its speaker pauses, the other side takes over or the agent
+receives the request.
+
+| Need | API |
+| --- | --- |
+| Finished utterances | `SpeechEvent(speaker, text, start_ms, end_ms, utterance_id)` |
+| Live captions | `SpeechDeltaEvent` with the same fields; append its `text` to the caption with that `utterance_id` |
+| Moment the voice delegates to the agent | `DelegationEvent(delegation_id, offset_ms)` |
+| Everything said so far | `call.transcript` |
+| The transcript of an ended call | `(await call.result()).transcript` |
+
+`speaker` is `Speaker.CALLER` or `Speaker.VOICE`. Times count from the start of the
+call. The speakers can overlap, so keep one caption per `utterance_id`. Transcripts
+order utterances by their start.
+
+These events are published in the session. A plugin of the agent reacts to them like
+to any other event, and a `SessionStore` finds finished utterances in `commit.events`:
+
+```python
+from harnessed import Plugin, hook
+from harnessed.integrations.openai_live import SpeechEvent
+
+
+class Minutes(Plugin):
+    @hook(SpeechEvent)
+    def write(self, event: SpeechEvent) -> None:
+        print(f"[{event.start_ms / 1000:.1f}s] {event.speaker}: {event.text}")
+```
+
+`Transcript` is the same assembly without a call. Pass it `SpeechFragment` values
+from a source of your own; it returns the events and performs no I/O.
+
+## How the voice and the agent work together
+
+GPT-Live reports that it delegates, but not what the caller wants. That follows from
+the transcript. For the length of a call, `VoiceAgent` mounts plugins in the session:
+
+| Plugin's task | What it does |
+| --- | --- |
+| Transcribe | Assembles fragments into utterances and publishes the speech events |
+| Start the agent | Turns the transcript into a request when a `DelegationEvent` arrives |
+| Answer | Passes the agent's answers, failures and pending approvals to the voice |
+
+You do not list them in `Agent(plugins=...)`, so the same agent serves written and
+spoken conversations.
+
+When the voice delegates, the agent gets the caller's words since the last request
+as a user message. If the voice spoke in between, the dialogue follows as context, so
+"the first one" stays understandable. The words of the voice never count as an
+instruction from the user.
+
+Speech during a running turn steers that turn. A correction such as "no, Friday"
+reaches the agent before its next model request. Final answers and failures of the
+agent are spoken, and text it writes between tool calls informs the voice silently.
+
+During the call the agent is told to answer in short sentences and to expect
+transcription mistakes. This instruction disappears when the call ends.
+
+## Approvals
+
+An action that needs approval is announced to the caller and appears as an
+`ApprovalNeededEvent`. Answer it in your interface with `call.session.approvals`.
+A spoken "yes" does not grant an approval, because a transcript can be wrong.
+
+## Continue a session
+
+Without `session=`, each call opens its own session and closes it afterwards. Work
+that is still running then is aborted. Pass a session to keep the conversation:
+
+```python
+async with agent.session() as session:
+    await session.run("My customer number is 4711.")
+    async with voice.stream(offer, session=session) as call:
+        await send_answer(call.answer)
+        await call.result()
+    await session.run("Send me a summary of the call.")
+```
+
+Speech that never became a request is added to the session when the call ends. A turn
+that is still running continues. A session has one call at a time.
+
+## Ends and errors
+
+Leaving the `async with` block hangs up. `call.result()` returns a `CallResult` with
+the `CallEndReason`, `duration_seconds` and the transcript.
+
+A dropped connection to OpenAI resumes and does not repeat speech. If it cannot
+resume, the call is hung up, and both the iteration and `call.result()` raise
+`ProviderUnavailable`. A call that cannot start raises a `ProviderError`, such as
+`AuthError`.
+
+## Options
+
+`model` defaults to `gpt-live-1.2`. The delegation prompt needs `gpt-live-1.1` or later.
+`provider_options` passes further
+[session settings](https://developers.openai.com/api/docs/guides/live-conversations)
+to OpenAI. This one asks the voice to speak first:
+
+```python
+text = "Greet the caller now in English and ask how you can help. Then pause and listen."
+greeting = {"role": "developer", "content": [{"type": "input_text", "text": text}]}
+voice = VoiceAgent(agent, provider_options={"input": [greeting]})
+```
+
+The browser's data channel is closed by default, so a page cannot steer the voice.
+Set `client` in `provider_options` to open it. Pass `client=AsyncOpenAI(...)` to use
+your own configuration; `VoiceAgent` leaves that client open.
+
+Run `uv run --extra openai-live python -m examples.applications.25_voice_call` for a
+simulated call without audio, network access or credentials.

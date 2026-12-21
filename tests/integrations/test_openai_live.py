@@ -1,0 +1,478 @@
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import httpx2
+import pytest
+
+from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
+from harnessed import Agent, Approvals, Plugin, hook, tool
+from harnessed.errors import (
+    AuthError,
+    ConfigError,
+    InvalidRequest,
+    ProviderUnavailable,
+    SessionStateError,
+)
+from harnessed.events import (
+    ApprovalNeededEvent,
+    InboxAddedEvent,
+    SessionStatus,
+    SessionStatusChangedEvent,
+    TextDeltaEvent,
+    ToolCallFinishedEvent,
+)
+from harnessed.integrations.openai_live import (
+    CallEndReason,
+    SpeechDeltaEvent,
+    SpeechEvent,
+    VoiceAgent,
+    VoiceCall,
+)
+from harnessed.models import InputOrigin, ModelRequest, Role, UserMessage
+from harnessed.sessions.hooks import SessionAppended
+from harnessed.testing import ScriptedModel, call
+from tests._clock import AdvancingClock
+from tests._commits import CommitRecorder
+
+_DEADLINE_SECONDS = 20
+
+
+class Calendar(Plugin):
+    @tool(description="Book an appointment for a day.")
+    async def book(self, day: str) -> str:
+        return f"Booked {day}"
+
+
+class UnstableOpenAI(SimulatedOpenAI):
+    def __init__(self) -> None:
+        super().__init__()
+        self.create_status = 200
+        self._sent: list[str] = []
+
+    async def transmit(self, message: str) -> None:
+        self._sent.append(message)
+        await super().transmit(message)
+
+    async def drop(self) -> None:
+        assert self.connection is not None
+        self.connected.clear()
+        await self.connection.close(code=1011)
+
+    async def replay(self) -> None:
+        for message in self._sent:
+            await super().transmit(message)
+
+    def respond(self, request: httpx2.Request) -> httpx2.Response:
+        if self.create_status != 200:
+            return httpx2.Response(self.create_status, json={"error": {"message": "refused"}})
+        return super().respond(request)
+
+
+class Unreachable:
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    @asynccontextmanager
+    async def connect(self, *, session_id: str) -> AsyncIterator[None]:
+        self.attempts += 1
+        raise ConnectionRefusedError(session_id)
+        yield
+
+
+@pytest.fixture
+async def simulated() -> AsyncIterator[Simulation[UnstableOpenAI]]:
+    async with asyncio.timeout(_DEADLINE_SECONDS), UnstableOpenAI.start() as running:
+        yield running
+
+
+async def _collect[E](phone: VoiceCall, kind: type[E]) -> E:
+    async for event in phone:
+        if isinstance(event, kind):
+            return event
+    raise AssertionError(f"The call ended without {kind.__name__}")
+
+
+def _user_texts(request: ModelRequest) -> list[str]:
+    return [message.text for message in request.messages if message.role == Role.USER]
+
+
+async def test_a_spoken_request_runs_the_agent_and_its_answer_is_spoken(simulated):
+    openai, client = simulated
+    model = ScriptedModel([call(Calendar.book, day="Thursday"), "Thursday is booked."])
+    agent = Agent(model=model, approvals=Approvals(allow=[Calendar.book]), plugins=[Calendar()])
+
+    async with VoiceAgent(agent, client=client).stream("offer") as phone:
+        await openai.caller("Book Thursday")
+        delegation_id = await openai.delegate()
+        command = await openai.commands.get()
+        await openai.end()
+        events = [event async for event in phone]
+        result = await phone.result()
+
+    assert phone.answer == "answer to offer"
+    assert command["type"] == "session.commentary.append"
+    assert command["content"] == "Thursday is booked."
+    assert command["delegation_id"] == delegation_id
+    assert [event.result.text for event in events if isinstance(event, ToolCallFinishedEvent)] == [
+        "Booked Thursday"
+    ]
+    assert [event.text for event in events if isinstance(event, SpeechEvent)] == ["Book Thursday"]
+    assert result.reason is CallEndReason.REMOTE_HANGUP
+    assert result.duration_seconds == 1.0
+    assert [event.text for event in result.transcript] == ["Book Thursday"]
+    assert openai.hangups == []
+
+
+async def test_the_request_is_the_callers_word_and_the_voice_stays_context(simulated):
+    openai, client = simulated
+    voice = VoiceAgent(Agent(model=ScriptedModel(["Noted."])), client=client)
+
+    async with voice.stream("offer") as phone:
+        await openai.voice("Thursday or Friday")
+        await openai.caller("The first one")
+        await openai.delegate()
+        await openai.spoken()
+        messages = [item for item in phone.session.messages if isinstance(item, UserMessage)]
+
+    request, dialogue = messages
+    assert (request.text, request.origin) == ("The first one", InputOrigin.USER)
+    assert dialogue.origin is InputOrigin.APPLICATION
+    assert dialogue.text.endswith("voice: Thursday or Friday\ncaller: The first one")
+
+
+async def test_the_voice_prompt_names_the_tools_and_closes_the_browser_channel(simulated):
+    openai, client = simulated
+    voice = VoiceAgent(
+        Agent(model=ScriptedModel([]), plugins=[Calendar()]),
+        voice="cedar",
+        instructions="You are Nova.",
+        provider_options={"store": True},
+        client=client,
+    )
+
+    async with voice.stream("offer"):
+        session = openai.session
+
+    assert session["instructions"].startswith("You are Nova.\n")
+    assert "- book: Book an appointment for a day." in session["instructions"]
+    assert session["delegation"] == {"type": "client"}
+    assert session["audio"] == {"output": {"voice": "cedar"}}
+    assert session["store"] is True
+    assert session["client"]["data_channel"] == {
+        "allowed_client_events": [],
+        "allowed_server_events": [],
+    }
+
+
+async def test_an_approval_is_announced_and_a_spoken_yes_does_not_grant_it(simulated):
+    openai, client = simulated
+    model = ScriptedModel([call(Calendar.book, day="Thursday"), "Thursday is booked."])
+    agent = Agent(model=model, approvals=Approvals(ask=[Calendar.book]), plugins=[Calendar()])
+
+    async with VoiceAgent(agent, client=client).stream("offer") as phone:
+        await openai.caller("Book Thursday")
+        await openai.delegate()
+        needed = await _collect(phone, ApprovalNeededEvent)
+        announcement = await openai.spoken()
+        await openai.caller("Yes")
+        await openai.delegate()
+        confirmation = await _collect(phone, SpeechEvent)
+        pending = [item.request_id for item in phone.session.approvals.pending]
+        await phone.session.approvals.allow(needed.request_id)
+        answer = await openai.spoken()
+
+    assert "'book' waits for approval" in announcement
+    assert confirmation.text == "Yes"
+    assert pending == [needed.request_id]
+    assert answer == "Thursday is booked."
+
+
+async def test_a_correction_joins_the_running_turn(simulated):
+    openai, client = simulated
+    started = asyncio.Event()
+    corrected = asyncio.Event()
+
+    class SlowCalendar(Plugin):
+        @tool
+        async def look_up(self) -> str:
+            started.set()
+            await asyncio.wait_for(corrected.wait(), _DEADLINE_SECONDS)
+            return "free"
+
+        @hook(SessionAppended)
+        def steered(self, event: SessionAppended) -> None:
+            if isinstance(event.event, InboxAddedEvent) and started.is_set():
+                corrected.set()
+
+    model = ScriptedModel([call(SlowCalendar.look_up), "Friday is free."])
+    agent = Agent(
+        model=model, approvals=Approvals(allow=[SlowCalendar.look_up]), plugins=[SlowCalendar()]
+    )
+
+    async with VoiceAgent(agent, client=client).stream("offer"):
+        await openai.caller("Is Thursday free")
+        await openai.delegate()
+        await asyncio.wait_for(started.wait(), _DEADLINE_SECONDS)
+        await openai.caller("No, Friday")
+        correction_id = await openai.delegate()
+        command = await openai.commands.get()
+
+    first, second = model.requests
+    assert _user_texts(first) == ["Is Thursday free"]
+    assert _user_texts(second) == ["Is Thursday free", "No, Friday"]
+    assert (command["content"], command["delegation_id"]) == ("Friday is free.", correction_id)
+
+
+async def test_a_late_transcript_still_reaches_the_agent(simulated):
+    openai, client = simulated
+    model = ScriptedModel(["Booked."])
+
+    async with VoiceAgent(Agent(model=model), client=client).stream("offer"):
+        openai.time_ms = 5_000
+        await openai.delegate()
+        reply = await openai.spoken()
+        openai.time_ms = 1_000
+        await openai.caller("Book Thursday")
+        answer = await openai.spoken()
+
+    assert reply.startswith("I did not catch the request")
+    assert answer == "Booked."
+    assert _user_texts(model.requests[0]) == ["Book Thursday"]
+
+
+async def test_a_failed_turn_is_reported_instead_of_silence(simulated):
+    openai, client = simulated
+
+    async with VoiceAgent(Agent(model=ScriptedModel([])), client=client).stream("offer") as phone:
+        await openai.caller("Book Thursday")
+        await openai.delegate()
+        reply = await openai.spoken()
+        await openai.end()
+        result = await phone.result()
+
+    assert reply.startswith("I could not finish this request")
+    assert result.reason is CallEndReason.REMOTE_HANGUP
+
+
+async def test_a_shared_session_continues_in_writing_after_the_call(simulated):
+    openai, client = simulated
+    model = ScriptedModel(["Hello.", "You wrote hi.", "Goodbye."])
+    agent = Agent(model=model)
+
+    async with agent.session() as session:
+        await session.run("Hi")
+        async with VoiceAgent(agent, client=client).stream("offer", session=session) as phone:
+            await openai.caller("What did I write")
+            await openai.delegate()
+            await openai.spoken()
+            await openai.voice("You wrote hi")
+            await openai.caller("Thanks")
+            await openai.end()
+            await phone.result()
+        after = await session.run("Bye")
+
+    assert after.text == "Goodbye."
+    _, in_call, written = model.requests
+    assert _user_texts(in_call) == ["Hi", "What did I write"]
+    assert any("live voice call" in message.text for message in in_call.messages)
+    assert not any("live voice call" in message.text for message in written.messages)
+    assert _user_texts(written)[-2].endswith("voice: You wrote hi\ncaller: Thanks")
+
+
+async def test_a_store_receives_the_utterances_of_a_call(simulated):
+    openai, client = simulated
+    store = CommitRecorder()
+    agent = Agent(model=ScriptedModel(["Booked."]))
+
+    async with agent.session(store=store) as session:
+        async with VoiceAgent(agent, client=client).stream("offer", session=session):
+            await openai.caller("Book Thursday")
+            await openai.delegate()
+            await openai.spoken()
+            await openai.voice("It is booked")
+            await openai.caller("Thanks")
+        await session.flush()
+
+    events = [event for commit in store.commits for event in commit.events]
+    assert [event.text for event in events if isinstance(event, SpeechEvent)] == [
+        "Book Thursday",
+        "It is booked",
+        "Thanks",
+    ]
+
+
+async def test_leaving_the_call_hangs_up(simulated):
+    openai, client = simulated
+
+    async with VoiceAgent(Agent(model=ScriptedModel([])), client=client).stream("offer") as phone:
+        await openai.caller("Hello")
+        await _collect(phone, SpeechDeltaEvent)
+    result = await phone.result()
+    rest = [event async for event in phone]
+    command = await openai.commands.get()
+
+    assert result.reason is CallEndReason.CLOSE_REQUESTED
+    assert [event.text for event in result.transcript] == ["Hello"]
+    assert rest == list(result.transcript)
+    assert command["type"] == "session.close"
+    assert openai.hangups == []
+
+
+async def test_captions_of_a_slow_reader_are_merged(simulated):
+    openai, client = simulated
+    words = "one two three four five six seven eight"
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+
+    async with voice.stream("offer", buffer_size=3) as phone:
+        await openai.caller(words)
+        await openai.end()
+        await phone.result()
+        caption, utterance = [event async for event in phone]
+
+    assert (type(caption), caption.text) == (SpeechDeltaEvent, f" {words}")
+    assert (type(utterance), utterance.text) == (SpeechEvent, words)
+    assert caption.utterance_id == utterance.utterance_id
+    assert (caption.start_ms, caption.end_ms) == (utterance.start_ms, utterance.end_ms)
+
+
+async def test_a_dropped_connection_resumes_without_repeating_the_transcript(simulated):
+    openai, client = simulated
+    model = ScriptedModel(["Booked."])
+
+    async with VoiceAgent(Agent(model=model), client=client).stream("offer") as phone:
+        await openai.caller("Book")
+        await _collect(phone, SpeechDeltaEvent)
+        await openai.drop()
+        await openai.replay()
+        await openai.caller("Thursday")
+        await openai.delegate()
+        answer = await openai.spoken()
+        transcript = [event.text for event in phone.transcript]
+
+    assert answer == "Booked."
+    assert transcript == ["Book Thursday"]
+    assert _user_texts(model.requests[0]) == ["Book Thursday"]
+
+
+async def test_a_lost_connection_hangs_up_and_fails_the_call(simulated, monkeypatch):
+    openai, client = simulated
+    unreachable = Unreachable()
+    monkeypatch.setattr(client.live.sideband, "connect", unreachable.connect)
+    loop = asyncio.get_running_loop()
+    clock = AdvancingClock(loop)
+    monkeypatch.setattr(  # smelt: ignore[tests/unbounded-wait] -- Offsets keep real-time progress.
+        loop, "time", clock.time
+    )
+
+    async with VoiceAgent(Agent(model=ScriptedModel([])), client=client).stream("offer") as phone:
+        for delay_seconds in (0, 0.25, 0.5, 1, 2, 4):
+            await clock.advance(delay_seconds)
+        with pytest.raises(ProviderUnavailable, match="lost"):
+            await anext(phone)
+        with pytest.raises(ProviderUnavailable, match="lost"):
+            await phone.result()
+
+    assert unreachable.attempts == 6
+    assert openai.hangups == ["/v1/live/sessions/live_1/hangup"]
+
+
+async def test_leaving_before_the_connection_stands_hangs_up_over_http(simulated, monkeypatch):
+    openai, client = simulated
+    monkeypatch.setattr(client.live.sideband, "connect", Unreachable().connect)
+
+    async with VoiceAgent(Agent(model=ScriptedModel([])), client=client).stream("offer") as phone:
+        assert phone.answer == "answer to offer"
+    result = await phone.result()
+
+    assert result.reason is CallEndReason.CLOSE_REQUESTED
+    assert openai.hangups == ["/v1/live/sessions/live_1/hangup"]
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        pytest.param(401, AuthError, id="denied"),
+        pytest.param(400, InvalidRequest, id="rejected"),
+        pytest.param(503, ProviderUnavailable, id="unavailable"),
+    ],
+)
+async def test_a_call_that_cannot_start_raises_a_provider_error(simulated, status, error):
+    openai, client = simulated
+    openai.create_status = status
+
+    with pytest.raises(error, match="Could not start the voice call") as raised:
+        async with VoiceAgent(Agent(model=ScriptedModel([])), client=client).stream("offer"):
+            pytest.fail("The call must not start")
+
+    assert raised.value.status_code == status
+
+
+async def test_a_session_has_one_call_at_a_time(simulated):
+    agent = Agent(model=ScriptedModel([]))
+    voice = VoiceAgent(agent, client=simulated.client)
+
+    async with agent.session() as session, voice.stream("offer", session=session):
+        with pytest.raises(SessionStateError, match="already has a voice call"):
+            async with voice.stream("offer", session=session):
+                pytest.fail("The second call must not start")
+
+
+async def test_a_long_answer_is_spoken_in_parts(simulated):
+    openai, client = simulated
+    answer = " ".join(f"Sentence number {index} is spoken." for index in range(60))
+
+    async with VoiceAgent(Agent(model=ScriptedModel([answer])), client=client).stream("offer"):
+        await openai.caller("Tell me everything")
+        await openai.delegate()
+        first = await openai.spoken()
+        second = await openai.spoken()
+
+    assert f"{first} {second}" == answer
+    assert max(len(first), len(second)) <= 1_000
+
+
+async def test_a_call_reports_every_turn_and_plugins_see_the_speech(simulated):
+    openai, client = simulated
+    recorded: list[str] = []
+
+    class Minutes(Plugin):
+        @hook(SpeechEvent)
+        def write(self, event: SpeechEvent) -> None:
+            recorded.append(event.text)
+
+    agent = Agent(model=ScriptedModel(["One.", "Two."]), plugins=[Minutes()])
+    voice = VoiceAgent(agent, client=client)
+
+    async with voice.stream("offer") as phone:
+        for question in ("First", "Second"):
+            await openai.caller(question)
+            await openai.delegate()
+            await openai.spoken()
+            await phone.session.wait_until_idle()
+        await openai.end()
+        events = [event async for event in phone]
+
+    assert recorded == ["First", "Second"]
+    assert [event.text for event in events if isinstance(event, TextDeltaEvent)] == ["One.", "Two."]
+    assert [event.status for event in events if isinstance(event, SessionStatusChangedEvent)] == [
+        SessionStatus.RUNNING,
+        SessionStatus.IDLE,
+        SessionStatus.RUNNING,
+        SessionStatus.IDLE,
+    ]
+
+
+def test_a_voice_agent_keeps_its_own_options():
+    options = {"delegation": {"type": "responses"}}
+
+    with pytest.raises(ConfigError, match="delegation"):
+        VoiceAgent(Agent(model=ScriptedModel([])), provider_options=options)
+
+
+async def test_a_missing_api_key_is_a_configuration_error(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY"):
+        async with VoiceAgent(Agent(model=ScriptedModel([]))).stream("offer"):
+            pytest.fail("The call must not start")

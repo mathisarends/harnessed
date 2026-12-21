@@ -80,7 +80,8 @@ implemented API contracts. Subagents use isolated, parent-owned child sessions
 through a runtime factory protocol. MCP and OTel are explicit optional integrations
 with their own dependency extras.
 Do not restore `core`, `services`, `seams`, `adapters`, `app`, `llms` or
-`presets`, or add native provider clients. Import exported model, event, session
+`presets`, or add native provider clients except in `integrations/openai_live/`.
+Import exported model, event, session
 and tool types through their package facades. Import internal symbols from
 their canonical modules. Keep stream and persistence APIs outside the event
 vocabulary in `harnessed.events.stream` and `harnessed.events.registry`.

@@ -745,6 +745,10 @@ mcp = [
 openai = [
     { name = "pydantic-ai-slim", extra = ["openai"] },
 ]
+openai-live = [
+    { name = "openai" },
+    { name = "websockets" },
+]
 otel = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -777,6 +781,7 @@ requires-dist = [
     { name = "genai-prices", marker = "extra == 'pricing'", specifier = ">=0.1.13,<0.4" },
     { name = "jsonschema", marker = "extra == 'mcp'", specifier = ">=4.26,<5" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
+    { name = "openai", marker = "extra == 'openai-live'", specifier = ">=3.40,<4" },
     { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.39,<2" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.39,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.39,<2" },
@@ -785,8 +790,9 @@ requires-dist = [
     { name = "pydantic-ai-slim", extras = ["google"], marker = "extra == 'google'", specifier = ">=2.63,<3" },
     { name = "pydantic-ai-slim", extras = ["openai"], marker = "extra == 'openai'", specifier = ">=2.63,<3" },
     { name = "pyyaml", marker = "extra == 'skills'", specifier = ">=6.0.3,<7" },
+    { name = "websockets", marker = "extra == 'openai-live'", specifier = ">=14" },
 ]
-provides-extras = ["openai", "anthropic", "google", "skills", "pricing", "mcp", "otel"]
+provides-extras = ["openai", "anthropic", "google", "openai-live", "skills", "pricing", "mcp", "otel"]
 
 [package.metadata.requires-dev]
 dev = [

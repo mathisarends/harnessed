@@ -299,6 +299,26 @@ and `aclose()` owns cleanup. Worker transport remains internal to integrations. 
 [sandboxes](../guides/sandboxes.md) for defaults, lifecycle, security boundaries,
 runtime requirements and the extension protocol.
 
+## Voice calls
+
+`harnessed.integrations.openai_live` requires `harnessed[openai-live]`.
+`VoiceAgent(agent, *, model="gpt-live-1.2", voice="marin", instructions=...,
+provider_options=None, client=None)` lets callers speak with an `Agent` through
+OpenAI's GPT-Live. `async with voice.stream(offer, *, session=None,
+buffer_size=256) as call` takes a WebRTC offer and yields a `VoiceCall`:
+
+- `call.answer` is the WebRTC answer for the browser.
+- Iterating `call` yields the events of `session.stream()` for every turn, plus
+  `SpeechDeltaEvent`, `SpeechEvent` and `DelegationEvent`, until the call ends.
+- `call.transcript` holds the utterances so far, ordered by their start.
+- `call.session` is the `Session` that does the work.
+- `await call.result()` returns `CallResult(reason, duration_seconds, transcript)` or
+  raises the `ProviderError` that ended the call.
+
+`Transcript` assembles `SpeechFragment` values into these events: `add(fragment)` and
+`finish(speaker)` return the resulting events, `utterances` holds the transcript. See
+[voice calls](../guides/voice.md) for sessions, approvals and failures.
+
 ## Background shell commands
 
 `Shell(background=True)` adds tools for commands that keep running while the agent

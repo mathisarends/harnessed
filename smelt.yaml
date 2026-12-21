@@ -91,7 +91,7 @@ architecture:
     integrations:
       modules: [harnessed.integrations]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
-      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices]}
+      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices, openai, websockets]}
     sdk:
       # The root package is the SDK facade. More specific prefixes take precedence.
       modules: [harnessed]
@@ -127,6 +127,10 @@ architecture:
     genai_prices:
       only: [harnessed.integrations.pricing]
       reason: Prices reach the SDK through the PriceUsage hook.
+    openai-live:
+      dependencies: [openai, websockets]
+      only: [harnessed.integrations.openai_live.**]
+      reason: Voice calls need the Live API. Every other model request goes through the PydanticAI adapter.
     harnessed.runtime.session:
       only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
       reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
@@ -149,6 +153,9 @@ architecture:
       pricing:
         add_entries: [harnessed.integrations.pricing]
         imports: [genai_prices]
+      openai-live:
+        add_entries: [harnessed.integrations.openai_live]
+        imports: [openai, websockets]
       # Development tools that no extra installs.
       pytest:
         entries: [harnessed.testing, harnessed.testing.contracts]
@@ -188,9 +195,13 @@ style:
   forbidden_names: [utils, helpers]
   # api/prefer-facade-import reads these installed packages' public APIs; run Smelt in the locked environment.
   third_party_reexports: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
-  # Process pipes and the MCP client transport are standard SDK API, not Harnessed collaborators.
+  # Process pipes and the MCP and OpenAI clients are standard SDK API, not Harnessed collaborators.
   navigation:
-    namespace_types: [asyncio.subprocess.Process, fastmcp.Client]
+    namespace_types:
+      - asyncio.subprocess.Process
+      - fastmcp.Client
+      - openai.AsyncOpenAI
+      - openai.resources.live.sideband.AsyncSidebandConnection
   future_annotations: when-needed
   # Names, types, tests and smelt.yaml say what a comment would. Tool directives keep their reason.
   comments: forbid
