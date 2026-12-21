@@ -2,6 +2,7 @@ import inspect
 from collections.abc import Callable
 from types import MethodType
 
+from harnessed.errors import DeclarationError
 from harnessed.kernel import BindingPlan, PluginScope, RegistrationState, Scope, binding_plan
 
 from .context import ToolContext
@@ -9,15 +10,6 @@ from .context import ToolContext
 type ToolCondition = Callable[..., bool]
 
 _SYNCHRONOUS = "Tool conditions must be synchronous and return a bool"
-
-
-def validate_condition(condition: Callable[..., object] | None) -> None:
-    if condition is None:
-        return
-    if not callable(condition):
-        raise TypeError("Tool conditions must be a synchronous predicate returning a bool")
-    if _is_asynchronous(condition):
-        raise TypeError(_SYNCHRONOUS)
 
 
 def evaluate_condition(
@@ -43,10 +35,19 @@ def evaluate_condition(
     if inspect.isawaitable(result):
         if inspect.iscoroutine(result):
             result.close()
-        raise TypeError(_SYNCHRONOUS)
+        raise DeclarationError(_SYNCHRONOUS)
     if not isinstance(result, bool):
-        raise TypeError("Tool conditions must return a bool")
+        raise DeclarationError("Tool conditions must return a bool")
     return result
+
+
+def validate_condition(condition: Callable[..., object] | None) -> None:
+    if condition is None:
+        return
+    if not callable(condition):
+        raise DeclarationError("Tool conditions must be a synchronous predicate returning a bool")
+    if _is_asynchronous(condition):
+        raise DeclarationError(_SYNCHRONOUS)
 
 
 def _bound_predicate(
@@ -67,12 +68,12 @@ def _bound_predicate(
 
 def _injection_plan(predicate: Callable[..., object]) -> BindingPlan:
     if _is_asynchronous(predicate):
-        raise TypeError(_SYNCHRONOUS)
+        raise DeclarationError(_SYNCHRONOUS)
     plan = binding_plan(predicate)
     if any(name not in plan.dependencies for name in plan.signature.parameters):
-        raise TypeError("Tool condition parameters must use Inject")
+        raise DeclarationError("Tool condition parameters must use Inject")
     if any(dependency.key is ToolContext for dependency in plan.dependencies.values()):
-        raise TypeError("Tool conditions cannot depend on per-call ToolContext")
+        raise DeclarationError("Tool conditions cannot depend on per-call ToolContext")
     return plan
 
 

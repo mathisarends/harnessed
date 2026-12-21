@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from harnessed import (
     Agent,
+    ApprovalRules,
     Approvals,
     Context,
     Decision,
@@ -16,10 +17,13 @@ from harnessed import (
     TokenEstimates,
     tool,
 )
-from harnessed.context import TokenCounter
-from harnessed.context.budget import ContextBudget
-from harnessed.context.tokens import ApproximateTokenCounter, CalibratedTokenCounter
-from harnessed.context.tool_output_limit import ToolOutputLimit
+from harnessed.context import (
+    ApproximateTokenCounter,
+    CalibratedTokenCounter,
+    ContextBudget,
+    TokenCounter,
+    ToolOutputLimit,
+)
 from harnessed.errors import ConfigError, PluginConflict
 from harnessed.events import ModelRequestedEvent
 from harnessed.models import ModelChunk, ModelInfo, ModelUsage, ToolStatus
@@ -107,7 +111,9 @@ async def test_confirmed_tools_ask_once_under_a_permissive_policy():
 
     result = await Agent(
         model=ScriptedModel([call("act"), "done"]),
-        approvals=Approvals(default=Decision.ALLOW, ask=[Tools.act], approver=approve),
+        approvals=Approvals(
+            default=Decision.ALLOW, rules=ApprovalRules(ask=[Tools.act]), approver=approve
+        ),
         plugins=[Tools()],
     ).run("go")
     ((_, output),) = result.tool_calls

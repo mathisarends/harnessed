@@ -79,12 +79,13 @@ def _imports(name: str, source: ModuleSource) -> Iterator[str]:
     if not source.directories:
         package.pop()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name.partition(".")[0] not in SHARED_MODULES:
-                    yield alias.name
-        elif isinstance(node, ast.ImportFrom):
-            yield from _from_imports(package, node)
+        match node:
+            case ast.Import():
+                for alias in node.names:
+                    if alias.name.partition(".")[0] not in SHARED_MODULES:
+                        yield alias.name
+            case ast.ImportFrom():
+                yield from _from_imports(package, node)
 
 
 def _from_imports(package: list[str], node: ast.ImportFrom) -> Iterator[str]:

@@ -6,8 +6,7 @@ from harnessed.children.reports import ChildReports
 from harnessed.errors import ConfigError
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginSpec, Scope
-from harnessed.models import Model
-from harnessed.models.assets import AssetStore, MemoryAssets
+from harnessed.models import AssetStore, MemoryAssets, Model
 from harnessed.output.contracts import OutputTypes
 from harnessed.plugin import Service
 from harnessed.sessions import SessionContext, SessionState, SessionStore

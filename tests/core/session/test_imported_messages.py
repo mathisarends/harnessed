@@ -3,12 +3,12 @@ import hashlib
 import pytest
 
 from harnessed import Agent, Compaction, Context
-from harnessed.context.compaction import SummaryError
-from harnessed.context.tokens import ApproximateTokenCounter
+from harnessed.context import ApproximateTokenCounter, SummaryError
 from harnessed.errors import ContextBudgetExceeded, ContextLengthExceeded, SessionFormatError
 from harnessed.events import CompactionAppliedEvent
 from harnessed.models import (
     AssetRef,
+    AssetValue,
     AssistantMessage,
     ImageReference,
     ModelChunk,
@@ -20,7 +20,7 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
-from harnessed.sessions import AssetValue, SessionState
+from harnessed.sessions import SessionState
 from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel
 from tests._commits import CommitRecorder
 

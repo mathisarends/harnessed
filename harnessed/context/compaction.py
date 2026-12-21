@@ -18,7 +18,9 @@ from harnessed.errors import (
     ConfigError,
     ContextBudgetExceeded,
     ContextLengthExceeded,
+    DeclarationError,
     ProviderError,
+    RecordError,
 )
 from harnessed.events import (
     CompactionAppliedEvent,
@@ -39,11 +41,13 @@ from harnessed.models import (
     ModelUsage,
     StopReason,
     SystemMessage,
+    UsagePurpose,
     UserMessage,
+    resolve_request_settings,
+    sum_usage,
+    to_dict,
 )
 from harnessed.models.hooks import PriceUsage
-from harnessed.models.model import UsagePurpose, resolve_request_settings, sum_usage
-from harnessed.models.values import to_dict
 from harnessed.sessions import HistoryEntry
 from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.log import SessionLog
@@ -55,7 +59,9 @@ from .summary_batches import SummaryBatches, SummaryBudgetExhausted
 from .tokens import CalibratedTokenCounter, TokenCounter, count_request
 
 logger = logging.getLogger(__name__)
-_TRIGGER_RESULT = TypeAdapter(bool, config=ConfigDict(strict=True, hide_input_in_errors=True))
+_TRIGGER_RESULT_ADAPTER = TypeAdapter(
+    bool, config=ConfigDict(strict=True, hide_input_in_errors=True)
+)
 DEFAULT_COMPACTION_PROMPT = (
     "Write a concise continuation handoff for the user's task. Preserve goals, constraints, "
     "decisions, verified results and their sources, failures, uncertainties and next actions. "
@@ -67,12 +73,12 @@ DEFAULT_COMPACTION_PROMPT = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DeferCompaction(Bail[bool]):
     state: ContextState
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompactionContext:
     history_to_compact: tuple[Message, ...]
     retained_context: tuple[Message, ...]
@@ -84,13 +90,13 @@ class CompactionContext:
 type CompactionPrompt = str | Callable[[CompactionContext], str | Awaitable[str]]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompactionRequest:
     context: CompactionContext
     max_summary_tokens: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Summary:
     text: str
     usage: ModelUsage | None = None
@@ -119,7 +125,7 @@ class Summarizer(Protocol):
         ...
 
 
-class ModelSummarizer:
+class ModelSummarizer(Summarizer):
     def __init__(
         self,
         model: Model,
@@ -299,7 +305,7 @@ class CompactionSettings(BaseModel):
         return self
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CompactionPolicy:
     settings: CompactionSettings
     trigger: Callable[[ContextState], bool]
@@ -319,9 +325,6 @@ class CompactionManager:
         self._retry_through = 0
         self._recovery_request: ModelRequest | None = None
 
-    async def state(self, request: ModelRequest, *, model: Model) -> ContextState:
-        return await self._state(request, model, self.scope[TokenCounter])
-
     async def prepare(
         self, request: ModelRequest, *, model: Model, server_request: ModelRequest | None = None
     ) -> ModelRequest:
@@ -336,6 +339,9 @@ class CompactionManager:
             return server_request
         _, compacted = await self.compact(request, model=model)
         return compacted
+
+    async def state(self, request: ModelRequest, *, model: Model) -> ContextState:
+        return await self._state(request, model, self.scope[TokenCounter])
 
     async def recover(self, request: ModelRequest, *, model: Model) -> bool:
         if self._recovery_request is not None:
@@ -425,8 +431,8 @@ class CompactionManager:
         if inspect.isawaitable(decision):
             if inspect.iscoroutine(decision):
                 decision.close()
-            raise TypeError("Compaction triggers must return a synchronous boolean")
-        due = _TRIGGER_RESULT.validate_python(decision)
+            raise DeclarationError("Compaction triggers must return a synchronous boolean")
+        due = _TRIGGER_RESULT_ADAPTER.validate_python(decision)
         over_budget = state.ratio is not None and state.ratio > 1
         if not due and not over_budget:
             return request
@@ -588,13 +594,13 @@ class CompactionManager:
                 raise
             return None, usage
         if not isinstance(summary, Summary):
-            raise TypeError("Summarizer must return Summary")
+            raise DeclarationError("Summarizer must return Summary")
         if summary.usage is not None:
             usage = await self._record_usage(
                 summary.usage, model=summary.model, trace=trace, total=usage, prepaid=prepaid
             )
         if not isinstance(summary.text, str) or not summary.text.strip():
-            raise ValueError("Summarizer returned an empty summary")
+            raise RecordError("Summarizer returned an empty summary")
         return summary.text.strip(), usage
 
     async def _record_usage(
@@ -645,7 +651,7 @@ class CompactionManager:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _CompactionPlan:
     through: int
     message_ids: frozenset[str]
@@ -854,16 +860,6 @@ def _summary_budget(
     return _SummaryBudget(min(limits), feasible_target)
 
 
-def _with_summary(request: ModelRequest, applied: CompactionAppliedEvent) -> ModelRequest:
-    summary_id = f"compaction:{applied.id}"
-    messages: list[Message] = []
-    for message in request.messages:
-        if message.id == summary_id:
-            message = SystemMessage(f"Conversation summary:\n{applied.summary}", id=summary_id)
-        messages.append(message)
-    return replace(request, messages=tuple(messages))
-
-
 async def _measure_candidate(
     template: CompactionAppliedEvent,
     base: ModelRequest,
@@ -889,3 +885,13 @@ async def _measure_candidate(
     candidate = _with_summary(base, applied)
     after = await count_request(counter, candidate)
     return replace(applied, after_tokens=after), candidate
+
+
+def _with_summary(request: ModelRequest, applied: CompactionAppliedEvent) -> ModelRequest:
+    summary_id = f"compaction:{applied.id}"
+    messages: list[Message] = []
+    for message in request.messages:
+        if message.id == summary_id:
+            message = SystemMessage(f"Conversation summary:\n{applied.summary}", id=summary_id)
+        messages.append(message)
+    return replace(request, messages=tuple(messages))

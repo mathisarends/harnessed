@@ -6,6 +6,7 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass
 
 from harnessed.models import (
+    VALUE_CONFIG,
     ModelAttemptFinished,
     ModelAttemptStarted,
     ModelInfo,
@@ -13,9 +14,8 @@ from harnessed.models import (
     ModelRetryScheduled,
     ModelUsage,
     RetryKind,
+    UsagePurpose,
 )
-from harnessed.models.model import UsagePurpose
-from harnessed.models.values import VALUE_CONFIG
 
 from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
@@ -27,7 +27,7 @@ class ModelRequestOutcome(StrEnum):
     CONTEXT_EXCEEDED = "context_exceeded"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelRequestedEvent(RecordedEvent):
     __hash__ = None
 
@@ -43,7 +43,7 @@ class ModelRequestedEvent(RecordedEvent):
     max_retries: Annotated[int, Field(ge=0)] | None = field(default=None, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelRequestFailedEvent(RecordedEvent):
     __hash__ = None
 
@@ -55,7 +55,7 @@ class ModelRequestFailedEvent(RecordedEvent):
     reason: str = ""
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelUsageRecordedEvent(RecordedEvent):
     __hash__ = None
 
@@ -68,7 +68,7 @@ class ModelUsageRecordedEvent(RecordedEvent):
     model: ModelInfo | None = field(default=None, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ModelCacheMetricsEvent(RecordedEvent):
     __hash__ = None
 

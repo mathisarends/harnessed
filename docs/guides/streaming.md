@@ -35,12 +35,12 @@ from harnessed.events import (
     ModelRetryScheduledEvent,
     ReasoningDeltaEvent,
     ToolArgumentsDeltaEvent,
-    ToolArgumentsMode,
     ToolCallFinishedEvent,
     ToolCallGenerationStartedEvent,
     ToolCallRequestedEvent,
     ToolProgressEvent,
 )
+from harnessed.models import ToolArgumentsMode
 ```
 
 | Need | API |
@@ -139,14 +139,17 @@ chunks and awaited callbacks, including work before stream context entry returns
 
 `RetryKind.CONTEXT_RECOVERY` links a context failure to the new request after
 successful compaction, with a one-retry limit. `RetryKind.OUTPUT_CORRECTION`
-links an invalid structured answer to its correction, bounded by `output_retries`.
-If normal tool steps separate correction groups, the new group's limit uses the
-turn's remaining output-retry budget; those tool steps do not advance its counter.
-Their first retry starts at `attempt=2`, `retry_count=1`; the preceding retry
-decision still has `attempt=1`, `retry_count=0`. The decision identifies the
-failed request, and the next start has the new request ID and the same group.
-Normal tool-following steps and new turns do not count as retries. Provider and
-runtime counters have separate kinds and must not be added together.
+links an invalid structured answer to its correction, bounded by
+`output_retries`. If normal tool steps separate correction groups, the new
+group's limit uses the turn's remaining output-retry budget; those tool steps do
+not advance its counter. Their first retry starts at `attempt=2`,
+`retry_count=1`; the preceding retry decision still has `attempt=1`,
+`retry_count=0`.
+
+The decision identifies the failed request, and the next start has the new
+request ID and the same group. Normal tool-following steps and new turns do not
+count as retries. Provider and runtime counters have separate kinds and must not
+be added together.
 
 Match attempts by `(retry_kind, retry_group_id, attempt)` when `attempt` is
 known. Do not assume every finish has a preceding start notification: models
@@ -158,10 +161,12 @@ Cancellation during backoff may leave a scheduled retry without a matching
 start. `ModelRequestFailedEvent(outcome=CANCELLED)` closes the overall request.
 Clear activity at request failure or turn completion. On failure without a
 partial assistant message, queued diagnostics and `ModelRequestFailedEvent`
-arrive before the stream raises its usual exception. A partial assistant message
-instead closes the request in the session log; it is not followed by a request
-failure record. Attempt diagnostics mark visible response parts with `partial`.
-These events do not authorize additional retries or tool work.
+arrive before the stream raises its usual exception.
+
+A partial assistant message instead closes the request in the session log; it is
+not followed by a request failure record. Attempt diagnostics mark visible
+response parts with `partial`. These events do not authorize additional retries
+or tool work.
 
 Retry diagnostics are live notifications and are not replayed. Runtime recovery
 correlation is retained on `ModelRequestedEvent` as `retry_group_id`, `retry_kind`,

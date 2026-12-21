@@ -1,14 +1,14 @@
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import NamedTuple
 
 import pytest
 
-from harnessed import Agent, Plugin, hook, tool
+from harnessed import Agent, Plugin, Session, hook, tool
 from harnessed.events import (
     AssistantMessageEvent,
     ModelAttemptFinishedEvent,
-    ModelAttemptOutcome,
     ModelAttemptStartedEvent,
     ModelRequestedEvent,
     ModelRequestFailedEvent,
@@ -24,6 +24,7 @@ from harnessed.hooks import Next, PrepareRequest, StreamModel
 from harnessed.models import (
     GenerationSettings,
     ImageReference,
+    ModelAttemptOutcome,
     ModelAttemptStarted,
     ModelChunk,
     ModelRequest,
@@ -35,6 +36,7 @@ from harnessed.models import (
 from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
+from tests._events import describe_completion
 from tests._images import inline
 
 _COORDINATION_TIMEOUT = 3
@@ -285,22 +287,73 @@ async def test_abort_before_stream_entry_releases_hook_resources(stage: str) -> 
         assert session.status is SessionStatus.IDLE
 
 
-@pytest.mark.parametrize("cancel", [False, True])
-@pytest.mark.parametrize("partial", [False, True])
+class TransportGate(NamedTuple):
+    blocked: asyncio.Event
+    stopped: asyncio.Event
+
+
+async def fail_the_transport(session: Session, gate: TransportGate) -> None:
+    gate.stopped.set()
+    with pytest.raises(ValueError, match="transport failed"):
+        await session.run("work")
+
+
+async def abort_the_blocked_transport(session: Session, gate: TransportGate) -> None:
+    await session.submit("work")
+    await asyncio.wait_for(gate.blocked.wait(), timeout=_COORDINATION_TIMEOUT)
+    await session.abort()
+
+
+@pytest.mark.parametrize(
+    ("end", "partial", "terminal", "turn_usage", "recorded_usage"),
+    [
+        (
+            fail_the_transport,
+            False,
+            f"failed: {ModelRequestOutcome.FAILED}",
+            ModelUsage(0),
+            [],
+        ),
+        (
+            fail_the_transport,
+            True,
+            "interrupted: visible",
+            ModelUsage(5, 1),
+            [ModelUsage(5, 1)],
+        ),
+        (
+            abort_the_blocked_transport,
+            False,
+            f"failed: {ModelRequestOutcome.CANCELLED}",
+            ModelUsage(0),
+            [],
+        ),
+        (
+            abort_the_blocked_transport,
+            True,
+            "interrupted: visible",
+            ModelUsage(5, 1),
+            [ModelUsage(5, 1)],
+        ),
+    ],
+)
 async def test_wrapped_stream_releases_resources_and_retains_partial_usage(
-    *, cancel: bool, partial: bool
+    *,
+    end: Callable[[Session, TransportGate], Awaitable[None]],
+    partial: bool,
+    terminal: str,
+    turn_usage: ModelUsage,
+    recorded_usage: list[ModelUsage],
 ) -> None:
-    blocked = asyncio.Event()
-    stopped = asyncio.Event()
+    gate = TransportGate(asyncio.Event(), asyncio.Event())
     cleanup: list[str] = []
 
     async def chunks(request: ModelRequest) -> AsyncIterator[ModelChunk]:
         try:
             if partial:
                 yield ModelChunk(text="visible", usage=ModelUsage(5, 1))
-            blocked.set()
-            if cancel:
-                await stopped.wait()
+            gate.blocked.set()
+            await gate.stopped.wait()
             raise ValueError("transport failed")
         finally:
             cleanup.append("transport")
@@ -320,13 +373,7 @@ async def test_wrapped_stream_releases_resources_and_retains_partial_usage(
 
     async with Agent(model=CallbackModel(chunks), plugins=[WrappedStream()]).session() as session:
         audit = Audit(session)
-        if cancel:
-            await session.submit("work")
-            await asyncio.wait_for(blocked.wait(), timeout=_COORDINATION_TIMEOUT)
-            await session.abort()
-        else:
-            with pytest.raises(ValueError, match="transport failed"):
-                await session.run("work")
+        await end(session, gate)
         assert cleanup == ["transport", "wrapper"]
         record = session.last(ModelRequestedEvent)
         assert record is not None
@@ -336,21 +383,11 @@ async def test_wrapped_stream_releases_resources_and_retains_partial_usage(
             if isinstance(event, AssistantMessageEvent | ModelRequestFailedEvent)
         ]
         assert len(terminals) == 1 and terminals[0].request_id == record.request_id
-        terminal = terminals[0]
-        expected_usage = ModelUsage(5, 1) if partial else ModelUsage(0)
-        assert session.last(TurnEndedEvent).usage == expected_usage
-        if partial:
-            assert isinstance(terminal, AssistantMessageEvent)
-            assert terminal.interrupted and terminal.message.text == "visible"
-            usage = [event for event in audit.events if isinstance(event, ModelUsageRecordedEvent)]
-            assert len(usage) == 1 and usage[0].usage == ModelUsage(5, 1)
-            assert usage[0].request_id == record.request_id
-        else:
-            assert isinstance(terminal, ModelRequestFailedEvent)
-            assert terminal.outcome is (
-                ModelRequestOutcome.CANCELLED if cancel else ModelRequestOutcome.FAILED
-            )
-            assert not any(isinstance(event, ModelUsageRecordedEvent) for event in audit.events)
+        assert describe_completion(terminals[0]) == terminal
+        assert session.last(TurnEndedEvent).usage == turn_usage
+        usage = [event for event in audit.events if isinstance(event, ModelUsageRecordedEvent)]
+        assert [event.usage for event in usage] == recorded_usage
+        assert all(event.request_id == record.request_id for event in usage)
         assert session.status is SessionStatus.IDLE
 
 

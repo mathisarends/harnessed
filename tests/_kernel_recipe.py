@@ -13,8 +13,6 @@ def kernel_recipe(
     name: str | None = None,
     slot: str | None = None,
 ):
-    """Build a raw mount specification for exercising the kernel state machine."""
-
     def decorate(factory):
         @wraps(factory)
         def configure(*args, **kwargs):

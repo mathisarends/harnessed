@@ -8,6 +8,7 @@ from pydantic import Field, PositiveInt
 from harnessed.children.contracts import ChildLimits, ChildSessionFactory, DelegationRequest
 from harnessed.children.execution import ChildParent
 from harnessed.children.supervisor import ChildSessionSupervisor
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.hooks import SessionAborting, SessionClosing
 from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import ToolResult
@@ -39,6 +40,18 @@ class SubagentsConfig(PluginConfig):
 _DEFAULTS = SubagentsConfig()
 
 
+def _checked_agents(
+    agents: Mapping[str, ChildSessionFactory],
+) -> Mapping[str, ChildSessionFactory]:
+    if not agents or any(not isinstance(name, str) or not name.strip() for name in agents):
+        raise ConfigError("Subagents requires nonempty agent names")
+    if any(not isinstance(agent, ChildSessionFactory) for agent in agents.values()):
+        raise DeclarationError(
+            "Subagents requires ChildSessionFactory implementations such as Agent"
+        )
+    return MappingProxyType(dict(agents))
+
+
 class Subagents(Plugin[SubagentsConfig]):
     session = needs(SessionContext)
     control = needs(SessionControl)
@@ -64,11 +77,7 @@ class Subagents(Plugin[SubagentsConfig]):
                 token_budget=token_budget,
             )
         )
-        if not agents or any(not isinstance(name, str) or not name.strip() for name in agents):
-            raise ValueError("Subagents requires nonempty agent names")
-        if any(not isinstance(agent, ChildSessionFactory) for agent in agents.values()):
-            raise TypeError("Subagents requires ChildSessionFactory implementations such as Agent")
-        self.agents = MappingProxyType(dict(agents))
+        self.agents = _checked_agents(agents)
 
     def instructions(self) -> str:
         return (

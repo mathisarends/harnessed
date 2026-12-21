@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from harnessed import Agent, Approvals, Plugin, hook, tool
+from harnessed import Agent, ApprovalRules, Approvals, Plugin, hook, tool
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import (
     ApprovalNeededEvent,
@@ -46,7 +46,9 @@ async def test_answer_and_run_report_the_failed_resolution_commit():
 def _agent(*, timeout_seconds: float = 300.0) -> Agent:
     return Agent(
         model=ScriptedModel([call("publish"), "done"]),
-        approvals=Approvals(ask=[Publish.publish], timeout_seconds=timeout_seconds),
+        approvals=Approvals(
+            rules=ApprovalRules(ask=[Publish.publish]), timeout_seconds=timeout_seconds
+        ),
         plugins=[Publish()],
     )
 
@@ -88,7 +90,7 @@ async def test_without_a_responder_allow_says_that_no_responder_held_the_request
 
     agent = Agent(
         model=ScriptedModel([call("publish"), "done"]),
-        approvals=Approvals(ask=[Publish.publish]),
+        approvals=Approvals(rules=ApprovalRules(ask=[Publish.publish])),
         plugins=[Publish(), EagerUI()],
     )
     async with agent.session() as session:

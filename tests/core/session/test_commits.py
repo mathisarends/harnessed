@@ -4,8 +4,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from harnessed import Agent, Compaction, Context, Plugin
-from harnessed.context import every_turns
-from harnessed.context.compaction import CompactionRequest, Summary
+from harnessed.context import CompactionRequest, Summary, every_turns
 from harnessed.events import (
     CompactionAppliedEvent,
     MessageAppendedEvent,

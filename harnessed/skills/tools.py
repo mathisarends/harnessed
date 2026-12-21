@@ -45,14 +45,17 @@ class SkillTools(Plugin, slot="skill_tools"):
         self._calls: set[str] = set()
         self._loaded = self._retained.get()
         for message in self._log.messages:
-            if isinstance(message, AssistantMessage):
-                self._calls.update(
-                    call.id for call in message.tool_calls if call.name == "load_skill"
-                )
-            elif isinstance(message, ToolMessage) and message.tool_call_id in self._calls:
-                if message.status is ToolStatus.OK:
-                    self._remember_instructions(message.text)
-                self._calls.discard(message.tool_call_id)
+            match message:
+                case AssistantMessage():
+                    self._calls.update(
+                        call.id for call in message.tool_calls if call.name == "load_skill"
+                    )
+                case ToolMessage() if message.tool_call_id in self._calls:
+                    if message.status is ToolStatus.OK:
+                        self._remember_instructions(message.text)
+                    self._calls.discard(message.tool_call_id)
+                case _:
+                    pass
 
     @hook(SessionAppended)
     async def recorded(self, event: SessionAppended) -> None:
@@ -124,15 +127,18 @@ class SkillTools(Plugin, slot="skill_tools"):
             raise ToolError(f"Cannot read skill file: {error}") from error
 
     def _remember(self, event: object) -> None:
-        if isinstance(event, ToolCallRequestedEvent):
-            if event.call.name == "load_skill":
-                self._calls.add(event.call.id)
-            else:
-                self._calls.discard(event.call.id)
-        elif isinstance(event, ToolCallFinishedEvent) and event.call_id in self._calls:
-            if event.result.status == ToolStatus.OK:
-                self._remember_instructions(event.result.text)
-            self._calls.discard(event.call_id)
+        match event:
+            case ToolCallRequestedEvent():
+                if event.call.name == "load_skill":
+                    self._calls.add(event.call.id)
+                else:
+                    self._calls.discard(event.call.id)
+            case ToolCallFinishedEvent() if event.call_id in self._calls:
+                if event.result.status == ToolStatus.OK:
+                    self._remember_instructions(event.result.text)
+                self._calls.discard(event.call_id)
+            case _:
+                pass
 
     def _remember_instructions(self, text: str) -> None:
         try:

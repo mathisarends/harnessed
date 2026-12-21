@@ -2,6 +2,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import NamedTuple, Self
 
+from harnessed.errors import RecordError
 from harnessed.events import (
     ApprovalRequestedEvent,
     ApprovalResolvedEvent,
@@ -13,7 +14,7 @@ from harnessed.models import ApprovalSource, Decision
 from harnessed.sessions.records import ApprovalGrant, PendingApproval
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Approval:
     request: ApprovalRequestedEvent
     resolution: ApprovalResolvedEvent | None = None
@@ -41,7 +42,7 @@ class Approval:
         )
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, slots=True)
 class ApprovalState:
     records: tuple[Approval, ...]
 
@@ -76,17 +77,11 @@ class ApprovalState:
         return tuple(ApprovalGrant.of(record.request, record.resolution) for record in self.grants)
 
 
-def _same_tool_scope(grant: ApprovalRequestedEvent, request: ApprovalRequestedEvent) -> bool:
-    if grant.scope != request.scope or grant.identity != request.identity:
-        return False
-    return request.identity is not None or grant.call.name == request.call.name
-
-
 def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) -> Approval | None:
     match event:
         case ApprovalRequestedEvent():
             if event.request_id in records:
-                raise ValueError("Duplicate approval request_id")
+                raise RecordError("Duplicate approval request_id")
             if event.grant_id is not None:
                 grant = records.get(event.grant_id)
                 if (
@@ -94,27 +89,33 @@ def _approval_transition(records: Mapping[str, Approval], event: RecordedEvent) 
                     or not grant.is_grant
                     or not _same_tool_scope(grant.request, event)
                 ):
-                    raise ValueError(
+                    raise RecordError(
                         "Cached approval must reference an active grant for its tool and scope"
                     )
             return Approval(event)
         case ApprovalResolvedEvent():
             record = records.get(event.request_id)
             if record is None or not record.pending:
-                raise ValueError("Approval resolution requires a pending request")
+                raise RecordError("Approval resolution requires a pending request")
             if record.request.human and (event.remember or event.source is ApprovalSource.REVIEWER):
-                raise ValueError("Human confirmation requires a one-off user answer")
+                raise RecordError("Human confirmation requires a one-off user answer")
             if record.request.grant_id is not None and event.status == ApprovalStatus.ANSWERED:
                 grant = records[record.request.grant_id]
                 if not grant.is_grant or not event.remember:
-                    raise ValueError("Cached approval grant is no longer active")
+                    raise RecordError("Cached approval grant is no longer active")
             return replace(record, resolution=event)
         case ApprovalRevokedEvent():
             record = records.get(event.request_id)
             if record is None or not record.is_grant:
-                raise ValueError("Approval revocation requires an active remembered grant")
+                raise RecordError("Approval revocation requires an active remembered grant")
             return replace(record, revoked=True)
     return None
+
+
+def _same_tool_scope(grant: ApprovalRequestedEvent, request: ApprovalRequestedEvent) -> bool:
+    if grant.scope != request.scope or grant.identity != request.identity:
+        return False
+    return request.identity is not None or grant.call.name == request.call.name
 
 
 class ApprovalProjection:

@@ -12,10 +12,14 @@ from pydantic.fields import FieldInfo
 from harnessed.errors import ConfigError
 from harnessed.hooks import SessionClosing
 from harnessed.kernel import Inject, PluginScope, needs
-from harnessed.models import ShellExecution, ToolResult, ToolStatus
-from harnessed.models.execution import ShellExecutionProvider
-from harnessed.models.messages import result_content
-from harnessed.models.values import to_dict
+from harnessed.models import (
+    ShellExecution,
+    ShellExecutionProvider,
+    ToolResult,
+    ToolStatus,
+    result_content,
+    to_dict,
+)
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.shell import (

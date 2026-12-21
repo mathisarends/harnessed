@@ -2,7 +2,7 @@ import asyncio
 from collections import deque
 from collections.abc import Callable
 
-from harnessed.errors import StreamOverflow
+from harnessed.errors import ConfigError, StreamOverflow
 
 type Merge[T] = Callable[[T, T], T | None]
 
@@ -10,7 +10,7 @@ type Merge[T] = Callable[[T, T], T | None]
 class EventBuffer[T]:
     def __init__(self, capacity: int = 256, *, merge: Merge[T] | None = None) -> None:
         if type(capacity) is not int or capacity < 1:
-            raise ValueError("buffer_size must be a positive integer")
+            raise ConfigError("buffer_size must be a positive integer")
         self._capacity = capacity
         self._merge = merge
         self._items: deque[T] = deque()

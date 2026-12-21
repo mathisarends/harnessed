@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
-from harnessed.errors import ConfigError
+from harnessed.errors import ConfigError, LifecycleError
 from harnessed.models.messages import TextPartRef
 from harnessed.models.model import (
     GenerationSettings,
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from pydantic_ai import ModelMessage as NativeMessage
     from pydantic_ai import ModelResponse as NativeResponse
     from pydantic_ai import ModelSettings as NativeSettings
-    from pydantic_ai import PartDeltaEvent, PartStartEvent
+    from pydantic_ai import PartDeltaEvent, PartStartEvent, ToolCallPartDelta
     from pydantic_ai.models import Model as NativeModel
     from pydantic_ai.models import ModelRequestParameters, StreamedResponse
     from pydantic_ai.models.openai import OpenAIResponsesModel
@@ -148,6 +148,28 @@ class PydanticAIModel:
             instrument=False,
         )
 
+    async def _open_stream(self, stack: AsyncExitStack, request: ModelRequest) -> StreamedResponse:
+        from pydantic_ai import ModelAPIError, UserError
+
+        try:
+            return await stack.enter_async_context(self._model_stream(request))
+        except (UserError, ModelAPIError) as error:
+            relaxed = without_requirement(request, error)
+            if relaxed is None:
+                raise
+        return await stack.enter_async_context(self._model_stream(relaxed))
+
+    def _model_stream(self, request: ModelRequest) -> AbstractAsyncContextManager[StreamedResponse]:
+        from pydantic_ai.direct import model_request_stream
+
+        return model_request_stream(
+            self._native,
+            self._history(request),
+            model_settings=self._settings(request),
+            model_request_parameters=self._parameters(request),
+            instrument=False,
+        )
+
     def _settings(self, request: ModelRequest) -> NativeSettings:
         effective = resolve_request_settings(request, self.settings).settings
         settings = to_dict(effective.provider_options)
@@ -185,28 +207,6 @@ class PydanticAIModel:
             if mapped is not None:
                 raise mapped from error
             raise
-
-    async def _open_stream(self, stack: AsyncExitStack, request: ModelRequest) -> StreamedResponse:
-        from pydantic_ai import ModelAPIError, UserError
-
-        try:
-            return await stack.enter_async_context(self._model_stream(request))
-        except (UserError, ModelAPIError) as error:
-            relaxed = without_requirement(request, error)
-            if relaxed is None:
-                raise
-        return await stack.enter_async_context(self._model_stream(relaxed))
-
-    def _model_stream(self, request: ModelRequest) -> AbstractAsyncContextManager[StreamedResponse]:
-        from pydantic_ai.direct import model_request_stream
-
-        return model_request_stream(
-            self._native,
-            self._history(request),
-            model_settings=self._settings(request),
-            model_request_parameters=self._parameters(request),
-            instrument=False,
-        )
 
 
 def _resolve_model(model: str | NativeModel) -> NativeModel:
@@ -299,19 +299,30 @@ def _extra(model: object) -> str:
     return "openai"
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class _ToolPreview:
     name: str
     call_id: str | None
     arguments: dict[str, JSONValue] | None = None
 
+    def advance(self, delta: ToolCallPartDelta) -> _ToolPreview:
+        arguments = self.arguments
+        if isinstance(delta.args_delta, dict):
+            arguments = {**(arguments or {}), **delta.args_delta}
+        return replace(
+            self,
+            name=self.name + (delta.tool_name_delta or ""),
+            call_id=self.call_id if delta.tool_call_id is None else delta.tool_call_id,
+            arguments=arguments,
+        )
 
-class _TextParts:
+
+class _ReferenceTextPart:
     def __init__(self, *, responses_api: bool) -> None:
         self._responses_api = responses_api
         self._refs: dict[int, TextPartRef] = {}
 
-    def reference(
+    def __call__(
         self, index: int, details: dict[str, Any] | None, *, start: bool = False
     ) -> TextPartRef:
         if start or details is not None:
@@ -342,21 +353,24 @@ class _Stream:
 
     def response(self) -> ModelResponse:
         if self._response is None:
-            raise RuntimeError("The model stream must finish before reading its response")
+            raise LifecycleError("The model stream must finish before reading its response")
         return self._response
 
     async def _chunks(self) -> AsyncIterator[ModelChunk]:
         from pydantic_ai import messages as native
 
         previews: dict[int, _ToolPreview] = {}
-        text_parts = _TextParts(responses_api=self._responses_api)
+        text_part = _ReferenceTextPart(responses_api=self._responses_api)
         async for event in self._native:
-            if isinstance(event, native.PartStartEvent):
-                for chunk in _start_chunks(event, previews, text_parts):
-                    yield chunk
-            elif isinstance(event, native.PartDeltaEvent):
-                for chunk in _delta_chunks(event, previews, text_parts):
-                    yield chunk
+            match event:
+                case native.PartStartEvent():
+                    for chunk in _start_chunks(event, previews, text_part):
+                        yield chunk
+                case native.PartDeltaEvent():
+                    for chunk in _delta_chunks(event, previews, text_part):
+                        yield chunk
+                case _:
+                    pass
         self._response = response = model_response(
             self._native.get(), self._info, responses_api=self._responses_api
         )
@@ -366,7 +380,7 @@ class _Stream:
 
 
 def _start_chunks(
-    event: PartStartEvent, previews: dict[int, _ToolPreview], text_parts: _TextParts
+    event: PartStartEvent, previews: dict[int, _ToolPreview], text_part: _ReferenceTextPart
 ) -> Iterator[ModelChunk]:
     from pydantic_ai import messages as native
 
@@ -374,7 +388,7 @@ def _start_chunks(
     part = event.part
     match part:
         case native.TextPart():
-            ref = text_parts.reference(event.index, part.provider_details, start=True)
+            ref = text_part(event.index, part.provider_details, start=True)
             yield ModelChunk(text=part.content, text_part=ref)
         case native.ThinkingPart():
             yield ModelChunk(reasoning=part.content)
@@ -391,7 +405,8 @@ def _start_chunks(
                 arguments = args
                 mode = ToolArgumentsMode.APPEND
             else:
-                preview.arguments = dict(args)
+                preview = replace(preview, arguments=dict(args))
+                previews[event.index] = preview
                 arguments = json.dumps(preview.arguments, ensure_ascii=False)
                 mode = ToolArgumentsMode.REPLACE
             yield ModelChunk(
@@ -402,14 +417,14 @@ def _start_chunks(
 
 
 def _delta_chunks(
-    event: PartDeltaEvent, previews: dict[int, _ToolPreview], text_parts: _TextParts
+    event: PartDeltaEvent, previews: dict[int, _ToolPreview], text_part: _ReferenceTextPart
 ) -> Iterator[ModelChunk]:
     from pydantic_ai import messages as native
 
     delta = event.delta
     match delta:
         case native.TextPartDelta():
-            ref = text_parts.reference(event.index, delta.provider_details)
+            ref = text_part(event.index, delta.provider_details)
             yield ModelChunk(text=delta.content_delta, text_part=ref)
         case native.ThinkingPartDelta() if delta.content_delta:
             yield ModelChunk(reasoning=delta.content_delta)
@@ -417,11 +432,9 @@ def _delta_chunks(
             preview = previews.get(event.index)
             if preview is None:
                 return
-            preview.name += delta.tool_name_delta or ""
-            if delta.tool_call_id is not None:
-                preview.call_id = delta.tool_call_id
+            preview = preview.advance(delta)
+            previews[event.index] = preview
             if isinstance(delta.args_delta, dict):
-                preview.arguments = {**(preview.arguments or {}), **delta.args_delta}
                 arguments = json.dumps(preview.arguments, ensure_ascii=False)
                 mode = ToolArgumentsMode.REPLACE
             else:

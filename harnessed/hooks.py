@@ -3,20 +3,20 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Self
 
-from harnessed.approvals.hooks import RequestApproval
-from harnessed.context.compaction import DeferCompaction
-from harnessed.context.compaction_notes import PrepareCompaction
-from harnessed.events import TurnOutcome, UserMessageEvent
-from harnessed.events.turn import FinalStepPolicy
-from harnessed.kernel import Bail, Next, Priority, Waterfall
-from harnessed.models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role
-from harnessed.models.hooks import PriceUsage
-from harnessed.sessions import SessionContext, TurnStart
-from harnessed.sessions.hooks import SessionAborting, SessionClosing, SessionOpened
-from harnessed.tools.hooks import Denial, ExecuteTool, ReviewToolResult, ToolPolicy
+from .approvals.hooks import RequestApproval
+from .context.compaction import DeferCompaction
+from .context.compaction_notes import PrepareCompaction
+from .events import TurnOutcome, UserMessageEvent
+from .events.turn import FinalStepPolicy
+from .kernel import Bail, Next, Priority, Waterfall
+from .models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role
+from .models.hooks import PriceUsage
+from .sessions import SessionContext, TurnStart
+from .sessions.hooks import SessionAborting, SessionClosing, SessionOpened
+from .tools.hooks import Denial, ExecuteTool, ReviewToolResult, ToolPolicy
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StepDecision:
     messages: tuple[Message, ...] = ()
     accepted: bool = True
@@ -26,7 +26,7 @@ class StepDecision:
         return cls(accepted=False)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StepBudget:
     turn_id: str
     step: int
@@ -59,14 +59,14 @@ class StepBudget:
         return self.max_steps
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BeforeNextStep(Bail[TurnOutcome]):
     session: SessionContext
     step: int
     budget: StepBudget | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PreStep(Waterfall[StepDecision]):
     session: SessionContext
     messages: tuple[Message, ...]
@@ -85,7 +85,7 @@ class PreStep(Waterfall[StepDecision]):
         return turn.latest_user_text if turn is not None else ""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PrepareRequest(Waterfall[ModelRequest]):
     session: SessionContext
     request: ModelRequest
@@ -98,14 +98,14 @@ class OutputDecision(StrEnum):
     DEFER = "defer"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PrepareOutput(Waterfall[OutputDecision]):
     session: SessionContext
     request: ModelRequest
     schema: OutputSchema | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StreamModel(Waterfall[AbstractAsyncContextManager[ModelStream]]):
     session: SessionContext
     request: ModelRequest
@@ -113,7 +113,7 @@ class StreamModel(Waterfall[AbstractAsyncContextManager[ModelStream]]):
     request_id: str = field(kw_only=True)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TurnStopping(Bail[bool]):
     session: SessionContext
 

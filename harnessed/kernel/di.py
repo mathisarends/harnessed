@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .scope import Scope
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class InjectMarker:
     key: ServiceKey[Any] | None = None
 
@@ -32,7 +32,7 @@ class InjectMarker:
 type Inject[T] = Annotated[T, InjectMarker()]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Dependency:
     key: ServiceKey[Any]
     optional: bool = False
@@ -69,7 +69,7 @@ def _marked(annotation, marker: InjectMarker) -> Dependency:
     return Dependency(key, optional)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BindingPlan:
     signature: inspect.Signature
     # smelt: ignore-next[typing/untyped-dict-field] -- Resolved annotations of any callable.
@@ -91,6 +91,17 @@ class BindingPlan:
 
 
 _plans: WeakKeyDictionary[Callable, BindingPlan] = WeakKeyDictionary()
+
+
+def bind_injected(
+    callback: Callable,
+    scope,
+    args: tuple = (),
+    *,
+    kwargs: Mapping[str, Any] | None = None,
+    extra: Mapping[ServiceKey[Any], Any] | None = None,
+) -> inspect.BoundArguments:
+    return binding_plan(callback).bind(scope, args, kwargs, extra=extra)
 
 
 def binding_plan(callback: Callable) -> BindingPlan:
@@ -118,14 +129,3 @@ def injections(callback: Callable) -> dict[str, ServiceKey[Any]]:
     return {
         name: dependency.key for name, dependency in binding_plan(callback).dependencies.items()
     }
-
-
-def bind_injected(
-    callback: Callable,
-    scope,
-    args: tuple = (),
-    *,
-    kwargs: Mapping[str, Any] | None = None,
-    extra: Mapping[ServiceKey[Any], Any] | None = None,
-) -> inspect.BoundArguments:
-    return binding_plan(callback).bind(scope, args, kwargs, extra=extra)

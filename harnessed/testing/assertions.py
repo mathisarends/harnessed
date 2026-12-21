@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from harnessed.models import ToolCall, ToolResult
-from harnessed.models.values import freeze
+from harnessed.models import ToolCall, ToolResult, freeze
 
 if TYPE_CHECKING:
     from harnessed.output.result import RunResult

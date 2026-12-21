@@ -6,8 +6,7 @@ from typing import Protocol, runtime_checkable
 
 from harnessed.errors import SessionFormatError
 from harnessed.events import MessageLifetime
-from harnessed.models import AssistantMessage, ToolMessage, ToolStatus
-from harnessed.models.assets import AssetValue
+from harnessed.models import AssetValue, AssistantMessage, ToolMessage, ToolStatus
 
 from .checkpoint import SessionCheckpoint, StoredMessage, TurnSpan
 from .commit import SessionCommit
@@ -24,7 +23,7 @@ _LOST_RESULT = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StoredConversation:
     checkpoint: SessionCheckpoint
     stored: tuple[StoredMessage, ...]
@@ -51,7 +50,7 @@ class StoredConversation:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StoredSession:
     messages: Sequence[StoredDocument]
     checkpoint: StoredDocument
@@ -128,6 +127,38 @@ def _by_position(messages: Iterable[StoredMessage], session_id: str) -> dict[int
     return decoded
 
 
+def _settle(checkpoint: SessionCheckpoint, stored: tuple[StoredMessage, ...]) -> StoredConversation:
+    position = checkpoint.next_position
+    context = _context(checkpoint, stored)
+    calls: dict[str, str | None] = {}
+    for entry in context:
+        if isinstance(entry.message, AssistantMessage):
+            calls.update((call.id, entry.turn_id) for call in entry.message.tool_calls)
+        elif isinstance(entry.message, ToolMessage):
+            calls.pop(entry.message.tool_call_id, None)
+    added = tuple(
+        StoredMessage(
+            position + offset,
+            ToolMessage(_LOST_RESULT, tool_call_id=call_id, id=call_id, status=ToolStatus.UNKNOWN),
+            turn_id,
+        )
+        for offset, (call_id, turn_id) in enumerate(calls.items())
+    )
+    end = position + len(added)
+    known = {turn.id for turn in checkpoint.turns if turn.boundary is not None}
+    turns = [turn for turn in checkpoint.turns if turn.boundary is not None]
+    for turn_id in dict.fromkeys(entry.turn_id for entry in (*context, *added)):
+        if turn_id is not None and turn_id not in known:
+            last = max(e.position for e in (*context, *added) if e.turn_id == turn_id)
+            turns.append(TurnSpan(turn_id, last + 1))
+    return StoredConversation(
+        replace(checkpoint, next_position=end, turns=tuple(turns)),
+        stored,
+        (*context, *(_entry(message, set()) for message in added)),
+        added,
+    )
+
+
 def _context(
     checkpoint: SessionCheckpoint, stored: Iterable[StoredMessage]
 ) -> tuple[HistoryEntry, ...]:
@@ -177,35 +208,3 @@ def _limit_observations(entries: list[HistoryEntry], limit: int | None) -> list[
         kept.append(entry)
     kept.reverse()
     return kept
-
-
-def _settle(checkpoint: SessionCheckpoint, stored: tuple[StoredMessage, ...]) -> StoredConversation:
-    position = checkpoint.next_position
-    context = _context(checkpoint, stored)
-    calls: dict[str, str | None] = {}
-    for entry in context:
-        if isinstance(entry.message, AssistantMessage):
-            calls.update((call.id, entry.turn_id) for call in entry.message.tool_calls)
-        elif isinstance(entry.message, ToolMessage):
-            calls.pop(entry.message.tool_call_id, None)
-    added = tuple(
-        StoredMessage(
-            position + offset,
-            ToolMessage(_LOST_RESULT, tool_call_id=call_id, id=call_id, status=ToolStatus.UNKNOWN),
-            turn_id,
-        )
-        for offset, (call_id, turn_id) in enumerate(calls.items())
-    )
-    end = position + len(added)
-    known = {turn.id for turn in checkpoint.turns if turn.boundary is not None}
-    turns = [turn for turn in checkpoint.turns if turn.boundary is not None]
-    for turn_id in dict.fromkeys(entry.turn_id for entry in (*context, *added)):
-        if turn_id is not None and turn_id not in known:
-            last = max(e.position for e in (*context, *added) if e.turn_id == turn_id)
-            turns.append(TurnSpan(turn_id, last + 1))
-    return StoredConversation(
-        replace(checkpoint, next_position=end, turns=tuple(turns)),
-        stored,
-        (*context, *(_entry(message, set()) for message in added)),
-        added,
-    )

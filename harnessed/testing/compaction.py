@@ -1,13 +1,17 @@
 import json
 
-from harnessed.context import TokenCounter
-from harnessed.context.budget import truncate
-from harnessed.context.compaction import CompactionRequest, Summary
-from harnessed.context.tokens import ApproximateTokenCounter
-from harnessed.models.values import to_dict
+from harnessed.context import (
+    ApproximateTokenCounter,
+    CompactionRequest,
+    Summarizer,
+    Summary,
+    TokenCounter,
+    truncate,
+)
+from harnessed.models import to_dict
 
 
-class ExtractiveSummarizer:
+class ExtractiveSummarizer(Summarizer):
     def __init__(self, counter: TokenCounter | None = None) -> None:
         self.counter = counter if counter is not None else ApproximateTokenCounter()
 

@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from harnessed.errors import ConfigError, SessionStateError
+from harnessed.errors import ConfigError, OutputValidationError, SessionStateError
 from harnessed.events import (
     MessageAppendedEvent,
     MessageLifetime,
@@ -90,11 +90,13 @@ class OutputHandler:
         compiled = self.scope[OutputTypes].resolve(schema.id)
         try:
             if ordinary or len(outputs) > 1:
-                raise ValueError("Finish application tools before returning one final answer")
+                raise OutputValidationError(
+                    "Finish application tools before returning one final answer"
+                )
             if outputs and outputs[0].malformed is not None:
-                raise ValueError("Tool arguments must be a valid JSON object")
+                raise OutputValidationError("Tool arguments must be a valid JSON object")
             if schema.mode == OutputMode.TOOL and not outputs:
-                raise ValueError("Use final_answer to return the declared response")
+                raise OutputValidationError("Use final_answer to return the declared response")
             value, data = compiled.parse(
                 dict(outputs[0].arguments) if outputs else response.answer_text
             )

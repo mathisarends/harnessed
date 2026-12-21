@@ -5,9 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from harnessed.errors import SessionClosed
-from harnessed.models import ToolResult, ToolStatus
-from harnessed.models.messages import result_content
-from harnessed.models.values import to_dict
+from harnessed.models import ToolResult, ToolStatus, result_content, to_dict
 from harnessed.sessions.inbox import SessionInbox
 from harnessed.shell import BackgroundShellBackend, ProcessState, ShellProcess
 from harnessed.tools import ToolError
@@ -45,12 +43,12 @@ def command_result(value: CommandResult) -> ToolResult:
     return ToolResult(result_content(to_dict(value)), status, exit_code=value.returncode)
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class _Command:
     id: str
     argv: tuple[str, ...]
     process: ShellProcess
-    notification: asyncio.Task[None] | None = None
+    notification: asyncio.Task[None]
 
     def result(self) -> CommandResult:
         snapshot = self.process.snapshot()
@@ -86,17 +84,18 @@ class BackgroundCommands:
                 raise ToolError("Shell tools are closing")
             if len(self._commands) >= self.capacity:
                 for key, command in self._commands.items():
-                    if command.notification is not None and command.notification.done():
+                    if command.notification.done():
                         del self._commands[key]
                         break
                 else:
                     raise ToolError("Background command limit reached; terminate a running command")
             process = await self._backend.start(argv, cwd=cwd, timeout_seconds=timeout_seconds)
-            command = _Command(uuid4().hex, tuple(argv), process)
-            self._commands[command.id] = command
-            command.notification = asyncio.create_task(
-                self._notify(command, inbox), name=f"harnessed:shell:{command.id}"
+            command_id = uuid4().hex
+            notification = asyncio.create_task(
+                self._notify(command_id, process, inbox), name=f"harnessed:shell:{command_id}"
             )
+            command = _Command(command_id, tuple(argv), process, notification)
+            self._commands[command.id] = command
             return command.result()
 
     def get(self, command_id: str) -> _Command:
@@ -124,15 +123,15 @@ class BackgroundCommands:
                 continue
         cleanup.result()
 
-    async def _notify(self, command: _Command, inbox: SessionInbox) -> None:
+    async def _notify(self, command_id: str, process: ShellProcess, inbox: SessionInbox) -> None:
         try:
-            snapshot = await command.process.wait()
+            snapshot = await process.wait()
             if not self._closing:
                 await inbox.steer(
                     "Background shell command finished: "
                     + result_content(
                         {
-                            "command_id": command.id,
+                            "command_id": command_id,
                             "state": snapshot.state,
                             "returncode": snapshot.returncode,
                         }
@@ -142,7 +141,7 @@ class BackgroundCommands:
         except SessionClosed:
             pass
         except Exception:
-            logger.exception("Could not deliver shell completion for %s", command.id)
+            logger.exception("Could not deliver shell completion for %s", command_id)
 
     async def _close(self) -> None:
         async with self._starting:
@@ -150,9 +149,5 @@ class BackgroundCommands:
                 terminations = [command.process.terminate() for command in self._commands.values()]
                 await asyncio.gather(*terminations)
             finally:
-                notifications = [
-                    command.notification
-                    for command in self._commands.values()
-                    if command.notification is not None
-                ]
+                notifications = [command.notification for command in self._commands.values()]
                 await asyncio.gather(*notifications)

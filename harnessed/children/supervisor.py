@@ -7,8 +7,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 
 from harnessed.events import SubagentLinkedEvent, SubagentStartedEvent, SubagentStatus
-from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage
-from harnessed.models.values import to_dict
+from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage, to_dict
 from harnessed.sessions import ChildRun, ChildSession, SessionState
 from harnessed.sessions.hooks import SessionAborting, SessionClosing
 from harnessed.sessions.projections import delegation_runs
@@ -285,6 +284,19 @@ def _validate_timeout(timeout_seconds: float) -> None:
         raise ToolError("Timeout must be between 0 and 3600 seconds")
 
 
+def _result(receipt: ChildRun) -> ToolResult:
+    match receipt.status:
+        case SubagentStatus.COMPLETED:
+            status = ToolStatus.OK
+        case SubagentStatus.TIMED_OUT:
+            status = ToolStatus.TIMEOUT
+        case SubagentStatus.CANCELLED:
+            status = ToolStatus.CANCELLED
+        case _:
+            status = ToolStatus.ERROR
+    return _view(receipt, status)
+
+
 def _view(child: ChildRun, status: ToolStatus = ToolStatus.OK) -> ToolResult:
     return ToolResult(
         json.dumps(
@@ -300,16 +312,3 @@ def _view(child: ChildRun, status: ToolStatus = ToolStatus.OK) -> ToolResult:
         ),
         status,
     )
-
-
-def _result(receipt: ChildRun) -> ToolResult:
-    match receipt.status:
-        case SubagentStatus.COMPLETED:
-            status = ToolStatus.OK
-        case SubagentStatus.TIMED_OUT:
-            status = ToolStatus.TIMEOUT
-        case SubagentStatus.CANCELLED:
-            status = ToolStatus.CANCELLED
-        case _:
-            status = ToolStatus.ERROR
-    return _view(receipt, status)

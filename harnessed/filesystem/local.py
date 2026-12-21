@@ -3,6 +3,7 @@ from itertools import islice
 from pathlib import Path, PurePath
 from tempfile import NamedTemporaryFile
 
+from harnessed.errors import ConfigError
 from harnessed.kernel import run_sync
 from harnessed.models import FilesystemExecution
 from harnessed.tools import ToolError
@@ -21,7 +22,7 @@ class LocalFilesystem:
 
     async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         if offset < 0 or (limit is not None and limit < 0):
-            raise ValueError("File ranges must be non-negative")
+            raise ConfigError("File ranges must be non-negative")
 
         def read() -> str:
             with self._path(path).open(encoding="utf-8", newline="") as stream:
@@ -37,7 +38,7 @@ class LocalFilesystem:
 
     async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
         if limit is not None and limit < 0:
-            raise ValueError("File ranges must be non-negative")
+            raise ConfigError("File ranges must be non-negative")
 
         def read() -> bytes:
             with self._path(path).open("rb") as stream:
@@ -50,12 +51,6 @@ class LocalFilesystem:
 
     async def stat(self, path: PurePath) -> FileStat:
         return await run_sync(lambda: self._stat(self._path(path)))
-
-    def _path(self, path: PurePath) -> Path:
-        resolved = (self.root / path).resolve()
-        if not resolved.is_relative_to(self.root):
-            raise ValueError(f"Path is outside the workspace: {path}")
-        return resolved
 
     def _write(self, path: PurePath, text: str) -> None:
         resolved = self._path(path)
@@ -74,6 +69,12 @@ class LocalFilesystem:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
+    def _path(self, path: PurePath) -> Path:
+        resolved = (self.root / path).resolve()
+        if not resolved.is_relative_to(self.root):
+            raise ConfigError(f"Path is outside the workspace: {path}")
+        return resolved
+
     def _stat(self, path: Path) -> FileStat:
         info = path.stat()
         return FileStat(
@@ -90,9 +91,9 @@ class LocalFilesystem:
 
     async def glob(self, pattern: str, *, limit: int = 1000) -> tuple[PurePath, ...]:
         if Path(pattern).is_absolute() or ".." in Path(pattern).parts:
-            raise ValueError("Glob patterns must stay inside the workspace")
+            raise ConfigError("Glob patterns must stay inside the workspace")
         if limit < 1:
-            raise ValueError("Glob limit must be positive")
+            raise ConfigError("Glob limit must be positive")
 
         def matches() -> tuple[PurePath, ...]:
             items = islice(self.root.glob(pattern), limit)

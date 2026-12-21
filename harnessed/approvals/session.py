@@ -8,7 +8,12 @@ from dataclasses import dataclass, replace
 from typing import Self
 from uuid import uuid4
 
-from harnessed.errors import ApprovalUnavailable
+from harnessed.errors import (
+    ApprovalUnavailable,
+    ConfigError,
+    DeclarationError,
+    NotFoundError,
+)
 from harnessed.events import (
     ApprovalNeededEvent,
     ApprovalRequestedEvent,
@@ -48,7 +53,7 @@ logger = logging.getLogger(__name__)
 _NO_RESPONDER = "No approval responder answered the request"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _HumanRequest(Bail[ApprovalResponse]):
     request: ApprovalRequestedEvent
 
@@ -65,14 +70,14 @@ class LiveApproval:
 
     async def answer(self, decision: ApprovalResponse) -> None:
         if not isinstance(decision, ApprovalResponse):
-            raise TypeError("Approval answers must be an allow or deny response")
+            raise DeclarationError("Approval answers must be an allow or deny response")
         if self.human and decision.remember:
-            raise ValueError("Human confirmation cannot be remembered")
+            raise ConfigError("Human confirmation cannot be remembered")
         if self._decision.done():
             if self._decision.cancelled() or self._decision.result() is None:
                 raise ApprovalUnavailable("This approval is no longer pending")
             if self._decision.result() != decision:
-                raise ValueError("An approval cannot change its submitted decision")
+                raise ConfigError("An approval cannot change its submitted decision")
         else:
             self._decision.set_result(decision)
         failure = await asyncio.shield(self._ack)
@@ -217,12 +222,6 @@ class _Route:
         self.approver = approver
         self.review: ReviewOutcome | None = None
 
-    def requires_human(self, request: ApprovalRequestedEvent) -> bool:
-        return request.human or (self.review is not None and self.review.decision is Decision.HUMAN)
-
-    def report(self, outcome: ReviewOutcome) -> None:
-        self.review = outcome
-
     def handoff(self, request: ApprovalRequestedEvent) -> ApprovalRequestedEvent:
         if self.review is None:
             return request
@@ -231,6 +230,12 @@ class _Route:
             review=self.review,
             human=self.requires_human(request),
         )
+
+    def requires_human(self, request: ApprovalRequestedEvent) -> bool:
+        return request.human or (self.review is not None and self.review.decision is Decision.HUMAN)
+
+    def report(self, outcome: ReviewOutcome) -> None:
+        self.review = outcome
 
 
 class SessionResponder(LiveResponder):
@@ -394,7 +399,7 @@ class SessionApprovals:
         self.control.check_open()
         record = self.log.approval(request_id)
         if record is None:
-            raise KeyError(request_id)
+            raise NotFoundError(request_id)
         if not record.revoked:
             await self.log.append(ApprovalRevokedEvent(request_id, reason))
 
@@ -415,7 +420,7 @@ class SessionApprovals:
                 record.decision is not decision.decision
                 or record.resolution.remember != decision.remember
             ):
-                raise ValueError("An approval cannot change its submitted decision")
+                raise ConfigError("An approval cannot change its submitted decision")
             return
         latest = self.log.last(ApprovalResolvedEvent)
         if (
@@ -424,7 +429,7 @@ class SessionApprovals:
             and latest.status == ApprovalStatus.ANSWERED
         ):
             if latest.decision is not decision.decision or latest.remember != decision.remember:
-                raise ValueError("An approval cannot change its submitted decision")
+                raise ConfigError("An approval cannot change its submitted decision")
             return
         if record is not None and (
             record.resolution is None or record.resolution.reason == _NO_RESPONDER
@@ -469,7 +474,7 @@ class SessionApprovals:
             if isinstance(decision, Decision):
                 decision = ApprovalResponse(decision)
             if not isinstance(decision, ApprovalResponse):
-                raise TypeError("Approvers must return an allow or deny response")
+                raise DeclarationError("Approvers must return an allow or deny response")
             if route.requires_human(request) and (
                 decision.remember or decision.source is not ApprovalSource.USER
             ):
@@ -510,7 +515,7 @@ class SessionApprovals:
             answer = await route.reviewer.review(review)
             if answer is not None:
                 if not isinstance(answer, ApprovalResponse):
-                    raise TypeError("Reviewers must return an ApprovalResponse or None")
+                    raise DeclarationError("Reviewers must return an ApprovalResponse or None")
                 if answer.decision is Decision.ALLOW:
                     validity = ReviewValidity(instructions, self.log.review_instructions)
                     validity.retain()

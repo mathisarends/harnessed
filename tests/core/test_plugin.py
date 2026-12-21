@@ -4,7 +4,7 @@ from typing import Self
 import pytest
 from pydantic import Field, ValidationError
 
-from harnessed import Agent, Approvals, Decision, Plugin, PluginConfig, tool
+from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, PluginConfig, tool
 from harnessed.kernel import (
     Emit,
     Inject,
@@ -147,7 +147,9 @@ async def test_custom_instance_factory_preserves_bound_tool_references_and_isola
         ]
     )
     agent = Agent(
-        model=model, approvals=Approvals(ask=[recipe.count], approver=allow), plugins=[recipe]
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(ask=[recipe.count]), approver=allow),
+        plugins=[recipe],
     )
     async with agent.session() as first, agent.session() as second:
         assert (await first.run("count")).tool_calls[0][1].text == "1"

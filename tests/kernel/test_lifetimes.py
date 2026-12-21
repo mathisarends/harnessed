@@ -11,6 +11,7 @@ from harnessed.models import ToolCall
 from harnessed.prompts import SystemPromptStore
 from harnessed.runtime.services import RuntimeServices
 from harnessed.tools import ToolRegistry
+from tests._coordination import release_on_exit
 from tests._kernel_recipe import kernel_recipe
 
 
@@ -106,29 +107,25 @@ async def test_registrations_are_hidden_during_setup_and_before_async_teardown_f
         scope[ToolRegistry].register(base, name="read")
         scope[SystemPromptStore].fixed("base")
         mounting = asyncio.create_task(scope.plugin(feature()))
-        try:
+        with release_on_exit(ready):
             await asyncio.wait_for(starting.wait(), timeout=5)
             assert (await scope[ToolRegistry].execute(ToolCall("read"))).content == "base"
             assert await scope[SystemPromptStore].render() == "base"
             await scope.dispatch(Ping())
             assert seen == []
-        finally:
-            ready.set()
-            handle = await asyncio.wait_for(mounting, timeout=5)
+        handle = await asyncio.wait_for(mounting, timeout=5)
         assert (await scope[ToolRegistry].execute(ToolCall("read"))).content == "override"
         assert await scope[SystemPromptStore].render() == "override"
         await scope.dispatch(Ping())
         closing = asyncio.create_task(handle.aclose())
-        try:
+        with release_on_exit(release):
             await asyncio.wait_for(stopping.wait(), timeout=5)
             assert not closing.done()
             assert (await scope[ToolRegistry].execute(ToolCall("read"))).content == "base"
             assert await scope[SystemPromptStore].render() == "base"
             await scope.dispatch(Ping())
             assert seen == ["override"]
-        finally:
-            release.set()
-            await asyncio.wait_for(closing, timeout=5)
+        await asyncio.wait_for(closing, timeout=5)
 
 
 async def test_transitive_needs_rebuild_all_registrations_without_duplicates():

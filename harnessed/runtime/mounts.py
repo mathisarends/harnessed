@@ -3,6 +3,7 @@ from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from harnessed.errors import DeclarationError, LifecycleError, NotFoundError, PluginConflict
 from harnessed.events.registry import EventClass, EventRegistry
 from harnessed.kernel import PluginHandle, Scope
 from harnessed.plugin import Plugin
@@ -13,7 +14,7 @@ from harnessed.tools import ToolRegistry
 class PluginMount:
     def __init__(self, scope: Scope, registry: EventRegistry, plugin: Plugin) -> None:
         if not isinstance(plugin, Plugin):
-            raise TypeError("Expected a Plugin instance")
+            raise DeclarationError("Expected a Plugin instance")
         self._scope = scope
         self._registry = registry
         self._plugin = plugin
@@ -37,7 +38,7 @@ class PluginMount:
 
     async def _open(self) -> PluginHandle:
         if self._started:
-            raise RuntimeError("A mount request can only be opened once")
+            raise LifecycleError("A mount request can only be opened once")
         self._started = True
         contribution = self._plugin.prompt_contribution()
         spec = runtime_sections(self._plugin, contribution)
@@ -76,7 +77,7 @@ class SessionMounts:
     async def mount(self, name: str, plugin: Plugin) -> PluginHandle:
         async with self._changing:
             if name in self._mounts:
-                raise ValueError(f"A plugin is already mounted as {name!r}")
+                raise PluginConflict(f"A plugin is already mounted as {name!r}")
             handle = await PluginMount(self._scope, self._registry, plugin)
             self._mounts[name] = _MountedPlugin(handle, type(plugin).emits)
             return handle
@@ -85,14 +86,14 @@ class SessionMounts:
         async with self._changing:
             mounted = self._mounts.pop(name, None)
             if mounted is None:
-                raise LookupError(f"No plugin is mounted as {name!r}")
+                raise NotFoundError(f"No plugin is mounted as {name!r}")
             try:
                 await mounted.handle.aclose()
             finally:
                 self._registry.release(mounted.events)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _MountedPlugin:
     handle: PluginHandle
     events: tuple[EventClass, ...]

@@ -16,8 +16,8 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.models import ToolCall, ToolResult, ToolStatus
-from harnessed.sessions.projections.control import RunControl
 
+from .projections.control import RunControl
 from .reopening import RestoredTurn
 
 
@@ -74,18 +74,6 @@ class InterruptedActivity:
     def execution_pending(self, call_id: str) -> bool:
         return call_id in self.started and call_id not in self.receipts
 
-    def unconfirmed(self) -> tuple[RecordedEvent, ...]:
-        return tuple(
-            ToolExecutionFinishedEvent(
-                call_id,
-                ToolResult(
-                    "Tool execution interrupted; external outcome is unknown",
-                    ToolStatus.UNKNOWN,
-                ),
-            )
-            for call_id in sorted(self.started - self.receipts.keys())
-        )
-
     def repairs(self, control: RunControl) -> tuple[RecordedEvent, ...]:
         records: list[RecordedEvent] = [*self.unconfirmed()]
         records.extend(
@@ -102,6 +90,18 @@ class InterruptedActivity:
             reason = TurnOutcome.STOPPED if stopping and self.step is None else TurnOutcome.ABORTED
             records.append(TurnEndedEvent(self.turn, reason))
         return tuple(records)
+
+    def unconfirmed(self) -> tuple[RecordedEvent, ...]:
+        return tuple(
+            ToolExecutionFinishedEvent(
+                call_id,
+                ToolResult(
+                    "Tool execution interrupted; external outcome is unknown",
+                    ToolStatus.UNKNOWN,
+                ),
+            )
+            for call_id in sorted(self.started - self.receipts.keys())
+        )
 
     def apply(self, event: RecordedEvent) -> None:
         match event:

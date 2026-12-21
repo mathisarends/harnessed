@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections import Counter
 from contextlib import aclosing
 
@@ -124,8 +125,16 @@ async def test_reopening_waits_for_resume_and_calls_no_model():
         assert ended is not None and ended.reason is TurnOutcome.COMPLETED
 
 
-@pytest.mark.parametrize("name, executions", [("look", 2), ("send", 1)])
-async def test_only_a_readonly_call_with_an_unknown_outcome_runs_again(name, executions):
+@pytest.mark.parametrize(
+    ("name", "executions", "text", "status"),
+    [
+        ("look", 2, r"^look done$", ToolStatus.OK),
+        ("send", 1, "outcome is unknown", ToolStatus.UNKNOWN),
+    ],
+)
+async def test_only_a_readonly_call_with_an_unknown_outcome_runs_again(
+    name, executions, text, status
+):
     runs, store = Counter(), CrashingStore()
     model = ScriptedModel([batch(name), "finished"])
     await crash_inside(name, model, runs, store)
@@ -133,11 +142,8 @@ async def test_only_a_readonly_call_with_an_unknown_outcome_runs_again(name, exe
         await finish(session)
         result = answers(session)[f"{name}-call"]
         assert runs[name] == executions
-        if name == "look":
-            assert (result.text, result.status) == ("look done", ToolStatus.OK)
-        else:
-            assert "outcome is unknown" in result.text
-            assert result.status is ToolStatus.UNKNOWN
+        assert re.search(text, result.text)
+        assert result.status is status
 
 
 async def test_a_batch_continues_at_the_call_that_was_running():

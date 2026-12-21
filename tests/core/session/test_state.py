@@ -209,18 +209,23 @@ async def test_reused_agent_retains_no_completed_runtime():
     assert not hasattr(agent, "sessions")
 
 
-async def test_default_state_images_and_spill_need_no_filesystem_writes(monkeypatch):
+def _deny_writes(*args, **kwargs):
+    raise PermissionError("filesystem is read-only")
+
+
+@pytest.fixture
+def read_only_filesystem(monkeypatch):
+    for write in ("mkdir", "write_bytes", "write_text"):
+        monkeypatch.setattr(Path, write, _deny_writes)
+
+
+@pytest.mark.usefixtures("read_only_filesystem")
+async def test_default_state_images_and_spill_need_no_filesystem_writes():
     class Source(Plugin):
         @tool(readonly=True)
         def source(self) -> str:
             return "large " * 3000
 
-    def denied(*args, **kwargs):
-        raise PermissionError("filesystem is read-only")
-
-    monkeypatch.setattr(Path, "mkdir", denied)
-    monkeypatch.setattr(Path, "write_bytes", denied)
-    monkeypatch.setattr(Path, "write_text", denied)
     agent = Agent(
         model=ScriptedModel([call(Source.source), "done"]),
         plugins=[Source(), ToolOutputPreview(threshold_tokens=32)],

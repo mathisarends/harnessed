@@ -136,16 +136,18 @@ history and the UI stream. These remain separate events.
 
 ## Model request lifecycle
 
-`ModelRequestedEvent(request, model=info, request_id=...)` records the final submitted
-snapshot after request hooks, output configuration and compaction, alongside
-the selected `ModelInfo`. Effective generation settings are part of the request;
-the selected model is event metadata, not a request override. It marks a
-Harnessed model invocation, rather than an individual HTTP transport attempt.
+`ModelRequestedEvent(request, model=info, request_id=...)` records the final
+submitted snapshot after request hooks, output configuration and compaction,
+alongside the selected `ModelInfo`. Effective generation settings are part of
+the request; the selected model is event metadata, not a request override. It
+marks a Harnessed model invocation, rather than an individual HTTP transport
+attempt.
+
 Harnessed assigns a fresh UUID to every invocation, including retries after a
-context limit. `AssistantMessageEvent` and response
-`ModelUsageRecordedEvent` carry that same `request_id`. Compaction usage has
-`purpose=UsagePurpose.COMPACTION` and no response request ID. Read `model` for the
-serving `ModelInfo`. It can be `None` when the model is unknown.
+context limit. `AssistantMessageEvent` and response `ModelUsageRecordedEvent`
+carry that same `request_id`. Compaction usage has
+`purpose=UsagePurpose.COMPACTION` and no response request ID. Read `model` for
+the serving `ModelInfo`. It can be `None` when the model is unknown.
 
 Every request closes exactly once with an assistant message, including an
 `interrupted=True` partial response, or `ModelRequestFailedEvent`. Its
@@ -348,24 +350,28 @@ adapter = TypeAdapter(TrainingEvent)
 schema = adapter.json_schema()
 ```
 
-`StreamEvent[T]` is the concrete discriminated union of built-in UI notifications,
-including compaction and spill. `LogEvent` contains the built-in recorded
-events. The open return type `StreamItem[T]` includes application extension
-bases; class patterns preserve the structured `TurnResultEvent[T]` result type.
-An explicit application union gives the type checker knowledge of its custom
-variants. Loading a plugin dynamically cannot alter an existing static union.
-Consumers can ignore unmatched event classes. Applications that use exhaustive
-matching or a closed JSON union must maintain that explicit list when adopting
-additional variants; an optional `case _: pass` does not change their schema.
+`StreamEvent[T]` is the concrete discriminated union of built-in UI
+notifications, including compaction and spill. `LogEvent` contains the built-in
+recorded events. The open return type `StreamItem[T]` includes application
+extension bases; class patterns preserve the structured `TurnResultEvent[T]`
+result type. An explicit application union gives the type checker knowledge of
+its custom variants.
 
-To store events as JSON, build a `TypeAdapter` over the union of the classes
-you keep, as above, and write their JSON with your own rows. Harnessed does not
-read stored events back. A live session exposes its complete catalog at
-`session.log.registry`. Use `context={"events": session.log.registry}` when
-validating a JSON terminal result whose events include application events;
-without it, only built-in events are read.
-Request IDs and approval payloads are data; answer them through
-`session.approvals.allow(request_id)` or `session.approvals.deny(request_id)`, not through an event handle.
+Loading a plugin dynamically cannot alter an existing static union. Consumers
+can ignore unmatched event classes. Applications that use exhaustive matching or
+a closed JSON union must maintain that explicit list when adopting additional
+variants; an optional `case _: pass` does not change their schema.
+
+To store events as JSON, build a `TypeAdapter` over the union of the classes you
+keep, as above, and write their JSON with your own rows. Harnessed does not read
+stored events back. A live session exposes its complete catalog at
+`session.log.registry`.
+
+Use `context={"events": session.log.registry}` when validating a JSON terminal
+result whose events include application events; without it, only built-in events
+are read. Request IDs and approval payloads are data; answer them through
+`session.approvals.allow(request_id)` or `session.approvals.deny(request_id)`,
+not through an event handle.
 
 `RecordedEvent` and `TransientEvent` describe the role of both built-in and
 application classes. Recorded events can appear in current-turn buffers,

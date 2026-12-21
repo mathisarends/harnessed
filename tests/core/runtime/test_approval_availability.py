@@ -3,10 +3,19 @@ import asyncio
 import pytest
 
 from harnessed import Agent as Application
-from harnessed import Approvals, Inject, Plugin, ReActLoop, Service, ToolContext, hook, tool
-from harnessed.approvals.hooks import RequestApproval
+from harnessed import (
+    ApprovalRules,
+    Approvals,
+    Inject,
+    Plugin,
+    ReActLoop,
+    Service,
+    ToolContext,
+    hook,
+    tool,
+)
+from harnessed.approvals import Approver, CallbackApprover
 from harnessed.approvals.policy import ApprovalsConfig
-from harnessed.approvals.responders import Approver, CallbackApprover
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import (
     ApprovalResolvedEvent,
@@ -14,6 +23,7 @@ from harnessed.events import (
     ToolCallFinishedEvent,
     ToolExecutionStartedEvent,
 )
+from harnessed.hooks import RequestApproval
 from harnessed.models import (
     ApprovalResponse,
     ApprovalSource,
@@ -32,7 +42,7 @@ _ANSWER_DELAY_SECONDS = 0.05
 
 async def test_removing_an_approver_never_removes_the_scoped_guard():
     from harnessed import Plugin, Service, tool
-    from harnessed.approvals.responders import CallbackApprover
+    from harnessed.approvals import CallbackApprover
     from harnessed.testing import call
 
     effects = []
@@ -47,7 +57,9 @@ async def test_removing_an_approver_never_removes_the_scoped_guard():
         [call("publish"), "first", call("publish"), "blocked", call("publish"), "third"]
     )
     async with Application(
-        model=model, approvals=Approvals(ask=[Publish.publish]), plugins=[Publish()]
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(ask=[Publish.publish])),
+        plugins=[Publish()],
     ).session() as session:
         provider = await session.mount(Service(Approver, CallbackApprover(lambda call: True)))
         assert (await session.run("publish")).tool_calls[0][1].status == ToolStatus.OK
@@ -77,7 +89,9 @@ async def test_approval_gate_without_a_ui_fails_closed_and_preserves_unrelated_c
     calls = [ToolCall("risky"), ToolCall("safe")]
     model = ScriptedModel([[ModelChunk(tool_call=call) for call in calls], "done"])
     async with Application(
-        model=model, approvals=Approvals(default=Decision.ALLOW, ask={tools.risky}), plugins=[tools]
+        model=model,
+        approvals=Approvals(default=Decision.ALLOW, rules=ApprovalRules(ask={tools.risky})),
+        plugins=[tools],
     ).session() as agent:
         agent_audit = Audit(agent)
         await asyncio.wait_for(agent.run("go"), 2)
@@ -229,7 +243,9 @@ async def test_gate_stays_active_after_approver_service_is_removed():
         ]
     )
     async with Application(
-        model=model, approvals=Approvals(default=Decision.ALLOW, ask={tools.work}), plugins=[tools]
+        model=model,
+        approvals=Approvals(default=Decision.ALLOW, rules=ApprovalRules(ask={tools.work})),
+        plugins=[tools],
     ).session() as agent:
         agent_audit = Audit(agent)
         remove = agent.scope.provide(Approver, AllowOnce())
@@ -273,7 +289,9 @@ async def test_approval_wait_occurs_after_policy_hooks():
 
     model = ScriptedModel([[ModelChunk(tool_call=ToolCall("work"))], "done"])
     async with Application(
-        model=model, approvals=Approvals(ask=[tools.work], approver=answer), plugins=[tools]
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(ask=[tools.work]), approver=answer),
+        plugins=[tools],
     ).session() as agent:
         await agent.run("go")
     assert order == ["timer", "policy", "approval"]
@@ -391,7 +409,7 @@ async def test_all_approval_sources_use_the_configured_response_timeout(source):
 
     approvals = Approvals(
         default=Decision.ASK if source == "policy" else Decision.ALLOW,
-        ask=[Work.work] if source == "rule" else (),
+        rules=ApprovalRules(ask=[Work.work] if source == "rule" else ()),
         approver=respond,
         timeout_seconds=0.02,
     )

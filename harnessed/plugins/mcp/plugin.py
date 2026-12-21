@@ -3,10 +3,11 @@ import json
 import re
 import warnings
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, NoReturn, Self
 
 import httpx2
@@ -24,6 +25,7 @@ from pydantic import ValidationError as ModelValidationError
 from referencing import Registry
 from referencing.exceptions import NoSuchResource
 
+from harnessed.errors import ConfigError, DeclarationError, RecordError
 from harnessed.kernel import PluginScope, needs
 from harnessed.models import (
     ContentPart,
@@ -33,8 +35,8 @@ from harnessed.models import (
     ToolDefinition,
     ToolResult,
     ToolStatus,
+    to_dict,
 )
-from harnessed.models.values import to_dict
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import SystemPromptStore
 from harnessed.skills import SkillRegistry
@@ -69,6 +71,35 @@ class MCPConfig(PluginConfig):
     tool_search_description: str | None = None
 
 
+def _tool_names(names: Iterable[str]) -> tuple[str, ...]:
+    if isinstance(names, str):
+        raise DeclarationError("MCP tool selections must be collections of names, not strings")
+    return tuple(names)
+
+
+@dataclass(frozen=True, slots=True)
+class MCPTools:
+    include: tuple[str, ...] | None = None
+    readonly: tuple[str, ...] = ()
+    actions: Mapping[str, StrEnum] = field(default_factory=dict)
+    parallel: bool = False
+    deferred: bool | None = None
+    search_description: str | None = None
+
+    def __post_init__(self) -> None:
+        include = None if self.include is None else _tool_names(self.include)
+        object.__setattr__(self, "include", include)
+        object.__setattr__(self, "readonly", _tool_names(self.readonly))
+        object.__setattr__(self, "actions", MappingProxyType(dict(self.actions)))
+
+
+@dataclass(frozen=True, slots=True)
+class MCPTimeouts:
+    startup_seconds: float = 10.0
+    call_seconds: float = 60.0
+    task_seconds: float = 600.0
+
+
 class MCP(Plugin[MCPConfig]):
     registry = needs(ToolRegistry)
 
@@ -77,34 +108,27 @@ class MCP(Plugin[MCPConfig]):
         name: str,
         *,
         transport: MCPTransport,
-        include_tools: Iterable[str] | None = None,
-        readonly_tools: Iterable[str] = (),
-        actions: Mapping[str, StrEnum] | None = None,
-        startup_timeout_seconds: float = 10.0,
-        call_timeout_seconds: float = 60.0,
-        task_timeout_seconds: float = 600.0,
+        tools: MCPTools = MCPTools(),
+        timeouts: MCPTimeouts = MCPTimeouts(),
         skills: bool = False,
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
-        parallel: bool = False,
-        deferred: bool | None = None,
-        tool_search_description: str | None = None,
     ) -> None:
         config = MCPConfig(
             server_name=name,
-            include_tools=None if include_tools is None else _tool_names(include_tools),
-            readonly_tools=_tool_names(readonly_tools),
-            startup_timeout_seconds=startup_timeout_seconds,
-            call_timeout_seconds=call_timeout_seconds,
-            task_timeout_seconds=task_timeout_seconds,
+            include_tools=tools.include,
+            readonly_tools=tools.readonly,
+            startup_timeout_seconds=timeouts.startup_seconds,
+            call_timeout_seconds=timeouts.call_seconds,
+            task_timeout_seconds=timeouts.task_seconds,
             skills=skills,
             server_instructions=server_instructions,
-            parallel=parallel,
-            deferred=deferred,
-            tool_search_description=tool_search_description,
+            parallel=tools.parallel,
+            deferred=tools.deferred,
+            tool_search_description=tools.search_description,
         )
         super().__init__(name=f"mcp:{name}", config=config)
-        self.actions = dict(actions) if actions is not None else {}
+        self.actions = dict(tools.actions)
         self.transport = transport
         self.input_handlers = input_handlers
 
@@ -117,21 +141,14 @@ class MCP(Plugin[MCPConfig]):
         args: Iterable[str] = (),
         env: Mapping[str, str] | None = None,
         cwd: str | Path | None = None,
-        include_tools: Iterable[str] | None = None,
-        readonly_tools: Iterable[str] = (),
-        actions: Mapping[str, StrEnum] | None = None,
-        startup_timeout_seconds: float = 10.0,
-        call_timeout_seconds: float = 60.0,
-        task_timeout_seconds: float = 600.0,
+        tools: MCPTools = MCPTools(),
+        timeouts: MCPTimeouts = MCPTimeouts(),
         skills: bool = False,
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
-        parallel: bool = False,
-        deferred: bool | None = None,
-        tool_search_description: str | None = None,
     ) -> Self:
         if isinstance(args, str):
-            raise TypeError("MCP process args must be a collection, not a command string")
+            raise DeclarationError("MCP process args must be a collection, not a command string")
         transport = Stdio(
             command,
             tuple(args),
@@ -140,19 +157,12 @@ class MCP(Plugin[MCPConfig]):
         )
         return cls(
             name,
-            actions=actions,
             transport=transport,
-            input_handlers=input_handlers,
-            include_tools=include_tools,
-            readonly_tools=readonly_tools,
-            startup_timeout_seconds=startup_timeout_seconds,
-            call_timeout_seconds=call_timeout_seconds,
+            tools=tools,
+            timeouts=timeouts,
             skills=skills,
-            task_timeout_seconds=task_timeout_seconds,
             server_instructions=server_instructions,
-            parallel=parallel,
-            deferred=deferred,
-            tool_search_description=tool_search_description,
+            input_handlers=input_handlers,
         )
 
     @classmethod
@@ -163,37 +173,23 @@ class MCP(Plugin[MCPConfig]):
         url: str,
         headers: Mapping[str, str] | None = None,
         auth: httpx2.Auth | str | None = None,
-        include_tools: Iterable[str] | None = None,
-        readonly_tools: Iterable[str] = (),
-        actions: Mapping[str, StrEnum] | None = None,
-        startup_timeout_seconds: float = 10.0,
-        call_timeout_seconds: float = 60.0,
-        task_timeout_seconds: float = 600.0,
+        tools: MCPTools = MCPTools(),
+        timeouts: MCPTimeouts = MCPTimeouts(),
         skills: bool = False,
         server_instructions: bool = False,
         input_handlers: MCPInputHandlers = _NO_INPUT,
-        parallel: bool = False,
-        deferred: bool | None = None,
-        tool_search_description: str | None = None,
     ) -> Self:
         parsed = httpx2.URL(url)
         if parsed.scheme not in ("http", "https") or not parsed.host:
-            raise ValueError("MCP HTTP URL must have an http(s) scheme and host")
+            raise ConfigError("MCP HTTP URL must have an http(s) scheme and host")
         return cls(
             name,
-            actions=actions,
-            input_handlers=input_handlers,
             transport=HTTP(url, dict(headers if headers is not None else {}), auth),
-            include_tools=include_tools,
-            readonly_tools=readonly_tools,
-            startup_timeout_seconds=startup_timeout_seconds,
-            call_timeout_seconds=call_timeout_seconds,
+            tools=tools,
+            timeouts=timeouts,
             skills=skills,
-            task_timeout_seconds=task_timeout_seconds,
             server_instructions=server_instructions,
-            parallel=parallel,
-            deferred=deferred,
-            tool_search_description=tool_search_description,
+            input_handlers=input_handlers,
         )
 
     async def setup(self, scope: PluginScope) -> None:
@@ -228,7 +224,7 @@ class MCP(Plugin[MCPConfig]):
         selected = self.config.include_tools
         requested = set(selected or ()) | set(self.config.readonly_tools) | self.actions.keys()
         if missing := requested - catalog.keys():
-            raise ValueError(f"MCP server omitted configured tools: {sorted(missing)}")
+            raise ConfigError(f"MCP server omitted configured tools: {sorted(missing)}")
         timeout_seconds = self.config.call_timeout_seconds + self.config.task_timeout_seconds
         for name, tool in catalog.items():
             if selected is not None and name not in selected:
@@ -273,21 +269,15 @@ async def _catalog(connection: Connection) -> dict[str, Tool]:
         page = await connection.request(client.list_tools_mcp(cursor=cursor))
         for tool in page.tools:
             if tool.name in catalog:
-                raise ValueError(f"Duplicate MCP tool: {tool.name!r}")
+                raise RecordError(f"Duplicate MCP tool: {tool.name!r}")
             catalog[tool.name] = tool
         cursor = page.next_cursor
         if cursor is None:
             break
         if cursor in seen_cursors:
-            raise ValueError("MCP tools/list repeated a pagination cursor")
+            raise RecordError("MCP tools/list repeated a pagination cursor")
         seen_cursors.add(cursor)
     return catalog
-
-
-def _tool_names(names: Iterable[str]) -> tuple[str, ...]:
-    if isinstance(names, str):
-        raise TypeError("MCP tool selections must be collections of names, not strings")
-    return tuple(names)
 
 
 def _no_remote_schema(uri: str) -> NoReturn:
@@ -301,7 +291,7 @@ def _validator(schema: Mapping[str, object]) -> Validator:
             warnings.simplefilter("error", DeprecationWarning)
             kind = validator_for(value) if "$schema" in value else Draft202012Validator
     except DeprecationWarning as error:
-        raise ValueError("Unsupported MCP JSON Schema dialect") from error
+        raise RecordError("Unsupported MCP JSON Schema dialect") from error
     kind.check_schema(value)
     return kind(value, registry=Registry(retrieve=_no_remote_schema))
 
@@ -343,12 +333,13 @@ def _tool_name(server: str, remote: str) -> str:
 def _result(result: CallToolResult) -> ToolResult:
     parts: list[ContentPart] = []
     for block in result.content:
-        if isinstance(block, TextContent):
-            parts.append(TextPart(block.text))
-        elif isinstance(block, ImageContent):
-            parts.append(ImagePart(f"data:{block.mime_type};base64,{block.data}"))
-        else:
-            raise ToolError(f"Unsupported MCP result content: {block.type}")
+        match block:
+            case TextContent():
+                parts.append(TextPart(block.text))
+            case ImageContent():
+                parts.append(ImagePart(f"data:{block.mime_type};base64,{block.data}"))
+            case _:
+                raise ToolError(f"Unsupported MCP result content: {block.type}")
     if result.structured_content is not None:
         text = json.dumps(result.structured_content, ensure_ascii=False, allow_nan=False)
         if not any(isinstance(part, TextPart) and part.text == text for part in parts):
@@ -356,7 +347,7 @@ def _result(result: CallToolResult) -> ToolResult:
     return ToolResult(tuple(parts), ToolStatus.ERROR if result.is_error else ToolStatus.OK)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _RemoteTool:
     connection: Connection
     tool: Tool

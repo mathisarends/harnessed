@@ -53,6 +53,23 @@ class RequestRetries:
                 )
             )
 
+    async def scheduled(self, request: RequestCheckpoint, kind: RetryKind) -> None:
+        await self.finished(request, ModelAttemptOutcome.RETRYING, kind=kind)
+        await self.log.publish(
+            ModelRetryScheduledEvent(
+                request.id,
+                request.retry_group_id
+                if request.retry_kind == kind and request.retry_group_id
+                else request.id,
+                retry_kind=kind,
+                attempt=request.attempt if request.retry_kind == kind else 1,
+                max_retries=self._limit(request, kind),
+                reason=RetryReason.CONTEXT_LIMIT
+                if kind == RetryKind.CONTEXT_RECOVERY
+                else RetryReason.OUTPUT_VALIDATION,
+            )
+        )
+
     def _limit(self, request: RequestCheckpoint, kind: RetryKind) -> int:
         if kind == RetryKind.CONTEXT_RECOVERY:
             return 1
@@ -81,23 +98,6 @@ class RequestRetries:
                 attempt=request.attempt if request.retry_kind == kind else 1,
                 max_retries=self._limit(request, kind),
                 outcome=outcome,
-                reason=RetryReason.CONTEXT_LIMIT
-                if kind == RetryKind.CONTEXT_RECOVERY
-                else RetryReason.OUTPUT_VALIDATION,
-            )
-        )
-
-    async def scheduled(self, request: RequestCheckpoint, kind: RetryKind) -> None:
-        await self.finished(request, ModelAttemptOutcome.RETRYING, kind=kind)
-        await self.log.publish(
-            ModelRetryScheduledEvent(
-                request.id,
-                request.retry_group_id
-                if request.retry_kind == kind and request.retry_group_id
-                else request.id,
-                retry_kind=kind,
-                attempt=request.attempt if request.retry_kind == kind else 1,
-                max_retries=self._limit(request, kind),
                 reason=RetryReason.CONTEXT_LIMIT
                 if kind == RetryKind.CONTEXT_RECOVERY
                 else RetryReason.OUTPUT_VALIDATION,

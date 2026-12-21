@@ -1,6 +1,6 @@
 import pytest
 
-from harnessed.context import ContextState
+from harnessed.context import ApproximateTokenCounter, ContextState
 from harnessed.context.compaction import (
     DEFAULT_COMPACTION_PROMPT,
     CompactionContext,
@@ -8,7 +8,6 @@ from harnessed.context.compaction import (
     ModelSummarizer,
     SummaryError,
 )
-from harnessed.context.tokens import ApproximateTokenCounter
 from harnessed.errors import ContextBudgetExceeded
 from harnessed.models import (
     AssistantMessage,

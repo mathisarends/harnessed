@@ -6,15 +6,16 @@ from typing import Any
 
 from harnessed.approvals.responders import PARENT_APPROVER
 from harnessed.children import ChildSessionRequest
-from harnessed.context.tool_output_limit import ToolOutputLimit
+from harnessed.context import ToolOutputLimit
+from harnessed.errors import DeclarationError
 from harnessed.events.registry import EventRegistry
 from harnessed.kernel import Scope
 from harnessed.output.contracts import OutputTypes
 from harnessed.plugin import Plugin
 from harnessed.prompts.instructions import PromptRenderer
-from harnessed.prompts.values import PromptComposition
+from harnessed.prompts.values import PromptComposition, PromptContribution
 from harnessed.sessions import SessionState, SessionStore
-from harnessed.skills import SkillCatalog, SkillRegistry, skill_prompt
+from harnessed.skills import SkillCatalog, SkillContribution, SkillRegistry, skill_prompt
 
 from .composition import PluginValidation, compose_plugins
 from .opener import open_session
@@ -46,15 +47,8 @@ class AgentDefinition:
         self._fixed = (RuntimeServices(),)
         self.description = compose_plugins(self.plugins, fixed=self._fixed)
         contributions = [plugin.prompt_contribution() for plugin in self.plugins]
-        self._skills = tuple(
-            contribution
-            for plugin in self.plugins
-            if (contribution := plugin.skill_contribution()) is not None
-        )
-        if self._skills:
-            contributions.append(skill_prompt(self._skills))
-        renderer = next(plugin for plugin in self.plugins if isinstance(plugin, PromptRenderer))
-        self.prompt = PromptComposition(renderer.document, contributions)
+        self._skills = _skill_contributions(self.plugins)
+        self.prompt = _prompt_composition(self.plugins, contributions, self._skills)
         self._events = EventRegistry(
             chain.from_iterable(type(plugin).emits for plugin in self.plugins)
         )
@@ -91,6 +85,25 @@ class AgentDefinition:
         )
 
 
+def _skill_contributions(plugins: tuple[Plugin, ...]) -> tuple[SkillContribution, ...]:
+    return tuple(
+        contribution
+        for plugin in plugins
+        if (contribution := plugin.skill_contribution()) is not None
+    )
+
+
+def _prompt_composition(
+    plugins: tuple[Plugin, ...],
+    contributions: list[PromptContribution],
+    skills: tuple[SkillContribution, ...],
+) -> PromptComposition:
+    if skills:
+        contributions.append(skill_prompt(skills))
+    renderer = next(plugin for plugin in plugins if isinstance(plugin, PromptRenderer))
+    return PromptComposition(renderer.document, contributions)
+
+
 def _flatten(plugins: Iterable[PluginEntry]) -> Iterator[Plugin]:
     stack = [(plugins, iter(plugins))]
     active_groups = {id(plugins)}
@@ -108,8 +121,8 @@ def _flatten(plugins: Iterable[PluginEntry]) -> Iterator[Plugin]:
             case list() | tuple():
                 group_id = id(entry)
                 if group_id in active_groups:
-                    raise TypeError("Plugin groups cannot contain themselves")
+                    raise DeclarationError("Plugin groups cannot contain themselves")
                 stack.append((entry, iter(entry)))
                 active_groups.add(group_id)
             case _:
-                raise TypeError("Expected a Plugin instance")
+                raise DeclarationError("Expected a Plugin instance")

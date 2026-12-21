@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Self
 from xml.sax.saxutils import escape, quoteattr
 
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.kernel import PluginScope, Scope
 
 
@@ -29,14 +30,8 @@ class Instructions:
     )
 
     def __post_init__(self) -> None:
-        if not isinstance(self.text, str) or not isinstance(self.description, str):
-            raise TypeError("System section text and description must be strings")
-        if self.title is not None and (
-            not isinstance(self.title, str)
-            or not self.title.strip()
-            or len(self.title.splitlines()) != 1
-        ):
-            raise ValueError("System section titles must be non-empty single-line strings")
+        _require_section_text(self.text, self.description)
+        _require_section_title(self.title)
 
     @classmethod
     def from_file(
@@ -56,7 +51,7 @@ class Instructions:
         description: str = "",
     ) -> Self:
         if not callable(factory):
-            raise TypeError("System section factories must be callable")
+            raise DeclarationError("System section factories must be callable")
         section = cls(title=title, description=description)
         object.__setattr__(section, "_factory", factory)
         return section
@@ -73,7 +68,7 @@ class Instructions:
         text: str | None = self.text
         if self._factory is not None:
             if scope is None:
-                raise ValueError("This system section requires a session context")
+                raise ConfigError("This system section requires a session context")
             owner = scope.plugin_scope if isinstance(scope, Scope) else scope
             text = await self._factory(owner)
         elif self._file is not None:
@@ -84,8 +79,20 @@ class Instructions:
                     raise
                 text = ""
         if text is not None and not isinstance(text, str):
-            raise TypeError("System section factories must return a string or None")
+            raise DeclarationError("System section factories must return a string or None")
         return text or ""
+
+
+def _require_section_text(text: object, description: object) -> None:
+    if not isinstance(text, str) or not isinstance(description, str):
+        raise DeclarationError("System section text and description must be strings")
+
+
+def _require_section_title(title: object) -> None:
+    if title is not None and (
+        not isinstance(title, str) or not title.strip() or len(title.splitlines()) != 1
+    ):
+        raise ConfigError("System section titles must be non-empty single-line strings")
 
 
 type InstructionContent = str | Instructions | tuple[str | Instructions, ...]
@@ -102,10 +109,7 @@ class SystemPrompt:
         *sections: PromptPart | None,
         format: PromptFormat = PromptFormat.PLAIN,
     ) -> None:
-        content = tuple(part for part in sections if part is not None)
-        if any(not isinstance(part, str | Instructions | SystemPrompt) for part in content):
-            raise TypeError("SystemPrompt sections must be strings, Instructions or SystemPrompt")
-        object.__setattr__(self, "sections", content)
+        object.__setattr__(self, "sections", _prompt_sections(sections))
         object.__setattr__(self, "format", PromptFormat(format))
 
     @classmethod
@@ -113,13 +117,22 @@ class SystemPrompt:
         cls, sections: Mapping[str, str], *, format: PromptFormat = PromptFormat.MARKDOWN
     ) -> Self:
         if not isinstance(sections, Mapping):
-            raise TypeError("Expected a mapping of section titles to text")
+            raise DeclarationError("Expected a mapping of section titles to text")
         parts = []
         for title, text in sections.items():
             if not isinstance(title, str):
-                raise TypeError("Section titles must be strings")
+                raise DeclarationError("Section titles must be strings")
             parts.append(Instructions(title=title, text=text))
         return cls(*parts, format=format)
+
+
+def _prompt_sections(sections: tuple[PromptPart | None, ...]) -> tuple[PromptPart, ...]:
+    content = tuple(part for part in sections if part is not None)
+    if any(not isinstance(part, str | Instructions | SystemPrompt) for part in content):
+        raise DeclarationError(
+            "SystemPrompt sections must be strings, Instructions or SystemPrompt"
+        )
+    return content
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +185,20 @@ class PromptComposition:
         return "\n\n".join(parts)
 
 
+def _contributed_entries(contribution: PromptContribution) -> list[PromptEntry]:
+    provider = contribution.instructions
+    if provider is None:
+        return []
+    origin = f"{contribution.name}.instructions"
+    content = provider()
+    parts = (content,) if isinstance(content, str | Instructions) else content
+    if not isinstance(parts, tuple) or any(
+        not isinstance(part, str | Instructions) for part in parts
+    ):
+        raise DeclarationError(f"{origin}() must return text, Instructions, or a tuple of those")
+    return _flatten(parts, origin)
+
+
 def _flatten(parts: tuple[PromptPart, ...], origin: str) -> list[PromptEntry]:
     entries: list[PromptEntry] = []
     for index, part in enumerate(parts, 1):
@@ -183,17 +210,3 @@ def _flatten(parts: tuple[PromptPart, ...], origin: str) -> list[PromptEntry]:
             case Instructions():
                 entries.append(PromptEntry(part, f"{origin}: {part.title or index}"))
     return entries
-
-
-def _contributed_entries(contribution: PromptContribution) -> list[PromptEntry]:
-    provider = contribution.instructions
-    if provider is None:
-        return []
-    origin = f"{contribution.name}.instructions"
-    content = provider()
-    parts = (content,) if isinstance(content, str | Instructions) else content
-    if not isinstance(parts, tuple) or any(
-        not isinstance(part, str | Instructions) for part in parts
-    ):
-        raise TypeError(f"{origin}() must return text, Instructions, or a tuple of those")
-    return _flatten(parts, origin)

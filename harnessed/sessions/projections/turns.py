@@ -1,7 +1,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from harnessed.errors import SessionFormatError
+from harnessed.errors import RecordError, SessionFormatError
 from harnessed.events import (
     AssistantMessageEvent,
     ModelRequestedEvent,
@@ -18,8 +18,7 @@ from harnessed.events import (
     TurnStartedEvent,
     UserMessageEvent,
 )
-from harnessed.models import AssistantMessage, ModelRequest, ModelUsage, StopReason
-from harnessed.models.model import sum_usage
+from harnessed.models import AssistantMessage, ModelRequest, ModelUsage, StopReason, sum_usage
 from harnessed.sessions.checkpoint import RequestCheckpoint, StepCheckpoint
 from harnessed.sessions.records import AcceptedOutput, RejectedOutput, TurnStart
 from harnessed.sessions.reopening import CompletedTool, RestoredTurn
@@ -29,7 +28,7 @@ def recorded_usage(events: Iterable[RecordedEvent]) -> ModelUsage:
     return sum_usage(event.usage for event in events if isinstance(event, ModelUsageRecordedEvent))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Step:
     __hash__ = None
     turn_id: str
@@ -91,7 +90,7 @@ class Step:
 
     def _read_events(self) -> None:
         if sum(isinstance(e, ModelRequestedEvent) for e in self.events) > 1:
-            raise ValueError("A step contains at most one model request")
+            raise RecordError("A step contains at most one model request")
         if self._saved is not None and self._saved.reply is not None:
             object.__setattr__(self, "answered", not self._saved.reply.interrupted)
             object.__setattr__(self, "stop_reason", self._saved.reply.stop_reason)
@@ -104,7 +103,7 @@ class Step:
                 return
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Turn:
     __hash__ = None
     id: str
@@ -218,32 +217,35 @@ class TurnProjection:
                 self._validate_step(event)
             case TurnStartedEvent():
                 if self._turn is not None:
-                    raise ValueError("A turn cannot start inside an open turn")
+                    raise RecordError("A turn cannot start inside an open turn")
             case TurnEndedEvent():
                 if self._turn is None or event.turn_id != self._turn or self._step is not None:
-                    raise ValueError(
+                    raise RecordError(
                         "TurnEndedEvent must close the current turn after its last step"
                     )
             case ModelRequestedEvent() if self._step is not None and self._requests:
-                raise ValueError("A completed step must contain exactly one model request")
+                raise RecordError("A completed step must contain exactly one model request")
 
     def _validate_step(self, event: StepStartedEvent | StepEndedEvent) -> None:
-        if isinstance(event, StepStartedEvent):
-            if self._turn is None or event.turn_id != self._turn or self._step is not None:
-                raise ValueError("A step must start inside its turn, after the previous step")
-            if type(event.step) is not int or event.step != len(self._steps) + 1:
-                raise ValueError("Steps must be numbered consecutively from one within each turn")
-        elif isinstance(event, StepEndedEvent):
-            if self._step is None or (event.turn_id, event.step) != (
-                self._turn,
-                len(self._steps) + 1,
-            ):
-                raise ValueError("StepEndedEvent must close the current step")
-            if (
-                event.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT)
-                and self._requests != 1
-            ):
-                raise ValueError("A completed step must contain exactly one model request")
+        match event:
+            case StepStartedEvent():
+                if self._turn is None or event.turn_id != self._turn or self._step is not None:
+                    raise RecordError("A step must start inside its turn, after the previous step")
+                if type(event.step) is not int or event.step != len(self._steps) + 1:
+                    raise RecordError(
+                        "Steps must be numbered consecutively from one within each turn"
+                    )
+            case StepEndedEvent():
+                if self._step is None or (event.turn_id, event.step) != (
+                    self._turn,
+                    len(self._steps) + 1,
+                ):
+                    raise RecordError("StepEndedEvent must close the current step")
+                if (
+                    event.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT)
+                    and self._requests != 1
+                ):
+                    raise RecordError("A completed step must contain exactly one model request")
 
     def _validate_output_verdict(
         self, event: OutputValidatedEvent | OutputValidationFailedEvent
@@ -258,7 +260,7 @@ class TurnProjection:
             or event.schema_id != start.output_type
             or not _matches_answer(event, answer)
         ):
-            raise ValueError("An output verdict must match the current structured answer")
+            raise RecordError("An output verdict must match the current structured answer")
 
     def apply(self, event: RecordedEvent) -> None:
         if isinstance(event, TurnStartedEvent):

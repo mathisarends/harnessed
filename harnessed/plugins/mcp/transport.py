@@ -20,6 +20,7 @@ from mcp import ClientSession
 from mcp.client import ClientExtension
 from mcp.types import ServerNotification
 
+from harnessed.errors import ConfigError, RecordError
 from harnessed.tools import ToolError
 
 from .tasks import TaskResults
@@ -35,7 +36,7 @@ class MCPTransport(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Stdio:
     command: str
     args: tuple[str, ...]
@@ -52,7 +53,7 @@ class Stdio:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HTTP:
     url: str
     headers: Mapping[str, str] = field(repr=False)
@@ -64,7 +65,7 @@ class HTTP:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MCPInputHandlers:
     elicitation: ElicitationHandler | None = None
     sampling: SamplingHandler | None = None
@@ -73,7 +74,7 @@ class MCPInputHandlers:
 
     def __post_init__(self) -> None:
         if type(self.max_rounds) is not int or self.max_rounds < 1:
-            raise ValueError("MCP input max_rounds must be a positive integer")
+            raise ConfigError("MCP input max_rounds must be a positive integer")
 
     @property
     def enabled_rounds(self) -> int:
@@ -173,7 +174,7 @@ async def _check_http_response(response: httpx2.Response) -> None:
         and received.get("jsonrpc") == "2.0"
         and received.get("id") != sent["id"]
     ):
-        raise ValueError("MCP HTTP response has an unexpected request id")
+        raise RecordError("MCP HTTP response has an unexpected request id")
 
 
 def _http_client(

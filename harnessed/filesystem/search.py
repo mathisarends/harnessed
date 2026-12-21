@@ -1,3 +1,5 @@
+from harnessed.errors import ConfigError
+
 from .contracts import FilesystemBackend, SearchResult
 
 
@@ -5,7 +7,7 @@ async def search_files(
     fs: FilesystemBackend, query: str, *, pattern: str = "**/*", limit: int = 100
 ) -> SearchResult:
     if not query or not 1 <= limit <= 500:
-        raise ValueError("Search requires a non-empty query and a limit in [1, 500]")
+        raise ConfigError("Search requires a non-empty query and a limit in [1, 500]")
     hits: list[str] = []
     notes: list[str] = []
     scanned = 0

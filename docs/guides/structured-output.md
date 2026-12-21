@@ -86,13 +86,16 @@ async def prepare_output(self, event: PrepareOutput, next_: Next[OutputDecision]
 ```
 
 `completed_tools` includes calls completed before the session reopened.
-`ToolStatus` and `hook` come from `harnessed`. `next_()` preserves other policies; the default is
-`OutputDecision.ENFORCE`. The hook receives the assembled request and the declared
-schema, after `PrepareRequest` and before output preparation and token checks.
+`ToolStatus` and `hook` come from `harnessed`. `next_()` preserves other
+policies; the default is `OutputDecision.ENFORCE`. The hook receives the
+assembled request and the declared schema, after `PrepareRequest` and before
+output preparation and token checks.
+
 `DEFER` withholds both native JSON constraints and the reserved `final_answer`
 tool. Validation uses the effective request schema, so progress text does not
 consume correction attempts. Once enforced, parsing and correction limits are
-unchanged. The declared turn contract remains available when the session reopens.
+unchanged. The declared turn contract remains available when the session
+reopens.
 
 This hook only controls output constraints. Use `TurnStopping` to continue after
 progress text and ordinary tool-policy hooks for application-specific phase

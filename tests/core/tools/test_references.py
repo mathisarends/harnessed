@@ -3,8 +3,8 @@ from enum import StrEnum
 import pytest
 from pydantic import ValidationError
 
-from harnessed import Agent, Approvals, Decision, Plugin, tool
-from harnessed.approvals.responders import CallbackApprover
+from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, tool
+from harnessed.approvals import CallbackApprover
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.hooks import ReviewToolResult
 from harnessed.kernel import Next, hook
@@ -32,7 +32,7 @@ async def test_explicit_ask_overrides_allow_readonly_and_policy():
         model=model,
         approvals=Approvals(
             default=Decision.ALLOW,
-            ask=[Echo.echo],
+            rules=ApprovalRules(ask=[Echo.echo]),
             policy=lambda call: Decision.ALLOW,
             approver=approve,
         ),
@@ -47,15 +47,17 @@ async def test_explicit_ask_overrides_allow_readonly_and_policy():
 
 async def test_denied_reference_never_asks():
     model = ScriptedModel([call(Echo.echo, text="hello"), "done"])
-    agent = Agent(model=model, approvals=Approvals(deny=[Echo.echo]), plugins=[Echo()])
+    agent = Agent(
+        model=model, approvals=Approvals(rules=ApprovalRules(deny=[Echo.echo])), plugins=[Echo()]
+    )
     result = await agent.run("Echo")
     assert result.tool_calls[0][1].is_error
 
 
 async def test_unmounted_reference_and_wrong_recipe_fail_at_session_start():
     for plugins, policy in (
-        ([], Approvals(ask=[Echo.echo])),
-        ([Echo()], Approvals(ask=[Echo().echo])),
+        ([], Approvals(rules=ApprovalRules(ask=[Echo.echo]))),
+        ([Echo()], Approvals(rules=ApprovalRules(ask=[Echo().echo]))),
     ):
         agent = Agent(model=ScriptedModel([]), plugins=plugins, approvals=policy)
         with pytest.raises(ValueError, match="not registered"):
@@ -68,7 +70,9 @@ async def test_bound_recipe_reference_survives_per_session_mount_copy():
     model = ScriptedModel([call(echo.echo, text="hello"), "done"])
     agent = Agent(
         model=model,
-        approvals=Approvals(ask=[echo.echo], approver=lambda request: Decision.ALLOW),
+        approvals=Approvals(
+            rules=ApprovalRules(ask=[echo.echo]), approver=lambda request: Decision.ALLOW
+        ),
         plugins=[echo],
     )
     assert (await agent.run("Echo")).tool_calls[0][1].text == "hello"
@@ -97,9 +101,9 @@ async def test_callback_adapter_receives_the_same_request_as_policy_callbacks():
 
 def test_string_sentinel_and_arbitrary_functions_are_rejected():
     with pytest.raises(TypeError, match="action enum"):
-        Approvals(allow="all")
+        Approvals(rules=ApprovalRules(allow="all"))
     with pytest.raises(TypeError, match="@tool"):
-        Approvals(ask=[lambda: None])
+        Approvals(rules=ApprovalRules(ask=[lambda: None]))
 
 
 class Publish(StrEnum):

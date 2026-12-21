@@ -8,7 +8,7 @@ from .budget import ContextBudget
 from .tokens import TokenCounter, count_request
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ContextState:
     input_tokens: int
     reserve_tokens: int
@@ -40,7 +40,7 @@ class ContextMeter:
         self._scope = scope
         self._log = log
 
-    async def measure(self, request: ModelRequest) -> ContextState:
+    async def __call__(self, request: ModelRequest) -> ContextState:
         return await measure_context(
             request,
             model=self._scope[Model],

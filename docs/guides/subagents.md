@@ -11,7 +11,7 @@ tool, approval and persistence pipelines and requires no additional dependency.
 
 ```python
 from harnessed import Agent
-from harnessed import Approvals
+from harnessed import ApprovalRules, Approvals
 from harnessed.plugins import SubagentAction, Subagents
 
 reviewer = Agent(
@@ -23,7 +23,7 @@ coordinator = Agent(
     plugins=[
         Subagents({"review": reviewer}, max_parallel=2, max_steps=8),
     ],
-    approvals=Approvals(allow=[SubagentAction.DELEGATE]),
+    approvals=Approvals(rules=ApprovalRules(allow=[SubagentAction.DELEGATE])),
 )
 
 # Inside an async function:
@@ -56,15 +56,17 @@ names, so this plugin reserves all seven names in the parent's tool registry.
 
 ## Forks and follow-up runs
 
-If the parent has already discussed the trade-offs of approach B, its model
-can call `spawn("review", "Check approach B", fork=True)`. The supervisor
-captures the retained conversation before the tool batch containing the call,
-even if the child has to wait for a slot. The child sees the current user
-request, previous completed tool batches, retained summaries and their
-referenced resources. The fork uses provider-neutral assistant messages and leaves
-model-private reasoning and signed provider responses with the parent. The
-child uses its configured system prompt, tools and approvals.
-Later parent messages reach it only when the parent explicitly sends them.
+If the parent has already discussed the trade-offs of approach B, its model can
+call `spawn("review", "Check approach B", fork=True)`. The supervisor captures
+the retained conversation before the tool batch containing the call, even if the
+child has to wait for a slot.
+
+The child sees the current user request, previous completed tool batches,
+retained summaries and their referenced resources. The fork uses
+provider-neutral assistant messages and leaves model-private reasoning and
+signed provider responses with the parent. The child uses its configured system
+prompt, tools and approvals. Later parent messages reach it only when the parent
+explicitly sends them.
 
 `spawn`, `delegate`, `followup` and `wait` return a snapshot with `child_id`
 for the conversation and `run_id` for the task. Audit events identify the
@@ -109,16 +111,17 @@ cancellation of a status/result waiter does not cancel a spawned task. A finishe
 child returns its existing state without invoking its model; a follow-up starts its next run. Repeated `spawn` calls with the same call identity return
 the existing child rather than launching another one.
 
-`status` does not load a transcript for a separate summarization request. The child
-answers using its normal next-step context. The supervisor keeps a bounded
-runtime projection (`activity`, completed steps, active tools and last tool progress)
-and submits a correlated request through the child's inbox. The child receives an
-`answer_status(request_id, message)` tool through a child-only plugin. Its reply
-answers that request without finishing the task. An in-flight model or tool call
-finishes before the next child step handles the request; no second model driver is
-opened. Status answers consume normal child steps and tokens and respect its limits.
-The model may fail to answer; a report is a self-assessment, while runtime facts are
-recorded independently.
+`status` does not load a transcript for a separate summarization request. The
+child answers using its normal next-step context. The supervisor keeps a bounded
+runtime projection (`activity`, completed steps, active tools and last tool
+progress) and submits a correlated request through the child's inbox. The child
+receives an `answer_status(request_id, message)` tool through a child-only
+plugin. Its reply answers that request without finishing the task.
+
+An in-flight model or tool call finishes before the next child step handles the
+request; no second model driver is opened. Status answers consume normal child
+steps and tokens and respect its limits. The model may fail to answer; a report
+is a self-assessment, while runtime facts are recorded independently.
 
 ```json
 {
@@ -141,11 +144,12 @@ reasoning are not treated as progress reports.
 Spawned task completion sends a `subagent.finished` notification. Inbox delivery
 is visible at the next coordinator step and wakes an idle coordinator. Keep an
 explicit `async with coordinator.session()` scope open for background work and
-use `session.subscribe()` to observe subsequent turns. `session.run()` and its
-stream describe one turn; `Agent.run()` closes its session after that turn and
-therefore cannot keep background work alive after returning. Completion notices
-are bounded previews; use `wait` to retrieve the task result through normal tool
-result review and output limits.
+use `session.subscribe()` to observe subsequent turns.
+
+`session.run()` and its stream describe one turn; `Agent.run()` closes its
+session after that turn and therefore cannot keep background work alive after
+returning. Completion notices are bounded previews; use `wait` to retrieve the
+task result through normal tool result review and output limits.
 
 See the offline [background example](examples.md#background-subagents).
 
@@ -183,10 +187,11 @@ The delegation tool declares an explicit one-hour outer timeout so the ordinary
 30-second tool timeout does not truncate specialist work. The configured timeout
 usually expires first; cleanup is drained before the delegation returns.
 
-The default `max_depth=1` permits direct children only: even a child configured with
-a larger limit cannot start further children. An application may explicitly raise
-the coordinator's limit to enable nesting. Nested delegation requires the specialist
-to have its own `Subagents` plugin.
+The default `max_depth=1` permits direct children only: even a child configured
+with a larger limit cannot start further children. An application may explicitly
+raise the coordinator's limit to enable nesting. Nested delegation requires the
+specialist to have its own `Subagents` plugin.
+
 Each level enforces the smaller of its configured absolute depth limit and the
 limit inherited from its parent. A child cannot raise an ancestor's depth limit.
 Call and parallel limits are local to each parent, not a global tree semaphore.
@@ -199,15 +204,16 @@ child allowance caps its entire subtree. Unused tokens stay available to
 siblings. A background child retains its original allowance while queued
 and when its notification wakes the idle coordinator.
 
-With `Limits` or `BudgetHints`, concurrent requests reserve estimated input
-and capped output before calling the model. With no explicit generation cap,
-child requests share the ancestor's
-available capacity according to `max_parallel`. A waiting request rechecks the
-budget as reservations settle. Provider counts can exceed the estimate.
-By itself, a per-delegation token budget is checked between steps.
-When the budget prevents another step, the child ends with status `limited`
-and `stop_reason="token_budget"`. The receipt preserves any partial answer.
-With `BudgetHints()` on the coordinator, the final 5% belongs to its summary.
+With `Limits` or `BudgetHints`, concurrent requests reserve estimated input and
+capped output before calling the model. With no explicit generation cap, child
+requests share the ancestor's available capacity according to `max_parallel`. A
+waiting request rechecks the budget as reservations settle. Provider counts can
+exceed the estimate.
+
+By itself, a per-delegation token budget is checked between steps. When the
+budget prevents another step, the child ends with status `limited` and
+`stop_reason="token_budget"`. The receipt preserves any partial answer. With
+`BudgetHints()` on the coordinator, the final 5% belongs to its summary.
 
 `session.token_budget` tracks live usage for the current or latest turn.
 `session.tree_usage` adds recorded child receipts to the current runtime's
@@ -229,15 +235,17 @@ During an owning parent turn, `session.stream()` delivers `ApprovalNeededEvent`,
 and child ID in the reason. Answer it through the parent session's
 `session.approvals.allow(request_id)` or `session.approvals.deny(request_id)`.
 
-`SubagentApprovalRequestedEvent` links the forwarded call ID to the original child
-request ID. Both logs retain their own approval records. Remembered grants
+`SubagentApprovalRequestedEvent` links the forwarded call ID to the original
+child request ID. Both logs retain their own approval records. Remembered grants
 remain at the parent, scoped to the child session, original tool and original
 scope. They do not authorize siblings; revoking the parent grant takes effect on
-the child's next request. Child-local callbacks do not bypass this route. Without
-a configured parent approver or an answering parent stream, approval is unavailable
-and the guarded action does not execute. Spawned children can request approval
-after the originating parent stream has ended; configure a session-wide parent
-approver for that case. A finished stream is not an approval responder for later work.
+the child's next request.
+
+Child-local callbacks do not bypass this route. Without a configured parent
+approver or an answering parent stream, approval is unavailable and the guarded
+action does not execute. Spawned children can request approval after the
+originating parent stream has ended; configure a session-wide parent approver
+for that case. A finished stream is not an approval responder for later work.
 
 Child `ToolProgressEvent` messages are forwarded as parent tool progress tagged
 with the specialist and child ID. Child text and reasoning deltas stay in the

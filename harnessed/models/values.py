@@ -6,6 +6,8 @@ from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field, PlainSerializer, PlainValidator
 
+from harnessed.errors import DeclarationError, RecordError
+
 VALUE_CONFIG = ConfigDict(
     strict=True,
     extra="forbid",
@@ -35,39 +37,41 @@ def freeze(value: Any) -> Any:
             return value
         case Mapping():
             if any(not isinstance(key, str) for key in value):
-                raise TypeError("JSON object keys must be strings")
+                raise DeclarationError("JSON object keys must be strings")
             frozen = {key: freeze(item) for key, item in value.items()}
             return MappingProxyType(frozen)
         case list() | tuple():
             return tuple(freeze(item) for item in value)
         case _:
-            raise TypeError(f"Not a lossless JSON value: {type(value).__name__}")
+            raise DeclarationError(f"Not a lossless JSON value: {type(value).__name__}")
 
 
 def to_dict(value: Any) -> Any:
     if is_dataclass(value) and not isinstance(value, type):
         return {item.name: to_dict(getattr(value, item.name)) for item in fields(value)}
-    if isinstance(value, Mapping):
-        return {key: to_dict(item) for key, item in value.items()}
-    if isinstance(value, list | tuple):
-        return [to_dict(item) for item in value]
-    return value
+    match value:
+        case Mapping():
+            return {key: to_dict(item) for key, item in value.items()}
+        case list() | tuple():
+            return [to_dict(item) for item in value]
+        case _:
+            return value
 
 
 def unique[T](values: tuple[T, ...]) -> tuple[T, ...]:
     if len(set(values)) != len(values):
-        raise ValueError("Values must be unique")
+        raise RecordError("Values must be unique")
     return values
+
+
+def _frozen_json_object(value: object) -> Mapping[str, JSONValue]:
+    if not isinstance(value, Mapping):
+        raise RecordError("Expected a JSON object")
+    return _frozen_json(value)
 
 
 def _frozen_json(value: object) -> Any:
     try:
         return freeze(value)
     except TypeError as error:
-        raise ValueError(str(error)) from error
-
-
-def _frozen_json_object(value: object) -> Mapping[str, JSONValue]:
-    if not isinstance(value, Mapping):
-        raise ValueError("Expected a JSON object")
-    return _frozen_json(value)
+        raise RecordError(str(error)) from error

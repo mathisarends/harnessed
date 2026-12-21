@@ -6,6 +6,7 @@ from typing import Any, overload
 
 from pydantic import BaseModel
 
+from harnessed.errors import LifecycleError
 from harnessed.kernel import PluginBase, registration
 
 from .conditions import ToolCondition
@@ -110,7 +111,7 @@ def activation_tool(callback: Callable[..., Any]) -> Callable[..., Any]:
         else:
             owner = None
         if isinstance(owner, PluginBase) and not owner.is_active:
-            raise RuntimeError(
+            raise LifecycleError(
                 "Tools can be called only on an active plugin instance, not its recipe "
                 "or a disposed activation"
             )

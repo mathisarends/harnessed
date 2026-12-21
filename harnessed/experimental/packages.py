@@ -3,6 +3,7 @@ from typing import Annotated, ClassVar, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.dataclasses import dataclass
 
+from harnessed.errors import ConfigError
 from harnessed.plugin import InstallableSpec
 
 _PACKAGE_CONFIG = ConfigDict(strict=True, extra="forbid")
@@ -20,7 +21,7 @@ class Recipe(InstallableSpec, Protocol):
         ...
 
 
-@dataclass(frozen=True, config=_PACKAGE_CONFIG)
+@dataclass(frozen=True, config=_PACKAGE_CONFIG, slots=True)
 class PythonPackage:
     name: Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=128)]
     version: Annotated[str, Field(pattern=r"^[0-9]+(\.[0-9]+)*$", max_length=64)] | None = None
@@ -48,7 +49,7 @@ class UvTool(PythonPackage):
         )
 
 
-@dataclass(frozen=True, config=_PACKAGE_CONFIG)
+@dataclass(frozen=True, config=_PACKAGE_CONFIG, slots=True)
 class NpmTool:
     manager: ClassVar[str] = "npm"
     name: Annotated[
@@ -82,7 +83,7 @@ class NpmTool:
         )
 
 
-@dataclass(frozen=True, config=_PACKAGE_CONFIG)
+@dataclass(frozen=True, config=_PACKAGE_CONFIG, slots=True)
 class AptPackage:
     manager: ClassVar[str] = "apt"
     name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*[a-z0-9]$", max_length=128)]
@@ -135,7 +136,7 @@ class PipPackage(PythonPackage):
         )
 
 
-@dataclass(frozen=True, config=_PACKAGE_CONFIG)
+@dataclass(frozen=True, config=_PACKAGE_CONFIG, slots=True)
 class GoTool:
     manager: ClassVar[str] = "go"
     name: Annotated[
@@ -149,14 +150,14 @@ class GoTool:
 
     def __post_init__(self) -> None:
         if "..." in self.name:
-            raise ValueError("Go package patterns are not supported")
+            raise ConfigError("Go package patterns are not supported")
 
     async def ensure(self, run: InstallCommand) -> None:
         release = "latest" if self.version is None else self.version
         await run(["go", "install", f"{self.name}@{release}"])
 
 
-@dataclass(frozen=True, config=_PACKAGE_CONFIG)
+@dataclass(frozen=True, config=_PACKAGE_CONFIG, slots=True)
 class CargoTool:
     manager: ClassVar[str] = "cargo"
     name: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_-]*$", max_length=64)]

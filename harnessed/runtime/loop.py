@@ -5,6 +5,7 @@ from dataclasses import replace
 from pydantic import BaseModel
 
 from harnessed.children import ChildSessionRequest
+from harnessed.errors import LifecycleError
 from harnessed.events import TurnEndedEvent, TurnOutcome, TurnStartedEvent
 from harnessed.events.turn import FinalStepPolicy, TurnLimits
 from harnessed.hooks import BeforeNextStep, StepBudget, TurnStopping
@@ -92,7 +93,7 @@ class ActiveTurn:
     async def step(self) -> Step | None:
         start = self._start
         if start is None:
-            raise RuntimeError("Start the turn before running a step")
+            raise LifecycleError("Start the turn before running a step")
         if self._ended:
             return None
         step = self._next_step

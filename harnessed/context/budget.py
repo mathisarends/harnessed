@@ -5,8 +5,7 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import ContextBudgetExceeded
-from harnessed.models import ModelRequest
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG, ModelRequest
 
 from .tokens import TokenCounter
 
@@ -25,6 +24,7 @@ def truncate(text: str, max_tokens: int, counter: TokenCounter) -> str:
 @dataclass(
     frozen=True,
     config=VALUE_CONFIG,
+    slots=True,
 )
 class ContextBudget:
     limit: Annotated[int, Field(ge=1)] | None = None

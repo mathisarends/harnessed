@@ -9,6 +9,8 @@ from uuid import uuid4
 from pydantic import AfterValidator, Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
+from harnessed.errors import DeclarationError, RecordError
+
 from .assets import AssetRef
 from .values import VALUE_CONFIG, JSONMapping, NonEmptyText, freeze, to_dict
 
@@ -61,12 +63,12 @@ class ImageDetail(StrEnum):
     ORIGINAL = "original"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class MalformedArguments:
     text: str
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolCall:
     __hash__ = None
     name: str
@@ -76,7 +78,7 @@ class ToolCall:
 
     def __post_init__(self) -> None:
         if self.malformed is not None and self.arguments:
-            raise ValueError("Malformed calls retain raw arguments instead of a parsed object")
+            raise RecordError("Malformed calls retain raw arguments instead of a parsed object")
 
     @property
     def command(self) -> str:
@@ -91,13 +93,13 @@ class ToolCall:
         )
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SpillRef:
     path: str
     sha256: str
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class OutputTruncation:
     original_chars: PositiveInt
     retained_chars: NonNegativeInt
@@ -105,7 +107,7 @@ class OutputTruncation:
 
     def __post_init__(self) -> None:
         if self.retained_chars >= self.original_chars or self.retained_chars > self.max_chars:
-            raise ValueError("Invalid tool output truncation sizes")
+            raise RecordError("Invalid tool output truncation sizes")
 
 
 class Decision(StrEnum):
@@ -116,7 +118,7 @@ class Decision(StrEnum):
 
     def restrict(self, other: Self) -> Self:
         if not isinstance(other, Decision):
-            raise TypeError("Approval restrictions must return a Decision")
+            raise DeclarationError("Approval restrictions must return a Decision")
         order = (Decision.ALLOW, Decision.ASK, Decision.HUMAN, Decision.DENY)
         return max(self, other, key=order.index)
 
@@ -158,38 +160,43 @@ class ApprovalResponse:
 
     def __post_init__(self) -> None:
         if self.decision not in (Decision.ALLOW, Decision.DENY):
-            raise ValueError("Answer an approval with ALLOW or DENY")
-        if self.remember and self.decision is Decision.DENY:
-            raise ValueError("Only an allow decision can be remembered")
-        if self.remember and self.source is ApprovalSource.REVIEWER:
-            raise ValueError("Reviewer approval applies to one request")
+            raise RecordError("Answer an approval with ALLOW or DENY")
+        self._check_remembered()
+
+    def _check_remembered(self) -> None:
+        if not self.remember:
+            return
+        if self.decision is Decision.DENY:
+            raise RecordError("Only an allow decision can be remembered")
+        if self.source is ApprovalSource.REVIEWER:
+            raise RecordError("Reviewer approval applies to one request")
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class TextPart:
     text: str
     type: Literal[ContentKind.TEXT] = ContentKind.TEXT
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class TextPartRef:
     index: NonNegativeInt
     purpose: TextPurpose | None = None
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class AssistantTextPart(TextPart):
     ref: TextPartRef = field(kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ImagePart:
     url: str
     detail: ImageDetail = ImageDetail.AUTO
     type: Literal[ContentKind.IMAGE_URL] = ContentKind.IMAGE_URL
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ImageReference:
     asset: Annotated[AssetRef, AfterValidator(AssetRef.require_image)]
     detail: ImageDetail = ImageDetail.AUTO
@@ -208,7 +215,7 @@ def content_text(content: Content) -> str:
     )
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolResult:
     content: Content
     status: ToolStatus = ToolStatus.OK
@@ -221,9 +228,8 @@ class ToolResult:
     revealed_tools: tuple[NonEmptyText, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
-        names = {name for name, _ in self.rule_matches}
-        if len(names) != len(self.rule_matches):
-            raise ValueError("Rule matches require unique names")
+        if len(self._rule_names()) != len(self.rule_matches):
+            raise RecordError("Rule matches require unique names")
 
     @classmethod
     def error(cls, content: str) -> Self:
@@ -266,8 +272,11 @@ class ToolResult:
             parts.insert(0, TextPart(text))
         return replace(self, content=tuple(parts))
 
+    def _rule_names(self) -> set[str]:
+        return {name for name, _ in self.rule_matches}
 
-@dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG)
+
+@dataclass(frozen=True, kw_only=True, config=VALUE_CONFIG, slots=True)
 class ProviderState:
     __hash__ = None
     format: NonEmptyText
@@ -307,7 +316,7 @@ class _NoCallID:
         return None
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SystemMessage(_PlainMessage, _NoCallID):
     __hash__ = None
     content: str = ""
@@ -315,7 +324,7 @@ class SystemMessage(_PlainMessage, _NoCallID):
     role: Literal[Role.SYSTEM] = field(default=Role.SYSTEM, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class UserMessage(_PlainMessage, _NoCallID):
     __hash__ = None
     content: Content = ""
@@ -324,7 +333,7 @@ class UserMessage(_PlainMessage, _NoCallID):
     role: Literal[Role.USER] = field(default=Role.USER, kw_only=True)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class AssistantMessage(_MessageText, _NoCallID):
     __hash__ = None
     content: str | tuple[AssistantTextPart, ...] = ""
@@ -346,7 +355,7 @@ class AssistantMessage(_MessageText, _NoCallID):
         return "\n".join(item.text for item in self.content if item.ref.purpose is purpose)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolMessage(_PlainMessage):
     __hash__ = None
     content: Content = ""

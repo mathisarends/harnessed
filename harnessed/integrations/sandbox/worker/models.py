@@ -20,7 +20,7 @@ class Operation(StrEnum):
     IMPORT = "import"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Request:
     operation: Operation
     version: int = PROTOCOL_VERSION
@@ -51,7 +51,7 @@ class RequestDocument(TypedDict):
     max_transfer_bytes: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CommandResult:
     returncode: int
     stdout: str

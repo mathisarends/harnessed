@@ -4,7 +4,7 @@ from enum import StrEnum
 from harnessed.filesystem import FilesystemBackend
 from harnessed.shell import ShellBackend
 
-from ._client import WorkerClient
+from .client import WorkerClient
 from .types import ProcessOutput, SandboxConfig, SandboxError
 
 

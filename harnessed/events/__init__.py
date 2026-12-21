@@ -1,7 +1,3 @@
-from harnessed.models import ToolArgumentsMode
-from harnessed.models.diagnostics import ModelAttemptOutcome, RetryKind, RetryReason
-from harnessed.models.model import UsagePurpose
-
 from .approvals import (
     ApprovalNeededEvent,
     ApprovalRequestedEvent,
@@ -112,7 +108,6 @@ __all__ = [
     "MessageAppendedEvent",
     "MessageLifetime",
     "ModelAttemptFinishedEvent",
-    "ModelAttemptOutcome",
     "ModelAttemptStartedEvent",
     "ModelCacheMetricsEvent",
     "ModelRequestFailedEvent",
@@ -129,8 +124,6 @@ __all__ = [
     "PolicySource",
     "ReasoningDeltaEvent",
     "RecordedEvent",
-    "RetryKind",
-    "RetryReason",
     "SessionControlChangedEvent",
     "SessionEvent",
     "SessionStatus",
@@ -151,7 +144,6 @@ __all__ = [
     "SystemMessageEvent",
     "TextDeltaEvent",
     "ToolArgumentsDeltaEvent",
-    "ToolArgumentsMode",
     "ToolCallFinishedEvent",
     "ToolCallGenerationStartedEvent",
     "ToolCallRequestedEvent",
@@ -163,6 +155,5 @@ __all__ = [
     "TurnEndedEvent",
     "TurnOutcome",
     "TurnStartedEvent",
-    "UsagePurpose",
     "UserMessageEvent",
 ]

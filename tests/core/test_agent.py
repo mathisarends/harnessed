@@ -13,8 +13,7 @@ from harnessed import (
     SystemPrompt,
     tool,
 )
-from harnessed.context import TokenCounter
-from harnessed.context.tokens import ApproximateTokenCounter
+from harnessed.context import ApproximateTokenCounter, TokenCounter
 from harnessed.errors import ConfigError
 from harnessed.models import Model, ToolStatus
 from harnessed.prompts import SystemPromptStore

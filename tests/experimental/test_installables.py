@@ -7,7 +7,7 @@ from typing import override
 import pytest
 from pydantic import ValidationError
 
-from harnessed import Agent, Approvals, Decision, Plugin, ToolError
+from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, ToolError
 from harnessed.errors import PluginConflict, PluginDependencyError
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.experimental import Extensions, Installable, Installables
@@ -388,7 +388,9 @@ async def test_missing_uv_reports_the_prerequisite_to_the_model(tmp_path):
 async def test_approval_exposes_the_target_and_denial_runs_no_command(tmp_path):
     backend = RecordingBackend()
     model = ScriptedModel([call("ensure_installable", name="ruff", version="1.2"), "done"])
-    policy = Approvals(ask=[Installables.ensure_installable], approver=lambda _: Decision.DENY)
+    policy = Approvals(
+        rules=ApprovalRules(ask=[Installables.ensure_installable]), approver=lambda _: Decision.DENY
+    )
     app = Agent(
         model=model,
         approvals=policy,

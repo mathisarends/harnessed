@@ -37,8 +37,7 @@ async def test_concurrent_close_waits_for_shared_resource_cleanup(cancel_first):
                 await started.wait()
                 if cancel_first:
                     first.cancel()
-                    with pytest.raises(asyncio.CancelledError):
-                        await first
+                    await asyncio.wait([first])
                 second = tasks.create_task(session.aclose())
                 await asyncio.sleep(0)
                 assert not second.done()

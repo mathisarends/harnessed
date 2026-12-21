@@ -1,6 +1,7 @@
 from dataclasses import replace
 from uuid import uuid4
 
+from harnessed.errors import RecordError
 from harnessed.events import (
     AssistantMessageEvent,
     ModelUsageRecordedEvent,
@@ -36,7 +37,7 @@ class ModelResponder:
         self.log = log
         self.context = context
 
-    async def respond(
+    async def __call__(
         self, request: ModelRequest, *, model: Model, request_id: str
     ) -> AssistantMessage:
         with span(
@@ -123,7 +124,7 @@ class ModelResponder:
         trace.set_attribute("stop_reason", response.stop_reason)
         call_ids = {call.id for call in calls}
         if len(call_ids) != len(calls):
-            raise ValueError("The model returned duplicate tool call ids")
+            raise RecordError("The model returned duplicate tool call ids")
         usage = await self._record_usage(response.usage, model=model, request_id=request_id)
         trace.set_attribute("usage", usage)
         final = replace(response.message, id=message_id)

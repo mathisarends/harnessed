@@ -18,9 +18,8 @@ from harnessed.events import (
     TurnEndedEvent,
     TurnStartedEvent,
 )
-from harnessed.models.assets import AssetRef, MemoryAssets
+from harnessed.models import AssetRef, MemoryAssets, sum_usage
 from harnessed.models.messages import Content
-from harnessed.models.model import sum_usage
 
 from .checkpoint import (
     CallCheckpoint,

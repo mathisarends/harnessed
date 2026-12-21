@@ -29,11 +29,6 @@ class SessionInspection:
         self._scope = scope
         self._registry = registry
 
-    def snapshot(self) -> InspectionSnapshot:
-        state = self._scope.inspect_plugins()
-        tools = self._registry.ownership(state.mounts)
-        return InspectionSnapshot(state.mounts, state.services, tools)
-
     def explain_tool(self, name: str) -> ToolDiagnostic:
         tool = self._registry.explain(name, scope=self._scope)
         candidates: tuple[MountInfo, ...] = ()
@@ -50,3 +45,8 @@ class SessionInspection:
             missing_services=tool.missing_services,
             candidates=candidates,
         )
+
+    def snapshot(self) -> InspectionSnapshot:
+        state = self._scope.inspect_plugins()
+        tools = self._registry.ownership(state.mounts)
+        return InspectionSnapshot(state.mounts, state.services, tools)

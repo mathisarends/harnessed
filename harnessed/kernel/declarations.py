@@ -21,15 +21,6 @@ type HookEntry = (  # smelt: ignore[modeling/anonymous-tuple-record] -- Callers 
 )
 
 
-def _hooks(entries: Iterable[HookEntry]):
-    for entry in entries:
-        if len(entry) == 2:
-            yield (*entry, 0)
-        else:
-            event, callback, priority = entry
-            yield event, callback, priority
-
-
 class Registration(Protocol):
     @property
     def needs(self) -> tuple[ServiceKey[Any], ...]:
@@ -131,20 +122,13 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         needs: Iterable[ServiceKey[Any]] | None = None,
         registrations: Iterable[tuple[Registration, Callable]] = (),
     ) -> None:
-        if "_constructor_args" not in vars(self):
-            self._constructor_args = ()
-            self._constructor_kwargs = {
-                "name": name,
-                "hooks": tuple(hooks),
-                "needs": needs,
-                "registrations": tuple(registrations),
-            }
-            hooks = self._constructor_kwargs["hooks"]
-            registrations = self._constructor_kwargs["registrations"]
+        hooks = tuple(hooks)
+        registrations = tuple(registrations)
+        self._record_base_inputs(name=name, hooks=hooks, needs=needs, registrations=registrations)
         self.name = type(self).__name__ if name is None or name == "" else name
-        self.hooks = tuple(hooks)
+        self.hooks = hooks
         self.needs = tuple(self.needs if needs is None else needs)
-        self.registrations = tuple(registrations)
+        self.registrations = registrations
 
     def __init_subclass__(
         cls,
@@ -256,6 +240,24 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         bound = _lifecycle_arguments(self.teardown, scope)
         await resolve(self.teardown(*bound.args, **bound.kwargs))
 
+    def _record_base_inputs(
+        self,
+        *,
+        name: str | None,
+        hooks: tuple[HookEntry, ...],
+        needs: Iterable[ServiceKey[Any]] | None,
+        registrations: tuple[tuple[Registration, Callable], ...],
+    ) -> None:
+        if "_constructor_args" in vars(self):
+            return
+        self._constructor_args = ()
+        self._constructor_kwargs = {
+            "name": name,
+            "hooks": hooks,
+            "needs": needs,
+            "registrations": registrations,
+        }
+
 
 @runtime_checkable
 class _NamedRegistration(Protocol):
@@ -357,6 +359,15 @@ async def _connect(instance: PluginBase, scope: Scope, members: dict[str, object
             scope.on(event, callback, prepend=prepend, priority=priority)
         for registration in getattr(member, "_harnessed_registrations", ()):
             await resolve(registration.mount(scope, callback))
+
+
+def _hooks(entries: Iterable[HookEntry]):
+    for entry in entries:
+        if len(entry) == 2:
+            yield (*entry, 0)
+        else:
+            event, callback, priority = entry
+            yield event, callback, priority
 
 
 def _lifecycle_arguments(callback, scope):

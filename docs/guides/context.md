@@ -162,12 +162,13 @@ These session-dependent content sources run once per opened session.
 
 `print(agent.prompt)` lists the format, final section order, plugin origins and
 previews. Files and factories show paths or descriptions. Inside a session,
-`await session.prompt.render()` returns the actual text. The instructions of the
-plugins an agent was built with are a session snapshot: they stay unchanged,
-including while such a plugin waits for dependencies or is suspended. Only a
-runtime mount changes the system prompt. `session.messages` exposes retained
-conversation input. Request-only contributions are visible in recorded model
-requests, not in that conversation view.
+`await session.prompt.render()` returns the actual text.
+
+The instructions of the plugins an agent was built with are a session snapshot:
+they stay unchanged, including while such a plugin waits for dependencies or is
+suspended. Only a runtime mount changes the system prompt. `session.messages`
+exposes retained conversation input. Request-only contributions are visible in
+recorded model requests, not in that conversation view.
 
 ## Instructions of runtime mounts
 

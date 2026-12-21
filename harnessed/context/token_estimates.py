@@ -3,7 +3,7 @@ from typing import override
 
 from harnessed.events import ModelRequestedEvent, ModelUsageRecordedEvent
 from harnessed.kernel import PluginScope, PluginSpec, hook
-from harnessed.models.model import UsagePurpose
+from harnessed.models import UsagePurpose
 from harnessed.plugin import Plugin
 from harnessed.sessions.hooks import SessionAppended
 

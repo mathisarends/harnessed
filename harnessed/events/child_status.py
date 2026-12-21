@@ -5,8 +5,7 @@ from typing import Annotated
 from pydantic import Field, PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import StopReason
-from harnessed.models.values import VALUE_CONFIG
+from harnessed.models import VALUE_CONFIG, StopReason
 
 
 class ChildActivity(StrEnum):
@@ -24,14 +23,14 @@ class ChildReportState(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ChildReport:
     request_id: Annotated[str, Field(min_length=1)]
     state: ChildReportState
     text: Annotated[str, Field(max_length=8192)] = ""
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ChildRuntimeState:
     activity: ChildActivity = ChildActivity.QUEUED
     steps_completed: Annotated[int, Field(ge=0)] = 0

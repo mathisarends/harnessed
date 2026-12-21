@@ -6,7 +6,7 @@ from typing import ClassVar, Self
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from harnessed.errors import SessionFormatError
-from harnessed.models.values import VALUE_CONFIG, JSONValue
+from harnessed.models import VALUE_CONFIG, JSONValue
 
 STORAGE_CONFIG = ConfigDict(**VALUE_CONFIG, ser_json_bytes="base64", val_json_bytes="base64")
 
@@ -27,16 +27,20 @@ class StoredValue:
 
     @classmethod
     def from_json(cls, payload: str | bytes) -> Self:
-        try:
-            return _adapter(cls).validate_json(payload, extra="ignore")
-        except (ValueError, TypeError) as error:
-            raise SessionFormatError(f"Invalid {cls._document_name}: {_reason(error)}") from error
+        return read_document(cls, payload, name=cls._document_name)
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        return json.loads(self.to_json())
 
     def to_json(self) -> str:
         return _adapter(type(self)).dump_json(self).decode("utf-8")
 
-    def to_dict(self) -> dict[str, JSONValue]:
-        return json.loads(self.to_json())
+
+def read_document[T: StoredValue](kind: type[T], payload: str | bytes, *, name: str) -> T:
+    try:
+        return _adapter(kind).validate_json(payload, extra="ignore")
+    except (ValueError, TypeError) as error:
+        raise SessionFormatError(f"Invalid {name}: {_reason(error)}") from error
 
 
 def _reason(error: ValidationError | ValueError | TypeError) -> str:

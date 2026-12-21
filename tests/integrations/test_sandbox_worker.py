@@ -9,8 +9,8 @@ import pytest
 
 from harnessed.filesystem import LocalFilesystem, search_files
 from harnessed.integrations.sandbox import SandboxConfig, SandboxLimits, Workspace, worker
-from harnessed.integrations.sandbox._client import (
-    WorkerClient,  # smelt: ignore[tests/private-access] -- Transport tests.
+from harnessed.integrations.sandbox.client import (
+    WorkerClient,
 )
 from harnessed.integrations.sandbox.process import WorkerProcess
 from harnessed.integrations.sandbox.types import ProcessOutput

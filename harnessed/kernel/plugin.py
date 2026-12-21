@@ -89,47 +89,6 @@ class PluginHandle:
             self.status = PluginStatus.DISPOSED
             self._runtime.changed()
 
-    def _signature(self):
-        try:
-            bindings = tuple(self._mount._binding(key, exclude=self) for key in self.spec.needs)
-        except MissingService:
-            return None
-        if any(
-            binding.owner._handle is not None
-            and binding.owner._handle.status != PluginStatus.ACTIVE
-            for binding in bindings
-        ):
-            return None
-        observed = []
-        for key in self.spec.observes:
-            try:
-                observed.append(self._mount._binding(key, exclude=self))
-            except MissingService:
-                observed.append(None)
-        return (*bindings, *observed)
-
-    def _cycle(self, signature):
-        def visit(handle, path):
-            if handle is self:
-                return [self, *path, self]
-            if handle in path:
-                return None
-            for binding in handle._active_signature or ():
-                if binding is None:
-                    continue
-                provider = binding.owner._handle
-                if provider is not None and (cycle := visit(provider, [*path, handle])):
-                    return cycle
-            return None
-
-        for binding in signature or ():
-            if binding is None:
-                continue
-            provider = binding.owner._handle
-            if provider is not None and (cycle := visit(provider, [])):
-                return cycle
-        return None
-
     async def _activate(self) -> None:
         if self._disposed or self._mount._closed or self.status == PluginStatus.ACTIVE:
             return
@@ -199,6 +158,47 @@ class PluginHandle:
                 finally:
                     self._instance = None
                 raise
+
+    def _signature(self):
+        try:
+            bindings = tuple(self._mount._binding(key, exclude=self) for key in self.spec.needs)
+        except MissingService:
+            return None
+        if any(
+            binding.owner._handle is not None
+            and binding.owner._handle.status != PluginStatus.ACTIVE
+            for binding in bindings
+        ):
+            return None
+        observed = []
+        for key in self.spec.observes:
+            try:
+                observed.append(self._mount._binding(key, exclude=self))
+            except MissingService:
+                observed.append(None)
+        return (*bindings, *observed)
+
+    def _cycle(self, signature):
+        def visit(handle, path):
+            if handle is self:
+                return [self, *path, self]
+            if handle in path:
+                return None
+            for binding in handle._active_signature or ():
+                if binding is None:
+                    continue
+                provider = binding.owner._handle
+                if provider is not None and (cycle := visit(provider, [*path, handle])):
+                    return cycle
+            return None
+
+        for binding in signature or ():
+            if binding is None:
+                continue
+            provider = binding.owner._handle
+            if provider is not None and (cycle := visit(provider, [])):
+                return cycle
+        return None
 
     def _depend_on_providers(self, child: Scope, signature) -> None:
         for binding in signature:
@@ -373,8 +373,12 @@ type PluginLike = PluginSpec | Bundle | PluginBase
 
 
 def as_plugin_spec(value: PluginLike) -> PluginSpec:
-    if isinstance(value, PluginSpec):
-        return value
-    if isinstance(value, Bundle | PluginBase):
-        return value._as_plugin_spec()
-    raise TypeError(f"Expected a configured plugin, Bundle or Plugin, got {type(value).__name__}")
+    match value:
+        case PluginSpec():
+            return value
+        case Bundle() | PluginBase():
+            return value._as_plugin_spec()
+        case _:
+            raise TypeError(
+                f"Expected a configured plugin, Bundle or Plugin, got {type(value).__name__}"
+            )

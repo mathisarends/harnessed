@@ -5,9 +5,15 @@ from uuid import uuid4
 
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import AssistantMessage, StopReason, TextPartRef, UserMessage
+from harnessed.models import (
+    VALUE_CONFIG,
+    AssistantMessage,
+    JSONValue,
+    StopReason,
+    TextPartRef,
+    UserMessage,
+)
 from harnessed.models import Message as ModelMessage
-from harnessed.models.values import VALUE_CONFIG, JSONValue
 
 from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
@@ -18,7 +24,7 @@ class MessageLifetime(StrEnum):
     TURN = "turn"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class SystemMessageEvent(RecordedEvent):
     __hash__ = None
 
@@ -26,7 +32,7 @@ class SystemMessageEvent(RecordedEvent):
     content: str
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class UserMessageEvent(RecordedEvent):
     __hash__ = None
 
@@ -34,7 +40,7 @@ class UserMessageEvent(RecordedEvent):
     message: UserMessage
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class MessageAppendedEvent(RecordedEvent):
     __hash__ = None
 
@@ -46,7 +52,7 @@ class MessageAppendedEvent(RecordedEvent):
     turn_id: str | None = None
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class PluginValueChangedEvent(RecordedEvent):
     __hash__ = None
 
@@ -58,7 +64,7 @@ class PluginValueChangedEvent(RecordedEvent):
     id: str = field(default_factory=lambda: uuid4().hex)
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class AssistantMessageEvent(RecordedEvent):
     __hash__ = None
 

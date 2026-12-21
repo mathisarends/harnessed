@@ -3,15 +3,23 @@ from typing import Literal
 
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import Decision, ToolCall, ToolCallDelta, ToolCallStart, ToolResult
-from harnessed.models.values import VALUE_CONFIG, NonEmptyText
+from harnessed.errors import RecordError
+from harnessed.models import (
+    VALUE_CONFIG,
+    Decision,
+    NonEmptyText,
+    ToolCall,
+    ToolCallDelta,
+    ToolCallStart,
+    ToolResult,
+)
 
 from .approvals import PolicySource
 from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolPolicyAppliedEvent(RecordedEvent):
     __hash__ = None
 
@@ -25,12 +33,15 @@ class ToolPolicyAppliedEvent(RecordedEvent):
 
     def __post_init__(self) -> None:
         if self.decision not in (Decision.ALLOW, Decision.DENY):
-            raise ValueError("ToolPolicyAppliedEvent requires a final decision")
+            raise RecordError("ToolPolicyAppliedEvent requires a final decision")
+        self._check_reason()
+
+    def _check_reason(self) -> None:
         if self.reason is not None and self.decision is not Decision.DENY:
-            raise ValueError("Only a denial carries a reason")
+            raise RecordError("Only a denial carries a reason")
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolExecutionStartedEvent(RecordedEvent):
     __hash__ = None
 
@@ -41,7 +52,7 @@ class ToolExecutionStartedEvent(RecordedEvent):
     retryable: bool = False
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolExecutionFinishedEvent(RecordedEvent):
     __hash__ = None
     type: Literal[EventKind.TOOL_EXECUTION_FINISHED] = field(
@@ -51,7 +62,7 @@ class ToolExecutionFinishedEvent(RecordedEvent):
     result: ToolResult
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolCallRequestedEvent(RecordedEvent):
     __hash__ = None
 
@@ -65,7 +76,7 @@ class ToolCallRequestedEvent(RecordedEvent):
         return self.call.name
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolCallFinishedEvent(RecordedEvent):
     __hash__ = None
 
@@ -80,7 +91,7 @@ class ToolCallFinishedEvent(RecordedEvent):
         return self.call.id
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class ToolProgressEvent(RecordedEvent):
     __hash__ = None
 

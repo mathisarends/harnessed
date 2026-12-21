@@ -21,7 +21,7 @@ class CompactionOutcome(StrEnum):
     CANCELLED = "cancelled"
 
 
-@dataclass(frozen=True, config=VALUE_CONFIG)
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class CompactionAppliedEvent(RecordedEvent):
     __hash__ = None
 

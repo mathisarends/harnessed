@@ -4,6 +4,7 @@ from typing import Annotated, Self
 from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
+from harnessed.errors import RecordError
 from harnessed.events import (
     ApprovalRequestedEvent,
     ApprovalResolvedEvent,
@@ -21,17 +22,17 @@ from harnessed.models import (
     Decision,
     ExecutionContext,
     GenerationSettings,
+    JSONValue,
     OutputSchema,
     ReviewOutcome,
     ToolCall,
     UserMessage,
 )
-from harnessed.models.values import JSONValue
 
 from .documents import STORAGE_CONFIG
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class QueuedInput:
     __hash__ = None
 
@@ -45,7 +46,7 @@ class QueuedInput:
 
     def __post_init__(self) -> None:
         if self.output_type is not None and self.mode is not InboxMode.FOLLOWUP:
-            raise ValueError("Only a new turn can declare an output type")
+            raise RecordError("Only a new turn can declare an output type")
         _ = self.event(None)
 
     @classmethod
@@ -72,7 +73,7 @@ class QueuedInput:
         return replace(queued, created_at=self.created_at)
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class TurnStart:
     __hash__ = None
 
@@ -112,7 +113,7 @@ def _output_key(schema: OutputSchema | None) -> str | None:
     return schema.id if schema is not None else None
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class AcceptedOutput:
     __hash__ = None
 
@@ -127,7 +128,7 @@ class AcceptedOutput:
         return cls(event.id, event.schema_id, event.message_id, event.data, event.call_id)
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class RejectedOutput:
     schema_id: Identifier
     message_id: Identifier
@@ -140,7 +141,7 @@ class RejectedOutput:
         return cls(event.schema_id, event.message_id, event.attempt, event.message, event.call_id)
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class ParentLink:
     session_id: Identifier
     turn_id: Identifier
@@ -166,7 +167,7 @@ class ParentLink:
         )
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class PendingApproval:
     __hash__ = None
 
@@ -208,7 +209,7 @@ class PendingApproval:
         )
 
 
-@dataclass(frozen=True, config=STORAGE_CONFIG)
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class ApprovalGrant:
     request_id: Identifier
     tool: str
@@ -231,7 +232,7 @@ class ApprovalGrant:
             or not resolution.remember
             or request.grant_id is not None
         ):
-            raise ValueError("Only a remembered approval is a grant")
+            raise RecordError("Only a remembered approval is a grant")
         return cls(
             request.request_id,
             request.call.name,

@@ -23,7 +23,8 @@ Image pulling is never automatic. Pin an image digest for reproducible deploymen
 from pathlib import Path
 
 from harnessed import Agent
-from harnessed.integrations.docker import DockerSandbox, Workspace
+from harnessed.integrations.docker import DockerSandbox
+from harnessed.integrations.sandbox import Workspace
 from harnessed.plugins import Filesystem, Shell
 
 sandbox = DockerSandbox(
@@ -60,11 +61,13 @@ Each mount creates a fresh container, a read-only root filesystem and bounded
 tmpfs mounts for `/workspace` and `/tmp`. The workload runs as UID/GID 65532,
 with all Linux capabilities dropped, no new privileges, no Docker socket,
 bounded CPU/memory/process counts, and networking disabled by default. Container
-logging is disabled so output cannot fill daemon logs. All file operations run
-inside the container; the SDK never opens a container-generated path on the host.
-Docker daemon credentials belong to the host launcher, outside the workload.
-Images declaring automatic volumes are rejected, image health checks are disabled,
-and the engine must report Linux CPU, memory, swap and PID limit support.
+logging is disabled so output cannot fill daemon logs.
+
+All file operations run inside the container; the SDK never opens a
+container-generated path on the host. Docker daemon credentials belong to the
+host launcher, outside the workload. Images declaring automatic volumes are
+rejected, image health checks are disabled, and the engine must report Linux
+CPU, memory, swap and PID limit support.
 
 The container starts eagerly when the session opens. Each operation uses a new
 `docker exec` and Python helper; the helper source is read once per backend.
@@ -73,7 +76,9 @@ request, so searching 1000 files needs one `docker exec`, rather than one per
 metadata lookup and read. This reduces process launches; it does not remove
 container startup costs or introduce a persistent Docker worker.
 
-`runtime="runsc"` selects an application-installed OCI runtime such as gVisor.
+`commands=DockerCommands(runtime="runsc")` selects an application-installed OCI
+runtime such as gVisor. `DockerCommands` also names the `docker` executable and
+the image's Python interpreter.
 Harnessed forwards the selection to Docker and fails if it is unavailable; it
 does not install or configure runtimes. Standard Docker containers share a kernel
 with their container host, and the strength of isolation depends on the runtime
@@ -82,7 +87,8 @@ and host configuration. See [Docker security](https://docs.docker.com/engine/sec
 ## Bubblewrap
 
 ```python
-from harnessed.integrations.bubblewrap import BubblewrapSandbox, Workspace
+from harnessed.integrations.bubblewrap import BubblewrapSandbox
+from harnessed.integrations.sandbox import Workspace
 
 sandbox = BubblewrapSandbox(
     rootfs="/srv/agent-rootfs",
@@ -144,16 +150,20 @@ Copy mode accepts directories and regular files, preserves ordinary executable
 permissions, rejects links/junctions/special files, and applies exclusions to
 relative paths and individual names. Default exclusions are `.git`, `.venv`,
 `.env` and `.env.*`; they are convenience filters, not secret detection. Source
-trees should be stable and application-controlled during copying. Copies are
-limited to 10,000 entries; the entire uncompressed tar archive, including metadata,
-must fit `max_transfer_bytes` and `workspace_mb`. The default transfer cap is
-16 MiB. Per-file reads, edits, writes and exports are bounded by the transfer cap.
-Reads use Unicode character offsets and limits, as with the local filesystem.
-The byte cap applies to the UTF-8 encoding of the returned range, not its character
-count. A read returns the requested range up to EOF or raises `ValueError` if that
-range exceeds the cap; it never silently shortens a range. `read_bytes()` uses
-byte limits. Invalid UTF-8 raises `UnicodeError` on both local and sandbox backends
-(the local implementation raises its `UnicodeDecodeError` subclass).
+trees should be stable and application-controlled during copying.
+
+Copies are limited to 10,000 entries; the entire uncompressed tar archive,
+including metadata, must fit `max_transfer_bytes` and `workspace_mb`. The
+default transfer cap is 16 MiB. Per-file reads, edits, writes and exports are
+bounded by the transfer cap. Reads use Unicode character offsets and limits, as
+with the local filesystem.
+
+The byte cap applies to the UTF-8 encoding of the returned range, not its
+character count. A read returns the requested range up to EOF or raises
+`ValueError` if that range exceeds the cap; it never silently shortens a range.
+`read_bytes()` uses byte limits. Invalid UTF-8 raises `UnicodeError` on both
+local and sandbox backends (the local implementation raises its
+`UnicodeDecodeError` subclass).
 
 `filesystem.grep(query, pattern="**/*", limit=100)` returns a `SearchResult` with
 `matches`, `scanned_files` and `notes`. It skips invalid UTF-8, scans at most 1000
@@ -267,15 +277,17 @@ provide its own `ShellBackend` and `FilesystemBackend` implementations. Keep ven
 dependencies in the owning integration's optional extra and import that
 integration explicitly; the base SDK does not need them.
 
-Filesystem implementations provide `grep()` alongside reads, writes and metadata.
-Implement it in the remote runtime to batch discovery and reads. An implementation
-that only needs a Python fallback can delegate to
+Filesystem implementations provide `grep()` alongside reads, writes and
+metadata. Implement it in the remote runtime to batch discovery and reads. An
+implementation that only needs a Python fallback can delegate to
 `harnessed.filesystem.search_files(self, query, pattern=pattern, limit=limit)`.
+
 The fallback preserves search notes and skips `UnicodeError`; other read errors,
 including a preview that exceeds a backend's byte cap, propagate explicitly.
-`Shell(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures tool arguments
-and schema limits. Configure workload `env` and `max_output_bytes` on the sandbox
-or supplied shell backend. For local execution, configure these options on `LocalWorkspace`.
+`Shell(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures
+tool arguments and schema limits. Configure workload `env` and
+`max_output_bytes` on the sandbox or supplied shell backend. For local
+execution, configure these options on `LocalWorkspace`.
 
 ## Verification
 

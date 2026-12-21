@@ -1,7 +1,13 @@
 from dataclasses import replace
 
-from harnessed.models import ImageDetail, ImagePart, ImageReference, ModelRequest, UserMessage
-from harnessed.models.assets import MemoryAssets
+from harnessed.models import (
+    ImageDetail,
+    ImagePart,
+    ImageReference,
+    MemoryAssets,
+    ModelRequest,
+    UserMessage,
+)
 from harnessed.sessions.images import SessionImages
 from tests._images import inline
 

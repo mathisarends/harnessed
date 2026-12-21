@@ -11,6 +11,7 @@ import pytest
 
 from harnessed import (
     Agent,
+    ApprovalRules,
     Approvals,
     Plugin,
     PluginConfig,
@@ -198,7 +199,9 @@ async def test_a_session_without_skills_can_configure_approval_for_the_reader():
     model = ScriptedModel(
         [call(SkillTools.read_skill_file, name="hue-scenes", path="notes.md"), "done"]
     )
-    agent = Agent(model=model, approvals=Approvals(deny=[SkillTools.read_skill_file]))
+    agent = Agent(
+        model=model, approvals=Approvals(rules=ApprovalRules(deny=[SkillTools.read_skill_file]))
+    )
     async with agent.session() as session:
         assert tool_names(session) == SKILL_TOOLS
         assert session.scope[SkillCatalog].entries == ()

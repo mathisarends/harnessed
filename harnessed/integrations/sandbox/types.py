@@ -6,6 +6,7 @@ from typing import Protocol, Self
 
 from pydantic import Field, model_validator
 
+from harnessed.errors import ConfigError
 from harnessed.errors import SandboxError as SandboxError
 from harnessed.filesystem import FilesystemBackend
 from harnessed.plugin import PluginConfig
@@ -109,7 +110,7 @@ def environment(values: Mapping[str, str]) -> dict[str, str]:
     result = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp"}
     for key, value in values.items():
         if not key or "=" in key or "\0" in key or "\0" in value:
-            raise ValueError("Invalid sandbox environment variable")
+            raise ConfigError("Invalid sandbox environment variable")
         result[key] = value
     return result
 
@@ -117,5 +118,5 @@ def environment(values: Mapping[str, str]) -> dict[str, str]:
 def workspace_path(path: str) -> PurePosixPath:
     value = PurePosixPath(path)
     if "\0" in path or "\\" in path or ":" in path or value.is_absolute() or ".." in value.parts:
-        raise ValueError(f"Expected a workspace-relative path: {path}")
+        raise ConfigError(f"Expected a workspace-relative path: {path}")
     return PurePosixPath("/workspace") / value

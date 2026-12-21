@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from harnessed.errors import DeclarationError
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.kernel import Key
 from harnessed.models import ApprovalResponse, Decision, ExecutionContext, ReviewOutcome
@@ -51,7 +52,7 @@ type ApprovalCallback = Callable[
 ]
 
 
-class CallbackApprover:
+class CallbackApprover(Approver):
     def __init__(self, callback: ApprovalCallback) -> None:
         self.callback = callback
 
@@ -62,7 +63,7 @@ class CallbackApprover:
             return value
         if type(value) is bool:
             return Decision.ALLOW if value else Decision.DENY
-        raise TypeError("Approvers must return an approval response, Decision, bool or None")
+        raise DeclarationError("Approvers must return an approval response, Decision, bool or None")
 
 
 PARENT_APPROVER = Key[Approver]("parent approver")

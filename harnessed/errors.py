@@ -1,4 +1,6 @@
-from harnessed.kernel import PluginDependencyIssue
+from typing import override
+
+from .kernel import PluginDependencyIssue
 
 
 class HarnessedError(Exception):
@@ -9,7 +11,37 @@ class ConfigError(HarnessedError, ValueError):
     pass
 
 
+class DeclarationError(HarnessedError, TypeError):
+    pass
+
+
+class RecordError(HarnessedError, ValueError):
+    pass
+
+
+class LifecycleError(HarnessedError, RuntimeError):
+    pass
+
+
+class NotFoundError(HarnessedError, KeyError):
+    @override
+    def __str__(self) -> str:
+        return Exception.__str__(self)
+
+
+class ExtraNotInstalled(HarnessedError, ImportError):
+    pass
+
+
 class SandboxError(HarnessedError, RuntimeError):
+    pass
+
+
+class SandboxTimeout(SandboxError, TimeoutError):
+    pass
+
+
+class ProcessStartError(HarnessedError, OSError):
     pass
 
 
@@ -45,7 +77,7 @@ class ToolNameConflict(ConfigError):
     pass
 
 
-class SessionStateError(HarnessedError, RuntimeError):
+class SessionStateError(LifecycleError):
     pass
 
 
@@ -143,19 +175,26 @@ __all__ = [
     "ConfigError",
     "ContextBudgetExceeded",
     "ContextLengthExceeded",
+    "DeclarationError",
+    "ExtraNotInstalled",
     "HarnessedError",
     "InvalidRequest",
+    "LifecycleError",
+    "NotFoundError",
     "OutputTokenLimit",
     "OutputUnavailable",
     "OutputValidationError",
     "PluginConflict",
     "PluginDependencyError",
     "PluginDependencyWarning",
+    "ProcessStartError",
     "ProviderError",
     "ProviderUnavailable",
     "RateLimited",
+    "RecordError",
     "RunUnavailable",
     "SandboxError",
+    "SandboxTimeout",
     "SessionClosed",
     "SessionFormatError",
     "SessionStateError",

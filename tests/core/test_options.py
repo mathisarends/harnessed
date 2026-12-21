@@ -1,7 +1,7 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from harnessed.context.budget import ContextBudget
+from harnessed.context import ContextBudget
 from harnessed.kernel import Scope
 from harnessed.models import GenerationSettings, ModelInfo, ModelRequest, ModelUsage
 from harnessed.runtime.options import ReActLoopConfig
@@ -10,10 +10,10 @@ from harnessed.tools import ToolRegistry
 
 @pytest.mark.parametrize("rule", ["publish", "", lambda: None])
 def test_approval_selectors_are_typed(rule):
-    from harnessed import Approvals
+    from harnessed import ApprovalRules, Approvals
 
     with pytest.raises(TypeError):
-        Approvals(ask=[rule])
+        Approvals(rules=ApprovalRules(ask=[rule]))
 
 
 @pytest.mark.parametrize(

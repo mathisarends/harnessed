@@ -1,8 +1,6 @@
 from dataclasses import dataclass, replace
 
-from harnessed.context import TokenCounter
-from harnessed.context.budget import ContextBudget
-from harnessed.context.tokens import ApproximateTokenCounter, count_request
+from harnessed.context import ApproximateTokenCounter, ContextBudget, TokenCounter, count_request
 from harnessed.kernel import Scope
 from harnessed.models import ModelInfo, ModelRequest, OutputMode, SystemMessage, ToolRequirement
 from harnessed.output.contracts import FINAL_ANSWER
@@ -15,7 +13,7 @@ _FINAL_STEP_INSTRUCTION = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class AdmittedRequest:
     request: ModelRequest
     reservation: TokenReservation

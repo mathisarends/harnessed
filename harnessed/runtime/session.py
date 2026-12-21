@@ -10,7 +10,7 @@ from harnessed.approvals.session import LiveApprovals, SessionApprovals
 from harnessed.approvals.stream import StreamApprovals
 from harnessed.context import ContextMeter, ContextStrategy
 from harnessed.context.compaction import CompactionManager
-from harnessed.errors import SessionClosed, SessionStateError
+from harnessed.errors import NotFoundError, SessionClosed, SessionStateError
 from harnessed.events import (
     CompactionAppliedEvent,
     RecordedEvent,
@@ -19,25 +19,24 @@ from harnessed.events import (
     TurnEndedEvent,
 )
 from harnessed.events.stream import StreamItem
-from harnessed.events.turn import TurnLimits
 from harnessed.hooks import SessionClosing
 from harnessed.kernel import (
     Scope,
 )
 from harnessed.models import (
-    GenerationSettings,
+    AssetStore,
     Message,
     Model,
     ModelRequest,
     ModelUsage,
+    OutputSchema,
     UserMessage,
+    resolve_request_settings,
     user,
 )
-from harnessed.models.assets import AssetStore
-from harnessed.models.model import resolve_request_settings
 from harnessed.output.contracts import OutputTypes, OutputValues
 from harnessed.output.handler import OutputHandler
-from harnessed.output.result import RunResult, RunResults
+from harnessed.output.result import RunResult, RunResultBuilder
 from harnessed.plugin import Plugin
 from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import (
@@ -60,7 +59,7 @@ from harnessed.tracing import TraceSession, bind_tracer
 from .executor import ToolExecutor
 from .handles import RunHandle, RunStream
 from .mounts import PluginMount, SessionMounts
-from .options import RunOptions, StepSettings
+from .options import RunOptions, RunRequest, StepSettings
 from .respond import ModelResponder
 from .stepper import StepRunner
 from .streaming import TurnStreams, project_stream_events
@@ -135,7 +134,7 @@ class Session:
             session,
             self.control,
             self._inbox_writer,
-            results=RunResults(scope[OutputTypes], self._output_values),
+            results=RunResultBuilder(scope[OutputTypes], self._output_values),
             values=self._output_values,
         )
         self._runner = TurnRunner(
@@ -189,10 +188,10 @@ class Session:
         if len(matches) == 1:
             return matches[0]
         if matches:
-            raise LookupError(
+            raise NotFoundError(
                 f"Several active {kind.__name__} plugins; pass the mounted recipe instead"
             )
-        raise LookupError(f"No active {kind.__name__} plugin in this session")
+        raise NotFoundError(f"No active {kind.__name__} plugin in this session")
 
     @property
     def prompt(self) -> SystemPromptStore:
@@ -310,6 +309,11 @@ class Session:
                 self._boundary_state = self.log.state()
             return applied
 
+    def _output_schema(self, output: type[Any] | None) -> OutputSchema | None:
+        if output is None:
+            return None
+        return self.scope[OutputTypes].register(output).definition
+
     def _session_event(self, event: SessionAppended) -> None:
         if isinstance(event.event, TurnEndedEvent):
             self._runner.record_turn(self.log.turns[-1])
@@ -321,170 +325,8 @@ class Session:
             self.control.notify()
         self._publish(event.event)
 
-    def _publish(self, event: RecordedEvent | TransientEvent | None) -> None:
-        if event is None:
-            failure = self.control.error
-            if failure is None and (self.control.closing or self.status is SessionStatus.CLOSED):
-                failure = SessionClosed(
-                    "This handle closed before the turn finished; "
-                    "use an earlier conversation snapshot to continue"
-                )
-            if failure is not None:
-                self._submissions.fail(failure)
-        self._streams.publish(event)
-
     def _stream_event(self, event: SessionPublished) -> None:
         self._publish(event.event)
-
-    @overload
-    async def run[T](
-        self,
-        content: str | UserMessage,
-        *,
-        output: type[T],
-        **options: Unpack[RunOptions],
-    ) -> RunResult[T]: ...
-
-    @overload
-    async def run(
-        self, content: str | UserMessage, *, output: None = None, **options: Unpack[RunOptions]
-    ) -> RunResult[None]: ...
-
-    async def run(
-        self,
-        content: str | UserMessage,
-        *,
-        attachments: Iterable[Attachment] = (),
-        settings: GenerationSettings | None = None,
-        max_steps: int | None = None,
-        token_budget: int | None = None,
-        output: type[Any] | None = None,
-    ) -> RunResult[Any]:
-        if self.status is SessionStatus.PAUSED:
-            raise SessionStateError(
-                "The session is paused; call resume() before run(), or queue input with submit()"
-            )
-        handle = await self.submit(
-            content,
-            attachments=attachments,
-            settings=settings,
-            max_steps=max_steps,
-            token_budget=token_budget,
-            output=output,
-        )
-        return await handle.result()
-
-    @overload
-    async def submit[T](
-        self,
-        content: str | UserMessage,
-        *,
-        output: type[T],
-        **options: Unpack[RunOptions],
-    ) -> RunHandle[T]: ...
-
-    @overload
-    async def submit(
-        self, content: str | UserMessage, *, output: None = None, **options: Unpack[RunOptions]
-    ) -> RunHandle[None]: ...
-
-    async def submit(
-        self,
-        content: str | UserMessage,
-        *,
-        attachments: Iterable[Attachment] = (),
-        settings: GenerationSettings | None = None,
-        max_steps: int | None = None,
-        token_budget: int | None = None,
-        output: type[Any] | None = None,
-    ) -> RunHandle[Any]:
-        self.control.check_open()
-        limits = TurnLimits(max_steps, token_budget)
-        compiled = self.scope[OutputTypes].register(output) if output is not None else None
-        schema = compiled.definition if compiled is not None else None
-        return await self._submissions.enqueue(
-            content,
-            attachments=attachments,
-            settings=settings,
-            limits=limits,
-            schema=schema,
-        )
-
-    @overload
-    def stream[T](
-        self,
-        content: str | UserMessage,
-        *,
-        output: type[T],
-        buffer_size: int = 256,
-        **options: Unpack[RunOptions],
-    ) -> AbstractAsyncContextManager[RunStream[T]]: ...
-
-    @overload
-    def stream(
-        self,
-        content: str | UserMessage,
-        *,
-        output: None = None,
-        buffer_size: int = 256,
-        **options: Unpack[RunOptions],
-    ) -> AbstractAsyncContextManager[RunStream[None]]: ...
-
-    @asynccontextmanager
-    async def stream(
-        self,
-        content: str | UserMessage,
-        *,
-        attachments: Iterable[Attachment] = (),
-        settings: GenerationSettings | None = None,
-        max_steps: int | None = None,
-        token_budget: int | None = None,
-        output: type[Any] | None = None,
-        buffer_size: int = 256,
-    ) -> AsyncGenerator[RunStream[Any]]:
-        self.control.check_open()
-        limits = TurnLimits(max_steps, token_budget)
-        compiled = self.scope[OutputTypes].register(output) if output is not None else None
-        schema = compiled.definition if compiled is not None else None
-        async with StreamApprovals(self.scope, self.log, self._live_approvals) as approvals:
-            queue = self._streams.attach(buffer_size)
-
-            def events(
-                input_id: str, completion: Callable[[], Awaitable[RunResult[Any]]]
-            ) -> AsyncGenerator[StreamItem[Any], None]:
-                return project_stream_events(
-                    self._streams.follow(queue, input_id), completion=completion
-                )
-
-            try:
-                handle = await self._submissions.enqueue(
-                    content,
-                    attachments=attachments,
-                    settings=settings,
-                    limits=limits,
-                    schema=schema,
-                    on_prepared=approvals.prepared,
-                    events=events,
-                )
-                try:
-                    yield handle
-                finally:
-                    await handle.aclose()
-            finally:
-                self._streams.detach(queue)
-
-    async def stop(self, *, keep_inbox: bool = False) -> None:
-        await self.control.stop(keep_inbox=keep_inbox)
-
-    async def abort(self, *, keep_inbox: bool = False) -> None:
-        await self.control.abort(keep_inbox=keep_inbox)
-
-    async def aclose(self) -> None:
-        if _driving.get() is self or asyncio.current_task() is self._close_task:
-            raise SessionStateError("A driver or closing hook cannot wait for its own closure")
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._close(), name=f"harnessed:close:{self.id}")
-        await asyncio.shield(self._close_task)
 
     async def _close(self) -> None:
         try:
@@ -527,3 +369,141 @@ class Session:
                 self.control.error = exc
             _driving.reset(token)
             self._publish(None)
+
+    def _publish(self, event: RecordedEvent | TransientEvent | None) -> None:
+        if event is None:
+            failure = self.control.error
+            if failure is None and (self.control.closing or self.status is SessionStatus.CLOSED):
+                failure = SessionClosed(
+                    "This handle closed before the turn finished; "
+                    "use an earlier conversation snapshot to continue"
+                )
+            if failure is not None:
+                self._submissions.fail(failure)
+        self._streams.publish(event)
+
+    @overload
+    async def run[T](
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[T],
+        **options: Unpack[RunOptions],
+    ) -> RunResult[T]: ...
+
+    @overload
+    async def run(
+        self, content: str | UserMessage, *, output: None = None, **options: Unpack[RunOptions]
+    ) -> RunResult[None]: ...
+
+    async def run(
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[Any] | None = None,
+        **options: Unpack[RunOptions],
+    ) -> RunResult[Any]:
+        if self.status is SessionStatus.PAUSED:
+            raise SessionStateError(
+                "The session is paused; call resume() before run(), or queue input with submit()"
+            )
+        handle = await self.submit(content, output=output, **options)
+        return await handle.result()
+
+    @overload
+    async def submit[T](
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[T],
+        **options: Unpack[RunOptions],
+    ) -> RunHandle[T]: ...
+
+    @overload
+    async def submit(
+        self, content: str | UserMessage, *, output: None = None, **options: Unpack[RunOptions]
+    ) -> RunHandle[None]: ...
+
+    async def submit(
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[Any] | None = None,
+        **options: Unpack[RunOptions],
+    ) -> RunHandle[Any]:
+        self.control.check_open()
+        request = RunRequest(content=content, **options)
+        limits = request.limits()
+        schema = self._output_schema(output)
+        return await self._submissions.enqueue(request, limits=limits, schema=schema)
+
+    @overload
+    def stream[T](
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[T],
+        buffer_size: int = 256,
+        **options: Unpack[RunOptions],
+    ) -> AbstractAsyncContextManager[RunStream[T]]: ...
+
+    @overload
+    def stream(
+        self,
+        content: str | UserMessage,
+        *,
+        output: None = None,
+        buffer_size: int = 256,
+        **options: Unpack[RunOptions],
+    ) -> AbstractAsyncContextManager[RunStream[None]]: ...
+
+    @asynccontextmanager
+    async def stream(
+        self,
+        content: str | UserMessage,
+        *,
+        output: type[Any] | None = None,
+        buffer_size: int = 256,
+        **options: Unpack[RunOptions],
+    ) -> AsyncGenerator[RunStream[Any]]:
+        self.control.check_open()
+        request = RunRequest(content=content, **options)
+        limits = request.limits()
+        schema = self._output_schema(output)
+        async with StreamApprovals(self.scope, self.log, self._live_approvals) as approvals:
+            queue = self._streams.attach(buffer_size)
+
+            def events(
+                input_id: str, completion: Callable[[], Awaitable[RunResult[Any]]]
+            ) -> AsyncGenerator[StreamItem[Any], None]:
+                return project_stream_events(
+                    self._streams.follow(queue, input_id), completion=completion
+                )
+
+            try:
+                handle = await self._submissions.enqueue(
+                    request,
+                    limits=limits,
+                    schema=schema,
+                    on_prepared=approvals.prepared,
+                    events=events,
+                )
+                try:
+                    yield handle
+                finally:
+                    await handle.aclose()
+            finally:
+                self._streams.detach(queue)
+
+    async def stop(self, *, keep_inbox: bool = False) -> None:
+        await self.control.stop(keep_inbox=keep_inbox)
+
+    async def abort(self, *, keep_inbox: bool = False) -> None:
+        await self.control.abort(keep_inbox=keep_inbox)
+
+    async def aclose(self) -> None:
+        if _driving.get() is self or asyncio.current_task() is self._close_task:
+            raise SessionStateError("A driver or closing hook cannot wait for its own closure")
+        if self._close_task is None:
+            self._close_task = asyncio.create_task(self._close(), name=f"harnessed:close:{self.id}")
+        await asyncio.shield(self._close_task)

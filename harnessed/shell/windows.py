@@ -2,8 +2,9 @@ import ctypes
 import sys
 from ctypes import wintypes
 
-if sys.platform != "win32":
-    raise ImportError("Windows process ownership is only available on Windows")
+from harnessed.errors import ProcessStartError
+
+assert sys.platform == "win32", "Windows process ownership is only available on Windows"
 
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
@@ -123,7 +124,7 @@ class WindowsJob:
                         _close(thread)
                     return
                 found = _next(snapshot, ctypes.byref(entry))
-            raise OSError("The suspended process has no resumable thread")
+            raise ProcessStartError("The suspended process has no resumable thread")
         finally:
             _close(snapshot)
 

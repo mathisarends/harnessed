@@ -41,7 +41,7 @@ _BARRIERS = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SessionCommit:
     __hash__ = None
 

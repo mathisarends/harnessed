@@ -11,9 +11,9 @@ from genai_prices import data_snapshot, types
 
 from harnessed import Agent, Compaction, Context
 from harnessed.context import every_turns
-from harnessed.events import ModelUsageRecordedEvent, UsagePurpose
+from harnessed.events import ModelUsageRecordedEvent
 from harnessed.integrations.pricing import Pricing, live_prices
-from harnessed.models import ModelInfo, ModelUsage
+from harnessed.models import ModelInfo, ModelUsage, UsagePurpose
 from harnessed.testing import ScriptedModel, reply
 from tests._audit import Audit
 

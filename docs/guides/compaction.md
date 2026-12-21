@@ -7,12 +7,13 @@ historical records are needed.
 
 ```python
 from harnessed import Agent, Compaction, Context
+from harnessed.context import at_ratio
 
 agent = Agent(
     model=model,
     context=Context(
         max_tool_output_chars=16_000,
-        compaction=Compaction(at=0.8, fallback_tokens=64_000, keep_last_steps=2),
+        compaction=Compaction(trigger=at_ratio(0.8, fallback_tokens=64_000), keep_last_steps=2),
     ),
 )
 ```
@@ -49,7 +50,7 @@ from harnessed import Compaction, Context, ServerSideCompaction
 context = Context(
     compaction=ServerSideCompaction(
         threshold_tokens=100_000,
-        fallback=Compaction(at=0.8, keep_last_steps=2),
+        fallback=Compaction(keep_last_steps=2),
     ),
 )
 ```
@@ -78,10 +79,11 @@ Choose either `ServerSideCompaction` or the raw `openai_context_management` opti
 
 ## Triggers and retention
 
-`at` measures estimated input plus reserved output as a fraction of the effective
-window. `Context(max_tokens=...)` caps that window. `fallback_tokens` is an
-absolute trigger for models with unknown windows. `trigger=` takes a custom
-synchronous function of `ContextState`. For turn-based compaction use
+The default trigger, `at_ratio(0.8)` from `harnessed.context`, measures estimated
+input plus reserved output as a fraction of the effective window.
+`Context(max_tokens=...)` caps that window. `at_ratio(at, fallback_tokens=...)`
+adds an absolute trigger for models with unknown windows. `trigger=` also takes
+a custom synchronous function of `ContextState`. For turn-based compaction use
 `every_turns(n)` from `harnessed.context`. A plugin may handle `DeferCompaction`
 from `harnessed.hooks` and return `True` to defer one eligible automatic
 attempt. The next eligible attempt proceeds. Forced and manual compaction
@@ -125,22 +127,25 @@ occupies the summarizer's system role. Tools are disabled. Text and captions
 are included; images receive an omission marker and are not reanalyzed. Custom
 summarizers receive original typed content, including image references.
 
-Use `llm=some_model` or `llm="provider:model"` to select a separate summarization
-model. Omission uses the current session model captured for the request. Wrap
-native PydanticAI models in `PydanticAIModel` explicitly. Owned model resources
-close with the plugin. The built-in path budgets its complete reference request
-against the selected model's window and output limits before transport. If a
-request with imported history exceeds the summarizer's known window, it
-processes the history text in chronological blocks and carries a handoff from
-one block to the next. If the provider rejects a block for its length, the
-summarizer retries with a smaller block. The history changes only after the final handoff fits
-the session's input budget. The operation fails if the retained reference
-material leaves too little room for a block or if a summary call fails.
+Use `llm=some_model` or `llm="provider:model"` to select a separate
+summarization model. Omission uses the current session model captured for the
+request. Wrap native PydanticAI models in `PydanticAIModel` explicitly. Owned
+model resources close with the plugin.
+
+The built-in path budgets its complete reference request against the selected
+model's window and output limits before transport. If a request with imported
+history exceeds the summarizer's known window, it processes the history text in
+chronological blocks and carries a handoff from one block to the next.
+
+If the provider rejects a block for its length, the summarizer retries with a
+smaller block. The history changes only after the final handoff fits the
+session's input budget. The operation fails if the retained reference material
+leaves too little room for a block or if a summary call fails.
 
 Custom implementations use the public service contracts:
 
 ```python
-from harnessed.context.compaction import CompactionRequest, Summary
+from harnessed.context import CompactionRequest, Summary
 
 
 class MySummarizer:
@@ -154,7 +159,7 @@ exclusive with explicit `llm` and `prompt`. `Summary(text, usage=...)` reports
 incurred `ModelUsage`, including for rejected candidates. Add `model=ModelInfo(...)`
 to attribute that usage to a model and let the `Pricing` plugin price it;
 `SummaryError` accepts the same `model` argument. A plain string is not
-a valid result. `Summarizer` is exported by `harnessed.context.compaction`.
+a valid result. `Summarizer` is exported by `harnessed.context`.
 
 ## Budgets and targets
 
@@ -215,7 +220,7 @@ class SaveEarly(Plugin):
     @hook(PrepareRequest)
     async def _remind(self, event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
         request = await next_()
-        state = await self.meter.measure(request)
+        state = await self.meter(request)
         if state.ratio is not None and state.ratio >= 0.7:
             request = request.append_message(UserMessage("Save your progress notes now."))
         return request
@@ -252,10 +257,12 @@ class TaskMemory(Plugin):
 Keys must be unique within a compaction. Notes are considered in hook order
 (lower priority values first, then registration order) and in the order each
 hook adds them. Harnessed budgets notes separately for each candidate and gives
-the remaining text budget to the configured summarizer. A note can reserve
-space only if the remaining budget meets every selected note's
-`min_summary_tokens` (default `1`). If the combined text or the measured request
-exceeds its budget, the runtime evaluates the generated summary by itself.
+the remaining text budget to the configured summarizer.
+
+A note can reserve space only if the remaining budget meets every selected
+note's `min_summary_tokens` (default `1`). If the combined text or the measured
+request exceeds its budget, the runtime evaluates the generated summary by
+itself.
 
 Treat `add_note` as a proposal. Use `CompactionAppliedEvent.accepted_note_keys`
 to update durable plugin state after commit. The first automatic request that

@@ -6,7 +6,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from harnessed import Agent, Approvals, Inject, Limits, Plugin, ToolContext, tool
+from harnessed import Agent, ApprovalRules, Approvals, Inject, Limits, Plugin, ToolContext, tool
 from harnessed.events import ToolCallFinishedEvent
 from harnessed.models import ModelChunk, ToolCall
 from harnessed.testing import ScriptedModel
@@ -65,7 +65,9 @@ async def validated_tool():
         ]
     )
     async with Agent(
-        model=model, approvals=Approvals(allow=[IssuesTools.create_issue]), plugins=[tools]
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(allow=[IssuesTools.create_issue])),
+        plugins=[tools],
     ).session() as agent:
         result = await agent.run("Create an authentication issue for alice.")
         results = [

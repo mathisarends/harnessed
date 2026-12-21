@@ -1,31 +1,42 @@
 import sys
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
-from harnessed.integrations.sandbox import (
+from harnessed.errors import ConfigError
+from harnessed.kernel import run_sync
+
+from .sandbox import (
     NetworkAccess as NetworkAccess,
 )
-from harnessed.integrations.sandbox import (
+from .sandbox import (
     Sandbox,
     SandboxConfig,
     WorkspaceMode,
 )
-from harnessed.integrations.sandbox import (
+from .sandbox import (
     SandboxError as SandboxError,
 )
-from harnessed.integrations.sandbox import (
+from .sandbox import (
     SandboxLimits as SandboxLimits,
 )
-from harnessed.integrations.sandbox import (
+from .sandbox import (
     Workspace as Workspace,
 )
-from harnessed.integrations.sandbox._runtime import RuntimeState, WorkerRuntime
-from harnessed.integrations.sandbox.bundle import worker_source
-from harnessed.integrations.sandbox.process import WorkerProcess, finish, run_process
-from harnessed.integrations.sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
-from harnessed.integrations.sandbox.workspace import seed_archive, source_root
-from harnessed.kernel import run_sync
+from .sandbox.bundle import worker_source
+from .sandbox.process import WorkerProcess, finish, run_process
+from .sandbox.runtime import RuntimeState, WorkerRuntime
+from .sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
+from .sandbox.workspace import seed_archive, source_root
+
+
+@dataclass(frozen=True, slots=True)
+class BubblewrapCommands:
+    executable: str = "bwrap"
+    systemd_run: str = "systemd-run"
+    systemctl: str = "systemctl"
+    python: str = "python3"
 
 
 def _verify_limits(
@@ -54,17 +65,14 @@ class BubblewrapBackend(WorkerRuntime):
         self,
         *,
         rootfs: str | Path,
-        executable: str = "bwrap",
-        systemd_run: str = "systemd-run",
-        systemctl: str = "systemctl",
-        python: str = "python3",
+        commands: BubblewrapCommands = BubblewrapCommands(),
     ) -> None:
         super().__init__()
         self.rootfs = Path(rootfs)
-        self.executable = executable
-        self.systemd_run = systemd_run
-        self.systemctl = systemctl
-        self.python = python
+        self.executable = commands.executable
+        self.systemd_run = commands.systemd_run
+        self.systemctl = commands.systemctl
+        self.python = commands.python
         self.unit = f"harnessed-{uuid4().hex}.scope"
         self.channel = WorkerProcess()
         self._attempted = False
@@ -77,9 +85,9 @@ class BubblewrapBackend(WorkerRuntime):
         self.config = config
         rootfs = await run_sync(partial(self.rootfs.resolve, strict=True))
         if rootfs == Path("/"):
-            raise ValueError("Use a dedicated rootfs; exposing the host root is not supported")
+            raise ConfigError("Use a dedicated rootfs; exposing the host root is not supported")
         if not await run_sync(rootfs.is_dir):
-            raise ValueError("Bubblewrap rootfs must be a directory")
+            raise ConfigError("Bubblewrap rootfs must be a directory")
         source = await run_sync(partial(source_root, config.workspace))
         limits = config.limits
         argv = [
@@ -211,20 +219,10 @@ class BubblewrapSandbox(Sandbox):
         limits: SandboxLimits | None = None,
         max_output_bytes: int = 1_048_576,
         startup_timeout_seconds: float = 60.0,
-        executable: str = "bwrap",
-        systemd_run: str = "systemd-run",
-        systemctl: str = "systemctl",
-        python: str = "python3",
+        commands: BubblewrapCommands = BubblewrapCommands(),
     ) -> None:
         super().__init__(
-            backend=partial(
-                BubblewrapBackend,
-                rootfs=rootfs,
-                executable=executable,
-                systemd_run=systemd_run,
-                systemctl=systemctl,
-                python=python,
-            ),
+            backend=partial(BubblewrapBackend, rootfs=rootfs, commands=commands),
             workspace=workspace,
             network=network,
             env=env,
@@ -236,9 +234,6 @@ class BubblewrapSandbox(Sandbox):
 
 __all__ = [
     "BubblewrapBackend",
+    "BubblewrapCommands",
     "BubblewrapSandbox",
-    "NetworkAccess",
-    "SandboxError",
-    "SandboxLimits",
-    "Workspace",
 ]

@@ -58,9 +58,10 @@ Debian's ffmpeg package and the required Python wheels in `/wheels`. The
 sandbox keeps its default network isolation and read-only root filesystem.
 
 ```python
-from harnessed import Agent, Approvals
+from harnessed import Agent, ApprovalRules, Approvals
 from harnessed.experimental import Installable, Installables
-from harnessed.integrations.docker import DockerSandbox, SandboxLimits, Workspace
+from harnessed.integrations.docker import DockerSandbox
+from harnessed.integrations.sandbox import SandboxLimits, Workspace
 from harnessed.plugins import Shell
 
 sandbox = DockerSandbox(
@@ -82,7 +83,9 @@ installer = Installables(
 agent = Agent(
     model=model,
     plugins=[sandbox, Shell(), installer, Tube()],
-    approvals=Approvals(ask=[Shell.run_command, Installables.ensure_installable]),
+    approvals=Approvals(
+        rules=ApprovalRules(ask=[Shell.run_command, Installables.ensure_installable])
+    ),
 )
 ```
 

@@ -4,7 +4,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol, Self, runtime_checkable
 
-from harnessed.approvals.responders import Approver
+from harnessed.approvals import Approver
 from harnessed.events import SubagentLinkedEvent
 from harnessed.sessions import SessionState, SessionStore
 from harnessed.sessions.budgets import TokenLedger
@@ -24,7 +24,7 @@ class ChildStatusReporter(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ChildLimits:
     max_parallel: int
     max_calls: int
@@ -41,7 +41,7 @@ class ChildLimits:
         return replace(self, token_budget=token_budget)
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class DelegationRequest:
     call_id: str
     task: str
@@ -49,7 +49,7 @@ class DelegationRequest:
     fork: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ChildSessionRequest:
     session_id: str
     link: SubagentLinkedEvent
