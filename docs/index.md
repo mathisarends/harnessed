@@ -21,6 +21,7 @@ a feature or inspect a running session.
 | Load task instructions and resources on demand | [Skills](guides/skills.md) |
 | Let the agent write and load its own plugins (experimental) | [Extensions](guides/extensions.md) |
 | Install a plugin's sandbox packages on demand or at activation (experimental) | [Installables](guides/installables.md) |
+| Let a decision model take routine steps (experimental) | [Autopilot](guides/autopilot.md) |
 | Limit or preview large tool results | [Output](guides/output.md) |
 | Summarize context within token budgets | [Compaction](guides/compaction.md) |
 | Continue conversations and control live work | [Sessions](guides/sessions.md) |

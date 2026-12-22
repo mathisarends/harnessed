@@ -66,6 +66,7 @@ class TokenLimitBehavior(StrEnum):
 class UsagePurpose(StrEnum):
     RESPONSE = "response"
     COMPACTION = "compaction"
+    DECISION = "decision"
 
 
 class ToolKind(StrEnum):

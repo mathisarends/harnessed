@@ -72,7 +72,7 @@ architecture:
     experimental:
       modules: [harnessed.experimental]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
-      third_party: {allow: [pydantic, yaml]}
+      third_party: {allow: [pydantic, yaml, pydantic_ai]}
     model_adapters:
       modules: [harnessed.models.pydantic_ai]
       may_depend_on: [kernel, contracts]
@@ -96,8 +96,8 @@ architecture:
     type_checking_cycles: ignore
   importers:
     pydantic_ai:
-      only: [harnessed.models.pydantic_ai.**]
-      reason: The adapter translates provider types; the rest of the SDK uses harnessed.models.
+      only: [harnessed.models.pydantic_ai.**, harnessed.experimental.autopilot.decisions]
+      reason: The adapter translates provider types and the autopilot asks decision models; the rest of the SDK uses harnessed.models.
     yaml:
       only: [harnessed.skills.files]
       reason: Skill front matter is the only YAML the SDK reads.
@@ -123,6 +123,9 @@ architecture:
     extras:
       models:
         add_entries: [harnessed.models.pydantic_ai]
+        imports: [pydantic_ai]
+      typesafe:
+        add_entries: [harnessed.experimental.autopilot]
         imports: [pydantic_ai]
       skills:
         add_entries: [harnessed.skills.files]
@@ -221,6 +224,7 @@ docs:
     "docs/concepts/*.md": 500
     "docs/contributing/*.md": 1400
     docs/guides/approvals.md: 2500
+    docs/guides/autopilot.md: 1500
     docs/guides/background-shell.md: 1000
     docs/guides/compaction.md: 2000
     docs/guides/context.md: 2100

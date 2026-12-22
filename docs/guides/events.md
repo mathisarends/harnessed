@@ -146,7 +146,8 @@ attempt.
 Harnessed assigns a fresh UUID to every invocation, including retries after a
 context limit. `AssistantMessageEvent` and response `ModelUsageRecordedEvent`
 carry that same `request_id`. Compaction usage has
-`purpose=UsagePurpose.COMPACTION` and no response request ID. Read `model` for
+`purpose=UsagePurpose.COMPACTION` and [autopilot](autopilot.md) decisions have
+`purpose=UsagePurpose.DECISION`, both without a response request ID. Read `model` for
 the serving `ModelInfo`. It can be `None` when the model is unknown.
 
 Every request closes exactly once with an assistant message, including an

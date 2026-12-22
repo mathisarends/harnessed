@@ -8,6 +8,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   `harnessed.integrations.openai_live` lets users speak with an agent through
   OpenAI's GPT-Live. The conversation streams like a turn and adds finished utterances
   and live captions of both speakers. It requires `harnessed[openai-live]`.
+- [Autopilot](docs/guides/autopilot.md): `Autopilot` from
+  `harnessed.experimental.autopilot` lets a decision model such as TypeSafe's Jev take
+  the routine steps of a task and hand the others back to the agent's model. Its usage is
+  recorded with the new `UsagePurpose.DECISION`. It requires `harnessed[typesafe]`.
 - [Tool search](docs/guides/tool-search.md#before-the-first-search) lists deferred
   tools before the first search when the model lacks native hints. Plugins and MCP
   servers can supply a description to summarize a group of tools.

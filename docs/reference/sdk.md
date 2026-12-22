@@ -4,9 +4,10 @@ This page describes the implemented application API. Detailed behavior and compl
 examples live in the topic guides. Optional features are imported from
 `harnessed.plugins`; model contracts and message types come from `harnessed.models`,
 and SDK errors from `harnessed.errors`. `harnessed.experimental` holds features
-outside the [compatibility policy](../releases.md#compatibility-policy), currently
-[`Extensions`](../guides/extensions.md) and
-[`Installables`](../guides/installables.md).
+outside the [compatibility policy](../releases.md#compatibility-policy):
+[`Extensions`](../guides/extensions.md),
+[`Installables`](../guides/installables.md) and
+[`Autopilot`](../guides/autopilot.md).
 
 ## Tracing
 
@@ -1020,8 +1021,8 @@ compaction requests bypass this hook. See
 [stream middleware](../guides/models.md#wrap-or-replace-an-agent-model-stream).
 
 `PriceUsage` from `harnessed.hooks` is a `Waterfall[ModelUsage]` dispatched before
-each agent-loop or compaction request's usage is recorded, including partial
-usage of an interrupted request. It exposes `usage: ModelUsage`,
+each agent-loop, compaction or [decision](../guides/autopilot.md) request's usage is
+recorded, including partial usage of interrupted requests. It exposes `usage: ModelUsage`,
 `model: ModelInfo | None` and `purpose: UsagePurpose`. Return the usage from
 `next_()` or a copy with a `cost`; the recorded cost stays fixed. `model` is `None`
 when a custom summarizer reports no model in its `Summary`.
