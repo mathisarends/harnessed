@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
@@ -62,6 +63,8 @@ class FilesystemExecutionProvider(Protocol):
 
 @runtime_checkable
 class ToolExecutionProvider(Protocol):
-    def review_execution(self, action: StrEnum | None) -> ExecutionContext | None:
-        """Describe the captured registration's execution target for this action."""
+    def review_execution(
+        self, action: StrEnum | None, arguments: Mapping[str, object]
+    ) -> ExecutionContext | None:
+        """Describe the execution target of a call with these unvalidated arguments."""
         ...

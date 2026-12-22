@@ -673,7 +673,7 @@ class ShellNotes(Plugin):
     @hook(ReviewToolResult)
     async def review(self, event: ReviewToolResult, next_: Next[ToolResult]) -> ToolResult:
         result = await next_()
-        if event.matches(Shell.run_command) and result.is_error:
+        if event.matches(Shell.execute) and result.is_error:
             return result.with_note("Read the command output before retrying.")
         return result
 ```
@@ -686,7 +686,7 @@ method; a method bound to a plugin recipe matches only that recipe's mounts.
 
 `session.tools.resolve(selector)` returns the model-visible `ToolInfo`, or `None`
 when the selected tool is missing, disabled or lacks services. Use
-`tool_name(Shell.run_command)` from `harnessed.tools` for static text such as plugin
+`tool_name(Shell.execute)` from `harnessed.tools` for static text such as plugin
 instructions. Scripted tests may still call `call("unknown_tool")` to reproduce
 what a model sends on the wire.
 

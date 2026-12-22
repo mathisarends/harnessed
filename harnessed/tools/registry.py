@@ -247,12 +247,12 @@ class _PythonTool(_RegisteredTool):
     plan: BindingPlan
     arguments: ToolArguments
 
-    def execution_context(self) -> ExecutionContext | None:
+    def execution_context(self, call: ToolCall) -> ExecutionContext | None:
         callback = self.callback
         if isinstance(callback, MethodType) and isinstance(
             callback.__self__, ToolExecutionProvider
         ):
-            return callback.__self__.review_execution(self.spec.action)
+            return callback.__self__.review_execution(self.spec.action, call.arguments)
         return None
 
 
@@ -264,7 +264,10 @@ class _ExternalTool(_RegisteredTool):
     handler: ExternalToolHandler
     execution: ExecutionContext | None = field(default=None, kw_only=True)
 
-    def execution_context(self) -> ExecutionContext | None:
+    def execution_context(
+        self,
+        call: ToolCall,  # noqa: ARG002 -- shared with Python tools; the server is fixed
+    ) -> ExecutionContext | None:
         return self.execution
 
 
@@ -905,7 +908,7 @@ class ToolRegistry:
             raise ConfigError("Resource resolvers must return non-empty resource names") from error
         layout = self._layout(tool)
         envelope, _ = layout.split(call.arguments)
-        execution = tool.execution_context()
+        execution = tool.execution_context(call)
         return PreparedToolCall(
             call,
             scheduling,
@@ -934,7 +937,10 @@ class ToolRegistry:
             return tool
         scope = scope or self._ctx
         try:
-            if isinstance(_expected, _Binding) and tool.execution_context() != _expected.execution:
+            if (
+                isinstance(_expected, _Binding)
+                and tool.execution_context(call) != _expected.execution
+            ):
                 raise ApprovalUnavailable("Tool execution target changed; request a fresh call")
             unavailable = self._unavailable(tool, call, scope)
             if unavailable is not None:

@@ -1,9 +1,9 @@
 # Background shell commands
 
 `Shell(background=True)` lets commands keep running while the agent works on
-something else. Alongside `run_command` it adds live output
+something else. Alongside `execute` it adds live output
 inspection, piped stdin, completion notifications and process-tree termination.
-`Shell()` alone offers `run_command` only.
+`Shell()` alone offers `execute` only.
 
 ## Turn it on
 
@@ -54,14 +54,14 @@ A session has one shell at a time: mounting a second `Shell` raises
 
 ## What the agent can do
 
-With background support, `run_command` waits up to `background_wait_seconds`
+With background support, `execute` waits up to `background_wait_seconds`
 (default 10). Quick commands return their exit code and output without a
 notification. A longer command returns its current output and a `command_id`.
 Use `read_command` to follow the same process. Approval happens once before
 launch. A command needs a free background slot even during its initial wait.
 
 The optional tool argument `timeout_seconds` always limits the entire process.
-For `run_command`, the default is the configured `background_timeout_seconds`
+For `execute`, the default is the configured `background_timeout_seconds`
 if set, otherwise the shell's `timeout_seconds`. Without background support
 the command runs until exit or timeout. A timeout includes bounded stdout and
 stderr when the backend supplies them.

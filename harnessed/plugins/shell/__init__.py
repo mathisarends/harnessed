@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import asyncio
 from collections.abc import Awaitable, Mapping
 from dataclasses import replace
@@ -7,7 +5,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 from pydantic.fields import FieldInfo
 
 from harnessed.errors import CommandTimeout, ConfigError, NetworkUnavailable
@@ -31,14 +29,13 @@ from harnessed.shell import (
     ProcResult,
     ShellBackend,
 )
-from harnessed.tools import ToolContext, ToolError, ToolRegistry, tool
+from harnessed.tools import ToolContext, ToolError, ToolParameter, ToolRegistry, tool
 
 from .background import BackgroundCommands, CommandInfo, CommandResult, command_result
 
 
 class ShellAction(StrEnum):
     EXECUTE = "execute"
-    EXECUTE_WITH_NETWORK = "execute_with_network"
     START = "start"
     READ_OUTPUT = "read_output"
     WRITE_INPUT = "write_input"
@@ -48,17 +45,6 @@ class ShellAction(StrEnum):
 
 _Argv = Annotated[list[str], Field(min_length=1)]
 _CommandSeconds = Annotated[float, Field(gt=0, le=600)]
-
-
-class NetworkRequest(BaseModel):
-    reason: Annotated[
-        str,
-        Field(
-            min_length=1,
-            max_length=500,
-            description="Why this command needs the network, for whoever decides about it.",
-        ),
-    ]
 
 
 def proc_result(value: ProcResult) -> ToolResult:
@@ -74,7 +60,7 @@ _COMMAND_INSTRUCTIONS = Instructions(
 )
 _BACKGROUND_INSTRUCTIONS = Instructions(
     text=(
-        "run_command returns a command_id and live output if work continues. "
+        "execute returns a command_id and live output if work continues. "
         "Use start_command to skip the initial wait. "
         "Completion arrives through the session inbox, including while idle. "
         "read_command inspects live output; write_command sends stdin or EOF; "
@@ -83,11 +69,12 @@ _BACKGROUND_INSTRUCTIONS = Instructions(
 )
 _NETWORK_INSTRUCTIONS = Instructions(
     text=(
-        "run_command has no network access. If a command needs it, request that one command "
-        "with run_command_with_network. If the request is denied, find a way without network."
+        "Commands have no network access. If one needs it, call execute for that command with "
+        "network=True and a reason. If the request is denied, find a way without network."
     )
 )
 _NETWORK_ENABLED = "enabled"
+_REASON_REQUIRED = "network=True needs a reason for whoever decides about it"
 _MAX_BACKGROUND_COMMANDS = 32
 _INITIAL_WAIT_SECONDS = 10.0
 
@@ -146,16 +133,17 @@ class Shell(Plugin[ShellConfig], slot="shell"):
             )
         )
 
-    def review_execution(self, action: StrEnum | None) -> ShellExecution | None:
+    def review_execution(
+        self, action: StrEnum | None, arguments: Mapping[str, object]
+    ) -> ShellExecution | None:
         if not isinstance(self.backend, ShellExecutionProvider):
             return None
-        match action:
-            case ShellAction.EXECUTE | ShellAction.START:
-                return self.backend.shell_execution(self.cwd)
-            case ShellAction.EXECUTE_WITH_NETWORK:
-                return replace(self.backend.shell_execution(self.cwd), network=_NETWORK_ENABLED)
-            case _:
-                return None
+        if action not in (ShellAction.EXECUTE, ShellAction.START):
+            return None
+        execution = self.backend.shell_execution(self.cwd)
+        if action is ShellAction.EXECUTE and self._requests_network(arguments):
+            return replace(execution, network=_NETWORK_ENABLED)
+        return execution
 
     def instructions(self) -> tuple[Instructions, ...]:
         instructions = [_COMMAND_INSTRUCTIONS]
@@ -200,13 +188,21 @@ class Shell(Plugin[ShellConfig], slot="shell"):
     def _offers_network(self) -> bool:
         return self.config.network_on_request
 
+    def _requests_network(self, arguments: Mapping[str, object]) -> bool:
+        return self.config.network_on_request and arguments.get("network", False) is not False
+
     @hook(ToolPolicy)
     async def _ask_for_network(
         self, event: ToolPolicy, next_: Next[Decision | Denial]
     ) -> Decision | Denial:
         answer = await next_()
-        if isinstance(answer, Denial) or not event.matches(ShellAction.EXECUTE_WITH_NETWORK):
+        if answer is Decision.DENY or isinstance(answer, Denial):
             return answer
+        arguments = event.call.arguments
+        if not event.matches(ShellAction.EXECUTE) or not self._requests_network(arguments):
+            return answer
+        if not arguments.get("reason"):
+            return Denial(_REASON_REQUIRED)
         return answer.restrict(Decision.ASK)
 
     def _command_fields(self) -> Mapping[str, FieldInfo]:
@@ -227,13 +223,32 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         parameter_fields=_command_fields,
         description="Run argv without shell expansion. Output and execution time are bounded.",
     )
-    async def run_command(
+    async def execute(
         self,
         argv: _Argv,
         timeout_seconds: _CommandSeconds | None = None,
         *,
+        network: Annotated[
+            bool,
+            Field(description="Ask to run this one command with network access."),
+            ToolParameter(when=_offers_network),
+        ] = False,
+        reason: Annotated[
+            str | None,
+            Field(
+                max_length=500,
+                description="Required with network=True: why the command needs the network.",
+            ),
+            ToolParameter(when=_offers_network),
+        ] = None,
         inbox: Inject[SessionInbox | None] = None,
     ) -> ProcResult | CommandResult | ToolResult:
+        if network:
+            if not reason:
+                raise ToolError(_REASON_REQUIRED)
+            return await self._run_with_network(
+                argv, self._limit(timeout_seconds, self.config.timeout_seconds)
+            )
         if self.config.background:
             if inbox is None:
                 raise ToolError("Background commands require a session inbox")
@@ -251,27 +266,12 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         limit = self._limit(timeout_seconds, self.config.timeout_seconds)
         return await _completed(self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit))
 
-    @tool(
-        deferred=False,
-        action=ShellAction.EXECUTE_WITH_NETWORK,
-        timeout_seconds=600,
-        parameter_fields=_command_fields,
-        envelope=(NetworkRequest,),
-        when=_offers_network,
-        description=(
-            "Ask to run argv once with network access, without shell expansion.\n\n"
-            "Every request needs approval. Later commands are offline again."
-        ),
-    )
-    async def run_command_with_network(
-        self,
-        argv: _Argv,
-        timeout_seconds: _CommandSeconds | None = None,
+    async def _run_with_network(
+        self, argv: list[str], timeout_seconds: float
     ) -> ProcResult | ToolResult:
-        limit = self._limit(timeout_seconds, self.config.timeout_seconds)
         try:
             return await _completed(
-                self._network.run_with_network(argv, cwd=self.cwd, timeout_seconds=limit)
+                self._network.run_with_network(argv, cwd=self.cwd, timeout_seconds=timeout_seconds)
             )
         except NetworkUnavailable as error:
             raise ToolError(str(error)) from error
@@ -389,7 +389,6 @@ class Shell(Plugin[ShellConfig], slot="shell"):
 __all__ = [
     "CommandInfo",
     "CommandResult",
-    "NetworkRequest",
     "Shell",
     "ShellAction",
     "ShellConfig",

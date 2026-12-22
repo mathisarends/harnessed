@@ -155,7 +155,7 @@ async def test_same_workspace_backend_and_explicit_binary_export(tmp_path):
         assert destination.read_bytes() == b"\x00\xff\x10"
         registry = session.scope[ToolRegistry]
         assert {d.name for d in own_tools(registry.definitions)} == {
-            "run_command",
+            "execute",
             "read_file",
             "write_file",
             "glob",
@@ -164,7 +164,7 @@ async def test_same_workspace_backend_and_explicit_binary_export(tmp_path):
             "edit",
             "delete_file",
         }
-        call = await registry.execute(ToolCall("run_command", {"argv": ["test"]}))
+        call = await registry.execute(ToolCall("execute", {"argv": ["test"]}))
         assert call.exit_code == 7
     assert backend.closed
     with pytest.raises(SandboxError, match="closed"):

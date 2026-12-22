@@ -54,7 +54,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
             calls.append(argv)
             raise AssertionError("unexpected execution")
 
-    query = call("explain_tool", name="run_command")
+    query = call("explain_tool", name="execute")
     model = ScriptedModel(
         [
             query,
@@ -87,7 +87,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
         second = await session.run("Check again")
         available, disabled, services = [json.loads(result.text) for _, result in second.tool_calls]
         assert available == {
-            "name": "run_command",
+            "name": "execute",
             "availability": "available",
             "mount_id": shell.mount_id,
         }
@@ -154,7 +154,7 @@ async def test_failed_setup_exposes_only_candidate_status_and_service_metadata()
         consumer, failed = [json.loads(item.text) for _, item in result.tool_calls]
         backend = next(item for item in consumer["needs"] if item["key"] == "ShellBackend")
         assert backend["candidates"] == [provider.mount_id]
-        assert "run_command" in consumer["declared_tools"]
+        assert "execute" in consumer["declared_tools"]
         assert consumer["registered_tools"] == []
         assert failed["status"] == "failed"
         assert failed["provides"] == ["ShellBackend"] and failed["published"] == []

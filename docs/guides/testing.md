@@ -81,7 +81,7 @@ from harnessed.testing import FakeShell, InMemoryFS
 files = InMemoryFS({"project/notes.txt": "Remember this."})
 commands = FakeShell({"pytest": "1 passed"})
 agent = Agent(
-    model=ScriptedModel([call("run_command", argv=["pytest"]), reply("Tests pass")]),
+    model=ScriptedModel([call("execute", argv=["pytest"]), reply("Tests pass")]),
     plugins=[CustomWorkspace(filesystem=files, shell=commands), Filesystem(), Shell()],
 )
 ```

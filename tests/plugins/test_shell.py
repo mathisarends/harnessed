@@ -135,7 +135,7 @@ async def test_shell_limits_are_schema_visible_and_configured_backends_are_used(
         definition = session.scope[ToolRegistry].definitions[0]
         assert definition.parameters["properties"]["timeout_seconds"]["anyOf"][0]["maximum"] == 600
         result = await session.scope[ToolRegistry].execute(
-            ToolCall("run_command", {"argv": [sys.executable, "-c", "raise SystemExit(7)"]})
+            ToolCall("execute", {"argv": [sys.executable, "-c", "raise SystemExit(7)"]})
         )
         assert result.exit_code == 7 and result.is_error
 
@@ -160,13 +160,13 @@ async def test_shell_command_deadline_overrides_the_generic_tool_timeout(tmp_pat
         registry = session.scope[ToolRegistry]
         result = await registry.execute(
             ToolCall(
-                "run_command", {"argv": ["test"], **({"timeout_seconds": 0.15} if explicit else {})}
+                "execute", {"argv": ["test"], **({"timeout_seconds": 0.15} if explicit else {})}
             )
         )
         assert not result.is_error and "finished" in result.content
         assert seen == [0.15 if explicit else 0.1]
         result = await registry.execute(
-            ToolCall("run_command", {"argv": ["test"], "timeout_seconds": 0.3})
+            ToolCall("execute", {"argv": ["test"], "timeout_seconds": 0.3})
         )
         assert result.is_error and "0.2" in result.content
         assert len(seen) == 1
@@ -190,13 +190,13 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
         schema = definition.parameters["properties"]["timeout_seconds"]
         assert schema["anyOf"][0]["maximum"] == maximum
         assert schema["default"] is None
-        assert session.tools.explain("run_command").name == "run_command"
+        assert session.tools.explain("execute").name == "execute"
         accepted = await registry.execute(
-            ToolCall("run_command", {"argv": ["test"], "timeout_seconds": maximum})
+            ToolCall("execute", {"argv": ["test"], "timeout_seconds": maximum})
         )
         assert not accepted.is_error
         rejected = await registry.execute(
-            ToolCall("run_command", {"argv": ["test"], "timeout_seconds": maximum + 1})
+            ToolCall("execute", {"argv": ["test"], "timeout_seconds": maximum + 1})
         )
         assert rejected.is_error and "ValidationError" in rejected.text
 

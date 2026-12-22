@@ -122,7 +122,7 @@ async def test_plugin_can_trace_shell_to_failed_provider_without_exception_paylo
         provider = await session.mount(Broken())
         (observer,) = session.scope.active_plugins(Observer)
         assert observer.inspection is session.inspection
-        diagnostic = observer.inspection.explain_tool("run_command")
+        diagnostic = observer.inspection.explain_tool("execute")
         assert diagnostic.availability is ToolAvailability.NOT_REGISTERED
         (candidate,) = diagnostic.candidates
         assert candidate.mount_id == shell.mount_id
@@ -149,7 +149,7 @@ async def test_plugin_can_trace_shell_to_failed_provider_without_exception_paylo
 
 async def test_registry_owner_beats_declarations_including_overrides_and_dynamic_tools(tmp_path):
     class Override(Plugin):
-        @tool(name="run_command", override=True)
+        @tool(name="execute", override=True)
         def replacement(self) -> None:
             pytest.fail("inspection called a tool")
 
@@ -165,16 +165,16 @@ async def test_registry_owner_beats_declarations_including_overrides_and_dynamic
         shell = await session.mount(Shell())
         workspace = await session.mount(LocalWorkspace(tmp_path))
         inspect = session.inspection
-        assert inspect.explain_tool("run_command").mount_id == shell.mount_id
+        assert inspect.explain_tool("execute").mount_id == shell.mount_id
         disabled = inspect.explain_tool("start_command")
         assert disabled.disabled_reason is ToolDisabledReason.CONDITION
         assert disabled.mount_id == shell.mount_id
         state = inspect.snapshot()
         assert ShellBackend in state.mount(workspace.mount_id).provides
         async with session.mount(Override()) as override:
-            assert inspect.explain_tool("run_command").mount_id == override.mount_id
-            assert inspect.snapshot().tools.declared[override.mount_id] == ("run_command",)
-        assert inspect.explain_tool("run_command").mount_id == shell.mount_id
+            assert inspect.explain_tool("execute").mount_id == override.mount_id
+            assert inspect.snapshot().tools.declared[override.mount_id] == ("execute",)
+        assert inspect.explain_tool("execute").mount_id == shell.mount_id
         async with session.mount(Dynamic()) as dynamic:
             state = inspect.snapshot()
             assert state.tools.registered["dynamic"] == dynamic.mount_id

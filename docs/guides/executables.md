@@ -22,7 +22,7 @@ class Tube(Plugin):
             Skill(
                 name="tube",
                 description="Read the title of an online video.",
-                instructions="Run yt-dlp --simulate --print title URL via run_command.",
+                instructions="Run yt-dlp --simulate --print title URL with execute.",
             )
         ]
 ```

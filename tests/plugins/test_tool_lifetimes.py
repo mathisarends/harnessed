@@ -39,14 +39,14 @@ FEATURES = [
         MemoryFS,
         {"read_file", "write_file", "list_dir", "glob", "grep", "edit", "delete_file"},
     ),
-    (Shell, ShellBackend, MemoryShell, {"run_command"}),
+    (Shell, ShellBackend, MemoryShell, {"execute"}),
 ]
 
 
 async def invoke(registry, key):
     if key is FilesystemBackend:
         return (await registry.execute(ToolCall("read_file", {"path": "example.txt"}))).content
-    result = await registry.execute(ToolCall("run_command", {"argv": ["example"]}))
+    result = await registry.execute(ToolCall("execute", {"argv": ["example"]}))
     assert not result.is_error
     return json.loads(result.content)["stdout"]
 

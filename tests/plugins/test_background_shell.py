@@ -77,7 +77,7 @@ async def test_default_shell_only_offers_foreground_commands(tmp_path):
     app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), Shell()])
     async with app.session() as session:
         (command,) = own_tools(session.scope[ToolRegistry].definitions)
-        assert command.name == "run_command"
+        assert command.name == "execute"
         assert "background" not in command.parameters["properties"]
 
 
@@ -85,7 +85,7 @@ async def test_background_option_adds_its_tools_and_instructions_to_the_same_plu
     app = agent(tmp_path)
     async with app.session() as session:
         assert {tool.name for tool in own_tools(session.scope[ToolRegistry].definitions)} == {
-            "run_command",
+            "execute",
             "start_command",
             "read_command",
             "write_command",
@@ -426,14 +426,14 @@ async def test_run_only_backend_rejects_background_at_startup(tmp_path):
         model=ScriptedModel([]), plugins=[CustomWorkspace(shell=RunOnly()), Shell(tmp_path)]
     )
     async with app.session() as session:
-        result = await execute(session, "run_command", argv=["test"])
+        result = await execute(session, "execute", argv=["test"])
         assert not result.is_error and seen == [["test"]]
 
 
 async def test_quick_run_does_not_keep_a_handle_or_notify(tmp_path):
     async with agent(tmp_path).session() as session:
         await session.pause()
-        result = await execute(session, "run_command", argv=[sys.executable, "-c", "print(42)"])
+        result = await execute(session, "execute", argv=[sys.executable, "-c", "print(42)"])
         assert result.exit_code == 0
         output = json.loads(result.text)
         assert output["stdout"].splitlines() == ["42"]
@@ -450,13 +450,11 @@ async def test_slow_run_hands_off_one_live_process_and_notifies_once(tmp_path):
     ).session() as session:
         await session.pause()
         source = "print('half done'); print(input())"
-        result = await execute(
-            session, "run_command", argv=[sys.executable, "-S", "-u", "-c", source]
-        )
+        result = await execute(session, "execute", argv=[sys.executable, "-S", "-u", "-c", source])
         live = json.loads(result.text)
         assert live["state"] == "running" and "half done" in live["stdout"]
         command_id = live["command_id"]
-        blocked = await execute(session, "run_command", argv=[sys.executable, "-c", "print(42)"])
+        blocked = await execute(session, "execute", argv=[sys.executable, "-c", "print(42)"])
         assert blocked.is_error and "limit" in blocked.text
         await execute(session, "write_command", command_id=command_id, text="done\n")
         result = await execute(session, "read_command", command_id=command_id, wait_seconds=5)
@@ -474,7 +472,7 @@ async def test_foreground_timeout_keeps_stdout_and_stderr(tmp_path):
         source = "import time,sys; print('half'); print('err',file=sys.stderr); time.sleep(20)"
         result = await execute(
             session,
-            "run_command",
+            "execute",
             argv=[sys.executable, "-S", "-u", "-c", source],
             timeout_seconds=3,
         )
