@@ -33,55 +33,54 @@ from harnessed.experimental.autopilot import Autopilot, Done, HandOff, Options
 from harnessed.models import ToolCall
 
 
-class Trip(BaseModel):
-    goal: str = Field(description="The goal in one sentence.")
-    destination: str
-    done_when: str = Field(description="A yes/no question about `page` that is yes at the goal.")
+class Sorting(BaseModel):
+    rule: str = Field(description="How to sort the inbox, in one sentence.")
 
 
-class TrainPilot(Autopilot[Trip]):
-    def __init__(self, model: str, tab: Tab) -> None:
+class MailSorter(Autopilot[Sorting]):
+    def __init__(self, model: str, inbox: Inbox) -> None:
         super().__init__(model)
-        self.tab = tab
+        self.inbox = inbox
 
     @override
-    async def next_action(self, task: Trip) -> ToolCall | HandOff | Done:
-        page = await self.tab.observe()
+    async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
+        mail = await self.inbox.oldest()
+        if mail is None:
+            return Done("The inbox is empty.")
         options = Options()
-        for button in page.buttons:
-            options.add(f"press {button.label}", button.hint, Browser.click, ref=button.ref)
-        if not options.criteria:
-            return HandOff("The page has no buttons.")
+        for folder in self.inbox.folders:
+            options.add(
+                folder.name, folder.description, Mails.move, mail_id=mail.id, folder=folder.name
+            )
 
         answers = await self.decide(
-            state={"goal": task.goal, "page": {"heading": page.heading, "fields": page.fields}},
+            state={"rule": task.rule, "mail": {"subject": mail.subject, "text": mail.text}},
             questions={
-                "done": NoulQuestion(instructions=task.done_when),
-                "action": ChoiceQuestion(
+                "urgent": NoulQuestion(instructions="Does `mail.text` need an answer today?"),
+                "folder": ChoiceQuestion(
                     instructions={
-                        "question": "Which action brings `goal` closer?",
-                        "focus": "Compare `page.fields` with `goal` first.",
+                        "question": "Which folder fits `mail`?",
+                        "focus": "Apply `rule` before anything else.",
                     },
                     criteria=options.criteria,
                 ),
             },
-            recent_actions=[action.result for action in self.recent(3)],
         )
-        if answers.nouls["done"].noul > 0.9:
-            return Done(f"Reached {page.heading}.")
-        action = answers.choices["action"]
-        if action.probabilities[action.choice] < 0.8:
-            return HandOff(f"Unsure on {page.heading}.")
-        return options[action.choice]
+        if answers.nouls["urgent"].noul > 0.5:
+            return HandOff(f"Mail {mail.id} needs an answer: {mail.subject}")
+        folder = answers.choices["folder"]
+        if folder.probabilities[folder.choice] < 0.8:
+            return HandOff(f"No folder clearly fits mail {mail.id}.")
+        return options[folder.choice]
 
 
 agent = Agent(
     model="openai:gpt-5",
-    plugins=[Browser(tab), TrainPilot("typesafe:jev-latest", tab)],
+    plugins=[Mails(inbox), MailSorter("typesafe:jev-latest", inbox)],
 )
 ```
 
-`Browser` and `tab` stand for your own tool plugin and the resource it controls.
+`Mails` and `inbox` stand for your own tool plugin and the resource it controls.
 
 The task model becomes the parameters of a tool named `autopilot`, so its field
 descriptions tell the planner what to fill in. Pass `description=` to the constructor
@@ -96,13 +95,14 @@ unchanged, as JSON.
 
 - `state` is a mapping or a Pydantic model. Leave out what the questions do not need.
 - `instructions` and `criteria` take text or JSON. Backticked paths such as
-  `` `page.fields` `` point into the state. A dotted path that the state lacks is
+  `` `mail.text` `` point into the state. A dotted path that the state lacks is
   logged once as a warning.
 - `Options.add(name, criteria, method, **arguments)` ties an option to a call of a
   `@tool` method. The model reads the name and criteria, but not the call.
   Arguments are checked against the tool, and repeated names raise `ConfigError`.
 - `recent(count)` returns the latest calls since the task began with their results,
-  including the planner's.
+  including the planner's. Pass them as `recent_actions=` when the model needs to know
+  what already happened.
 
 `decide()` returns `nouls`, `choices` and `scores`, keyed by question. You choose the
 thresholds, and `next_action` may ask several times or not at all. It can also return
@@ -148,6 +148,3 @@ message.
 Decision usage is recorded with `UsagePurpose.DECISION` and the decision model's
 `ModelInfo`, and counts toward token budgets. The steps themselves cost no tokens. Their
 `ModelRequestedEvent` holds the questions asked but still names the planner's model.
-
-Run `uv run --extra typesafe python -m examples.applications.26_autopilot` for an
-offline example.
