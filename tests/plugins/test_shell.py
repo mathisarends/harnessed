@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from harnessed import Agent, ReActLoop
+from harnessed.errors import CommandTimeout
 from harnessed.models import ToolCall
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
 from harnessed.shell import LocalShell, ProcResult, ShellBackend
@@ -100,7 +101,7 @@ async def command_outcome(task: asyncio.Task[ProcResult]) -> object:
 @pytest.mark.parametrize(
     ("parent_waits", "timeout_seconds", "cancel", "outcome"),
     [
-        pytest.param(True, 1.5, False, TimeoutError, id="timeout"),
+        pytest.param(True, 1.5, False, CommandTimeout, id="timeout"),
         pytest.param(True, 10, True, asyncio.CancelledError, id="cancel"),
         pytest.param(False, 10, False, 0, id="parent_exit"),
     ],

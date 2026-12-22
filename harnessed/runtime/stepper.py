@@ -115,34 +115,36 @@ class StepRunner:
         request = admitted.request
         event = self._retries.request(request, uuid4().hex, model.info)
         record = RequestCheckpoint.of(event)
-        try:
+        async with self.tools.streaming(enabled=not (final_step or admitted.token_summary)):
             try:
-                response = await self._request(event, model)
-            finally:
-                admitted.reservation.release()
-        except ContextLengthExceeded as exceeded:
-            await self._recover_context(
+                try:
+                    response = await self._request(event, model)
+                finally:
+                    admitted.reservation.release()
+            except ContextLengthExceeded as exceeded:
+                await self.tools.discard()
+                await self._recover_context(
+                    record,
+                    request,
+                    exceeded,
+                    model=model,
+                    turn=turn,
+                    step=step,
+                    last=admitted.token_summary or (budget is not None and budget.is_last_step),
+                )
+                return True
+            except BaseException as error:
+                await self._retries.finished(record, _failure_outcome(error))
+                raise
+            await self._finish_step(
                 record,
-                request,
-                exceeded,
-                model=model,
+                response,
+                request.output_schema,
                 turn=turn,
                 step=step,
-                last=admitted.token_summary or (budget is not None and budget.is_last_step),
+                budget=budget,
+                final=final_step or admitted.token_summary,
             )
-            return True
-        except BaseException as error:
-            await self._retries.finished(record, _failure_outcome(error))
-            raise
-        await self._finish_step(
-            record,
-            response,
-            request.output_schema,
-            turn=turn,
-            step=step,
-            budget=budget,
-            final=final_step or admitted.token_summary,
-        )
         if admitted.token_summary:
             self.log.conclude_budget()
             await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
@@ -371,7 +373,9 @@ class StepRunner:
             await self.log.append(record)
             await self.log.append(ObservationsIncludedEvent(request_id, included))
             await self._retries.started(record)
-            return await self._responder(request, model=model, request_id=request_id)
+            return await self._responder(
+                request, model=model, request_id=request_id, on_call=self.tools.offer
+            )
         except BaseException as error:
             if self.log.request(request_id) is not None and not self.log.request_finished(
                 request_id

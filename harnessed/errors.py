@@ -37,7 +37,14 @@ class SandboxError(HarnessedError, RuntimeError):
     pass
 
 
-class SandboxTimeout(SandboxError, TimeoutError):
+class CommandTimeout(TimeoutError):
+    def __init__(self, message: str, *, stdout: str = "", stderr: str = "") -> None:
+        super().__init__(message)
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+class SandboxTimeout(CommandTimeout, SandboxError):
     pass
 
 
@@ -171,6 +178,7 @@ class ProviderUnavailable(ProviderError):
 __all__ = [
     "ApprovalUnavailable",
     "AuthError",
+    "CommandTimeout",
     "CommitTimeout",
     "ConfigError",
     "ContextBudgetExceeded",

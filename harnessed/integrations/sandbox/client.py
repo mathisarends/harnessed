@@ -103,7 +103,9 @@ class WorkerClient:
         if result.timed_out:
             raise SandboxTimeout(
                 f"Sandbox command exceeded its deadline of {timeout_seconds:g} seconds "
-                "and was stopped"
+                "and was stopped",
+                stdout=result.stdout,
+                stderr=result.stderr,
             )
         return ProcResult(result.returncode, result.stdout, result.stderr)
 
