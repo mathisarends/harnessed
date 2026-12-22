@@ -1,15 +1,13 @@
-from __future__ import annotations
-
 import asyncio
 import contextlib
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
 
+from harnessed.errors import LifecycleError
 from harnessed.filesystem import FilesystemBackend
-from harnessed.kernel import Key, PluginScope, PluginSpec, run_sync
+from harnessed.kernel import PluginScope, PluginSpec, PluginState, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin
 from harnessed.shell import ShellBackend, WorkspaceExecutables
 
@@ -26,16 +24,10 @@ from .types import (
 )
 from .workspace import export_file
 
-if TYPE_CHECKING:
-    from harnessed.runtime.session import Session
-
-
-class SandboxServices(NamedTuple):
-    shell: ShellBackend
-    filesystem: FilesystemBackend
-
 
 class Sandbox(Plugin[SandboxConfig], slot="workspace"):
+    _running = PluginState[SandboxBackend | None](lambda: None)
+
     def __init__(
         self,
         *,
@@ -58,7 +50,14 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
             )
         )
         self.backend_factory = backend
-        self._services_key = Key[SandboxServices]("sandbox services")
+
+    @property
+    def shell(self) -> ShellBackend:
+        return self._backend().shell
+
+    @property
+    def filesystem(self) -> FilesystemBackend:
+        return self._backend().filesystem
 
     async def setup(self, scope: PluginScope) -> None:
         backend = self.backend_factory()
@@ -72,25 +71,27 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 await finish(startup)
             raise
-        services = SandboxServices(backend.shell, backend.filesystem)
-        scope.provide(self.recipe._services_key, services)  # noqa: SLF001 -- The recipe is a Sandbox.
-        scope.provide(ShellBackend, services.shell)
-        executables = WorkspaceExecutables(services.shell, installs=True)
+        self._running = backend
+        scope.provide(ShellBackend, backend.shell)
+        executables = WorkspaceExecutables(backend.shell, installs=True)
         scope.provide(ExecutableInstaller, executables)
-        scope.provide(FilesystemBackend, services.filesystem)
+        scope.provide(FilesystemBackend, backend.filesystem)
 
-    def services(self, session: Session) -> SandboxServices:
-        return session.scope[self.recipe._services_key]  # noqa: SLF001 -- The recipe is a Sandbox.
-
-    async def export(self, session: Session, *, source: str, destination: str | Path) -> None:
-        filesystem = self.services(session).filesystem
+    async def export(self, *, source: str, destination: str | Path) -> None:
         workspace_path(Path(source).as_posix())
-        data = await filesystem.read_bytes(
+        data = await self.filesystem.read_bytes(
             Path(source), limit=self.config.limits.max_transfer_bytes + 1
         )
         if len(data) > self.config.limits.max_transfer_bytes:
             raise SandboxError("Export exceeds max_transfer_bytes")
         await run_sync(partial(export_file, Path(destination), data))
+
+    def _backend(self) -> SandboxBackend:
+        if self.recipe is self:
+            raise LifecycleError("Use session.plugin(sandbox) to reach a running sandbox")
+        if self._running is None:
+            raise LifecycleError("The sandbox has not started")
+        return self._running
 
     def _as_plugin_spec(self) -> PluginSpec:
         return replace(
@@ -106,7 +107,6 @@ __all__ = [
     "SandboxConfig",
     "SandboxError",
     "SandboxLimits",
-    "SandboxServices",
     "Workspace",
     "WorkspaceMode",
 ]

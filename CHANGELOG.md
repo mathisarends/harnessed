@@ -82,8 +82,7 @@ Long constructor signatures now take grouped values:
 | `BubblewrapSandbox(executable=, systemd_run=, systemctl=, python=)` | `BubblewrapSandbox(commands=BubblewrapCommands(...))` |
 | `OTLPTracing(service_name=, endpoint=, resource_attributes=)` | `OTLPTracing(export=OTLPExport(...))` |
 
-The `MCP` rows also apply to `MCP.http()` and `MCP.stdio()`, and the sandbox rows
-to `DockerBackend` and `BubblewrapBackend`.
+The `MCP` rows also apply to `MCP.http()` and `MCP.stdio()`.
 
 Each public name has one import home:
 
@@ -115,6 +114,17 @@ Other changes:
   `type: "bound"` or `type: "unbound"`. This also changes the JSON of
   `inspect_plugin` and `list_services`. Replace `service.bound` with
   `service.type is ServiceKind.BOUND` or `isinstance(service, BoundService)`.
+- Reach a running sandbox with `box = session.plugin(sandbox)`:
+
+  | Before | Now |
+  | --- | --- |
+  | `sandbox.services(session).shell` | `box.shell` |
+  | `sandbox.services(session).filesystem` | `box.filesystem` |
+  | `sandbox.export(session, source=..., destination=...)` | `box.export(source=..., destination=...)` |
+
+  `SandboxServices` is removed. `DockerBackend` and `BubblewrapBackend` are internal;
+  use `DockerSandbox` and `BubblewrapSandbox`, or `Sandbox(backend=...)` with your own
+  `SandboxBackend`.
 - `Installable`, `Installables` and `SANDBOX_SHELL` are removed. Rename
   `installables()` to `executables()`, import `Executable` from `harnessed`, and drop
   `Installables(...)` from the plugin list. `list_installables` and

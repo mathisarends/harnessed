@@ -8,21 +8,13 @@ from harnessed.errors import ConfigError
 from harnessed.kernel import run_sync
 
 from .sandbox import (
-    NetworkAccess as NetworkAccess,
-)
-from .sandbox import (
+    NetworkAccess,
     Sandbox,
     SandboxConfig,
+    SandboxError,
+    SandboxLimits,
+    Workspace,
     WorkspaceMode,
-)
-from .sandbox import (
-    SandboxError as SandboxError,
-)
-from .sandbox import (
-    SandboxLimits as SandboxLimits,
-)
-from .sandbox import (
-    Workspace as Workspace,
 )
 from .sandbox.bundle import worker_source
 from .sandbox.process import QueueTimeout, WorkerProcess, finish, run_process
@@ -236,7 +228,6 @@ class BubblewrapSandbox(Sandbox):
 
 
 __all__ = [
-    "BubblewrapBackend",
     "BubblewrapCommands",
     "BubblewrapSandbox",
 ]

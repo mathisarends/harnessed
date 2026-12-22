@@ -314,14 +314,12 @@ application-configured OCI `runtime` and the image's `python`;
 `commands=BubblewrapCommands(...)` names `bwrap`, `systemd-run`, `systemctl` and
 the rootfs `python`.
 
-`await sandbox.export(session, source=..., destination=...)` exports one bounded
-binary file while that recipe's session mount is live.
-`sandbox.services(session)` returns typed `SandboxServices`: assign
-`shell = services.shell` and `filesystem = services.filesystem` for direct
-`shell.run(...)`, `filesystem.read(...)`, `filesystem.read_bytes(...)` and
-`filesystem.grep(query, pattern="**/*", limit=100)` calls. Grep returns
-`SearchResult(matches, scanned_files, notes)` and executes in one built-in
-worker request.
+`box = session.plugin(sandbox)` returns the running sandbox. Use `box.shell` and
+`box.filesystem` for direct calls such as `box.shell.run(...)` and
+`box.filesystem.grep(query, pattern="**/*", limit=100)`, and
+`await box.export(source=..., destination=...)` to copy one bounded binary file to
+the host. Grep returns `SearchResult(matches, scanned_files, notes)` and executes in
+one built-in worker request.
 
 Text ranges count Unicode characters; a range that exceeds the transfer byte
 budget raises `ValueError`. Invalid UTF-8 raises `UnicodeError`. `Shell`
