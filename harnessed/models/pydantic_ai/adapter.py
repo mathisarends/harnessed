@@ -109,7 +109,7 @@ class PydanticAIModel:
         chained = options.get("openai_previous_response_id") or options.get(
             "openai_conversation_id"
         )
-        if not chained:
+        if not chained and options.get("openai_transport") != "websocket":
             request = server_window(request, self.info, self._native)
         return replace(request, settings=settings)
 

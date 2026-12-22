@@ -68,23 +68,27 @@ Choose the configuration form that fits your application:
 | Configure generation defaults or adapter options | `PydanticAIModel("provider:model", settings=GenerationSettings(...))` |
 | Configure a native provider or client | `PydanticAIModel(native_model)` |
 
-Import `PydanticAIModel` from `harnessed.models.pydantic_ai` and
-`GenerationSettings` from `harnessed.models` when
-you need them. `Agent` also accepts an object implementing the structural
-`harnessed.models.Model` contract for custom integrations and test models.
+Custom models implement `harnessed.models.Model`. The adapter reads the context
+window from the native profile unless you pass `context_window=`. For unknown
+windows, configure `Context(max_tokens=...)` when a budget needs a limit.
 
-Use `PydanticAIModel(native_or_string, context_window=...)` when you need to
-explicitly override context-window metadata. Otherwise the adapter uses the native
-model profile. Unknown windows remain unknown; configure `Context(max_tokens=...)`
-when a budget policy needs an explicit limit. The loop does not assume 128k.
-When both are set, the `ReActLoop` value wins for that agent.
+Replacing the session's `Model` updates subsequent requests and compaction.
+An explicit loop limit takes precedence. `ModelRequestedEvent.model` records
+the selected `ModelInfo`.
 
-Replacing the `Model` service during a session updates the model name and inferred
-context window for subsequent requests and compaction. An explicit `ReActLoop`
-context window continues to take precedence; removing the replacement restores
-the previous model's metadata. Model selection belongs to this configured object,
-not to `ModelRequest`. Each `ModelRequestedEvent.model` records the selected
-`ModelInfo` snapshot; changing a request cannot change the configured model.
+### OpenAI Responses continuation
+
+For many tool steps, use
+`GenerationSettings(provider_options={"openai_transport": "websocket"})`
+with `harnessed[openai]`. Sessions and subagents sharing an open model can
+reuse its connection with independent histories. A single request only adds
+a handshake. HTTP remains the default and fallback.
+
+WebSocket mode automatically uses `openai_previous_response_id="auto"`.
+Set that option alone in `provider_options` for HTTP. PydanticAI sends only
+new input when the prefix matches and the previous response is reachable.
+Edited history or an unstored response after reconnect or reopen can require
+replay. Harnessed retains the local conversation.
 
 ## Settings and ownership
 
