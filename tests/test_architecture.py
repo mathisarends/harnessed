@@ -131,6 +131,7 @@ def test_pydantic_is_the_only_required_dependency():
         "harnessed.errors",
         "harnessed.events",
         "harnessed.hooks",
+        "harnessed.kernel",
         "harnessed.models",
         "harnessed.plugins",
         "harnessed.experimental",
@@ -317,7 +318,9 @@ def test_package_root_has_only_public_entrypoints_and_no_transition_modules():
         "tracing.py",
     }
     assert (PACKAGE / "events" / "__init__.py").is_file()
-    assert not (PACKAGE / "core" / "__init__.py").exists()
+    retired = ("core", "services", "app", "llms", "presets")
+    sources = [path for name in retired for path in (PACKAGE / name).rglob("*.py")]
+    assert sources == []
     assert not (PACKAGE / "std").exists()
     assert not (PACKAGE / "adapters").exists()
     assert not (PACKAGE / "seams").exists()

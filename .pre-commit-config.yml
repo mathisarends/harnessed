@@ -52,3 +52,9 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: repository-contracts
+        name: SDK architecture, consumer imports and Smelt version
+        entry: uv run --locked --no-sync pytest -q tests/test_architecture.py tests/test_repository.py
+        language: system
+        pass_filenames: false
+        always_run: true
