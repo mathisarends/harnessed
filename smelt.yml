@@ -175,7 +175,7 @@ architecture:
       match: harnessed.plugins.mcp
       required: [plugin, transport]
     worker-api:
-      match: harnessed.integrations.sandbox.worker
+      match: harnessed.integrations.sandbox.transport.worker
       required: [models, filesystem, runtime, __main__]
     tool-facade:
       match: harnessed.tools
@@ -207,7 +207,7 @@ overrides:
         reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
       errors: {}
   sandbox-worker:
-    match: harnessed.integrations.sandbox.worker
+    match: harnessed.integrations.sandbox.transport.worker
     style:
       errors: {}
   testing-assertions:

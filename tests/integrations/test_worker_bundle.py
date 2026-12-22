@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from harnessed.integrations.sandbox.bundle import worker_source
+from harnessed.integrations.sandbox.transport import worker_source
 
 
 @pytest.mark.parametrize(

@@ -16,11 +16,17 @@ from harnessed.integrations.sandbox import (
     Workspace,
     WorkspaceMode,
 )
-from harnessed.integrations.sandbox.bundle import worker_source
-from harnessed.integrations.sandbox.process import encode, finish, run_process
-from harnessed.integrations.sandbox.runtime import RuntimeState, WorkerRuntime
-from harnessed.integrations.sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
-from harnessed.integrations.sandbox.worker import Request
+from harnessed.integrations.sandbox.transport import (
+    ProcessOutput,
+    Request,
+    RuntimeState,
+    WorkerRuntime,
+    encode,
+    finish,
+    run_process,
+    worker_source,
+)
+from harnessed.integrations.sandbox.types import BYTES_PER_MIB, environment
 from harnessed.integrations.sandbox.workspace import seed_archive, source_root
 from harnessed.kernel import run_sync
 

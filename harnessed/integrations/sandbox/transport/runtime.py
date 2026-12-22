@@ -1,11 +1,13 @@
 from abc import ABC, abstractmethod
 from enum import StrEnum
 
+from harnessed.errors import SandboxError
 from harnessed.filesystem import FilesystemBackend
+from harnessed.integrations.sandbox.types import SandboxConfig
 from harnessed.shell import ShellBackend
 
 from .client import WorkerClient
-from .types import ProcessOutput, SandboxConfig, SandboxError
+from .process import ProcessOutput
 from .worker import Request
 
 

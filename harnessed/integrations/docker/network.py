@@ -8,10 +8,14 @@ from typing import Protocol
 
 from harnessed.errors import NetworkUnavailable
 from harnessed.integrations.sandbox import NetworkAccess, SandboxConfig, SandboxError
-from harnessed.integrations.sandbox.client import WorkerClient, WorkerTransport
-from harnessed.integrations.sandbox.process import QueueTimeout, finish
-from harnessed.integrations.sandbox.types import ProcessOutput
-from harnessed.integrations.sandbox.worker import Request
+from harnessed.integrations.sandbox.transport import (
+    ProcessOutput,
+    QueueTimeout,
+    Request,
+    WorkerClient,
+    WorkerTransport,
+    finish,
+)
 from harnessed.shell import ProcResult
 
 _OFFLINE = "none"

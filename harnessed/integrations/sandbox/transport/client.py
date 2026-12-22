@@ -7,13 +7,13 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
-from harnessed.errors import ConfigError, SandboxTimeout
+from harnessed.errors import ConfigError, SandboxError, SandboxTimeout
 from harnessed.filesystem import FileStat, SearchResult
+from harnessed.integrations.sandbox.types import SandboxConfig, workspace_path
 from harnessed.models import FilesystemExecution, ShellExecution
 from harnessed.shell import ProcResult
 
-from .process import QueueTimeout, finish
-from .types import ProcessOutput, SandboxConfig, SandboxError, workspace_path
+from .process import ProcessOutput, QueueTimeout, finish
 from .worker import Operation, Request
 
 

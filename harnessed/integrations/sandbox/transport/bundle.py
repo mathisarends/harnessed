@@ -22,7 +22,7 @@ for name, source in _sources.items():
 
 
 def worker_source() -> str:
-    root = files("harnessed.integrations.sandbox.worker")
+    root = files("harnessed.integrations.sandbox.transport.worker")
     sources = {
         name: root.joinpath(f"{name}.py").read_text(encoding="utf-8")
         for name in ("models", "filesystem", "runtime", "__init__", "__main__")

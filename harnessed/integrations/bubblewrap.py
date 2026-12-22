@@ -16,11 +16,18 @@ from .sandbox import (
     Workspace,
     WorkspaceMode,
 )
-from .sandbox.bundle import worker_source
-from .sandbox.process import QueueTimeout, WorkerProcess, finish, run_process
-from .sandbox.runtime import RuntimeState, WorkerRuntime
-from .sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
-from .sandbox.worker import Request
+from .sandbox.transport import (
+    ProcessOutput,
+    QueueTimeout,
+    Request,
+    RuntimeState,
+    WorkerProcess,
+    WorkerRuntime,
+    finish,
+    run_process,
+    worker_source,
+)
+from .sandbox.types import BYTES_PER_MIB, environment
 from .sandbox.workspace import seed_archive, source_root
 
 

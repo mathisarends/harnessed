@@ -11,7 +11,7 @@ from harnessed.kernel import PluginScope, PluginSpec, PluginState, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin
 from harnessed.shell import ShellBackend, WorkspaceExecutables
 
-from .process import finish
+from .transport import finish
 from .types import (
     NetworkAccess,
     SandboxBackend,

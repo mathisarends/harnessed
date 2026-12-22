@@ -12,7 +12,7 @@ from harnessed import Agent
 from harnessed.errors import NetworkUnavailable, SandboxError, SandboxTimeout
 from harnessed.integrations import docker
 from harnessed.integrations.sandbox import NetworkAccess, SandboxConfig, Workspace
-from harnessed.integrations.sandbox.types import ProcessOutput
+from harnessed.integrations.sandbox.transport import ProcessOutput
 from harnessed.shell import NetworkShellBackend, ProcResult
 from harnessed.testing import ScriptedModel
 

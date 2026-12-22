@@ -1,5 +1,4 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Protocol, Self
@@ -69,13 +68,6 @@ class SandboxConfig(PluginConfig):
     limits: SandboxLimits = Field(default_factory=SandboxLimits)
     max_output_bytes: int = Field(default=1_048_576, ge=256)
     startup_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
-
-
-@dataclass(frozen=True, slots=True)
-class ProcessOutput:
-    returncode: int
-    stdout: bytes
-    stderr: bytes
 
 
 class SandboxBackend(Protocol):
