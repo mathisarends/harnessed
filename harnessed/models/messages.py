@@ -371,6 +371,7 @@ class ToolMessage(_PlainMessage):
         return self.status != ToolStatus.OK or self.exit_code not in (None, 0)
 
 
+# smelt: ignore-next[pydantic/discriminator-name-convention] -- Stored messages use role.
 type Message = Annotated[
     SystemMessage | UserMessage | AssistantMessage | ToolMessage, Field(discriminator="role")
 ]

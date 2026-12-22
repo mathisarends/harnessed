@@ -55,6 +55,7 @@ class UnboundService(_Result):
     truncated: bool
 
 
+# smelt: ignore-next[pydantic/discriminator-name-convention] -- bound is a flag, not a type name.
 type _Dependency = Annotated[BoundService | UnboundService, Field(discriminator="bound")]
 
 
@@ -119,6 +120,7 @@ class UnknownAvailability(_Result):
     cause: Literal["unknown"] = "unknown"
 
 
+# smelt: ignore-next[pydantic/discriminator-name-convention] -- Documented public result field.
 type ToolReport = Annotated[
     AvailableTool | DisabledTool | MissingToolServices | UnregisteredTool | UnknownAvailability,
     Field(discriminator="availability"),

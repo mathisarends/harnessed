@@ -1,6 +1,6 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [House Policy](https://github.com/mathisarends/smelt/tree/v0.31.0/policies),
+Harnessed extends the [House Policy](https://github.com/mathisarends/smelt/tree/v0.32.0/policies),
 the shared rule set of the maintainer's Python projects. The base supplies the
 source style and reports every rule as an error. `smelt.yml` holds what only
 this project knows: its layers, package APIs, exception base, document budgets
@@ -84,6 +84,10 @@ A dictionary with a fixed shape becomes a dataclass, a Pydantic model or, for a
 JSON document built as a literal, a `TypedDict`. JSON whose keys someone else
 decides is typed as `JSONMapping` or `Mapping[str, JSONValue]`.
 
+Pydantic unions discriminate on `type`. Messages keep `role`, which session logs
+store. The introspection results keep `bound` and `availability`, because those
+fields state a fact the model reads.
+
 Module names have at most two parts and share no prefix with their siblings.
 YAML files use `.yml`. `.github/workflows/tests.yaml` keeps its name because the
 README and published PyPI pages link its status badge.
@@ -113,7 +117,8 @@ cover the decorator exported by the SDK, plugins that skip the base initializer,
 the invariant result type of kernel events, subscription buffer ownership, lock
 contention, cgroup enforcement, POSIX-only file walks and private worker
 transport tests. Reflection keeps untyped dictionaries where Python's object
-model decides the keys.
+model decides the keys. Three discriminated unions keep their field name, as
+described under [source conventions](#source-conventions).
 
 Name one full `family/finding` rule on the reported statement and give the
 reason after `--`. When the statement has no room, `ignore-next` on the line
@@ -125,7 +130,7 @@ async with log._lock:  # smelt: ignore[tests/private-access] -- Force admission 
 ```
 
 An entry with the reason "Smelt bug, fix pending" is temporary.
-`meta/unused-allowance` reports it once the fix is released.
+`meta/unused-suppression` reports it once the fix is released.
 
 ## Working loop
 

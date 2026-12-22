@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.31.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.32.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -181,6 +181,7 @@ architecture:
       public: ['.']
 
 style:
+  discriminator_name: type
   errors:
     base: harnessed.errors.HarnessedError
     allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
@@ -286,9 +287,6 @@ ignore:
     paths: [harnessed/experimental/install_binary.py]
     reason: The script runs alone through `python3 -I -c` inside the sandbox, where Harnessed is not installed.
   - rule: pydantic/prefer-model
-    paths: [harnessed/integrations/sandbox/worker/filesystem.py, harnessed/integrations/sandbox/worker/models.py]
-    reason: Smelt bug, fix pending. The standard-library worker does not import Pydantic.
-  - rule: pydantic/prefer-model
     paths: [harnessed/integrations/openinference.py]
     reason: The module owns the OpenInference message wire format; content filters receive and return these JSON mappings.
   - rule: tests/private-access
@@ -298,7 +296,11 @@ ignore:
 rules:
   api/excess-package-import-paths: error
   api/missing-facade-export: error
+  modeling/duplicate-str-enum: error
+  modeling/mutually-exclusive-boolean-parameters: error
   modeling/prefer-domain-exception: error
+  pydantic/mutable-field-in-frozen-model: error
+  typing/duplicate-annotated-type: error
   docs/excess-instruction-words: {severity: error, max: 2250}
   docs/missing-document-budget: error
   docs/excess-paragraph-words: {severity: error, max: 80}

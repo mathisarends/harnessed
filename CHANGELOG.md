@@ -19,7 +19,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   derives from the builtin it replaces, so existing `except` clauses keep working.
 - `harnessed.context` exports the contracts for custom summarizers and token
   counters, and `harnessed.approvals` exports `Approver` and `CallbackApprover`.
-- Development uses Smelt 0.31.0 with the shared House Policy. The configuration
+- Development uses Smelt 0.32.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
 ### Migration
