@@ -7,6 +7,9 @@ updates:
     groups:
       development-tools:
         dependency-type: development
+    ignore:
+      # Its Git tag must match the pinned smelt-cli version, so both move by hand.
+      - dependency-name: house-policy
   - package-ecosystem: github-actions
     directory: /
     schedule:
