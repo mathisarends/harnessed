@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -40,7 +40,11 @@ _INSTRUCTIONS = Instructions(
 class Filesystem(Plugin[PluginConfig], slot="filesystem"):
     files = needs(FilesystemBackend)
 
-    def review_execution(self, action: StrEnum | None) -> FilesystemExecution | None:
+    def review_execution(
+        self,
+        action: StrEnum | None,
+        arguments: Mapping[str, object],  # noqa: ARG002 -- part of the contract; the target is fixed
+    ) -> FilesystemExecution | None:
         if isinstance(action, FilesystemAction) and isinstance(
             self.files, FilesystemExecutionProvider
         ):

@@ -39,8 +39,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   available; before, a timeout closed the whole sandbox.
 - `Shell(network_on_request=True)` lets the model ask for
   [network access for one command](docs/guides/network-requests.md)
-  in an offline `DockerSandbox`. Every request needs approval and shows the command and
-  the model's reason. Custom backends support it with `NetworkShellBackend`.
+  in an offline `DockerSandbox` with `run_command(argv, network=True, reason="...")`.
+  Every request needs approval. Custom backends support it with `NetworkShellBackend`.
 - Commands can [install tools](docs/guides/sandboxes.md#workspaces-networking-and-limits)
   into a running sandbox. `$HOME/.local/bin` is on `PATH`, npm, Go and Cargo install
   there, and Docker no longer mounts `/tmp` and copied workspaces with `noexec`.
@@ -106,6 +106,8 @@ Other changes:
   `dataclasses.fields()`, because `SomeEvent.type` no longer returns it, and do
   not assign undeclared attributes. `ToolContext` is frozen; copy it with
   `dataclasses.replace()`.
+- `ToolExecutionProvider.review_execution(action, arguments)` also receives the arguments
+  of the call. Add the parameter to plugins that implement it.
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.

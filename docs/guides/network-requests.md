@@ -27,12 +27,15 @@ agent = Agent(
 )
 ```
 
-The model calls `run_command_with_network(reason, argv, timeout_seconds=None)`. Every
-call asks the [reviewer, approver or live UI](approvals.md#respond-to-a-request), even
-under a policy that allows everything. Without one, the command does not run. The
-request's `execution.network` is `"enabled"`, so a remembered grant for `run_command`
-does not cover it; a remembered network request covers only an identical one. Rules
-select the tool with `ShellAction.EXECUTE_WITH_NETWORK`.
+The option adds the arguments `network` and `reason` to the `run_command` tool. A call with
+`network=True` asks the [reviewer, approver or live UI](approvals.md#respond-to-a-request),
+even under a policy that allows everything. Without one, or without a reason, the
+command does not run.
+
+The request's `execution.network` is `"enabled"`, so a remembered grant for an offline
+command does not cover it. Approval rules for `ShellAction.EXECUTE` apply to both kinds
+of calls; use [`guard=`](approvals.md#combine-automatic-review-and-human-confirmation) to
+decide by `plan.execution.network`.
 
 ## In the sandbox
 
@@ -49,7 +52,8 @@ the workspace may come from earlier commands and run with network access as well
 
 Bubblewrap and `LocalWorkspace` do not support requests, and the session fails to start
 with `ConfigError`. No backend detects reliably that a command failed because it was
-offline; the tool instructions tell the model that `run_command` has no network.
+offline; the tool instructions tell the model that commands have no
+network.
 
 A [custom sandbox](sandboxes.md#implement-another-backend) supports requests when its
 shell implements `run_with_network()` of `NetworkShellBackend` from `harnessed.shell`.

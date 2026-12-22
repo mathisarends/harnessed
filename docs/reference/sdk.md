@@ -321,8 +321,8 @@ the rootfs `python`.
 the host. Grep returns `SearchResult(matches, scanned_files, notes)` and executes in
 one built-in worker request.
 
-`Shell(network_on_request=True)` adds `run_command_with_network` for a workspace whose
-shell is a `NetworkShellBackend`; see [network requests](../guides/network-requests.md).
+`Shell(network_on_request=True)` adds `network` and `reason` to `run_command`. It requires a
+`NetworkShellBackend`; see [network requests](../guides/network-requests.md).
 
 Text ranges count Unicode characters; a range beyond the transfer budget raises
 `ValueError`. Invalid UTF-8 raises `UnicodeError`. `Shell`
