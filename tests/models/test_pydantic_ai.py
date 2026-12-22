@@ -1801,7 +1801,7 @@ async def test_responses_auto_continues_tools_and_reopened_history():
 async def test_responses_websocket_session_lifetime_and_continuation():
     pytest.importorskip("openai")
     pytest.importorskip("websockets")
-    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
     from pydantic_ai.providers.openai import OpenAIProvider
     from websockets.asyncio.server import serve
 
@@ -1836,8 +1836,11 @@ async def test_responses_websocket_session_lifetime_and_continuation():
         port = server.sockets[0].getsockname()[1]
         provider = OpenAIProvider(api_key="test", base_url=f"http://127.0.0.1:{port}/v1")
         model = PydanticAIModel(
-            OpenAIResponsesModel("gpt-6.1-terra", provider=provider),
-            settings=GenerationSettings(provider_options={"openai_transport": "websocket"}),
+            OpenAIResponsesModel(
+                "gpt-6.1-terra",
+                provider=provider,
+                settings=OpenAIResponsesModelSettings(openai_transport="websocket"),
+            )
         )
         agent = Agent(
             model=model,

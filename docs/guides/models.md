@@ -78,17 +78,26 @@ the selected `ModelInfo`.
 
 ### OpenAI Responses continuation
 
-For many tool steps, use
-`GenerationSettings(provider_options={"openai_transport": "websocket"})`
-with `harnessed[openai]`. Sessions and subagents sharing an open model can
-reuse its connection with independent histories. A single request only adds
-a handshake. HTTP remains the default and fallback.
+With `harnessed[openai]`, use PydanticAI's typed settings for long tool loops.
+
+```python
+from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+
+from harnessed import Agent
+from harnessed.models.pydantic_ai import PydanticAIModel
+
+settings = OpenAIResponsesModelSettings(openai_transport="websocket")
+model = OpenAIResponsesModel("gpt-6.1-terra", settings=settings)
+agent = Agent(model=PydanticAIModel(model))
+```
+
+Sessions and subagents sharing an open model can reuse its connection
+with independent histories. A single request only adds a handshake.
+HTTP remains the default and fallback.
 
 WebSocket mode automatically uses `openai_previous_response_id="auto"`.
-Set that option alone in `provider_options` for HTTP. PydanticAI sends only
-new input when the prefix matches and the previous response is reachable.
-Edited history or an unstored response after reconnect or reopen can require
-replay. Harnessed retains the local conversation.
+For HTTP, pass that option alone to `OpenAIResponsesModelSettings`.
+Edited history or an unavailable response can require full replay.
 
 ## Settings and ownership
 
