@@ -321,8 +321,11 @@ the rootfs `python`.
 the host. Grep returns `SearchResult(matches, scanned_files, notes)` and executes in
 one built-in worker request.
 
-Text ranges count Unicode characters; a range that exceeds the transfer byte
-budget raises `ValueError`. Invalid UTF-8 raises `UnicodeError`. `Shell`
+`Shell(network_on_request=True)` adds `run_command_with_network` for a workspace whose
+shell is a `NetworkShellBackend`; see [network requests](../guides/network-requests.md).
+
+Text ranges count Unicode characters; a range beyond the transfer budget raises
+`ValueError`. Invalid UTF-8 raises `UnicodeError`. `Shell`
 configures only its tools; set `env` and `max_output_bytes` on the sandbox or
 backend. Shell deadlines include queueing and launcher startup, and expired
 sandbox startup raises `TimeoutError`.
@@ -359,7 +362,7 @@ provider_options=None, client=None)` connects users with an `Agent` through GPT-
 agent works. It requires a workspace whose shell is a `BackgroundShellBackend`,
 such as `LocalWorkspace`; any other workspace fails session startup with
 `ConfigError`. The full signature is
-`Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=False, background_timeout_seconds=None, max_background_commands=None)`.
+`Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=False, background_wait_seconds=None, background_timeout_seconds=None, max_background_commands=None, network_on_request=False)`.
 
 A background command may run for `background_timeout_seconds`, by default
 `max_timeout_seconds`. One mount retains 32 commands unless

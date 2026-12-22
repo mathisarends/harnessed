@@ -1,11 +1,13 @@
 from abc import ABC, abstractmethod
 from enum import StrEnum
 
+from harnessed.errors import SandboxError
 from harnessed.filesystem import FilesystemBackend
+from harnessed.integrations.sandbox.types import SandboxConfig
 from harnessed.shell import ShellBackend
 
 from .client import WorkerClient
-from .types import ProcessOutput, SandboxConfig, SandboxError
+from .process import ProcessOutput
 from .worker import Request
 
 
@@ -52,8 +54,11 @@ class WorkerRuntime(ABC):
         if self._state is not RuntimeState.NEW:
             raise SandboxError(f"Sandbox cannot start from state {self._state}")
         self._state = RuntimeState.STARTING
-        self._client = WorkerClient(self, config)
+        self._client = self._create_client(config)
         return self._client
+
+    def _create_client(self, config: SandboxConfig) -> WorkerClient:
+        return WorkerClient(self, config)
 
     def _services(self) -> WorkerClient:
         if self._state is not RuntimeState.READY or self._client is None:

@@ -48,6 +48,10 @@ class SandboxTimeout(CommandTimeout, SandboxError):
     pass
 
 
+class NetworkUnavailable(HarnessedError, RuntimeError):
+    pass
+
+
 class ProcessStartError(HarnessedError, OSError):
     pass
 

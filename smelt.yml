@@ -146,7 +146,9 @@ architecture:
         imports: [pytest]
   canonical_exports:
     harnessed.models.hooks.PriceUsage: harnessed.hooks.PriceUsage
+    harnessed.tools.hooks.Denial: harnessed.hooks.Denial
     harnessed.tools.hooks.ReviewToolResult: harnessed.hooks.ReviewToolResult
+    harnessed.tools.hooks.ToolPolicy: harnessed.hooks.ToolPolicy
   packages:
     context-api:
       match: harnessed.context
@@ -173,7 +175,7 @@ architecture:
       match: harnessed.plugins.mcp
       required: [plugin, transport]
     worker-api:
-      match: harnessed.integrations.sandbox.worker
+      match: harnessed.integrations.sandbox.transport.worker
       required: [models, filesystem, runtime, __main__]
     tool-facade:
       match: harnessed.tools
@@ -205,7 +207,7 @@ overrides:
         reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
       errors: {}
   sandbox-worker:
-    match: harnessed.integrations.sandbox.worker
+    match: harnessed.integrations.sandbox.transport.worker
     style:
       errors: {}
   testing-assertions:
@@ -237,6 +239,7 @@ docs:
     docs/guides/models.md: 3000
     docs/guides/output.md: 500
     docs/guides/plugins.md: 5100
+    docs/guides/network-requests.md: 500
     docs/guides/prompt-caching.md: 600
     docs/guides/sandboxes.md: 2000
     docs/guides/sessions.md: 4800

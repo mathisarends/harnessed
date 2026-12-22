@@ -18,12 +18,10 @@ from harnessed.integrations.sandbox import (
     SandboxError,
     SandboxLimits,
     Workspace,
-    worker,
 )
-from harnessed.integrations.sandbox.process import run_process
+from harnessed.integrations.sandbox.transport import Operation, Request, run_process, worker
+from harnessed.integrations.sandbox.transport.worker import filesystem as worker_filesystem
 from harnessed.integrations.sandbox.types import environment, workspace_path
-from harnessed.integrations.sandbox.worker import Operation, Request
-from harnessed.integrations.sandbox.worker import filesystem as worker_filesystem
 from harnessed.integrations.sandbox.workspace import seed_archive
 from harnessed.models import Decision, ToolCall
 from harnessed.plugins import Filesystem, Shell
@@ -375,8 +373,6 @@ async def test_host_launcher_bounds_output_and_deadline():
 
 @pytest.mark.skipif(os.name == "nt", reason="Worker uses Linux openat and process groups")
 async def test_worker_file_paths_and_shell_descendants(tmp_path, monkeypatch):
-    from harnessed.integrations.sandbox import worker
-
     original_open = os.open
 
     def open_workspace(path, flags, *args, **kwargs):

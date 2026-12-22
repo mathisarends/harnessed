@@ -142,7 +142,8 @@ or a package source in the image, and disappear with the session.
 the host network namespace with Bubblewrap. It is broad network access, not a
 hostname allowlist. Resolver configuration and installed dependencies must be
 supplied through the image/rootfs. Disabling workload networking does not disable
-host-side model requests or Docker daemon communication.
+host-side model requests or Docker daemon communication. To keep the sandbox offline,
+[ask per command](network-requests.md) instead.
 
 Copy mode accepts directories and regular files, preserves ordinary executable
 permissions, rejects links/junctions/special files, and applies exclusions to
@@ -206,10 +207,10 @@ may take additional time.
 
 ## Approvals and cancellation
 
-The approval policy still applies to sandboxed tools. `Filesystem` includes read,
-write, list, glob, grep, edit and delete operations; mutating operations and shell
-commands still ask for approval by default. Custom Python plugins and model
-clients run in the agent process and are outside this isolation boundary.
+The approval policy also applies to sandboxed tools and
+[allows every tool by default](approvals.md). `Filesystem` includes read, write, list,
+glob, grep, edit and delete operations. Custom Python plugins and model clients run in
+the agent process and are outside this isolation boundary.
 
 A command that reaches its timeout is killed with its process group and raises
 `SandboxTimeout`, whose `stdout` and `stderr` hold the output so far. The sandbox,

@@ -3,14 +3,20 @@ import contextlib
 import json
 import os
 from collections.abc import Awaitable
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 
-from harnessed.errors import SandboxTimeout
+from harnessed.errors import SandboxError, SandboxTimeout
 
-from .types import ProcessOutput, SandboxError
 from .worker import Request
 
 _MIN_DEADLINE_SECONDS = 0.001
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessOutput:
+    returncode: int
+    stdout: bytes
+    stderr: bytes
 
 
 class QueueTimeout(SandboxTimeout):

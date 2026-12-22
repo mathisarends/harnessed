@@ -37,6 +37,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - A sandbox command that reaches its timeout is stopped on its own. The
   [sandbox](docs/guides/sandboxes.md#approvals-and-cancellation) and its files stay
   available; before, a timeout closed the whole sandbox.
+- `Shell(network_on_request=True)` lets the model ask for
+  [network access for one command](docs/guides/network-requests.md)
+  in an offline `DockerSandbox`. Every request needs approval and shows the command and
+  the model's reason. Custom backends support it with `NetworkShellBackend`.
 - Commands can [install tools](docs/guides/sandboxes.md#workspaces-networking-and-limits)
   into a running sandbox. `$HOME/.local/bin` is on `PATH`, npm, Go and Cargo install
   there, and Docker no longer mounts `/tmp` and copied workspaces with `noexec`.

@@ -10,15 +10,19 @@ import pytest
 
 from harnessed.errors import SandboxTimeout
 from harnessed.filesystem import LocalFilesystem, search_files
-from harnessed.integrations.sandbox import SandboxConfig, SandboxLimits, Workspace, worker
-from harnessed.integrations.sandbox.client import (
+from harnessed.integrations.sandbox import SandboxConfig, SandboxLimits, Workspace
+from harnessed.integrations.sandbox.transport import (
+    Operation,
+    ProcessOutput,
+    QueueTimeout,
+    Request,
     WorkerClient,
+    WorkerProcess,
+    encode,
+    worker,
 )
-from harnessed.integrations.sandbox.process import QueueTimeout, WorkerProcess, encode
-from harnessed.integrations.sandbox.types import ProcessOutput
-from harnessed.integrations.sandbox.worker import Operation, Request
-from harnessed.integrations.sandbox.worker import filesystem as worker_filesystem
-from harnessed.integrations.sandbox.worker import runtime as worker_runtime
+from harnessed.integrations.sandbox.transport.worker import filesystem as worker_filesystem
+from harnessed.integrations.sandbox.transport.worker import runtime as worker_runtime
 from harnessed.plugins import CustomWorkspace, Filesystem
 from harnessed.testing import mount_plugin
 

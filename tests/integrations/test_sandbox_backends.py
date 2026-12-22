@@ -16,7 +16,7 @@ from harnessed.integrations.sandbox import (
     SandboxLimits,
     Workspace,
 )
-from harnessed.integrations.sandbox.types import ProcessOutput
+from harnessed.integrations.sandbox.transport import ProcessOutput
 from harnessed.plugins import Filesystem, Shell
 from harnessed.testing import ScriptedModel
 

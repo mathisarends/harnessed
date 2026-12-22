@@ -1,5 +1,6 @@
 from .contracts import (
     BackgroundShellBackend,
+    NetworkShellBackend,
     ProcessSnapshot,
     ProcessState,
     ProcResult,
@@ -12,6 +13,7 @@ from .local import LocalShell
 __all__ = [
     "BackgroundShellBackend",
     "LocalShell",
+    "NetworkShellBackend",
     "ProcResult",
     "ProcessSnapshot",
     "ProcessState",

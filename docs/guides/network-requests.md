@@ -1,0 +1,56 @@
+# Network access for one command
+
+`Shell(network_on_request=True)` keeps a [sandbox](sandboxes.md) offline and lets the
+model ask for the network for a single command, for example to install a package:
+
+```python
+from harnessed import Agent, Approvals
+from harnessed.integrations.docker import DockerSandbox
+from harnessed.integrations.sandbox import Workspace
+from harnessed.models import ApprovalResponse
+from harnessed.plugins import Shell
+
+
+def confirm(request) -> ApprovalResponse:
+    arguments = request.call.arguments
+    print(arguments["argv"], arguments["reason"])
+    return request.allow() if input("Allow? [y/N] ") == "y" else request.deny()
+
+
+agent = Agent(
+    model=model,
+    plugins=[
+        DockerSandbox(image="python:3.12-slim", workspace=Workspace.copy_from("./project")),
+        Shell(network_on_request=True),
+    ],
+    approvals=Approvals(approver=confirm),
+)
+```
+
+The model calls `run_command_with_network(reason, argv, timeout_seconds=None)`. Every
+call asks the [reviewer, approver or live UI](approvals.md#respond-to-a-request), even
+under a policy that allows everything. Without one, the command does not run. The
+request's `execution.network` is `"enabled"`, so a remembered grant for `run_command`
+does not cover it; a remembered network request covers only an identical one. Rules
+select the tool with `ShellAction.EXECUTE_WITH_NETWORK`.
+
+## In the sandbox
+
+Docker connects the running container for the command and disconnects it afterwards.
+Workspace, installed tools and resource limits stay the same. Other calls wait
+meanwhile. A process that an earlier command left running would get access too, so the
+command is refused until that process has stopped. If the container cannot be
+disconnected, the sandbox closes.
+
+Approval covers a command, not what it reads. Install scripts and configuration files in
+the workspace may come from earlier commands and run with network access as well.
+
+## Supported workspaces
+
+Bubblewrap and `LocalWorkspace` do not support requests, and the session fails to start
+with `ConfigError`. No backend detects reliably that a command failed because it was
+offline; the tool instructions tell the model that `run_command` has no network.
+
+A [custom sandbox](sandboxes.md#implement-another-backend) supports requests when its
+shell implements `run_with_network()` of `NetworkShellBackend` from `harnessed.shell`.
+It raises `NetworkUnavailable` from `harnessed.errors` when it did not start the command.
