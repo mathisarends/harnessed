@@ -80,7 +80,7 @@ architecture:
     integrations:
       modules: [harnessed.integrations]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
-      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices]}
+      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices, openai, websockets]}
     sdk:
       modules: [harnessed]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters]
@@ -111,6 +111,10 @@ architecture:
     genai_prices:
       only: [harnessed.integrations.pricing]
       reason: Prices reach the SDK through the PriceUsage hook.
+    openai-live:
+      dependencies: [openai, websockets]
+      only: [harnessed.integrations.openai_live.**]
+      reason: Voice agents need the Live API. Every other model request goes through the PydanticAI adapter.
     harnessed.runtime.session:
       only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
       reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
@@ -131,6 +135,9 @@ architecture:
       pricing:
         add_entries: [harnessed.integrations.pricing]
         imports: [genai_prices]
+      openai-live:
+        add_entries: [harnessed.integrations.openai_live]
+        imports: [openai, websockets]
       pytest:
         entries: [harnessed.testing, harnessed.testing.contracts]
         imports: [pytest]
@@ -179,7 +186,11 @@ style:
     allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
   third_party_reexports: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
   navigation:
-    namespace_types: [asyncio.subprocess.Process, fastmcp.Client]
+    namespace_types:
+      - asyncio.subprocess.Process
+      - fastmcp.Client
+      - openai.AsyncOpenAI
+      - openai.resources.live.sideband.AsyncSidebandConnection
 
 overrides:
   kernel-cooperation:
@@ -231,6 +242,7 @@ docs:
     docs/guides/tool-search.md: 1300
     docs/guides/tools.md: 6400
     docs/guides/tracing.md: 3700
+    docs/guides/voice.md: 1500
     docs/reference/events.md: 1900
     docs/reference/sdk.md: 9200
 

@@ -4,6 +4,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ## Unreleased
 
+- [Voice agents](docs/guides/voice.md): `VoiceAgent(agent).stream(offer)` from
+  `harnessed.integrations.openai_live` lets users speak with an agent through
+  OpenAI's GPT-Live. The conversation streams like a turn and adds finished utterances
+  and live captions of both speakers. It requires `harnessed[openai-live]`.
 - [Tool search](docs/guides/tool-search.md#before-the-first-search) lists deferred
   tools before the first search when the model lacks native hints. Plugins and MCP
   servers can supply a description to summarize a group of tools.

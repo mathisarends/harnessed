@@ -336,6 +336,25 @@ backend contracts, and `aclose()` owns cleanup. Worker transport remains
 internal to integrations. See [sandboxes](../guides/sandboxes.md) for defaults,
 lifecycle, security boundaries, runtime requirements and the extension protocol.
 
+## Voice agents
+
+`harnessed.integrations.openai_live` requires `harnessed[openai-live]`.
+`VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2, voice=Voice.MARIN,
+instructions=VoiceInstructions(), answer_instructions=..., announcements=Announcements(),
+provider_options=None, client=None)` connects users with an `Agent` through GPT-Live.
+`async with voice.stream(offer, *, session=None, buffer_size=256) as stream` yields a
+`VoiceStream`:
+
+- `stream.sdp_answer` is the WebRTC answer for the browser and `stream.session` the `Session`.
+- Iterating `stream` yields the events of `session.stream()` for every turn, plus
+  `SpeechDeltaEvent`, `SpeechEvent` and `DelegationEvent`.
+- `stream.transcript` holds the utterances so far.
+- `await stream.result()` returns a `VoiceResult` or raises the `ProviderError` that ended
+  the conversation.
+
+`Transcript` assembles `SpeechFragment` values. See
+[voice agents](../guides/voice.md).
+
 ## Background shell commands
 
 `Shell(background=True)` adds tools for commands that keep running while the

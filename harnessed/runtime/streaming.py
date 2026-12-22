@@ -50,69 +50,51 @@ from harnessed.sessions.control import SessionControl, SessionStatus
 from harnessed.sessions.inbox import SessionInbox
 
 
+class StreamProjection:
+    def __init__(self) -> None:
+        self._calls: set[str] = set()
+        self._control_calls: set[str] = set()
+        self._status: SessionStatus | None = None
+
+    def __call__(self, event: RecordedEvent | TransientEvent) -> StreamItem[Any] | None:
+        shown: StreamItem[Any] | None = None
+        match event:
+            case (
+                OutputValidatedEvent(call_id=call_id) | OutputValidationFailedEvent(call_id=call_id)
+            ):
+                if call_id is not None:
+                    self._control_calls.add(call_id)
+            case ToolCallRequestedEvent(call=call) if call.id not in self._control_calls:
+                self._calls.add(call.id)
+                shown = event
+            case (
+                ToolExecutionStartedEvent(call_id=call_id) | ToolProgressEvent(call_id=call_id)
+            ) if call_id in self._calls:
+                shown = event
+            case ToolCallFinishedEvent(call_id=call_id) if call_id in self._calls:
+                self._calls.discard(call_id)
+                shown = event
+            case TurnStartedEvent() | SessionControlChangedEvent():
+                status = _stream_status(event)
+                if status != self._status:
+                    self._status = status
+                    shown = SessionStatusChangedEvent(status)
+            case _ if _always_shown(event):
+                shown = event
+        return shown
+
+
 async def project_stream_events(
     raw: AsyncGenerator[RecordedEvent | TransientEvent, None],
     *,
     completion: Callable[[], Awaitable[RunResult[Any]]],
 ) -> AsyncGenerator[StreamItem[Any], None]:
-    calls: set[str] = set()
-    control_calls: set[str] = set()
-    previous_status: SessionStatus | None = None
+    project = StreamProjection()
     try:
         async for event in raw:
-            match event:
-                case (
-                    OutputValidatedEvent(call_id=call_id)
-                    | OutputValidationFailedEvent(call_id=call_id)
-                ):
-                    if call_id is not None:
-                        control_calls.add(call_id)
-                case (
-                    TextDeltaEvent()
-                    | ReasoningDeltaEvent()
-                    | ApprovalNeededEvent()
-                    | ToolCallGenerationStartedEvent()
-                    | ToolArgumentsDeltaEvent()
-                    | CompactionStartedEvent()
-                    | CompactionFinishedEvent()
-                    | ModelAttemptStartedEvent()
-                    | ModelAttemptFinishedEvent()
-                    | ModelRetryScheduledEvent()
-                    | ModelRequestedEvent()
-                    | ModelRequestFailedEvent()
-                    | CompactionAppliedEvent()
-                    | SpillCreatedEvent()
-                    | SpillExpiredEvent()
-                ):
-                    yield event
-                case RecordedEvent() | TransientEvent() if (
-                    event.type not in SESSION_EVENT_TYPES and event.type not in LIVE_EVENT_TYPES
-                ):
-                    yield event
-                case (
-                    SubagentLinkedEvent()
-                    | SubagentStartedEvent()
-                    | SubagentFinishedEvent()
-                    | SubagentApprovalRequestedEvent()
-                    | SubagentUpdatedEvent()
-                    | SubagentMessageSentEvent()
-                ):
-                    yield event
-                case ToolCallRequestedEvent(call=call) if call.id not in control_calls:
-                    calls.add(call.id)
-                    yield event
-                case (
-                    ToolExecutionStartedEvent(call_id=call_id) | ToolProgressEvent(call_id=call_id)
-                ) if call_id in calls:
-                    yield event
-                case ToolCallFinishedEvent(call_id=call_id) if call_id in calls:
-                    yield event
-                    calls.discard(call_id)
-                case TurnStartedEvent() | SessionControlChangedEvent():
-                    status = _stream_status(event)
-                    if status != previous_status:
-                        previous_status = status
-                        yield SessionStatusChangedEvent(status)
+            item = project(event)
+            if item is not None:
+                yield item
         result = await completion()
         yield TurnResultEvent(result)
     finally:
@@ -190,3 +172,33 @@ def _stream_status(event: TurnStartedEvent | SessionControlChangedEvent) -> Sess
             return SessionStatus.STOPPING
         case _:
             return SessionStatus.RUNNING
+
+
+def _always_shown(event: RecordedEvent | TransientEvent) -> bool:
+    match event:
+        case (
+            TextDeltaEvent()
+            | ReasoningDeltaEvent()
+            | ApprovalNeededEvent()
+            | ToolCallGenerationStartedEvent()
+            | ToolArgumentsDeltaEvent()
+            | CompactionStartedEvent()
+            | CompactionFinishedEvent()
+            | ModelAttemptStartedEvent()
+            | ModelAttemptFinishedEvent()
+            | ModelRetryScheduledEvent()
+            | ModelRequestedEvent()
+            | ModelRequestFailedEvent()
+            | CompactionAppliedEvent()
+            | SpillCreatedEvent()
+            | SpillExpiredEvent()
+            | SubagentLinkedEvent()
+            | SubagentStartedEvent()
+            | SubagentFinishedEvent()
+            | SubagentApprovalRequestedEvent()
+            | SubagentUpdatedEvent()
+            | SubagentMessageSentEvent()
+        ):
+            return True
+        case _:
+            return event.type not in SESSION_EVENT_TYPES and event.type not in LIVE_EVENT_TYPES

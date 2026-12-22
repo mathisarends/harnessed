@@ -33,6 +33,7 @@ Changelog = "https://github.com/mathisarends/harnessed/blob/main/CHANGELOG.md"
 openai = ["pydantic-ai-slim[openai]>=2.63,<3"]
 anthropic = ["pydantic-ai-slim[anthropic]>=2.63,<3"]
 google = ["pydantic-ai-slim[google]>=2.63,<3"]
+openai-live = ["openai>=3.40,<4", "websockets>=14"]
 skills = ["pyyaml>=6.0.3,<7"]
 pricing = ["genai-prices>=0.1.13,<0.4"]
 mcp = [
@@ -120,6 +121,8 @@ max-complexity = 12
 [tool.ruff.lint.flake8-bugbear]
 # Frozen value objects are safe shared dataclass defaults.
 extend-immutable-calls = [
+    "harnessed.integrations.openai_live.prompt.Announcements",
+    "harnessed.integrations.openai_live.prompt.VoiceInstructions",
     "harnessed.tools.info.ToolEnvelope",
     "harnessed.tools.info.ToolPresentation",
 ]
