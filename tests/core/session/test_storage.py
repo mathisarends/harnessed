@@ -24,6 +24,8 @@ from harnessed.models import (
     ModelChunk,
     ModelRequest,
     ModelUsage,
+    Role,
+    SystemMessage,
     TextPart,
     ToolCall,
     ToolMessage,
@@ -445,6 +447,44 @@ async def test_stored_values_round_trip_as_text_and_as_documents():
         for message in commit.messages:
             assert StoredMessage.from_json(message.to_json()) == message
             assert StoredMessage.from_dict(message.to_dict()) == message
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(SystemMessage("rules", id="s"), id="system"),
+        pytest.param(UserMessage((TextPart("hello"),), id="u"), id="user"),
+        pytest.param(AssistantMessage("", (ToolCall("look", {}, "c"),), id="a"), id="assistant"),
+        pytest.param(
+            ToolMessage("seen", tool_call_id="c", revealed_tools=("next",), id="t"), id="tool"
+        ),
+    ],
+)
+def test_messages_stored_with_a_role_open_and_are_written_with_a_type(message):
+    current = StoredMessage(0, message).to_dict()
+    legacy = StoredMessage(0, message).to_dict()
+    legacy["message"]["role"] = legacy["message"].pop("type")
+
+    restored = StoredMessage.from_dict(legacy)
+
+    assert restored.message == message
+    assert restored.to_dict() == current
+    assert current["message"]["type"] == message.type
+    assert "role" not in current["message"]
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        pytest.param({}, id="missing"),
+        pytest.param({"type": "unknown"}, id="unknown-type"),
+        pytest.param({"role": "unknown"}, id="unknown-role"),
+        pytest.param({"type": "unknown", "role": Role.USER}, id="type-wins"),
+    ],
+)
+def test_a_stored_message_without_a_known_type_is_rejected(tag):
+    with pytest.raises(SessionFormatError, match="stored message"):
+        StoredMessage.from_dict({"position": 0, "message": {"content": "hello", **tag}})
 
 
 async def test_a_damaged_image_is_rejected():

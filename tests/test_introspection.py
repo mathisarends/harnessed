@@ -26,6 +26,7 @@ from harnessed.plugins.introspection import (
     MissingToolServices,
     PluginDetails,
     PluginList,
+    ServiceKind,
     ServiceList,
     ToolReport,
     UnboundService,
@@ -192,7 +193,7 @@ async def test_inspection_bounds_metadata_and_omits_configuration_and_service_va
         assert listing["truncated"] and len(listing["plugins"]) == 40
         assert len(details["name"]) < 100
         assert details["observes"][0]["key"] == "float"
-        assert details["observes"][0]["bound"] is False
+        assert details["observes"][0]["type"] == "unbound"
         assert details["hooks"] == ["SessionClosing"]
         assert details["registered_tools"] == ["example"]
         assert "str" in [item["key"] for item in services["services"]]
@@ -252,7 +253,7 @@ async def test_typed_details_separate_unbound_services_and_reject_unexpected_fie
         services = await inspector.list_services()
         assert isinstance(services, ServiceList)
         registry = next(item for item in services.services if item.key == "ToolRegistry")
-        assert isinstance(registry, BoundService) and registry.bound
+        assert isinstance(registry, BoundService) and registry.type is ServiceKind.BOUND
         await shell.aclose()
         stale = await inspector.inspect_plugin(shell.mount_id)
         assert isinstance(stale, UnknownMount)

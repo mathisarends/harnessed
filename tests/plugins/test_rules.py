@@ -70,7 +70,7 @@ async def test_rule_note_context_steer_order_and_structured_exit_code():
         assert result.exit_code == 1 and result.content == "failed\n\nOpen a PR."
         inbox = [e for e in agent_audit.events if isinstance(e, InboxAddedEvent)]
         assert [e.mode for e in inbox] == ["followup", "steer"]
-        assert inbox[-1].message.role == Role.USER
+        assert inbox[-1].message.type == Role.USER
         assert any("Consider the failure." in m.text for m in model.requests[-1].messages)
         assert agent.state().plugin_values[RULES_CONTEXT]["rules:1"] == "Consider the failure."
         triggered = [e for e in agent_audit.events if isinstance(e, RuleTriggeredEvent)]

@@ -102,7 +102,7 @@ async def test_parallel_execution_overlaps_but_reviews_results_and_history_keep_
             "finished 1",
             "finished 0",
         ]
-        assert [m.tool_call_id for m in model.requests[-1].messages if m.role == Role.TOOL] == [
+        assert [m.tool_call_id for m in model.requests[-1].messages if m.type == Role.TOOL] == [
             c.id for c in calls
         ]
         restored = tuple(roundtrip(event) for event in events)

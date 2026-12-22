@@ -64,7 +64,7 @@ async def main() -> None:
                 len(message.text) <= MAX_TOOL_OUTPUT_CHARS
                 for request in model.requests
                 for message in request.messages
-                if message.role == Role.TOOL
+                if message.type == Role.TOOL
             )
             print(result.text)
 

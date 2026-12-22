@@ -94,7 +94,7 @@ async def test_sliding_window_preserves_recent_turns_first_turn_and_tool_pairs_v
         assert any(m.text.startswith("THIRD ") for m in request.messages)
         assert any(m.text.startswith("SECOND ") for m in request.messages)
         assert "CURRENT" in [m.text for m in request.messages]
-        assert Role.TOOL not in [m.role for m in request.messages]
+        assert Role.TOOL not in [m.type for m in request.messages]
         assert any(m.text.startswith("FIRST GOAL") for m in summaries.sources[1])
         replayed = tuple(roundtrip(e) for e in events)
         assert AuditProjection(replayed).messages == agent.log.messages

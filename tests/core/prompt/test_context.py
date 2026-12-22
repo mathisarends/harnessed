@@ -90,7 +90,7 @@ async def test_added_context_is_additive_quiet_and_retained_across_turns():
             "External change",
             "Check auth",
         ]
-        assert all(message.role == Role.USER for message in model.requests[0].messages)
+        assert all(message.type == Role.USER for message in model.requests[0].messages)
         await agent.append_message(UserMessage("Updated project facts"))
         await agent.run("another turn")
         texts = [message.text for message in model.requests[-1].messages]

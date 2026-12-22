@@ -106,7 +106,7 @@ async def main() -> None:
             )
             print(result.text)
             for message in model.requests[0].messages:
-                print(f"{message.role}: {message.text[:160]}")
+                print(f"{message.type}: {message.text[:160]}")
             attached = next(m for m in model.requests[0].messages if "File: PR.diff" in m.text)
             print("Image part:", type(attached.content[-1]).__name__)
 

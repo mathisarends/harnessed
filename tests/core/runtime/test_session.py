@@ -79,7 +79,7 @@ async def test_streaming_tool_loop_and_exact_recorded_requests():
         recorded = [e.request for e in agent_audit.events if isinstance(e, ModelRequestedEvent)]
         assert recorded == model.requests
         assert agent.last(ModelRequestedEvent).model == model.info
-        assert [m.role for m in model.requests[1].messages] == ["user", "assistant", "tool"]
+        assert [m.type for m in model.requests[1].messages] == ["user", "assistant", "tool"]
         assert agent.status == "idle"
     assert agent.status == "closed"
 
@@ -109,7 +109,7 @@ async def test_steering_enters_next_step_while_another_run_gets_its_own_turn():
         await agent.submit("second")
         model.release.set()
         await agent.control.join()
-        users = [[m.content for m in r.messages if m.role == Role.USER] for r in model.requests]
+        users = [[m.content for m in r.messages if m.type == Role.USER] for r in model.requests]
         assert users == [["first"], ["first", "steering"], ["first", "steering", "second"]]
         assert sum(isinstance(e, TurnStartedEvent) for e in agent_audit.events) == 2
         assert not agent.inbox.pending

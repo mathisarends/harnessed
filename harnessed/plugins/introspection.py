@@ -1,3 +1,4 @@
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
@@ -39,9 +40,14 @@ class PluginList(_Result):
     truncated: bool
 
 
+class ServiceKind(StrEnum):
+    BOUND = "bound"
+    UNBOUND = "unbound"
+
+
 class BoundService(_Result):
     key: _Label
-    bound: Literal[True] = True
+    type: Literal[ServiceKind.BOUND] = ServiceKind.BOUND
     mount_id: str | None
     provider: _Label | None
     inherited: bool
@@ -49,13 +55,13 @@ class BoundService(_Result):
 
 class UnboundService(_Result):
     key: _Label
-    bound: Literal[False] = False
+    type: Literal[ServiceKind.UNBOUND] = ServiceKind.UNBOUND
     mount_id: None = None
     candidates: tuple[str, ...] = Field(max_length=_CANDIDATE_LIMIT)
     truncated: bool
 
 
-type _Dependency = Annotated[BoundService | UnboundService, Field(discriminator="bound")]
+type _Dependency = Annotated[BoundService | UnboundService, Field(discriminator="type")]
 
 
 class ServiceList(_Result):
@@ -119,6 +125,7 @@ class UnknownAvailability(_Result):
     cause: Literal["unknown"] = "unknown"
 
 
+# smelt: ignore-next[pydantic/discriminator-name-convention] -- Documented public result field.
 type ToolReport = Annotated[
     AvailableTool | DisabledTool | MissingToolServices | UnregisteredTool | UnknownAvailability,
     Field(discriminator="availability"),

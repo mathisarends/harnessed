@@ -58,7 +58,7 @@ async def main() -> None:
             result = await session.run("Count the words in 'ship it - now'.")
             for step, request in enumerate(model.requests[1:], start=2):
                 last = request.messages[-1]
-                if last.role is Role.TOOL:
+                if last.type is Role.TOOL:
                     tools = "word_count" in [tool.name for tool in request.tools]
                     guided = "Use word_count" in request.messages[0].text
                     print(f"step {step}: word_count={tools} guided={guided} <- {last.text}")

@@ -80,7 +80,7 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
         call_id for call_id, name in calls.items() if searching and name == _SEARCH_TOOLS
     )
     for message in messages:
-        if message.role == Role.ASSISTANT:
+        if message.type == Role.ASSISTANT:
             state = message.provider_state
             if state is not None and _replayable(state, info):
                 history.append(
@@ -94,9 +94,9 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
                         responses_provider=info.provider if responses_api else None,
                     )
                 )
-        elif message.role == Role.SYSTEM:
+        elif message.type == Role.SYSTEM:
             history.append(native.ModelRequest([native.SystemPromptPart(message.text)]))
-        elif message.role == Role.TOOL:
+        elif message.type == Role.TOOL:
             history.append(_tool_return(message, calls, searches, responses_api=responses_api))
         else:
             content = _content(message.content)
@@ -132,7 +132,7 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
 def opening_instructions(request: ModelRequest) -> tuple[Message, ...]:
     opening: list[Message] = []
     for message in request.messages:
-        if message.role != Role.SYSTEM:
+        if message.type != Role.SYSTEM:
             break
         opening.append(message)
     return tuple(opening)

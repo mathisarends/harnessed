@@ -23,7 +23,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   derives from the builtin it replaces, so existing `except` clauses keep working.
 - `harnessed.context` exports the contracts for custom summarizers and token
   counters, and `harnessed.approvals` exports `Approver` and `CallbackApprover`.
-- Development uses Smelt 0.31.0 with the shared House Policy. The configuration
+- Development uses Smelt 0.32.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
 ### Migration
@@ -72,6 +72,15 @@ Other changes:
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.
+- **Breaking:** Messages use `type` instead of `role`. Replace `message.role` with
+  `message.type`; the values stay `Role` members. Stored messages and exported
+  session states with `role` still open and are written with `type`, which earlier
+  versions cannot read.
+- **Breaking:** `BoundService` and `UnboundService` in
+  `harnessed.plugins.introspection` replace the boolean `bound` with
+  `type: "bound"` or `type: "unbound"`. This also changes the JSON of
+  `inspect_plugin` and `list_services`. Replace `service.bound` with
+  `service.type is ServiceKind.BOUND` or `isinstance(service, BoundService)`.
 - A failed tool names the new class in the text the model reads, such as
   `ConfigError` instead of `ValueError`.
 

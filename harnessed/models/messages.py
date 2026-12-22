@@ -321,7 +321,7 @@ class SystemMessage(_PlainMessage, _NoCallID):
     __hash__ = None
     content: str = ""
     id: str = field(default_factory=lambda: uuid4().hex, kw_only=True)
-    role: Literal[Role.SYSTEM] = field(default=Role.SYSTEM, kw_only=True)
+    type: Literal[Role.SYSTEM] = field(default=Role.SYSTEM, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
@@ -330,7 +330,7 @@ class UserMessage(_PlainMessage, _NoCallID):
     content: Content = ""
     id: str = field(default_factory=lambda: uuid4().hex, kw_only=True)
     origin: InputOrigin = field(default=InputOrigin.APPLICATION, kw_only=True)
-    role: Literal[Role.USER] = field(default=Role.USER, kw_only=True)
+    type: Literal[Role.USER] = field(default=Role.USER, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
@@ -341,7 +341,7 @@ class AssistantMessage(_MessageText, _NoCallID):
     reasoning: str = ""
     id: str = field(default_factory=lambda: uuid4().hex, kw_only=True)
     provider_state: ProviderState | None = field(default=None, kw_only=True)
-    role: Literal[Role.ASSISTANT] = field(default=Role.ASSISTANT, kw_only=True)
+    type: Literal[Role.ASSISTANT] = field(default=Role.ASSISTANT, kw_only=True)
 
     @property
     def answer_text(self) -> str:
@@ -364,7 +364,7 @@ class ToolMessage(_PlainMessage):
     exit_code: int | None = field(default=None, kw_only=True)
     revealed_tools: tuple[NonEmptyText, ...] = field(default=(), kw_only=True)
     id: str = field(default_factory=lambda: uuid4().hex, kw_only=True)
-    role: Literal[Role.TOOL] = field(default=Role.TOOL, kw_only=True)
+    type: Literal[Role.TOOL] = field(default=Role.TOOL, kw_only=True)
 
     @property
     def is_error(self) -> bool:
@@ -372,7 +372,7 @@ class ToolMessage(_PlainMessage):
 
 
 type Message = Annotated[
-    SystemMessage | UserMessage | AssistantMessage | ToolMessage, Field(discriminator="role")
+    SystemMessage | UserMessage | AssistantMessage | ToolMessage, Field(discriminator="type")
 ]
 
 

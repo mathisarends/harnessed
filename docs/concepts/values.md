@@ -37,7 +37,7 @@ the values; Pydantic validates unions and supplies their JSON schema. See the
 ## Message roles
 
 `Message` is a tagged union of frozen `SystemMessage`, `UserMessage`, `AssistantMessage` and `ToolMessage`
-values in `harnessed.models`. Constructors only accept fields belonging to
+values in `harnessed.models`. `message.type` holds its `Role`. Constructors only accept fields belonging to
 that role: tool calls, reasoning and native provider state belong to `AssistantMessage`;
 a ToolMessage requires a call ID. User messages and tool replies can contain text
 and image parts. Stored images use `ImageReference` with a content-addressed

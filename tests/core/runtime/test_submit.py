@@ -412,7 +412,7 @@ async def test_driver_failure_discards_queued_runs_its_handles_report_as_failed(
         third = await session.submit("third")
         assert (await third.result()).text == "answer 2"
         assert calls == [1, 2]
-        assert [message.text for message in session.messages if message.role == "user"] == [
+        assert [message.text for message in session.messages if message.type == "user"] == [
             "first",
             "third",
         ]

@@ -1,11 +1,11 @@
 import hashlib
 import json
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import field, replace
 from typing import Annotated, ClassVar, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Discriminator, Field, Tag, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import RecordError, SessionFormatError
@@ -17,8 +17,10 @@ from harnessed.models import (
     ImageReference,
     JSONMapping,
     Message,
+    Role,
     SystemMessage,
     ToolMessage,
+    UserMessage,
 )
 from harnessed.models.messages import Content, SpillRef
 
@@ -27,11 +29,28 @@ from .files import TextValue
 from .projections import ChildSession, delegation_runs
 from .records import ParentLink
 
+_LEGACY_TYPE_KEY = "role"
+
+
+def _message_type(value: object) -> object:
+    if isinstance(value, Mapping):
+        return value.get("type", value.get(_LEGACY_TYPE_KEY))
+    return getattr(value, "type", None)
+
+
+type _RetainedMessage = Annotated[
+    Annotated[SystemMessage, Tag(Role.SYSTEM)]
+    | Annotated[UserMessage, Tag(Role.USER)]
+    | Annotated[AssistantMessage, Tag(Role.ASSISTANT)]
+    | Annotated[ToolMessage, Tag(Role.TOOL)],
+    Discriminator(_message_type),
+]
+
 
 @dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class HistoryEntry:
     position: Annotated[int, Field(ge=0)]
-    message: Message
+    message: _RetainedMessage
     turn_id: str | None = None
     lifetime: MessageLifetime = MessageLifetime.SESSION
     observation: IncludedObservation | None = None
