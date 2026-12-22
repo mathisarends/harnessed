@@ -52,7 +52,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   writes to `.harnessed/extensions` in its workspace, and `load_extension` copies what
   it loads to the host directory. A version that cannot be mounted brings the previous
   one back, and an extension that cannot be restored stays listed with its `failure`.
-- Development uses Smelt 0.32.0 with the shared House Policy. The configuration
+- Development uses Smelt 0.33.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
 ### Migration
@@ -109,6 +109,9 @@ Other changes:
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.
+- **Breaking:** `SandboxConfig.env`, which a custom `SandboxBackend` receives in
+  `start()`, is a read-only copy. Changing it raises `TypeError`; build a new
+  mapping with `{**config.env, "NAME": "value"}` or `dict(config.env)`.
 - **Breaking:** Messages use `type` instead of `role`. Replace `message.role` with
   `message.type`; the values stay `Role` members. Stored messages and exported
   session states with `role` still open and are written with `type`, which earlier

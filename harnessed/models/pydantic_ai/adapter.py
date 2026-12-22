@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
-from types import TracebackType
+from types import MappingProxyType, TracebackType
 from typing import TYPE_CHECKING, Any, Self
 
 from harnessed.errors import ConfigError, LifecycleError
@@ -311,7 +311,11 @@ def _extra(model: object) -> str:
 class _ToolPreview:
     name: str
     call_id: str | None
-    arguments: dict[str, JSONValue] | None = None
+    arguments: Mapping[str, JSONValue] | None = None
+
+    def __post_init__(self) -> None:
+        if self.arguments is not None:
+            object.__setattr__(self, "arguments", MappingProxyType(dict(self.arguments)))
 
     def advance(self, delta: ToolCallPartDelta) -> _ToolPreview:
         arguments = self.arguments
@@ -420,9 +424,9 @@ def _start_chunks(
                 arguments = args
                 mode = ToolArgumentsMode.APPEND
             else:
-                preview = replace(preview, arguments=dict(args))
+                preview = replace(preview, arguments=args)
                 previews[event.index] = preview
-                arguments = json.dumps(preview.arguments, ensure_ascii=False)
+                arguments = json.dumps(to_dict(preview.arguments), ensure_ascii=False)
                 mode = ToolArgumentsMode.REPLACE
             yield ModelChunk(
                 tool_call_delta=ToolCallDelta(
@@ -450,7 +454,7 @@ def _delta_chunks(
             preview = preview.advance(delta)
             previews[event.index] = preview
             if isinstance(delta.args_delta, dict):
-                arguments = json.dumps(preview.arguments, ensure_ascii=False)
+                arguments = json.dumps(to_dict(preview.arguments), ensure_ascii=False)
                 mode = ToolArgumentsMode.REPLACE
             else:
                 arguments = delta.args_delta or ""

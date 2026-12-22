@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from copy import copy
 from dataclasses import dataclass, field, replace
-from typing import Annotated, NamedTuple, Protocol, runtime_checkable
+from typing import Annotated, NamedTuple, Protocol, Self, runtime_checkable
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -300,7 +300,7 @@ class CompactionSettings(BaseModel):
     max_summary_tokens: Annotated[int, Field(ge=1)] | None = None
 
     @model_validator(mode="after")
-    def _exclusive_targets(self) -> CompactionSettings:
+    def _exclusive_targets(self) -> Self:
         if self.target_ratio is not None and self.target_tokens is not None:
             raise ValueError("target_ratio and target_tokens are mutually exclusive")
         return self
