@@ -7,7 +7,7 @@ from uuid import uuid4
 from harnessed.errors import SessionClosed
 from harnessed.models import ToolResult, ToolStatus, result_content, to_dict
 from harnessed.sessions.inbox import SessionInbox
-from harnessed.shell import BackgroundShellBackend, ProcessState, ShellProcess
+from harnessed.shell import BackgroundShellBackend, ProcessState, ProcResult, ShellProcess
 from harnessed.tools import ToolError
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,9 @@ class BackgroundCommands:
         cwd: Path,
         timeout_seconds: float,
         inbox: SessionInbox,
-    ) -> CommandResult:
+        wait_seconds: float = 0,
+    ) -> CommandResult | ProcResult:
+        notify = asyncio.get_running_loop().create_future()
         async with self._starting:
             if self._closing:
                 raise ToolError("Shell tools are closing")
@@ -92,11 +94,30 @@ class BackgroundCommands:
             process = await self._backend.start(argv, cwd=cwd, timeout_seconds=timeout_seconds)
             command_id = uuid4().hex
             notification = asyncio.create_task(
-                self._notify(command_id, process, inbox), name=f"harnessed:shell:{command_id}"
+                self._notify(command_id, process, inbox, notify=notify),
+                name=f"harnessed:shell:{command_id}",
             )
             command = _Command(command_id, tuple(argv), process, notification)
             self._commands[command.id] = command
-            return command.result()
+        if wait_seconds > 0:
+            try:
+                async with asyncio.timeout(wait_seconds):
+                    snapshot = await process.wait()
+            except TimeoutError:
+                pass
+            except BaseException:
+                notify.set_result(False)
+                await process.terminate()
+                self._commands.pop(command.id, None)
+                raise
+            else:
+                notify.set_result(False)
+                if snapshot.state is ProcessState.EXITED and snapshot.returncode is not None:
+                    self._commands.pop(command.id, None)
+                    return ProcResult(snapshot.returncode, snapshot.stdout, snapshot.stderr)
+                return command.result()
+        notify.set_result(True)
+        return command.result()
 
     def get(self, command_id: str) -> _Command:
         try:
@@ -123,8 +144,17 @@ class BackgroundCommands:
                 continue
         cleanup.result()
 
-    async def _notify(self, command_id: str, process: ShellProcess, inbox: SessionInbox) -> None:
+    async def _notify(
+        self,
+        command_id: str,
+        process: ShellProcess,
+        inbox: SessionInbox,
+        *,
+        notify: asyncio.Future[bool],
+    ) -> None:
         try:
+            if not await notify:
+                return
             snapshot = await process.wait()
             if not self._closing:
                 await inbox.steer(

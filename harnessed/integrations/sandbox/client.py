@@ -2,7 +2,7 @@ import asyncio
 import base64
 import json
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path, PurePath
 from typing import Protocol
 
@@ -16,6 +16,8 @@ from harnessed.shell import ProcResult
 from .process import finish
 from .types import ProcessOutput, SandboxConfig, SandboxError, workspace_path
 from .worker import Operation, Request
+
+_MAX_REPLY_RESERVE_SECONDS = 0.25
 
 
 class WorkerTransport(Protocol):
@@ -97,7 +99,11 @@ class WorkerClient:
         result = await self.request(request, TypeAdapter(_CommandResult))
         if result.timed_out:
             await finish(self.transport.aclose())
-            raise SandboxTimeout("Sandbox command exceeded its deadline; sandbox closed")
+            raise SandboxTimeout(
+                "Sandbox command exceeded its deadline; sandbox closed",
+                stdout=result.stdout,
+                stderr=result.stderr,
+            )
         return ProcResult(result.returncode, result.stdout, result.stderr)
 
     async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
@@ -159,13 +165,17 @@ class WorkerClient:
 
     async def request[T](self, request: Request, adapter: TypeAdapter[T]) -> T:
         workspace_path(request.path)
+        timeout_seconds = request.timeout_seconds
+        if request.operation is Operation.RUN:
+            reserve_seconds = min(_MAX_REPLY_RESERVE_SECONDS, timeout_seconds * 0.05)
+            request = replace(request, timeout_seconds=timeout_seconds - reserve_seconds)
         payload = json.dumps(asdict(request), ensure_ascii=True).encode("utf-8")
         limit = (
             6 * max(self.config.limits.max_transfer_bytes, self.config.max_output_bytes) + 65_536
         )
         try:
             output = await self.transport.exchange(
-                payload, timeout_seconds=request.timeout_seconds, max_output_bytes=limit
+                payload, timeout_seconds=timeout_seconds, max_output_bytes=limit
             )
             if output.returncode:
                 detail = output.stderr.decode("utf-8", errors="replace")[:2000]

@@ -102,6 +102,7 @@ async def test_background_option_adds_its_tools_and_instructions_to_the_same_plu
     [
         pytest.param({"max_background_commands": 4}, id="command-limit-without-background"),
         pytest.param({"background_timeout_seconds": 60}, id="timeout-without-background"),
+        pytest.param({"background_wait_seconds": 1}, id="wait-without-background"),
         pytest.param(
             {"background": True, "background_timeout_seconds": 60, "max_timeout_seconds": 30},
             id="timeout-above-maximum",
@@ -427,3 +428,57 @@ async def test_run_only_backend_rejects_background_at_startup(tmp_path):
     async with app.session() as session:
         result = await execute(session, "run_command", argv=["test"])
         assert not result.is_error and seen == [["test"]]
+
+
+async def test_quick_run_does_not_keep_a_handle_or_notify(tmp_path):
+    async with agent(tmp_path).session() as session:
+        await session.pause()
+        result = await execute(session, "run_command", argv=[sys.executable, "-c", "print(42)"])
+        assert result.exit_code == 0
+        output = json.loads(result.text)
+        assert output["stdout"].splitlines() == ["42"]
+        assert output["stderr"] == "" and output["returncode"] == 0
+        assert "command_id" not in output
+        listing = await execute(session, "list_commands")
+        assert json.loads(listing.text) == []
+        assert not session.inbox.pending
+
+
+async def test_slow_run_hands_off_one_live_process_and_notifies_once(tmp_path):
+    async with agent(
+        tmp_path, background_wait_seconds=3, max_background_commands=1
+    ).session() as session:
+        await session.pause()
+        source = "print('half done'); print(input())"
+        result = await execute(
+            session, "run_command", argv=[sys.executable, "-S", "-u", "-c", source]
+        )
+        live = json.loads(result.text)
+        assert live["state"] == "running" and "half done" in live["stdout"]
+        command_id = live["command_id"]
+        blocked = await execute(session, "run_command", argv=[sys.executable, "-c", "print(42)"])
+        assert blocked.is_error and "limit" in blocked.text
+        await execute(session, "write_command", command_id=command_id, text="done\n")
+        result = await execute(session, "read_command", command_id=command_id, wait_seconds=5)
+        assert result.exit_code == 0 and json.loads(result.text)["stdout"].splitlines() == [
+            "half done",
+            "done",
+        ]
+        await eventually(lambda: len(session.inbox.pending) == 1)
+        assert command_id in session.inbox.pending[0].content.text
+
+
+async def test_foreground_timeout_keeps_stdout_and_stderr(tmp_path):
+    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), Shell()])
+    async with app.session() as session:
+        source = "import time,sys; print('half'); print('err',file=sys.stderr); time.sleep(20)"
+        result = await execute(
+            session,
+            "run_command",
+            argv=[sys.executable, "-S", "-u", "-c", source],
+            timeout_seconds=3,
+        )
+        assert result.status == ToolStatus.TIMEOUT
+        output = json.loads(result.text)
+        assert output["state"] == "timed_out"
+        assert "half" in output["stdout"] and "err" in output["stderr"]
