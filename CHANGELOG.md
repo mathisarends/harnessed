@@ -48,7 +48,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   writes to `.harnessed/extensions` in its workspace, and `load_extension` copies what
   it loads to the host directory. A version that cannot be mounted brings the previous
   one back, and an extension that cannot be restored stays listed with its `failure`.
-- Development uses Smelt 0.32.0 with the shared House Policy. The configuration
+- Development uses Smelt 0.33.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
 ### Migration
