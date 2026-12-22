@@ -312,5 +312,10 @@ replacement. A custom strategy takes over request preparation,
 overflow recovery and manual compaction. The default tool output limit of
 32,000 characters applies unless the composition configures another limit.
 
+Set the class attribute `keeps_history = True` on a strategy whose requests contain
+every recorded message that compaction has not removed. Otherwise loaded skills are
+[restated](skills.md) and only the system prompt and tools are
+[cached](prompt-caching.md).
+
 Run the [offline policy comparison](examples.md) with
 `uv run python -m examples.applications.12_compaction_policies`.

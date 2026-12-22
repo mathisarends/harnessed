@@ -22,6 +22,7 @@ from harnessed.events import (
     InboxRemovalReason,
     InboxRemovedEvent,
     IncludedObservation,
+    InstructionUpdate,
     MessageAppendedEvent,
     ModelRequestFailedEvent,
     ModelRequestOutcome,
@@ -82,6 +83,7 @@ from .state import (
     SessionState,
     image_refs,
     images,
+    instruction_updates,
     renumbered,
     resource_refs,
     validate_conversation_message_id,
@@ -403,6 +405,18 @@ class SessionLog:
 
     def history_entries(self) -> tuple[HistoryEntry, ...]:
         return self._history.items()
+
+    def stable_messages(self, messages: tuple[Message, ...]) -> int:
+        return self._history.stable_messages(messages)
+
+    @property
+    def instruction_updates(self) -> dict[str, InstructionUpdate]:
+        latest = instruction_updates(self._history.items())
+        return {
+            source: entry.instructions
+            for source, entry in latest.items()
+            if entry.instructions is not None
+        }
 
     @property
     def events(self) -> tuple[RecordedEvent, ...]:

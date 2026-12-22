@@ -41,6 +41,12 @@ class UserMessageEvent(RecordedEvent):
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
+class InstructionUpdate:
+    source: Identifier
+    digest: str | None = None
+
+
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
 class MessageAppendedEvent(RecordedEvent):
     __hash__ = None
 
@@ -50,6 +56,7 @@ class MessageAppendedEvent(RecordedEvent):
     message: ModelMessage
     lifetime: MessageLifetime = MessageLifetime.SESSION
     turn_id: str | None = None
+    instructions: InstructionUpdate | None = None
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)

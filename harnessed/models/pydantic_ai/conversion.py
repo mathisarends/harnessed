@@ -43,6 +43,8 @@ from harnessed.models.model import (
 )
 from harnessed.models.values import to_dict
 
+from .caching import CacheLayout
+
 if TYPE_CHECKING:
     from pydantic_ai import ImageUrl as NativeImageUrl
     from pydantic_ai import ModelMessage as NativeMessage
@@ -62,20 +64,20 @@ _SEARCH_TOOLS = "search_tools"
 _TOOL_SEARCH_KIND = "tool-search"
 
 
-def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> list[NativeMessage]:
+def history(
+    request: ModelRequest, info: ModelInfo, caching: CacheLayout, *, responses_api: bool
+) -> list[NativeMessage]:
     from pydantic_ai import messages as native
 
     history: list[NativeMessage] = []
-    messages = request.messages
-    if responses_api:
-        opening = opening_instructions(request)
-        messages = messages[len(opening) :]
-        if opening:
-            parts = [
-                native.SystemPromptPart(message.text, timestamp=_HISTORY_TIMESTAMP)
-                for message in opening
-            ]
-            history.append(native.ModelRequest(parts))
+    opening = opening_instructions(request)
+    messages = request.messages[len(opening) :]
+    if opening:
+        parts = [
+            native.SystemPromptPart(message.text, timestamp=_HISTORY_TIMESTAMP)
+            for message in opening
+        ]
+        history.append(native.ModelRequest(parts))
     calls: dict[str, str] = {}
     for message in request.messages:
         for call in message.tool_calls:
@@ -84,7 +86,7 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
     searches = frozenset(
         call_id for call_id, name in calls.items() if searching and name == _SEARCH_TOOLS
     )
-    for message in messages:
+    for index, message in enumerate(messages, start=len(opening)):
         if message.type == Role.ASSISTANT:
             state = message.provider_state
             if state is not None and _replayable(state, info):
@@ -100,15 +102,18 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
                     )
                 )
         elif message.type == Role.SYSTEM:
-            history.append(
-                native.ModelRequest(
-                    [native.SystemPromptPart(message.text, timestamp=_HISTORY_TIMESTAMP)]
-                )
+            scope = "request" if index >= caching.reminders else "conversation"
+            instruction = native.SystemPromptPart(
+                message.text, timestamp=_HISTORY_TIMESTAMP, scope=scope
             )
+            history.append(native.ModelRequest([instruction]))
         elif message.type == Role.TOOL:
             history.append(_tool_return(message, calls, searches, responses_api=responses_api))
         else:
             content = _content(message.content)
+            if index == caching.cache_point:
+                parts = [content] if isinstance(content, str) else content
+                content = [native.CachePoint(), *parts]
             history.append(
                 native.ModelRequest([native.UserPromptPart(content, timestamp=_HISTORY_TIMESTAMP)])
             )
@@ -135,8 +140,10 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
                 and part.provider_details.get("encrypted_content")
                 and model.accepts_stateless_artifacts(response, part)
             ):
-                messages = (*opening_instructions(request), *request.messages[index:])
-                return replace(request, messages=messages)
+                instructions = tuple(
+                    earlier for earlier in request.messages[:index] if earlier.type == Role.SYSTEM
+                )
+                return replace(request, messages=(*instructions, *request.messages[index:]))
     return request
 
 

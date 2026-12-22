@@ -1,10 +1,19 @@
 from dataclasses import dataclass, replace
 
 from harnessed.context import ApproximateTokenCounter, ContextBudget, TokenCounter, count_request
+from harnessed.events import CompactionAppliedEvent, ModelRequestedEvent, PrefixChange
 from harnessed.kernel import Scope
-from harnessed.models import ModelInfo, ModelRequest, OutputMode, SystemMessage, ToolRequirement
+from harnessed.models import (
+    Message,
+    ModelInfo,
+    ModelRequest,
+    OutputMode,
+    SystemMessage,
+    ToolRequirement,
+)
 from harnessed.output.contracts import FINAL_ANSWER
 from harnessed.sessions.budgets import TokenLedger, TokenReservation
+from harnessed.sessions.log import SessionLog
 
 _FINAL_STEP_INSTRUCTION = (
     "This is the final available step. End this turn with a text summary of the results, "
@@ -69,6 +78,38 @@ def summary_policy(request: ModelRequest) -> ModelRequest:
     return replace(
         request, tools=tools, output_schema=None, tool_requirement=ToolRequirement.no_tool()
     )
+
+
+def opening_length(messages: tuple[Message, ...]) -> int:
+    return next(
+        (i for i, message in enumerate(messages) if not isinstance(message, SystemMessage)),
+        len(messages),
+    )
+
+
+def prefix_change(log: SessionLog, request: ModelRequest, model: ModelInfo) -> PrefixChange | None:
+    previous = log.last(ModelRequestedEvent)
+    if previous is None:
+        compacted = log.last(CompactionAppliedEvent) is not None
+        return PrefixChange.COMPACTION if compacted else None
+    if previous.model != model:
+        return PrefixChange.MODEL
+    earlier = previous.request
+    if earlier.tools != request.tools:
+        return PrefixChange.TOOLS
+    if earlier.output_schema != request.output_schema:
+        return PrefixChange.OUTPUT
+    return _message_change(earlier.messages[: earlier.stable_messages], request.messages)
+
+
+def _message_change(
+    earlier: tuple[Message, ...], messages: tuple[Message, ...]
+) -> PrefixChange | None:
+    if messages[: len(earlier)] == earlier:
+        return None
+    if isinstance(earlier[0], SystemMessage) and messages[:1] != earlier[:1]:
+        return PrefixChange.SYSTEM_PROMPT
+    return PrefixChange.MESSAGES
 
 
 def _generation_limit(scope: Scope, model: ModelInfo, input_tokens: int) -> int | None:

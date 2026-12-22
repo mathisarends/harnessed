@@ -12,10 +12,11 @@ from pydantic.dataclasses import dataclass
 
 from harnessed.context import TokenCounter, count_content
 from harnessed.errors import ConfigError, PluginConflict
-from harnessed.hooks import PrepareRequest, ReviewToolResult
+from harnessed.hooks import ReviewToolResult
 from harnessed.kernel import Next, PluginScope, PluginState, hook, needs
-from harnessed.models import VALUE_CONFIG, ModelRequest, ToolCall, ToolResult, UserMessage, to_dict
+from harnessed.models import VALUE_CONFIG, ToolCall, ToolResult, UserMessage, to_dict
 from harnessed.plugin import Plugin
+from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import SessionValue
 from harnessed.sessions.inbox import SessionInbox
 from harnessed.sessions.log import SessionLog
@@ -133,6 +134,7 @@ class Rules(Plugin):
     session = needs(SessionLog)
     counter = needs(TokenCounter)
     inbox = needs(SessionInbox)
+    prompt = needs(SystemPromptStore)
     context = SessionValue(dict[str, str], key="harnessed.rules.context", default={})
 
     emits = (events.RuleTriggeredEvent,)
@@ -148,6 +150,10 @@ class Rules(Plugin):
         instance = super().create_instance()
         instance.rules = self.rules
         return instance
+
+    @override
+    async def setup(self, scope: PluginScope) -> None:
+        self.prompt.track(self._active_context, owner=scope)
 
     @hook(ReviewToolResult)
     async def review(
@@ -193,20 +199,10 @@ class Rules(Plugin):
     async def teardown(self, scope: PluginScope) -> None:
         await self._forget(f"{self.name}:{index}" for index in range(len(self.rules)))
 
-    @hook(PrepareRequest)
-    async def enrich(
-        self,
-        _event: PrepareRequest,
-        next_: Next[ModelRequest],
-    ) -> ModelRequest:
-        request = await next_()
+    def _active_context(self) -> dict[str, str]:
         facts = self.context.get()
-        for index in range(len(self.rules)):
-            rule_id = f"{self.name}:{index}"
-            text = facts.get(rule_id)
-            if text is not None:
-                request = request.append_message(UserMessage(text, id=f"rule:{rule_id}"))
-        return request
+        rule_ids = [f"{self.name}:{index}" for index in range(len(self.rules))]
+        return {rule_id: facts[rule_id] for rule_id in rule_ids if rule_id in facts}
 
     def _count(
         self,

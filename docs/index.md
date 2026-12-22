@@ -18,6 +18,7 @@ a feature or inspect a running session.
 | Send large tool sets without filling the context | [Tool search](guides/tool-search.md) |
 | Delegate tasks to specialist agents | [Subagents](guides/subagents.md) |
 | Provide instructions, facts or memories | [Context](guides/context.md) |
+| Reuse the provider's prompt cache | [Prompt caching](guides/prompt-caching.md) |
 | Load task instructions and resources on demand | [Skills](guides/skills.md) |
 | Let the agent write and load its own plugins (experimental) | [Extensions](guides/extensions.md) |
 | Install a plugin's sandbox packages on demand or at activation (experimental) | [Installables](guides/installables.md) |

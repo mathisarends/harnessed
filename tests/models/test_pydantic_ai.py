@@ -1594,7 +1594,11 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
                 "fourth",
             ]
 
-    prefix = b'"input":[{"role":"system","content":"Use the calculator."},'
+    instructions = {
+        "type": "input_text",
+        "text": "Use the calculator.",
+        "prompt_cache_breakpoint": {"mode": "explicit"},
+    }
     add = (
         b'{"name":"add","parameters":{"additionalProperties":false,'
         b'"properties":{"a":{"type":"integer"},"b":{"type":"integer"}},'
@@ -1605,11 +1609,12 @@ async def test_responses_compaction_preserves_prompt_prefix_and_reopens_encrypte
     assert len(catalogs) == 1
     assert len(bodies) == 4
     for body in bodies:
-        assert prefix in body and add in body
+        assert add in body
         assert json.loads(body)["context_management"] == [
             {"type": "compaction", "compact_threshold": 8000}
         ]
     for previous, current in pairwise(bodies[:3]):
+        assert json.loads(previous)["input"][0] == {"role": "system", "content": [instructions]}
         encoded = previous.split(b'"input":', 1)[1].decode()
         _, end = json.JSONDecoder().raw_decode(encoded)
         assert b'"input":' + encoded[: end - 1].encode() + b"," in current

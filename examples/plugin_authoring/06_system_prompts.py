@@ -68,11 +68,13 @@ async def main() -> None:
     async with Agent(model=model, instructions="Fixed role.").session() as session:
         handle = await session.mount(interaction)
         print((await session.run("Use current refs.")).text)
-        # A mounted plugin's instructions join the system prompt until it is removed.
+        # Instructions mounted before the first step join the system prompt.
         assert "Use element refs" in model.requests[-1].messages[0].text
         await handle.aclose()
         await session.run("Continue without interaction guidance.")
-        assert model.requests[-1].messages[0].text == "Fixed role."
+        # A later change is appended, so the provider can reuse the cached prompt.
+        assert model.requests[-1].messages[0] == model.requests[0].messages[0]
+        assert any(m.text.endswith("no longer apply.") for m in model.requests[-1].messages)
         assert await session.prompt.render() == "Fixed role."
 
 

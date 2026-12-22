@@ -568,6 +568,7 @@ with history compaction. See
 | `await strategy.prepare(request, model=...)` | Return the `ModelRequest` to send for a step |
 | `await strategy.recover(request, model=...)` | Called after a context overflow when another step remains and no reply has been recorded for the attempt. `True` makes the next step eligible for a retry, and `False` propagates `ContextLengthExceeded`. `ReActLoop` allows one context retry per turn |
 | `await strategy.compact(request, model=...)` | Called for `session.compact()`; returns the recorded `CompactionAppliedEvent` or `None` |
+| `keeps_history` | Class attribute. `True` declares that requests contain every message compaction has not removed |
 
 ## Composition
 
@@ -628,14 +629,12 @@ and cleanup have session ownership; ordinary plugin lifecycle registrations have
 activation ownership. Passing an existing kernel `Scope` to `render()` supplies
 its stable `scope.plugin_scope` view to the factory.
 `print(agent.prompt)` shows final order and origins;
-`await session.prompt.render()` returns the actual session text.
+`await session.prompt.render()` returns the instructions in force.
 
 `async with session.mount(plugin)` evaluates the plugin's instruction method and
-content sources once per activation and adds the text to the system prompt, after
-the agent's own text, in mount order and in the session's prompt format. The text
-is removed on suspension or unmount, and failures roll back the mount. A change
-in effective system text is recorded as a `SystemMessageEvent` when the next step
-starts.
+content sources once per activation. Text mounted before the first step joins the
+system prompt in the session's prompt format. Later text, its replacement and its
+withdrawal are appended as system messages. Failures roll back the mount.
 See the [context guide](../guides/context.md#instructions-of-runtime-mounts).
 
 Use `await session.mount(plugin)` for a manually managed handle, and close it with
@@ -685,7 +684,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | stop(keep_inbox=False) | Finish this step, end its turn, return to idle |
 | abort(keep_inbox=False) | Cancel now, drain cleanup, repair and end its turn |
 | wait_until_idle() | Wait for idle and an empty inbox |
-| mount(plugin) | Use with async with for a temporary mount, or await a handle and call handle.aclose(); the plugin's instructions join the system prompt while mounted |
+| mount(plugin) | Use with async with for a temporary mount, or await a handle and call handle.aclose(); the plugin's instructions apply while mounted |
 | compact() | Summarize completed history while idle or paused; return its record or None |
 | state() | Export the immutable conversation at any time; during a turn it ends before the first tool call without a result |
 | flush() | Await pending commits to the store; no I/O without a store |
@@ -702,7 +701,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | `approvals.pending` | Requests waiting for an answer, as [`PendingApproval`](#state-records) records |
 | `approvals.grants` / `approvals.grant_for(tool, scope=...)` | Remembered grants, or the latest one for a tool name and scope, as [`ApprovalGrant`](#state-records) records |
 | `async with approvals.responder():` | Keep questions of turns without an owning stream pending and announce them as `ApprovalNeededEvent` on `subscribe(transient=True)`; a closing stream hands its questions over |
-| id / prompt | Session ID / effective system prompt |
+| id / prompt | Session ID / instructions in force |
 | tools | Read-only `SessionTools` mapping of currently visible tool names to definitions; `.names` returns a frozenset |
 | inspection | Read live plugin, service and tool diagnostics with `snapshot()` and `explain_tool(name)` |
 | plugin(PluginClass or recipe) | The current typed activation; raises `LookupError` unless exactly one matches and `SessionClosed` after closing |

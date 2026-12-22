@@ -196,6 +196,8 @@ class BudgetedContext[ConfigT: ContextConfig](ContextStrategy[ConfigT], needs=(T
 
 
 class Context(BudgetedContext[ContextConfig]):
+    keeps_history = True
+
     def __init__(
         self,
         *,
