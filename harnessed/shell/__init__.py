@@ -1,5 +1,4 @@
 from .contracts import (
-    SANDBOX_SHELL,
     BackgroundShellBackend,
     ProcessSnapshot,
     ProcessState,
@@ -7,6 +6,7 @@ from .contracts import (
     ShellBackend,
     ShellProcess,
 )
+from .executables import WorkspaceExecutables
 from .local import LocalShell
 
 __all__ = [
@@ -15,7 +15,7 @@ __all__ = [
     "ProcResult",
     "ProcessSnapshot",
     "ProcessState",
-    "SANDBOX_SHELL",
     "ShellBackend",
     "ShellProcess",
+    "WorkspaceExecutables",
 ]

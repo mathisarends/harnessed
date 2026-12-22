@@ -8,9 +8,8 @@ These integrations use the standard library and the existing Pydantic dependency
 Native executables, kernel features and container images remain
 application-managed requirements.
 
-Plugins can [declare package requirements](installables.md) for installation on
-demand or at activation. The application opts in and provides the package
-managers inside the sandbox.
+Plugins can [bring command-line programs](executables.md)
+that a sandbox installs when they are missing.
 
 ## Docker
 

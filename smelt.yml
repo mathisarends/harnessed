@@ -231,8 +231,8 @@ docs:
     docs/guides/context.md: 2100
     docs/guides/events.md: 2400
     docs/guides/examples.md: 1500
+    docs/guides/executables.md: 500
     docs/guides/extensions.md: 1200
-    docs/guides/installables.md: 1400
     docs/guides/mcp.md: 1800
     docs/guides/models.md: 3000
     docs/guides/output.md: 500
@@ -288,9 +288,6 @@ ignore:
       - harnessed/sessions/__init__.py
       - harnessed/sessions/projections/__init__.py
     reason: Re-exporting the live services, streams and projections would close import cycles through harnessed.output.result, harnessed.plugin and harnessed.sessions.checkpoint.
-  - rule: modeling/prefer-domain-exception
-    paths: [harnessed/experimental/install_binary.py]
-    reason: The script runs alone through `python3 -I -c` inside the sandbox, where Harnessed is not installed.
   - rule: pydantic/prefer-model
     paths: [harnessed/integrations/openinference.py]
     reason: The module owns the OpenInference message wire format; content filters receive and return these JSON mappings.

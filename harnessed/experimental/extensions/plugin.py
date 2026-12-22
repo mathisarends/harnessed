@@ -9,11 +9,11 @@ from typing import Annotated, override
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from harnessed.errors import HarnessedError
+from harnessed.errors import ExecutableError, HarnessedError
 from harnessed.filesystem import FilesystemBackend
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginScope, PluginState, hook, needs, observes, run_sync
-from harnessed.plugin import Plugin, PluginConfig
+from harnessed.plugin import ExecutableInstaller, Plugin, PluginConfig
 from harnessed.prompts import Instructions, SystemPrompt, SystemPromptStore
 from harnessed.prompts.values import PromptComposition
 from harnessed.runtime.mounts import SessionMounts
@@ -73,6 +73,7 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     context = needs(SessionContext)
     prompt = needs(SystemPromptStore)
     workspace = observes(FilesystemBackend)
+    installer = observes(ExecutableInstaller)
     manifest = SessionValue(list[ExtensionRecord], key="harnessed.extensions", default=[])
     loaded = PluginState[dict[str, LoadedExtension]](dict)
     failures = PluginState[dict[str, str]](dict)
@@ -182,16 +183,38 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
         if loaded is not None and loaded.sources.version == sources.version:
             return f"Extension {name!r} is already loaded at version {sources.version}."
         extension = await run_sync(partial(_open, sources, self.config.directory))
+        installed = await self._prepare(extension, loaded)
         added = await self._replace(name, extension)
         self.failures.pop(name, None)
         record = ExtensionRecord(name=name, version=sources.version)
         if record not in self.manifest.get():
             await self.manifest.update(lambda records: [*_without(records, name), record])
         tools = ", ".join(sorted(added)) if added else "none"
-        return (
-            f"Loaded extension {name!r} at version {sources.version}. "
-            f"New tools from the next step on: {tools}."
-        )
+        report = [
+            f"Loaded extension {name!r} at version {sources.version}.",
+            f"New tools from the next step on: {tools}.",
+        ]
+        if installed:
+            report.append(f"Installed: {', '.join(installed)}.")
+        return " ".join(report)
+
+    async def _prepare(
+        self, extension: LoadedExtension, previous: LoadedExtension | None
+    ) -> tuple[str, ...]:
+        try:
+            executables = extension.plugin.executables()
+            if not executables:
+                return ()
+            if self.installer is None:
+                raise ExecutableError("Executables require a workspace that runs commands")
+            replacing = () if previous is None else previous.plugin.executables()
+            return await self.installer.prepare(executables, replacing=replacing)
+        except BaseException as error:
+            extension.imports.close()
+            if not isinstance(error, Exception):
+                raise
+            summary = f"Extension {extension.sources.name!r} could not be prepared"
+            raise ToolError(_failure(summary, error, extension.sources)) from error
 
     async def _replace(self, name: str, extension: LoadedExtension) -> Set[str]:
         previous = self.loaded.get(name)
@@ -256,7 +279,10 @@ def _guide(directory: PurePath) -> str:
         "text its instructions() method returns is added to your "
         "instructions. It can import other Python files from the same directory. "
         "After editing the extension or a file it imports, call load_extension "
-        "again to activate the changes. A version "
+        "again to activate the changes. If it needs a command-line program, "
+        "override executables() and return a list such as "
+        "[harnessed.Executable('yt-dlp', install='uv tool install yt-dlp')]. In a "
+        "sandbox, load_extension runs the install line if the program is missing. A version "
         "that fails to load leaves the loaded one in place. Call "
         "unload_extension to remove an extension you no longer need. Start "
         "the file with a one-line docstring that says what it gives you. "

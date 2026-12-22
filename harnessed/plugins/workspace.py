@@ -9,8 +9,8 @@ from pydantic import Field
 from harnessed.errors import ConfigError
 from harnessed.filesystem import FilesystemBackend, LocalFilesystem
 from harnessed.kernel import PluginScope, PluginSpec, run_sync
-from harnessed.plugin import Plugin, PluginConfig
-from harnessed.shell import LocalShell, ShellBackend
+from harnessed.plugin import ExecutableInstaller, Plugin, PluginConfig
+from harnessed.shell import LocalShell, ShellBackend, WorkspaceExecutables
 
 
 class _EnvironmentVariable(NamedTuple):
@@ -52,9 +52,13 @@ class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
         )
         scope.provide(FilesystemBackend, files)
         scope.provide(ShellBackend, shell)
+        scope.provide(ExecutableInstaller, WorkspaceExecutables(shell))
 
     def _as_plugin_spec(self) -> PluginSpec:
-        return replace(super()._as_plugin_spec(), provides=(FilesystemBackend, ShellBackend))
+        return replace(
+            super()._as_plugin_spec(),
+            provides=(ExecutableInstaller, FilesystemBackend, ShellBackend),
+        )
 
 
 class CustomWorkspace(Plugin, slot="workspace"):
@@ -72,11 +76,12 @@ class CustomWorkspace(Plugin, slot="workspace"):
             scope.provide(FilesystemBackend, self.filesystem)
         if self.shell is not None:
             scope.provide(ShellBackend, self.shell)
+            scope.provide(ExecutableInstaller, WorkspaceExecutables(self.shell))
 
     def _as_plugin_spec(self) -> PluginSpec:
         keys = []
         if self.filesystem is not None:
             keys.append(FilesystemBackend)
         if self.shell is not None:
-            keys.append(ShellBackend)
+            keys.extend((ExecutableInstaller, ShellBackend))
         return replace(super()._as_plugin_spec(), provides=tuple(keys))

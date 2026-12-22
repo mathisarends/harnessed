@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from harnessed.filesystem import FilesystemBackend
 from harnessed.kernel import Key, PluginScope, PluginSpec, run_sync
-from harnessed.plugin import Plugin
-from harnessed.shell import SANDBOX_SHELL, ShellBackend
+from harnessed.plugin import ExecutableInstaller, Plugin
+from harnessed.shell import ShellBackend, WorkspaceExecutables
 
 from .process import finish
 from .types import (
@@ -75,7 +75,8 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         services = SandboxServices(backend.shell, backend.filesystem)
         scope.provide(self.recipe._services_key, services)  # noqa: SLF001 -- The recipe is a Sandbox.
         scope.provide(ShellBackend, services.shell)
-        scope.provide(SANDBOX_SHELL, services.shell)
+        executables = WorkspaceExecutables(services.shell, installs=True)
+        scope.provide(ExecutableInstaller, executables)
         scope.provide(FilesystemBackend, services.filesystem)
 
     def services(self, session: Session) -> SandboxServices:
@@ -94,7 +95,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
     def _as_plugin_spec(self) -> PluginSpec:
         return replace(
             super()._as_plugin_spec(),
-            provides=(FilesystemBackend, SANDBOX_SHELL, ShellBackend),
+            provides=(ExecutableInstaller, FilesystemBackend, ShellBackend),
         )
 
 

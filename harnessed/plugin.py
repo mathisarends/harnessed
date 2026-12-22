@@ -7,6 +7,7 @@ from copy import copy
 from dataclasses import replace
 from types import get_original_bases
 from typing import (
+    Annotated,
     Any,
     ClassVar,
     Protocol,
@@ -19,7 +20,8 @@ from typing import (
     runtime_checkable,
 )
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.dataclasses import dataclass as validated
 
 from .errors import DeclarationError
 from .events import RecordedEvent, TransientEvent
@@ -32,7 +34,7 @@ from .kernel import (
     binding_plan,
 )
 from .kernel import PluginBase as KernelPlugin
-from .models import Model
+from .models import VALUE_CONFIG, Model, NonEmptyText
 from .prompts.values import InstructionContent, PromptContribution
 from .skills import SkillContribution, SkillRegistry, SkillSource
 from .tools import (
@@ -49,30 +51,27 @@ class MCPServerContribution(Protocol):
         ...
 
 
-class InstallableSpec(Protocol):
-    """The package identity contributed by a plugin."""
+@validated(frozen=True, config=VALUE_CONFIG, slots=True)
+class Executable:
+    name: Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$", max_length=128)]
+    install: NonEmptyText | None = None
 
-    @property
-    def manager(self) -> str:
-        """Name the package manager used to resolve this package."""
+
+class ExecutableInstaller(Protocol):
+    """Makes the executables of a plugin available in the workspace of one session."""
+
+    async def prepare(
+        self, executables: Sequence[Executable], *, replacing: Sequence[Executable] = ()
+    ) -> tuple[str, ...]:
+        """Return the names that were installed; raise if one is missing afterwards.
+
+        An install line that differs from the one another active plugin claimed is a
+        conflict, unless it is listed in replacing.
+        """
         ...
 
-    @property
-    def name(self) -> str:
-        """Name the package within this manager."""
-        ...
-
-    @property
-    def version(self) -> str | None:
-        """Return the exact release, or None to accept any installed release."""
-        ...
-
-
-class InstallableRegistry(Protocol):
-    async def register(
-        self, items: Sequence[InstallableSpec], *, owner: PluginScope, plugin: type[Plugin]
-    ) -> None:
-        """Apply the installation policy before the contributor's setup can run."""
+    def claim(self, executables: Sequence[Executable], *, owner: PluginScope) -> None:
+        """Hold the install lines of a prepared plugin until its owner closes."""
         ...
 
 
@@ -130,7 +129,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             raise DeclarationError("tool_search_description must be a string or None")
         cls._configuration_type = cls._configuration_schema()
         cls._collect_emitted_events()
-        providers = ("instructions", "skills", "mcp_servers", "installables")
+        providers = ("instructions", "skills", "mcp_servers", "executables")
         for provider in providers:
             if provider in vars(cls) and not _synchronous(vars(cls)[provider]):
                 raise DeclarationError(f"{provider}() must be a synchronous content provider")
@@ -169,7 +168,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         name = as_plugin_spec(self).name
         return SkillContribution(self, name, tuple(self.skills()))
 
-    def installables(self) -> Sequence[InstallableSpec]:
+    def executables(self) -> Sequence[Executable]:
         return ()
 
     def mcp_servers(self) -> Sequence[MCPServerContribution]:
@@ -303,15 +302,16 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         spec = super()._as_plugin_spec()
         if type(self).mcp_servers is not Plugin.mcp_servers:
             spec = replace(spec, needs=(*spec.needs, ToolRegistry))
-        if type(self).installables is not Plugin.installables:
-            spec = replace(spec, needs=(*spec.needs, InstallableRegistry))
+        if type(self).executables is not Plugin.executables:
+            spec = replace(spec, needs=(*spec.needs, ExecutableInstaller))
         return spec
 
     async def _setup(self, scope: Scope) -> None:
-        if type(self).installables is not Plugin.installables:
-            await scope[InstallableRegistry].register(
-                self.installables(), owner=scope.plugin_scope, plugin=type(self)
-            )
+        if type(self).executables is not Plugin.executables:
+            executables = self.executables()
+            installer = scope[ExecutableInstaller]
+            await installer.prepare(executables)
+            installer.claim(executables, owner=scope.plugin_scope)
         await self.setup(scope.plugin_scope)
         registry = scope.get(SkillRegistry)
         if registry is not None and type(self).skills is not Plugin.skills:
