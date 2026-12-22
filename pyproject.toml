@@ -60,11 +60,11 @@ dev = [
     "smelt-cli==0.31.0",
     "house-policy",
     "twine>=6.2,<8",
-    "ty>=0.0.93,<1.5",
+    "ty>=0.0.93,<1.6",
 ]
 
 [tool.uv.sources]
-house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.31.0", subdirectory = "policies" }
+house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.27.0", subdirectory = "policies" }
 
 [tool.setuptools.packages.find]
 where = ["."]
