@@ -368,7 +368,7 @@ async def test_a_shared_session_continues_in_writing_after_the_conversation(simu
     _, in_call, written = model.requests
     assert _user_texts(in_call) == ["Hi", "What did I write"]
     assert any("live voice conversation" in message.text for message in in_call.messages)
-    assert not any("live voice conversation" in message.text for message in written.messages)
+    assert any(message.text.endswith("no longer apply.") for message in written.messages)
     assert _user_texts(written)[-2].endswith("voice: You wrote hi\nuser: Thanks")
 
 

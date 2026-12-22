@@ -191,6 +191,7 @@ def _entry(message: StoredMessage, expired: set[str]) -> HistoryEntry:
         resources=tuple(ref for ref in message.resources if ref.path not in expired),
         is_input=message.is_input,
         summary=message.summary,
+        instructions=message.instructions,
     )
 
 

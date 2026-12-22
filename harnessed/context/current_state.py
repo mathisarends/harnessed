@@ -9,6 +9,7 @@ from harnessed.models import AssistantMessage, Model, ModelRequest, ToolMessage
 from harnessed.sessions import HistoryEntry, HistoryStep
 from harnessed.sessions.history import match_history
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.state import instruction_updates
 
 from .config import BudgetedContext, ContextConfig
 
@@ -49,12 +50,14 @@ class CurrentState(BudgetedContext[CurrentStateConfig]):
         step = self._log.current_turn().steps[-1]
         past = self._log.completed_steps[-self.past_steps :] if self.past_steps else ()
         entries = self._log.history_entries()
+        instructions = {entry.position for entry in instruction_updates(entries).values()}
         rejected = _answer_with_results(entries, self._rejected_answer(request), turn=step.turn_id)
+        kept = rejected | instructions
         messages = tuple(
             message
             for message, entry in match_history(request.messages, entries)
             if entry is None
-            or _visible(entry, past, turn=step.turn_id, step=step.number, rejected=rejected)
+            or _visible(entry, past, turn=step.turn_id, step=step.number, kept=kept)
         )
         return replace(request, messages=messages)
 
@@ -93,12 +96,14 @@ def _visible(
     *,
     turn: str,
     step: int,
-    rejected: frozenset[int],
+    kept: frozenset[int],
 ) -> bool:
-    if entry.turn_id != turn:
+    if entry.position in kept:
+        return True
+    if entry.turn_id != turn or entry.instructions is not None:
         return False
     if entry.observation is not None:
         return entry.observation.step == step
-    if entry.is_input or entry.position in rejected:
+    if entry.is_input:
         return True
     return any(batch.start <= entry.position < batch.boundary for batch in past)

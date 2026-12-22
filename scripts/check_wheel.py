@@ -194,8 +194,8 @@ async def main():
             assert any('Plugin guidance.' in message.text
                        for message in mounted_model.requests[-1].messages)
         await session.run('Unmounted')
-        assert all('Plugin guidance.' not in message.text
-                   for message in mounted_model.requests[-1].messages)
+        assert "The instructions from 'Guidance' no longer apply." in [
+            message.text for message in mounted_model.requests[-1].messages]
         assert await session.prompt.render() == 'Fixed.'
         mount = await session.mount(guidance)
         await mount.aclose()

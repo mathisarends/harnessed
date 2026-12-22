@@ -8,7 +8,7 @@ import pytest
 
 from harnessed import Agent, Compaction, Context, Instructions, Skill, SkillTools, SystemPrompt
 from harnessed.errors import ConfigError
-from harnessed.models import SystemMessage, ToolCall, ToolMessage, ToolStatus, UserMessage
+from harnessed.models import ToolCall, ToolMessage, ToolStatus, UserMessage
 from harnessed.plugins import Rules, Skills, ToolOutputPreview, when
 from harnessed.skills import SkillCatalog, SkillDirectory
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
@@ -356,7 +356,7 @@ async def test_complete_skill_output_is_never_truncated_or_spilled_and_needs_no_
         assert not session.log.approvals.records
 
 
-async def test_retained_skill_keeps_the_tool_result_and_next_user_question_last():
+async def test_a_loaded_skill_stays_in_its_tool_result_without_a_second_copy():
     skill = Skill(name="testing", description="Run tests.", instructions="Run pytest.")
     model = ScriptedModel([call("load_skill", name="testing"), "Tests passed.", "Port 8000."])
     async with Agent(model=model, plugins=[Skills(skill)]).session() as session:
@@ -366,9 +366,8 @@ async def test_retained_skill_keeps_the_tool_result_and_next_user_question_last(
     _, continuation, next_turn = model.requests
     assert isinstance(continuation.messages[-1], ToolMessage)
     assert json.loads(continuation.messages[-1].text)["instructions"] == skill.instructions
-    assert isinstance(next_turn.messages[0], SystemMessage)
-    retained = next_turn.messages[1]
-    assert retained.id == "skill:testing" and skill.instructions in retained.text
+    assert next_turn.messages[: len(continuation.messages)] == continuation.messages
+    assert sum(skill.instructions in message.text for message in next_turn.messages) == 1
     assert isinstance(next_turn.messages[-1], UserMessage)
     assert next_turn.messages[-1].text == "Which port?"
 

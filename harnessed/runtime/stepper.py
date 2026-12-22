@@ -2,6 +2,8 @@ import asyncio
 from dataclasses import replace
 from uuid import uuid4
 
+from pydantic import BaseModel
+
 from harnessed.context import ContextBudget, ContextStrategy, TokenCounter
 from harnessed.errors import (
     ContextLengthExceeded,
@@ -11,6 +13,7 @@ from harnessed.errors import (
     SessionStateError,
 )
 from harnessed.events import (
+    CompactionAppliedEvent,
     InboxAddedEvent,
     InboxRemovalReason,
     InboxRemovedEvent,
@@ -23,7 +26,6 @@ from harnessed.events import (
     StepEndedEvent,
     StepOutcome,
     StepStartedEvent,
-    SystemMessageEvent,
     TurnEndedEvent,
     TurnOutcome,
     UserMessageEvent,
@@ -52,7 +54,6 @@ from harnessed.models import (
 )
 from harnessed.output.contracts import OutputTypes
 from harnessed.output.handler import OutputHandler
-from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import TurnStart
 from harnessed.sessions.checkpoint import RequestCheckpoint
 from harnessed.sessions.context import PendingObservations, SessionContext
@@ -62,8 +63,9 @@ from harnessed.sessions.repair import InterruptedActivity
 from harnessed.tools import ToolRegistry
 
 from .executor import ToolExecutor
+from .instructions import InstructionDelivery
 from .options import StepSettings
-from .requests import admit_request, summary_policy, summary_request
+from .requests import admit_request, opening_length, summary_policy, summary_request
 from .respond import ModelResponder
 from .retries import RequestRetries
 
@@ -199,7 +201,7 @@ class StepRunner:
         request = await self.log.retain_request(request)
         strategy = self.scope.get(ContextStrategy)
         if strategy is not None:
-            request = await strategy.prepare(request, model=model)
+            request = await self._reduce_context(request, strategy, model=model)
             if final:
                 request = summary_policy(request)
         request = registry.prepare_search(
@@ -211,7 +213,25 @@ class StepRunner:
                 context_window=model.info.context_window,
                 counter=self.scope[TokenCounter],
             )
-        return request
+        stable = self.log.stable_messages(request.messages)
+        if strategy is not None and not strategy.keeps_history:
+            stable = min(stable, opening_length(request.messages))
+        return replace(request, stable_messages=stable)
+
+    async def _reduce_context(
+        self, request: ModelRequest, strategy: ContextStrategy[BaseModel], *, model: Model
+    ) -> ModelRequest:
+        compaction = self.log.last(CompactionAppliedEvent)
+        request = await strategy.prepare(request, model=model)
+        if self.log.last(CompactionAppliedEvent) is compaction:
+            return request
+        updates = await self.scope[InstructionDelivery]()
+        recorded = {message.id for message in self.log.messages}
+        end = len(request.messages)
+        while end and request.messages[end - 1].id not in recorded:
+            end -= 1
+        messages = (*request.messages[:end], *updates, *request.messages[end:])
+        return replace(request, messages=messages)
 
     async def _prepare_output(self, request: ModelRequest, model: Model) -> ModelRequest:
         schema = self._output_schema(self.log.current_turn().start)
@@ -246,11 +266,7 @@ class StepRunner:
             await self.log.append(TurnEndedEvent(turn, TurnOutcome.REJECTED))
             return False
         await self.log.append(StepStartedEvent(turn, step))
-        prompt = await self.scope[SystemPromptStore].render()
-        previous_event = self.log.last(SystemMessageEvent)
-        previous = previous_event.content if previous_event is not None else None
-        if prompt != previous:
-            await self.log.append(SystemMessageEvent(prompt))
+        await self.scope[InstructionDelivery]()
         await self._record_input(pending, decision.messages)
         observations = self.observations.drain()
         for source, message, refs in observations:

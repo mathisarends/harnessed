@@ -89,8 +89,8 @@ tool approval. Both modes require a sandbox.
 ## What loading does
 
 A loaded extension is mounted like any other plugin. Its tools reach the model
-with the next step of the running turn, and its instructions join the system
-prompt until it is unloaded; see
+with the next step of the running turn, and its instructions apply until it is
+unloaded; see
 [instructions of runtime mounts](context.md#instructions-of-runtime-mounts).
 
 Call `load_extension(name)` after editing the plugin or a Python module it
@@ -143,9 +143,10 @@ parse, is listed with no description.
 
 ## Prompt caches
 
-Loading, replacing or unloading an extension can change the tool catalog and
-system prompt. How much of the next request can reuse the cached prefix depends
-on the provider. A [subagent](subagents.md) can try candidates in its own
+Loading, replacing or unloading an extension that contributes tools changes the
+tool catalog, so the provider processes the next request anew. Instructions alone
+are [appended to the conversation](context.md#instructions-of-runtime-mounts) and
+keep the [cached prefix](prompt-caching.md). A [subagent](subagents.md) can try candidates in its own
 session before the parent loads the finished version.
 
 ## Trust and approvals

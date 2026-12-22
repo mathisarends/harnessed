@@ -5,6 +5,7 @@ from uuid import uuid4
 from harnessed.errors import RecordError
 from harnessed.events import (
     AssistantMessageEvent,
+    ModelRequestedEvent,
     ModelUsageRecordedEvent,
     ReasoningDeltaEvent,
     TextDeltaEvent,
@@ -53,6 +54,9 @@ class ModelResponder:
             model=model.info.name,
             request_id=request_id,
         ) as current:
+            requested = self.log.last(ModelRequestedEvent)
+            if requested is not None and requested.prefix_change is not None:
+                current.set_attribute("prefix_change", requested.prefix_change.value)
             diagnostics = RequestDiagnostics(self.log, request_id)
             try:
                 with model_diagnostics(diagnostics.receive):
