@@ -36,10 +36,12 @@ async def test_use_owns_tools_and_guidance_through_normal_and_exceptional_exit(f
             assert fail and str(error) == "leave the mount"
         assert "inspect" not in session.tools
         await session.run("after")
-        assert all("Runtime guidance." not in message.text for message in session.messages)
+        assert "The instructions from 'Feature' no longer apply." in [
+            message.text for message in session.messages
+        ]
 
 
-async def test_mounted_instructions_join_the_system_prompt_until_unmount():
+async def test_unmounting_withdraws_instructions_and_keeps_the_system_prompt():
     model = ScriptedModel(["one", "two"])
     async with Agent(model=model, instructions="Fixed.").session() as session:
         session_audit = Audit(session)
@@ -54,12 +56,17 @@ async def test_mounted_instructions_join_the_system_prompt_until_unmount():
         await handle.aclose()
         assert session.state().plugin_values == {}
         await session.run("After unmount")
-        assert model.requests[-1].messages[0].text == "Fixed."
-        assert all("Runtime guidance." not in m.text for m in model.requests[-1].messages)
+        assert [message.text for message in model.requests[-1].messages] == [
+            "Fixed.\n\nRuntime guidance.",
+            "Use the capability",
+            "one",
+            "The instructions from 'Feature' no longer apply.",
+            "After unmount",
+        ]
         assert own_tools(model.requests[-1].tools) == ()
         assert await session.prompt.render() == "Fixed."
         recorded = [e.content for e in session_audit.events if isinstance(e, SystemMessageEvent)]
-        assert recorded == ["Fixed.\n\nRuntime guidance.", "Fixed."]
+        assert recorded == ["Fixed.\n\nRuntime guidance."]
 
 
 @pytest.mark.parametrize(
@@ -107,7 +114,9 @@ async def test_mounted_instructions_suspend_and_restart_with_the_plugin():
         await session.scope.settle()
         assert session.state().plugin_values == {}
         await session.run("Suspended")
-        assert all("Activation 1." not in m.text for m in model.requests[-1].messages)
+        assert "The instructions from 'Temporal' no longer apply." in [
+            message.text for message in model.requests[-1].messages
+        ]
         session.scope.provide(Backend, Backend())
         await session.scope.settle()
         await session.run("Restarted")
@@ -202,10 +211,14 @@ async def test_duplicate_plugin_names_have_independent_sections():
         assert model.requests[-1].messages[0].text == "Runtime guidance.\n\nRuntime guidance."
         await one.aclose()
         await session.run("One")
-        assert model.requests[-1].messages[0].text == "Runtime guidance."
+        assert model.requests[-1].messages[-2].text == (
+            "These instructions from 'Guidance' replace the earlier ones:\n\nRuntime guidance."
+        )
         await two.aclose()
         await session.run("None")
-        assert all(m.text != "Runtime guidance." for m in model.requests[-1].messages)
+        assert model.requests[-1].messages[-2].text == (
+            "The instructions from 'Guidance' no longer apply."
+        )
 
 
 async def test_runtime_guidance_is_not_restored_as_a_durable_fact():
@@ -261,10 +274,14 @@ async def test_named_mounts_are_owned_by_the_session_and_reject_duplicates():
             "shrink",
             "inspect",
         ]
-        assert model.requests[1].messages[0].text == "Runtime guidance."
+        assert model.requests[1].messages[-1].text == (
+            "Instructions from 'Feature':\n\nRuntime guidance."
+        )
         await session.run("Shrink again")
         assert "feature" not in mounts and "inspect" not in session.tools
-        assert all(m.text != "Runtime guidance." for m in model.requests[-1].messages)
+        assert model.requests[-1].messages[-1].text == (
+            "The instructions from 'Feature' no longer apply."
+        )
         await session.run("Extend and leave it mounted")
         assert mounted[1].status is PluginStatus.ACTIVE
     assert [handle.status for handle in mounted] == [PluginStatus.DISPOSED] * 2

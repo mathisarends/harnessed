@@ -24,6 +24,7 @@ from harnessed.models.model import (
 )
 from harnessed.models.values import JSONValue, to_dict
 
+from .caching import CacheLayout
 from .conversion import (
     history,
     model_response,
@@ -174,6 +175,9 @@ class PydanticAIModel:
     def _settings(self, request: ModelRequest) -> NativeSettings:
         effective = resolve_request_settings(request, self.settings).settings
         settings = to_dict(effective.provider_options)
+        cache = CacheLayout.of(request, effective.provider_options).setting
+        if cache is not None:
+            settings["cache"] = cache
         if effective.max_tokens is not None:
             settings["max_tokens"] = effective.max_tokens
         if effective.temperature is not None:
@@ -184,11 +188,14 @@ class PydanticAIModel:
         return settings
 
     def _history(self, request: ModelRequest) -> list[NativeMessage]:
-        return history(
+        options = resolve_request_settings(request, self.settings).settings.provider_options
+        messages = history(
             request,
             self.info,
+            CacheLayout.of(request, options),
             responses_api=self._responses_model is not None,
         )
+        return self._native.prepare_messages(messages, self._parameters(request))
 
     def _parameters(self, request: ModelRequest) -> ModelRequestParameters:
         return request_parameters(

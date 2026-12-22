@@ -79,6 +79,30 @@ async def test_failed_model_closes_every_span():
     ]
 
 
+async def test_a_model_span_names_why_the_request_does_not_extend_the_previous_one():
+    class Attributes(Recorder):
+        def set_attribute(self, name, value):
+            if name == "prefix_change":
+                self.finished.append((name, {"value": value}))
+
+    class Late(Plugin):
+        @tool
+        async def late(self) -> str:
+            return "late"
+
+    trace = Attributes()
+    async with Agent(model=ScriptedModel(["one", "two", "three"]), plugins=[trace]).session() as s:
+        await s.run("Before")
+        await s.mount(Late())
+        await s.run("Mounted")
+        await s.run("After")
+
+    changes = [
+        attributes["value"] for name, attributes in trace.finished if name == "prefix_change"
+    ]
+    assert changes == ["tools"]
+
+
 async def test_explicit_tracing_owner_overrides_ambient_context_and_restores_after_error():
     outer = Recorder()
     replacement = Recorder()

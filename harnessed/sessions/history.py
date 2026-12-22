@@ -9,6 +9,7 @@ from harnessed.events import (
     AssistantMessageEvent,
     CompactionAppliedEvent,
     IncludedObservation,
+    InstructionUpdate,
     MessageAppendedEvent,
     MessageLifetime,
     ModelRequestedEvent,
@@ -160,6 +161,15 @@ class WorkingHistory:
             )
         return tuple(retained)
 
+    def stable_messages(self, messages: tuple[Message, ...]) -> int:
+        replaces_observations = self.max_observations is not None
+        opening = 1 if self._system is not None and self._system in messages[:1] else 0
+        matches = match_history(messages[opening:], self.items())
+        for index, (_, entry) in enumerate(matches, start=opening):
+            if entry is None or (replaces_observations and entry.observation is not None):
+                return index
+        return len(messages)
+
     def items(self) -> tuple[HistoryEntry, ...]:
         def position(item: HistoryEntry) -> int:
             return -1 if item.summary else item.position
@@ -254,7 +264,12 @@ class WorkingHistory:
                     resources=(event.result.spill,) if event.result.spill is not None else (),
                 )
             case MessageAppendedEvent():
-                self._put(event.message, lifetime=event.lifetime, is_input=True)
+                self._put(
+                    event.message,
+                    lifetime=event.lifetime,
+                    is_input=True,
+                    instructions=event.instructions,
+                )
 
     def _apply_context(self, event: RecordedEvent) -> None:
         match event:
@@ -353,6 +368,7 @@ class _EntryMetadata(TypedDict, total=False):
     observation: IncludedObservation
     resources: tuple[SpillRef, ...]
     is_input: bool
+    instructions: InstructionUpdate | None
 
 
 def match_history(

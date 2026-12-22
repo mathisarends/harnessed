@@ -51,6 +51,7 @@ from harnessed.models.hooks import PriceUsage
 from harnessed.sessions import HistoryEntry
 from harnessed.sessions.budgets import TokenLedger
 from harnessed.sessions.log import SessionLog
+from harnessed.sessions.state import outdated_instructions
 from harnessed.tracing import Span, span
 
 from .compaction_notes import CompactionNotes, FittedNotes, PrepareCompaction
@@ -656,6 +657,7 @@ class _CompactionPlan:
     through: int
     message_ids: frozenset[str]
     summary_ids: frozenset[str]
+    outdated_ids: frozenset[str]
     preserve_inputs: tuple[int, ...]
     original: tuple[Message, ...]
     retained: tuple[Message, ...]
@@ -673,35 +675,37 @@ def _plan_compaction(session: SessionLog, keep_last_steps: int) -> _CompactionPl
     if session.open_turn is not None:
         protected_turns.add(session.open_turn.id)
     entries = session.history_entries()
+    outdated = outdated_instructions(entries)
+    current = tuple(entry for entry in entries if entry.message.id not in outdated)
     inputs = tuple(
         entry.position
-        for entry in entries
+        for entry in current
         if entry.position < through and _is_protected_input(entry, protected_turns)
     )
     summaries = frozenset(entry.message.id for entry in entries if entry.summary)
     compacted: set[str] = set(summaries)
-    for entry in entries:
+    for entry in current:
         if (
             entry.position < through
             and entry.position not in inputs
             and not isinstance(entry.message, SystemMessage)
         ):
             compacted.add(entry.message.id)
-    messages = frozenset(compacted)
+    if not compacted:
+        return None
+    earlier = {entry.message.id for entry in entries if entry.position < through}
+    messages = frozenset(compacted | (earlier & outdated))
     retained = tuple(message for message in session.messages if message.id not in messages)
-    return (
-        _CompactionPlan(
-            through,
-            messages,
-            summaries,
-            inputs,
-            session.messages,
-            retained,
-            session.last(CompactionAppliedEvent),
-            includes_imported_history=imported > session.compacted_through,
-        )
-        if messages
-        else None
+    return _CompactionPlan(
+        through,
+        messages,
+        summaries,
+        outdated_ids=outdated,
+        preserve_inputs=inputs,
+        original=session.messages,
+        retained=retained,
+        previous=session.last(CompactionAppliedEvent),
+        includes_imported_history=imported > session.compacted_through,
     )
 
 
@@ -807,8 +811,10 @@ def _compaction_context(
     target: int | None,
 ) -> CompactionContext:
     summaries = plan.summary_ids | {summary_id}
+    summarized = plan.message_ids - plan.outdated_ids
+    replaced = summaries | plan.outdated_ids
     return CompactionContext(
-        tuple(message for message in request.messages if message.id in plan.message_ids),
+        tuple(message for message in request.messages if message.id in summarized),
         tuple(
             message
             for message in base.messages
@@ -817,7 +823,7 @@ def _compaction_context(
         tuple(
             message
             for message in request.messages
-            if isinstance(message, SystemMessage) and message.id not in summaries
+            if isinstance(message, SystemMessage) and message.id not in replaced
         ),
         state,
         target,

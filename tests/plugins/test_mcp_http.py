@@ -906,7 +906,8 @@ async def test_server_skills_and_instructions_share_mount_lifetime(
                 resources[reference] = "Severity two."
                 changed = await session.run("read again")
                 assert any(
-                    m.text.startswith("Loaded skill triage:") and "Check severity." in m.text
+                    m.text.startswith("Instructions from 'skill:triage':")
+                    and "Check severity." in m.text
                     for m in model.requests[-1].messages
                 )
                 assert reads == [main, reference, reference]

@@ -1,24 +1,17 @@
 import asyncio
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import override
 
 from pydantic import BaseModel, ConfigDict
 
+from harnessed.context import ContextStrategy
 from harnessed.errors import ConfigError
 from harnessed.events import ToolCallFinishedEvent, ToolCallRequestedEvent
-from harnessed.hooks import PrepareRequest
-from harnessed.kernel import Next, PluginScope, hook, needs
-from harnessed.models import (
-    AssistantMessage,
-    ModelRequest,
-    SystemMessage,
-    ToolMessage,
-    ToolStatus,
-    UserMessage,
-)
+from harnessed.kernel import PluginScope, hook, needs
+from harnessed.models import AssistantMessage, ToolMessage, ToolStatus
 from harnessed.plugin import Plugin
+from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import SessionValue
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.log import SessionLog
@@ -38,11 +31,13 @@ class _Loaded(BaseModel):
 class SkillTools(Plugin, slot="skill_tools"):
     _catalog = needs(SkillCatalog)
     _log = needs(SessionLog)
+    _prompt = needs(SystemPromptStore)
     _retained = SessionValue(dict[str, str], key="harnessed.skills.loaded", default={})
 
     @override
     async def setup(self, scope: PluginScope) -> None:
         self._calls: set[str] = set()
+        self._results: dict[str, str] = {}
         self._loaded = self._retained.get()
         for message in self._log.messages:
             match message:
@@ -52,36 +47,17 @@ class SkillTools(Plugin, slot="skill_tools"):
                     )
                 case ToolMessage() if message.tool_call_id in self._calls:
                     if message.status is ToolStatus.OK:
-                        self._remember_instructions(message.text)
+                        self._remember_instructions(message.text, message.tool_call_id)
                     self._calls.discard(message.tool_call_id)
                 case _:
                     pass
+        self._prompt.track(self._restated, owner=scope)
 
     @hook(SessionAppended)
     async def recorded(self, event: SessionAppended) -> None:
         self._remember(event.event)
         if isinstance(event.event, ToolCallFinishedEvent) and self._loaded:
             await self._retained.set(dict(self._loaded))
-
-    @hook(PrepareRequest)
-    async def enrich(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
-        request = await next_()
-        active = {entry.info.name for entry in self._catalog.entries}
-        retained = [
-            UserMessage(f"Loaded skill {name}:\n{instructions}", id=f"skill:{name}")
-            for name, instructions in self._loaded.items()
-            if name in active
-        ]
-        if not retained:
-            return request
-        messages = request.messages
-        prefix_end = next(
-            (i for i, message in enumerate(messages) if not isinstance(message, SystemMessage)),
-            len(messages),
-        )
-        return replace(
-            request, messages=(*messages[:prefix_end], *retained, *messages[prefix_end:])
-        )
 
     @tool(
         deferred=False,
@@ -135,18 +111,39 @@ class SkillTools(Plugin, slot="skill_tools"):
                     self._calls.discard(event.call.id)
             case ToolCallFinishedEvent() if event.call_id in self._calls:
                 if event.result.status == ToolStatus.OK:
-                    self._remember_instructions(event.result.text)
+                    self._remember_instructions(event.result.text, event.call_id)
                 self._calls.discard(event.call_id)
             case _:
                 pass
 
-    def _remember_instructions(self, text: str) -> None:
+    def _restated(self) -> dict[str, str]:
+        if not self._loaded:
+            return {}
+        strategy = self.scope.get(ContextStrategy)
+        visible: set[str] = set()
+        if strategy is None or strategy.keeps_history:
+            visible.update(
+                message.tool_call_id
+                for message in self._log.messages
+                if isinstance(message, ToolMessage)
+            )
+        active = {entry.info.name for entry in self._catalog.entries}
+        updates = self._log.instruction_updates
+        restated: dict[str, str] = {}
+        for name, instructions in self._loaded.items():
+            source = f"skill:{name}"
+            if name in active and (source in updates or self._results.get(name) not in visible):
+                restated[source] = instructions
+        return restated
+
+    def _remember_instructions(self, text: str, call_id: str) -> None:
         try:
             data, _ = _JSON_DECODER.raw_decode(text.lstrip())
             loaded = _Loaded.model_validate(data)
         except (ValueError, TypeError):
             return
         self._loaded[loaded.name] = loaded.instructions
+        self._results[loaded.name] = call_id
 
     def _entry(self, name: str) -> SkillEntry:
         entries = self._catalog.entries

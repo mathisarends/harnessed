@@ -79,15 +79,23 @@ async def test_agent_writes_loads_uses_replaces_and_unloads_its_own_plugin(tmp_p
         assert "word_count" not in [tool.name for tool in requests[1].tools]
         assert "New tools from the next step on: word_count." in tool_results(requests[2])[-1]
         assert "word_count" in [tool.name for tool in requests[2].tools]
-        assert requests[2].messages[0].text == f"{base}\n\nCount words with word_count."
+        assert requests[2].messages[-1].text == (
+            "Instructions from 'WordCount':\n\nCount words with word_count."
+        )
         assert tool_results(requests[3])[-1] == "3"
 
-        assert requests[5].messages[0].text == f"{base}\n\nword_count now counts characters."
+        assert requests[5].messages[-1].text == (
+            "These instructions from 'WordCount' replace the earlier ones:\n\n"
+            "word_count now counts characters."
+        )
         assert tool_results(requests[6])[-1] == "13"
         assert '"loaded": true' in tool_results(requests[7])[-1]
 
         assert "word_count" not in [tool.name for tool in requests[8].tools]
-        assert requests[8].messages[0].text == base
+        assert requests[8].messages[-1].text == (
+            "The instructions from 'WordCount' no longer apply."
+        )
+        assert {request.messages[0].text for request in requests} == {base}
         assert tool_results(requests[9])[-1] == "Unknown tool: word_count"
         assert session.state().plugin_values[MANIFEST] == ()
     assert extension_modules() == before

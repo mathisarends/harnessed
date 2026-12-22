@@ -531,8 +531,8 @@ context, removing it on normal exit, an exception or cancellation. Use
 `handle = await session.mount(plugin)` when the application manages its lifetime
 manually, then `await handle.aclose()` to remove it.
 
-The mounted plugin's instructions join the system prompt until it is removed, as
-if it had been listed when building the agent. Use `PrepareRequest` hooks for
+The mounted plugin's instructions apply until it is removed, as if it had been
+listed when building the agent. Use `PrepareRequest` hooks for
 changing runtime facts. See [system prompt
 composition](context.md#instructions-of-runtime-mounts) for ordering, rendering
 and the effect on provider prompt caches. [Extensions](extensions.md) let the

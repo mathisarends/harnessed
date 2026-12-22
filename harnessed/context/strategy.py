@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from pydantic import BaseModel
 
 from harnessed.events import CompactionAppliedEvent
@@ -6,6 +8,8 @@ from harnessed.plugin import Plugin
 
 
 class ContextStrategy[ConfigT: BaseModel](Plugin[ConfigT], slot="context", provides=True):
+    keeps_history: ClassVar[bool] = False
+
     async def prepare(
         self,
         request: ModelRequest,
