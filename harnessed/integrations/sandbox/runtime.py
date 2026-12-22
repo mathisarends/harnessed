@@ -6,6 +6,7 @@ from harnessed.shell import ShellBackend
 
 from .client import WorkerClient
 from .types import ProcessOutput, SandboxConfig, SandboxError
+from .worker import Request
 
 
 class RuntimeState(StrEnum):
@@ -37,7 +38,7 @@ class WorkerRuntime(ABC):
 
     @abstractmethod
     async def exchange(
-        self, payload: bytes, *, timeout_seconds: float, max_output_bytes: int
+        self, request: Request, *, timeout_seconds: float, max_output_bytes: int
     ) -> ProcessOutput:
         """Run one worker exchange within the timeout in seconds and output byte limit."""
         ...

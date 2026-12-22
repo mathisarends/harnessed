@@ -25,9 +25,10 @@ from .sandbox import (
     Workspace as Workspace,
 )
 from .sandbox.bundle import worker_source
-from .sandbox.process import WorkerProcess, finish, run_process
+from .sandbox.process import QueueTimeout, WorkerProcess, finish, run_process
 from .sandbox.runtime import RuntimeState, WorkerRuntime
 from .sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
+from .sandbox.worker import Request
 from .sandbox.workspace import seed_archive, source_root
 
 
@@ -192,14 +193,16 @@ class BubblewrapBackend(WorkerRuntime):
         self._removed = True
 
     async def exchange(
-        self, payload: bytes, *, timeout_seconds: float, max_output_bytes: int
+        self, request: Request, *, timeout_seconds: float, max_output_bytes: int
     ) -> ProcessOutput:
         if self._state not in (RuntimeState.STARTING, RuntimeState.READY):
             raise SandboxError(f"Bubblewrap sandbox is not available: {self._state}")
         try:
             return await self.channel.request(
-                payload, timeout_seconds=timeout_seconds, maximum=max_output_bytes
+                request, timeout_seconds=timeout_seconds, maximum=max_output_bytes
             )
+        except QueueTimeout:
+            raise
         except OSError as error:
             await finish(self.aclose())
             raise SandboxError("Bubblewrap worker connection was lost") from error

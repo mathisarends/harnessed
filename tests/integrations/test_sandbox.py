@@ -45,9 +45,6 @@ class MemoryServices:
     async def run(self, argv, *, cwd, timeout_seconds):
         key = self.key(cwd)
         self.backend.calls.append({"argv": argv, "path": key})
-        if argv == ["timeout"]:
-            await self.backend.aclose()
-            raise TimeoutError("command deadline")
         if argv == ["wait"]:
             self.backend.block.set()
             try:
@@ -256,26 +253,16 @@ async def test_startup_timeout_preserves_timeout_error_and_drains_start(tmp_path
     assert backend.closed
 
 
-async def cancel_command(shell: ShellBackend, backend: MemoryBackend) -> None:
-    pending = asyncio.create_task(shell.run(["wait"], cwd=Path(), timeout_seconds=10))
-    await backend.block.wait()
-    pending.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(pending, timeout=5)
-
-
-async def time_out_command(shell: ShellBackend, backend: MemoryBackend) -> None:
-    with pytest.raises(TimeoutError):
-        await shell.run(["timeout"], cwd=Path(), timeout_seconds=1)
-
-
-@pytest.mark.parametrize("interrupt", [cancel_command, time_out_command], ids=["cancel", "timeout"])
-async def test_interrupted_commands_close_sandbox(tmp_path, interrupt):
+async def test_a_cancelled_command_closes_the_sandbox(tmp_path):
     backend = MemoryBackend()
     sandbox = Sandbox(backend=lambda: backend, workspace=Workspace.copy_from(tmp_path))
     async with app(sandbox).session() as session:
         shell = session.scope[ShellBackend]
-        await interrupt(shell, backend)
+        pending = asyncio.create_task(shell.run(["wait"], cwd=Path(), timeout_seconds=10))
+        await backend.block.wait()
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(pending, timeout=5)
         assert backend.closed
         with pytest.raises(SandboxError, match="closed"):
             await shell.run(["test"], cwd=Path(), timeout_seconds=1)
@@ -335,6 +322,9 @@ def test_config_and_environment_are_explicit(tmp_path, monkeypatch):
     monkeypatch.setenv("HOST_SECRET", "must not leak")
     assert "HOST_SECRET" not in environment({})
     assert environment({"EXPLICIT": "value"})["EXPLICIT"] == "value"
+    assert environment({})["PATH"].split(":")[-1] == "/tmp/.local/bin"
+    assert environment({"HOME": "/home/agent"})["GOBIN"] == "/home/agent/.local/bin"
+    assert environment({"PATH": "/opt/bin"})["PATH"] == "/opt/bin"
     with pytest.raises(ValueError):
         environment({"BAD=KEY": "value"})
     with pytest.raises(ValidationError):
