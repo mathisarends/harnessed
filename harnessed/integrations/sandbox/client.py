@@ -2,7 +2,6 @@ import asyncio
 import base64
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, replace
 from pathlib import Path, PurePath
 from typing import Protocol
 
@@ -13,11 +12,9 @@ from harnessed.filesystem import FileStat, SearchResult
 from harnessed.models import FilesystemExecution, ShellExecution
 from harnessed.shell import ProcResult
 
-from .process import finish
+from .process import QueueTimeout, finish
 from .types import ProcessOutput, SandboxConfig, SandboxError, workspace_path
 from .worker import Operation, Request
-
-_MAX_REPLY_RESERVE_SECONDS = 0.25
 
 
 class WorkerTransport(Protocol):
@@ -26,9 +23,13 @@ class WorkerTransport(Protocol):
         ...
 
     async def exchange(
-        self, payload: bytes, *, timeout_seconds: float, max_output_bytes: int
+        self, request: Request, *, timeout_seconds: float, max_output_bytes: int
     ) -> ProcessOutput:
-        """Exchange one payload within a timeout in seconds and a byte capture limit."""
+        """Exchange one request within a timeout in seconds and a byte capture limit.
+
+        The timeout exceeds the deadline inside a command request, so the worker can
+        stop the command and report it. Raise QueueTimeout when nothing was sent.
+        """
         ...
 
 
@@ -96,11 +97,13 @@ class WorkerClient:
             timeout_seconds=timeout_seconds,
             max_output_bytes=self.config.max_output_bytes,
         )
-        result = await self.request(request, TypeAdapter(_CommandResult))
+        result = await self.request(
+            request, TypeAdapter(_CommandResult), grace_seconds=_REPORT_GRACE_SECONDS
+        )
         if result.timed_out:
-            await finish(self.transport.aclose())
             raise SandboxTimeout(
-                "Sandbox command exceeded its deadline; sandbox closed",
+                f"Sandbox command exceeded its deadline of {timeout_seconds:g} seconds "
+                "and was stopped",
                 stdout=result.stdout,
                 stderr=result.stderr,
             )
@@ -163,24 +166,25 @@ class WorkerClient:
         request = self._file_request(Operation.REPLACE, path, old=old, new=new)
         await self.request(request, TypeAdapter(type(None)))
 
-    async def request[T](self, request: Request, adapter: TypeAdapter[T]) -> T:
+    async def request[T](
+        self, request: Request, adapter: TypeAdapter[T], *, grace_seconds: float = 0.0
+    ) -> T:
         workspace_path(request.path)
-        timeout_seconds = request.timeout_seconds
-        if request.operation is Operation.RUN:
-            reserve_seconds = min(_MAX_REPLY_RESERVE_SECONDS, timeout_seconds * 0.05)
-            request = replace(request, timeout_seconds=timeout_seconds - reserve_seconds)
-        payload = json.dumps(asdict(request), ensure_ascii=True).encode("utf-8")
         limit = (
             6 * max(self.config.limits.max_transfer_bytes, self.config.max_output_bytes) + 65_536
         )
         try:
             output = await self.transport.exchange(
-                payload, timeout_seconds=timeout_seconds, max_output_bytes=limit
+                request,
+                timeout_seconds=request.timeout_seconds + grace_seconds,
+                max_output_bytes=limit,
             )
             if output.returncode:
                 detail = output.stderr.decode("utf-8", errors="replace")[:2000]
                 raise SandboxError(f"Sandbox worker exited with {output.returncode}: {detail}")
             reply = _Reply.model_validate_json(output.stdout)
+        except QueueTimeout:
+            raise
         except ValidationError as error:
             await finish(self.transport.aclose())
             raise SandboxError("Invalid sandbox worker envelope") from error
@@ -215,3 +219,4 @@ class WorkerClient:
 
 _REQUEST_ADAPTER = TypeAdapter(Request)
 _WORKSPACE_ROOT = "/workspace"
+_REPORT_GRACE_SECONDS = 5.0

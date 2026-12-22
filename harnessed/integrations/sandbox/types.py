@@ -107,7 +107,15 @@ class SandboxBackend(Protocol):
 
 
 def environment(values: Mapping[str, str]) -> dict[str, str]:
-    result = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp"}
+    home = values.get("HOME", "/tmp")
+    tools = f"{home}/.local"
+    result = {
+        "PATH": f"/usr/local/bin:/usr/bin:/bin:{tools}/bin",
+        "HOME": home,
+        "NPM_CONFIG_PREFIX": tools,
+        "GOBIN": f"{tools}/bin",
+        "CARGO_INSTALL_ROOT": tools,
+    }
     for key, value in values.items():
         if not key or "=" in key or "\0" in key or "\0" in value:
             raise ConfigError("Invalid sandbox environment variable")

@@ -5,9 +5,8 @@ Sandbox integrations supply one shared workspace to `Shell` and
 Both work on the mounted workspace; they never select a sandbox or the host themselves.
 
 These integrations use the standard library and the existing Pydantic dependency.
-There is no additional Python dependency or mandatory container runtime in the
-base installation. Import integrations explicitly. Native executables, kernel
-features and container images remain application-managed requirements.
+Native executables, kernel features and container images remain
+application-managed requirements.
 
 Plugins can [declare package requirements](installables.md) for installation on
 demand or at activation. The application opts in and provides the package
@@ -73,8 +72,7 @@ The container starts eagerly when the session opens. Each operation uses a new
 `docker exec` and Python helper; the helper source is read once per backend.
 `grep` runs discovery, metadata checks and preview reads inside a single helper
 request, so searching 1000 files needs one `docker exec`, rather than one per
-metadata lookup and read. This reduces process launches; it does not remove
-container startup costs or introduce a persistent Docker worker.
+metadata lookup and read.
 
 `commands=DockerCommands(runtime="runsc")` selects an application-installed OCI
 runtime such as gVisor. `DockerCommands` also names the `docker` executable and
@@ -140,6 +138,15 @@ The listed resource values are the defaults. `env` explicitly adds workload
 variables to a minimal `PATH` and `HOME`; host environment variables are not
 copied into the workload. Docker image environment settings still apply.
 
+Commands can install their own tools while the session runs. `/tmp` and a copied
+`/workspace` are writable and executable, and `$HOME/.local/bin` (by default
+`/tmp/.local/bin`) comes last on `PATH`. uv installs tools there on its own;
+`NPM_CONFIG_PREFIX`, `GOBIN` and `CARGO_INSTALL_ROOT` point npm, Go and Cargo to
+the same place. Setting `PATH` in `env` replaces the default.
+
+Installed tools count against `tmp_mb` and `memory_mb`, need `NetworkAccess.ENABLED`
+or a package source in the image, and disappear with the session.
+
 `NetworkAccess.ENABLED` explicitly enables Docker bridge networking or shares
 the host network namespace with Bubblewrap. It is broad network access, not a
 hostname allowlist. Resolver configuration and installed dependencies must be
@@ -191,36 +198,40 @@ Exports accept one regular binary file and one exact application-selected host
 destination. They never extract an untrusted archive on the host. The destination
 is replaced atomically. Export is an application operation, not an exposed model
 tool, and must happen before session close. Copied data is discarded on close;
-opening a conversation snapshot creates a fresh sandbox from the configured
-source. Conversation snapshots do not include the sandbox filesystem.
+a reopened conversation gets a fresh sandbox from the configured source.
 
 Session startup awaits the asynchronous backend `start()` before making its
 services available. A successful return guarantees the workspace and both
 services are ready, including required isolation and resource controls. Later
-connection loss is handled by the service operation that encounters it. There is
-no additional daemon probe before every call and no automatic replay of a
-possibly executed command. Closed or failed built-in runtimes reject previously
-obtained service handles.
+connection loss is handled by the service operation that encounters it. Commands
+are never replayed. Closed or failed built-in runtimes reject previously obtained
+service handles.
 
 `startup_timeout_seconds` expiry raises `TimeoutError` after the start task is cancelled
-and drained; caller cancellation remains `CancelledError`. A shell request's
-timeout includes queueing, launcher startup and execution. The Bubblewrap channel
-uses one deadline across its lock wait and I/O; the time spent waiting is not
-reset when it acquires the lock. Owned cleanup may take additional time.
+and drained; caller cancellation remains `CancelledError`. A command's timeout
+starts when Docker has launched it. Bubblewrap runs one request at a time, and
+the time a command waits for its turn counts against its timeout. Owned cleanup
+may take additional time.
 
 ## Approvals and cancellation
 
-The existing approval policy still applies to sandboxed tools. A sandbox does not
-automatically grant tool execution. `Filesystem` includes read, write, list,
-glob, grep, edit and delete operations; ordinary mutating operations and shell
+The approval policy still applies to sandboxed tools. `Filesystem` includes read,
+write, list, glob, grep, edit and delete operations; mutating operations and shell
 commands still ask for approval by default. Custom Python plugins and model
 clients run in the agent process and are outside this isolation boundary.
 
-Timeouts, cancellation and transport/protocol failures close the entire sandbox
-to terminate workloads that might outlive a launcher or process group. Later
-calls fail; open a new session to obtain a fresh runtime. This deliberately also
-ends other calls sharing that sandbox. File-not-found, read-only and ordinary file
-validation errors are returned without retrying the operation. Exiting a session
+A command that reaches its timeout is killed with its process group and raises
+`SandboxTimeout`, whose `stdout` and `stderr` hold the output so far. The sandbox,
+its files and other calls stay available. A process that detached itself into a new
+session keeps running until the sandbox closes, within the same resource limits.
+
+Cancellation and transport or protocol failures close the entire sandbox, because
+the state of the running command is unknown. This includes a worker that does not
+answer within 5 seconds after a command's timeout. Later calls fail; open a new
+session to obtain a fresh runtime.
+
+File-not-found, read-only and ordinary file validation errors are returned
+without retrying the operation. Exiting a session
 removes the Docker container or kills the Bubblewrap scope. Cleanup failures are
 reported rather than falling back to local execution.
 
@@ -269,13 +280,11 @@ class SandboxBackend(Protocol):
 The class constructor or synchronous factory creates fresh state for every mount. It must not return
 a shared live backend. `Sandbox` owns cleanup with public kernel operations and
 publishes its `ShellBackend` and `FilesystemBackend` services only after
-startup succeeds. Neither tool plugin imports a sandbox integration.
+startup succeeds.
 
 Docker and Bubblewrap share an internal worker client and versioned JSON
 transport. This is an implementation detail; a backend using a vendor SDK can
-provide its own `ShellBackend` and `FilesystemBackend` implementations. Keep vendor SDK
-dependencies in the owning integration's optional extra and import that
-integration explicitly; the base SDK does not need them.
+provide its own `ShellBackend` and `FilesystemBackend` implementations.
 
 Filesystem implementations provide `grep()` alongside reads, writes and
 metadata. Implement it in the remote runtime to batch discovery and reads. An

@@ -1,9 +1,24 @@
 import asyncio
 import contextlib
+import json
 import os
 from collections.abc import Awaitable
+from dataclasses import asdict, replace
+
+from harnessed.errors import SandboxTimeout
 
 from .types import ProcessOutput, SandboxError
+from .worker import Request
+
+_MIN_DEADLINE_SECONDS = 0.001
+
+
+class QueueTimeout(SandboxTimeout):
+    pass
+
+
+def encode(request: Request) -> bytes:
+    return json.dumps(asdict(request), ensure_ascii=True).encode("utf-8")
 
 
 async def run_process(
@@ -128,22 +143,23 @@ class WorkerProcess:
             raise SandboxError("Sandbox worker did not become ready: " + self._diagnostics())
 
     async def request(
-        self, payload: bytes, *, timeout_seconds: float, maximum: int
+        self, request: Request, *, timeout_seconds: float, maximum: int
     ) -> ProcessOutput:
-        async with asyncio.timeout(timeout_seconds), self._lock:
-            process = self.process
-            if process is None or process.returncode is not None:
-                raise SandboxError("Sandbox worker is closed: " + self._diagnostics())
-            assert process.stdin is not None and process.stdout is not None
-            process.stdin.write(payload + b"\n")
-            await process.stdin.drain()
-            try:
-                reply = await process.stdout.readline()
-            except ValueError as error:
-                raise SandboxError("Sandbox response exceeds its transport limit") from error
-            if not reply or len(reply) > maximum:
-                raise SandboxError("Sandbox worker returned an empty or oversized response")
-            return ProcessOutput(0, reply, b"")
+        clock = asyncio.get_running_loop()
+        queued_at = clock.time()
+        try:
+            async with asyncio.timeout(request.timeout_seconds):
+                await self._lock.acquire()
+        except TimeoutError as error:
+            raise QueueTimeout("The sandbox was busy until the deadline; nothing ran") from error
+        try:
+            waited_seconds = clock.time() - queued_at
+            remaining_seconds = max(request.timeout_seconds - waited_seconds, _MIN_DEADLINE_SECONDS)
+            payload = encode(replace(request, timeout_seconds=remaining_seconds))
+            async with asyncio.timeout(timeout_seconds - waited_seconds):
+                return await self._exchange(payload, maximum)
+        finally:
+            self._lock.release()
 
     async def aclose(self) -> None:
         process = self.process
@@ -156,6 +172,21 @@ class WorkerProcess:
         if self._drain is not None:
             self._drain.cancel()
             await asyncio.gather(self._drain, return_exceptions=True)
+
+    async def _exchange(self, payload: bytes, maximum: int) -> ProcessOutput:
+        process = self.process
+        if process is None or process.returncode is not None:
+            raise SandboxError("Sandbox worker is closed: " + self._diagnostics())
+        assert process.stdin is not None and process.stdout is not None
+        process.stdin.write(payload + b"\n")
+        await process.stdin.drain()
+        try:
+            reply = await process.stdout.readline()
+        except ValueError as error:
+            raise SandboxError("Sandbox response exceeds its transport limit") from error
+        if not reply or len(reply) > maximum:
+            raise SandboxError("Sandbox worker returned an empty or oversized response")
+        return ProcessOutput(0, reply, b"")
 
     def _diagnostics(self) -> str:
         return self.stderr.decode("utf-8", errors="replace")

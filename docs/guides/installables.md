@@ -140,8 +140,8 @@ verifies the file before replacing the destination and sets executable
 permissions. A failed verification preserves the previous file.
 
 For both factories put the sandbox's `$HOME/.local/bin` on its `PATH` and
-make it writable. For the built-in sandboxes the default home is `/tmp`, so
-add `/tmp/.local/bin`. Both factories and `require` use `python3` in the sandbox.
+make it writable. The built-in sandboxes do both by default. Both factories and
+`require` use `python3` in the sandbox.
 
 ## Discovery, approvals and lifetime
 
@@ -187,7 +187,7 @@ analyzer = Installable.custom("analyze", ensure=install_analyzer)
 Return `analyzer` from `installables()` like any other requirement.
 The default timeout is 120 seconds per requirement, configurable up to 600
 with `Installables(timeout_seconds=...)`. An enclosing tool call such as
-`load_extension` still has its own deadline. Sandbox command timeout or cancellation
+`load_extension` still has its own deadline. Cancelling a sandbox command
 [closes the sandbox](sandboxes.md#approvals-and-cancellation).
 
 Trusted plugins can use `installer = needs(Installables)` and

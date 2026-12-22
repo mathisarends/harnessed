@@ -8,6 +8,7 @@ from typing import NamedTuple
 import pytest
 
 from harnessed import Agent
+from harnessed.errors import SandboxTimeout
 from harnessed.integrations import bubblewrap, docker
 from harnessed.integrations.sandbox import (
     SandboxConfig,
@@ -91,6 +92,8 @@ async def test_docker_configuration_and_partial_startup_cleanup(
     assert create[create.index("--pull") + 1] == "never"
     assert "EXPLICIT=value" in create
     assert not any("docker.sock" in value for value in create)
+    temporary = [create[index + 1] for index, arg in enumerate(create) if arg == "--tmpfs"]
+    assert temporary and all(",exec," in options for options in temporary)
     mounts = [create[index + 1] for index, arg in enumerate(create) if arg == "--mount"]
     assert [(",readonly" in mount, "bind-recursive=disabled" in mount) for mount in mounts] == (
         mount_flags
@@ -279,8 +282,8 @@ def bubblewrap_host(monkeypatch) -> BubblewrapHost:
         async def start(self, argv, *, timeout_seconds, maximum):
             host.calls.append(argv)
 
-        async def request(self, payload, *, timeout_seconds, maximum):
-            if json.loads(payload)["operation"] != "import":
+        async def request(self, request, *, timeout_seconds, maximum):
+            if request.operation != "import":
                 raise BrokenPipeError("worker exited")
             return ProcessOutput(0, b'{"value":null,"error":null,"error_type":null}', b"")
 
@@ -490,6 +493,21 @@ async def exercise_live_sandbox(sandbox, tmp_path):
             timeout_seconds=5,
         )
         assert result.returncode == 0 and result.stdout.strip() == "source"
+        installed = await shell.run(
+            [
+                "sh",
+                "-c",
+                "mkdir -p ~/.local/bin && printf '#!/bin/sh\\necho installed' > ~/.local/bin/tool "
+                "&& chmod +x ~/.local/bin/tool",
+            ],
+            cwd=Path(),
+            timeout_seconds=5,
+        )
+        assert installed.returncode == 0
+        with pytest.raises(SandboxTimeout):
+            await shell.run(["sleep", "30"], cwd=Path(), timeout_seconds=1)
+        result = await shell.run(["tool"], cwd=Path(), timeout_seconds=5)
+        assert result.stdout.strip() == "installed"
         await sandbox.export(session, source="output.bin", destination=tmp_path / "export.bin")
         assert (tmp_path / "export.bin").read_bytes() == b"\x00\xff"
         assert await files.read_bytes(Path("output.bin"), limit=1) == b"\x00"

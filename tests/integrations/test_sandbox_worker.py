@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 from contextlib import aclosing, contextmanager
 from pathlib import Path
@@ -13,8 +14,9 @@ from harnessed.integrations.sandbox import SandboxConfig, SandboxLimits, Workspa
 from harnessed.integrations.sandbox.client import (
     WorkerClient,
 )
-from harnessed.integrations.sandbox.process import WorkerProcess
+from harnessed.integrations.sandbox.process import QueueTimeout, WorkerProcess, encode
 from harnessed.integrations.sandbox.types import ProcessOutput
+from harnessed.integrations.sandbox.worker import Operation, Request
 from harnessed.integrations.sandbox.worker import filesystem as worker_filesystem
 from harnessed.integrations.sandbox.worker import runtime as worker_runtime
 from harnessed.plugins import CustomWorkspace, Filesystem
@@ -60,9 +62,9 @@ def worker_files(tmp_path, monkeypatch):
             self.closed = False
             self.calls = []
 
-        async def exchange(self, payload, *, timeout_seconds, max_output_bytes):
-            self.calls.append(payload)
-            reply = worker.response(payload.decode()).encode()
+        async def exchange(self, request, *, timeout_seconds, max_output_bytes):
+            self.calls.append(request)
+            reply = worker.response(encode(request).decode()).encode()
             return ProcessOutput(0, reply, b"")
 
         async def aclose(self):
@@ -248,34 +250,69 @@ async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source
         assert len(scripts) == 1
 
 
-async def test_shell_client_uses_requested_deadline_without_extra_transport_grace(tmp_path):
-    class WaitingTransport:
-        closed = False
+class CommandTransport:
+    def __init__(self, outcome):
+        self.outcome = outcome
+        self.closed = False
+        self.deadlines = []
 
-        async def exchange(self, payload, *, timeout_seconds, max_output_bytes):
-            async with asyncio.timeout(timeout_seconds):
-                await asyncio.Event().wait()
+    async def exchange(self, request, *, timeout_seconds, max_output_bytes):
+        self.deadlines.append((request.timeout_seconds, timeout_seconds))
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        result = {"returncode": 0, "stdout": "done", "stderr": "", "timed_out": self.outcome}
+        reply = {"value": result, "error": None, "error_type": None}
+        return ProcessOutput(0, json.dumps(reply).encode(), b"")
 
-        async def aclose(self):
-            self.closed = True
+    async def aclose(self):
+        self.closed = True
 
-    transport = WaitingTransport()
+
+async def test_a_command_stopped_at_its_deadline_leaves_the_sandbox_open(tmp_path):
+    transport = CommandTransport(outcome=True)
     client = WorkerClient(transport, SandboxConfig(workspace=Workspace.mount(tmp_path)))
-    async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
-        with pytest.raises(TimeoutError):
-            await client.run(["wait"], cwd=Path(), timeout_seconds=_REQUEST_TIMEOUT_SECONDS)
-    assert not watchdog.expired(), "Command received an extra transport timeout allowance"
-    assert transport.closed
+    with pytest.raises(SandboxTimeout, match="deadline of 3 seconds and was stopped"):
+        await client.run(["slow"], cwd=Path(), timeout_seconds=3)
+    assert not transport.closed
+    ((command_seconds, transport_seconds),) = transport.deadlines
+    assert command_seconds == 3
+    assert transport_seconds > command_seconds, "The worker needs time to report its deadline"
+
+    transport.outcome = False
+    result = await client.run(["fast"], cwd=Path(), timeout_seconds=3)
+    assert result.stdout == "done"
+
+
+@pytest.mark.parametrize(
+    ("failure", "closed"),
+    [(TimeoutError("no reply"), True), (QueueTimeout("busy"), False)],
+    ids=["lost_worker", "never_sent"],
+)
+async def test_only_an_unanswered_request_closes_the_sandbox(tmp_path, failure, closed):
+    transport = CommandTransport(outcome=failure)
+    client = WorkerClient(transport, SandboxConfig(workspace=Workspace.mount(tmp_path)))
+    with pytest.raises(TimeoutError):
+        await client.run(["command"], cwd=Path(), timeout_seconds=3)
+    assert transport.closed is closed
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The worker stops POSIX process groups")
+def test_worker_stops_a_command_with_its_children_at_the_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(worker_runtime, "PurePosixPath", lambda *_parts: tmp_path)
+    script = "sleep 30 & echo started; wait"
+    request = Request(Operation.RUN, argv=("sh", "-c", script), timeout_seconds=0.5)
+    reply = json.loads(worker.response(encode(request).decode()))
+    assert reply["value"]["timed_out"] is True
+    assert reply["value"]["stdout"] == "started\n"
 
 
 async def test_worker_request_timeout_includes_waiting_for_serialized_channel():
     channel = WorkerProcess()
+    request = Request(Operation.EXISTS, timeout_seconds=_REQUEST_TIMEOUT_SECONDS)
     async with channel._lock:  # smelt: ignore[tests/private-access] -- Ownership invariant.
         async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
-            with pytest.raises(TimeoutError):
-                await channel.request(
-                    b"unused", timeout_seconds=_REQUEST_TIMEOUT_SECONDS, maximum=1024
-                )
+            with pytest.raises(QueueTimeout, match="nothing ran"):
+                await channel.request(request, timeout_seconds=60, maximum=1024)
         assert not watchdog.expired(), "Queued request outlived its timeout"
 
 
@@ -295,16 +332,27 @@ async def test_worker_io_uses_time_remaining_after_queue_wait():
             timeout_seconds=5,
             maximum=1024,
         )
-        first = asyncio.create_task(channel.request(b"first", timeout_seconds=3, maximum=1024))
+
+        def send(path: str, *, timeout_seconds: float, transport_seconds: float):
+            request = Request(Operation.EXISTS, path=path, timeout_seconds=timeout_seconds)
+            return channel.request(request, timeout_seconds=transport_seconds, maximum=1024)
+
+        first = asyncio.create_task(send("first", timeout_seconds=3, transport_seconds=3))
+        await asyncio.sleep(0)
+        queued = json.loads((await send("queued", timeout_seconds=3, transport_seconds=5)).stdout)
+        assert json.loads((await asyncio.wait_for(first, timeout=5)).stdout)["path"] == "first"
+        assert queued["timeout_seconds"] < 2.9, "The queue wait must count against the deadline"
+
+        blocking = asyncio.create_task(send("blocking", timeout_seconds=3, transport_seconds=3))
         await asyncio.sleep(0)
         with pytest.raises(TimeoutError):
-            await channel.request(b"second", timeout_seconds=0.5, maximum=1024)
-        assert (await asyncio.wait_for(first, timeout=5)).stdout.strip() == b"first"
+            await send("late", timeout_seconds=0.5, transport_seconds=0.5)
+        await asyncio.wait_for(blocking, timeout=5)
 
 
 async def test_worker_command_timeout_keeps_both_output_streams(worker_files, monkeypatch):
     def timeout(payload):
-        assert 0 < json.loads(payload)["timeout_seconds"] < 1
+        assert 0 < json.loads(payload)["timeout_seconds"] <= 1
         value = {"returncode": -9, "stdout": "partial", "stderr": "warning", "timed_out": True}
         return json.dumps({"value": value, "error": None, "error_type": None})
 

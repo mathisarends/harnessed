@@ -17,9 +17,10 @@ from harnessed.integrations.sandbox import (
     WorkspaceMode,
 )
 from harnessed.integrations.sandbox.bundle import worker_source
-from harnessed.integrations.sandbox.process import finish, run_process
+from harnessed.integrations.sandbox.process import encode, finish, run_process
 from harnessed.integrations.sandbox.runtime import RuntimeState, WorkerRuntime
 from harnessed.integrations.sandbox.types import BYTES_PER_MIB, ProcessOutput, environment
+from harnessed.integrations.sandbox.worker import Request
 from harnessed.integrations.sandbox.workspace import seed_archive, source_root
 from harnessed.kernel import run_sync
 
@@ -114,7 +115,7 @@ class DockerBackend(WorkerRuntime):
             "--workdir",
             "/workspace",
             "--tmpfs",
-            f"/tmp:rw,nosuid,nodev,size={limits.tmp_mb}m,mode=1777",
+            f"/tmp:rw,exec,nosuid,nodev,size={limits.tmp_mb}m,mode=1777",
         ]
         seed: bytes | None = None
         if config.workspace.mode is WorkspaceMode.COPY:
@@ -128,7 +129,7 @@ class DockerBackend(WorkerRuntime):
             argv.extend(
                 [
                     "--tmpfs",
-                    f"/workspace:rw,nosuid,nodev,size={limits.workspace_mb}m,"
+                    f"/workspace:rw,exec,nosuid,nodev,size={limits.workspace_mb}m,"
                     "uid=65532,gid=65532,mode=0700",
                 ]
             )
@@ -179,7 +180,7 @@ class DockerBackend(WorkerRuntime):
         self._removed = True
 
     async def exchange(
-        self, payload: bytes, *, timeout_seconds: float, max_output_bytes: int
+        self, request: Request, *, timeout_seconds: float, max_output_bytes: int
     ) -> ProcessOutput:
         if self._state not in (RuntimeState.STARTING, RuntimeState.READY):
             raise SandboxError(f"Docker sandbox is not available: {self._state}")
@@ -187,7 +188,7 @@ class DockerBackend(WorkerRuntime):
         try:
             output = await run_process(
                 [self.executable, "exec", "-i", self.name, self.python, "-I", "-c", self._script],
-                input=payload,
+                input=encode(request),
                 timeout_seconds=timeout_seconds,
                 max_output_bytes=max_output_bytes,
             )

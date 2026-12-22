@@ -34,6 +34,12 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   derives from the builtin it replaces, so existing `except` clauses keep working.
 - `harnessed.context` exports the contracts for custom summarizers and token
   counters, and `harnessed.approvals` exports `Approver` and `CallbackApprover`.
+- A sandbox command that reaches its timeout is stopped on its own. The
+  [sandbox](docs/guides/sandboxes.md#approvals-and-cancellation) and its files stay
+  available; before, a timeout closed the whole sandbox.
+- Commands can [install tools](docs/guides/sandboxes.md#workspaces-networking-and-limits)
+  into a running sandbox. `$HOME/.local/bin` is on `PATH`, npm, Go and Cargo install
+  there, and Docker no longer mounts `/tmp` and copied workspaces with `noexec`.
 - Development uses Smelt 0.32.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
