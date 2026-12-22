@@ -22,6 +22,7 @@ from harnessed.models import (
 )
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
+from harnessed.sessions.inbox import SessionInbox
 from harnessed.shell import (
     BackgroundShellBackend,
     ProcResult,
@@ -176,9 +177,11 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         argv: Annotated[list[str], Field(min_length=1)],
         timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None,
         *,
-        context: Inject[ToolContext],
+        inbox: Inject[SessionInbox | None] = None,
     ) -> ProcResult | CommandResult | ToolResult:
         if self.config.background:
+            if inbox is None:
+                raise ToolError("Background commands require a session inbox")
             wait = self.config.background_wait_seconds
             lifetime = self.config.background_timeout_seconds
             return await self._commands.start(
@@ -187,7 +190,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
                 timeout_seconds=self._limit(
                     timeout_seconds, self.config.timeout_seconds if lifetime is None else lifetime
                 ),
-                inbox=context.inbox,
+                inbox=inbox,
                 wait_seconds=wait if wait is not None else _INITIAL_WAIT_SECONDS,
             )
         limit = self._limit(timeout_seconds, self.config.timeout_seconds)
