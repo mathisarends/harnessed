@@ -215,16 +215,15 @@ may take additional time.
 
 ## Approvals and cancellation
 
-The existing approval policy still applies to sandboxed tools. A sandbox does not
-automatically grant tool execution. `Filesystem` includes read, write, list,
-glob, grep, edit and delete operations; ordinary mutating operations and shell
+The approval policy still applies to sandboxed tools. `Filesystem` includes read,
+write, list, glob, grep, edit and delete operations; mutating operations and shell
 commands still ask for approval by default. Custom Python plugins and model
 clients run in the agent process and are outside this isolation boundary.
 
 A command that reaches its timeout is killed with its process group and raises
-`SandboxTimeout`. The sandbox, its files and other calls stay available. A process
-that detached itself into a new session keeps running until the sandbox closes,
-within the same resource limits.
+`SandboxTimeout`, whose `stdout` and `stderr` hold the output so far. The sandbox,
+its files and other calls stay available. A process that detached itself into a new
+session keeps running until the sandbox closes, within the same resource limits.
 
 Cancellation and transport or protocol failures close the entire sandbox, because
 the state of the running command is unknown. This includes a worker that does not

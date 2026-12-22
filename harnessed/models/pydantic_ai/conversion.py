@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from harnessed.errors import (
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from pydantic_ai.native_tools import AbstractNativeTool
 
 
+_HISTORY_TIMESTAMP = datetime(1970, 1, 1, tzinfo=UTC)
 _SEARCH_TOOLS = "search_tools"
 _TOOL_SEARCH_KIND = "tool-search"
 
@@ -69,7 +71,10 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
         opening = opening_instructions(request)
         messages = messages[len(opening) :]
         if opening:
-            parts = [native.SystemPromptPart(message.text) for message in opening]
+            parts = [
+                native.SystemPromptPart(message.text, timestamp=_HISTORY_TIMESTAMP)
+                for message in opening
+            ]
             history.append(native.ModelRequest(parts))
     calls: dict[str, str] = {}
     for message in request.messages:
@@ -95,12 +100,18 @@ def history(request: ModelRequest, info: ModelInfo, *, responses_api: bool) -> l
                     )
                 )
         elif message.type == Role.SYSTEM:
-            history.append(native.ModelRequest([native.SystemPromptPart(message.text)]))
+            history.append(
+                native.ModelRequest(
+                    [native.SystemPromptPart(message.text, timestamp=_HISTORY_TIMESTAMP)]
+                )
+            )
         elif message.type == Role.TOOL:
             history.append(_tool_return(message, calls, searches, responses_api=responses_api))
         else:
             content = _content(message.content)
-            history.append(native.ModelRequest([native.UserPromptPart(content)]))
+            history.append(
+                native.ModelRequest([native.UserPromptPart(content, timestamp=_HISTORY_TIMESTAMP)])
+            )
     return history
 
 
@@ -203,7 +214,7 @@ def model_response(
             case native.ThinkingPart():
                 thinking.append(part.content)
             case native.ToolCallPart():
-                calls.append(_tool_call(part))
+                calls.append(tool_call(part))
             case native.NativeToolCallPart() | native.NativeToolReturnPart():
                 continue
             case native.CompactionPart() if responses_api:
@@ -308,6 +319,21 @@ def provider_error(error: Exception) -> ProviderError | None:
         body=str(getattr(error, "body", "")) or None,
         retry_after=getattr(error, "retry_after", None),
     )
+
+
+def tool_call(part: NativeToolCall) -> ToolCall:
+    raw = part.args if isinstance(part.args, str) else repr(part.args)
+    try:
+        if not isinstance(part.args, str):
+            raw = json.dumps(part.args or {})
+        return ToolCall(part.tool_name, json.loads(raw or "{}"), part.tool_call_id)
+    except (ValueError, TypeError):
+        return ToolCall(
+            part.tool_name,
+            {},
+            part.tool_call_id,
+            malformed=MalformedArguments(raw),
+        )
 
 
 def _searches_tools(request: ModelRequest) -> bool:
@@ -426,7 +452,7 @@ def _unsigned_response(
             parts.append(native.ToolSearchCallPart(args=arguments, tool_call_id=call.id))
         else:
             parts.append(native.ToolCallPart(call.name, to_dict(call.arguments), call.id))
-    return native.ModelResponse(parts)
+    return native.ModelResponse(parts, timestamp=_HISTORY_TIMESTAMP)
 
 
 def _tool_return(
@@ -453,6 +479,7 @@ def _tool_return(
                 calls.get(message.tool_call_id or "", "unknown_tool"),
                 _content(message.content),
                 message.tool_call_id or "",
+                timestamp=_HISTORY_TIMESTAMP,
                 outcome=outcome,
             )
         ]
@@ -471,7 +498,10 @@ def _search_return(
     if not revealed:
         content["message"] = message.text
     return native.ToolSearchReturnPart(
-        content=content, tool_call_id=message.tool_call_id, outcome=outcome
+        content=content,
+        tool_call_id=message.tool_call_id,
+        timestamp=_HISTORY_TIMESTAMP,
+        outcome=outcome,
     )
 
 
@@ -496,21 +526,6 @@ def _content(content: str | tuple[ContentPart, ...]) -> str | list[str | NativeI
                 )
             )
     return parts
-
-
-def _tool_call(part: NativeToolCall) -> ToolCall:
-    raw = part.args if isinstance(part.args, str) else repr(part.args)
-    try:
-        if not isinstance(part.args, str):
-            raw = json.dumps(part.args or {})
-        return ToolCall(part.tool_name, json.loads(raw or "{}"), part.tool_call_id)
-    except (ValueError, TypeError):
-        return ToolCall(
-            part.tool_name,
-            {},
-            part.tool_call_id,
-            malformed=MalformedArguments(raw),
-        )
 
 
 _STOP_REASONS = {

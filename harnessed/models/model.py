@@ -270,6 +270,7 @@ class ModelChunk:
     tool_call_delta: ToolCallDelta | None = None
     diagnostic: ModelDiagnostic | None = None
     text_part: TextPartRef | None = field(default=None, kw_only=True)
+    tool_call_candidate: ToolCall | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True, config=VALUE_CONFIG)

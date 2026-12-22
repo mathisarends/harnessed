@@ -32,6 +32,7 @@ from .conversion import (
     request_parameters,
     server_window,
     text_part_ref,
+    tool_call,
 )
 from .tool_choice import tool_choice, without_requirement
 
@@ -109,7 +110,7 @@ class PydanticAIModel:
         chained = options.get("openai_previous_response_id") or options.get(
             "openai_conversation_id"
         )
-        if not chained:
+        if not chained and options.get("openai_transport") != "websocket":
             request = server_window(request, self.info, self._native)
         return replace(request, settings=settings)
 
@@ -360,12 +361,19 @@ class _Stream:
         from pydantic_ai import messages as native
 
         previews: dict[int, _ToolPreview] = {}
+        next_index = 0
+        ordered = True
         text_part = _ReferenceTextPart(responses_api=self._responses_api)
         async for event in self._native:
             match event:
                 case native.PartStartEvent():
+                    ordered = ordered and event.index == next_index
+                    next_index += 1
                     for chunk in _start_chunks(event, previews, text_part):
                         yield chunk
+                case native.PartEndEvent(part=native.ToolCallPart() as part) if ordered:
+                    if event.next_part_kind is not None:
+                        yield ModelChunk(tool_call_candidate=tool_call(part))
                 case native.PartDeltaEvent():
                     for chunk in _delta_chunks(event, previews, text_part):
                         yield chunk

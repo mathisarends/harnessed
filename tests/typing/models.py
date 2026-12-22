@@ -66,3 +66,11 @@ async def stream_hook_consumer(scope: Scope, event: StreamModel) -> None:
     )
     assert_type(manager, AbstractAsyncContextManager[ModelStream])
     hook(StreamModel)(wrong_stream_result)  # ty: ignore[no-matching-overload]
+
+
+def openai_responses_consumer() -> None:
+    from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+
+    settings = OpenAIResponsesModelSettings(openai_transport="websocket")
+    native = OpenAIResponsesModel("gpt-6.1-terra", settings=settings)
+    Agent(model=PydanticAIModel(native))

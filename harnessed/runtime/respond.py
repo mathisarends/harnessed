@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import replace
 from uuid import uuid4
 
@@ -38,7 +39,12 @@ class ModelResponder:
         self.context = context
 
     async def __call__(
-        self, request: ModelRequest, *, model: Model, request_id: str
+        self,
+        request: ModelRequest,
+        *,
+        model: Model,
+        request_id: str,
+        on_call: Callable[[ToolCall], None],
     ) -> AssistantMessage:
         with span(
             "harnessed.model",
@@ -55,6 +61,7 @@ class ModelResponder:
                         model=model,
                         request_id=request_id,
                         trace=current,
+                        on_call=on_call,
                         diagnostics=diagnostics,
                     )
                 await diagnostics.finish(ModelAttemptOutcome.SUCCEEDED)
@@ -72,6 +79,7 @@ class ModelResponder:
         model: Model,
         request_id: str,
         trace: Span,
+        on_call: Callable[[ToolCall], None],
         diagnostics: RequestDiagnostics,
     ) -> AssistantMessage:
         message_id = uuid4().hex
@@ -102,8 +110,11 @@ class ModelResponder:
                     text.append(chunk.text, chunk.text_part)
                     if chunk.reasoning:
                         reasoning.append(chunk.reasoning)
+                    if chunk.tool_call_candidate is not None:
+                        on_call(chunk.tool_call_candidate)
                     if chunk.tool_call is not None:
                         calls.append(chunk.tool_call)
+                        on_call(chunk.tool_call)
                     await self._publish_deltas(message_id, chunk)
                 response = stream.response()
         except BaseException:

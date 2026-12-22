@@ -1,7 +1,7 @@
 # Background shell commands
 
 `Shell(background=True)` lets commands keep running while the agent works on
-something else. Beside the foreground `run_command` tool it adds live output
+something else. Alongside `run_command` it adds live output
 inspection, piped stdin, completion notifications and process-tree termination.
 `Shell()` alone offers `run_command` only.
 
@@ -54,6 +54,18 @@ A session has one shell at a time: mounting a second `Shell` raises
 
 ## What the agent can do
 
+With background support, `run_command` waits up to `background_wait_seconds`
+(default 10). Quick commands return their exit code and output without a
+notification. A longer command returns its current output and a `command_id`.
+Use `read_command` to follow the same process. Approval happens once before
+launch. A command needs a free background slot even during its initial wait.
+
+The optional tool argument `timeout_seconds` always limits the entire process.
+For `run_command`, the default is the configured `background_timeout_seconds`
+if set, otherwise the shell's `timeout_seconds`. Without background support
+the command runs until exit or timeout. A timeout includes bounded stdout and
+stderr when the backend supplies them.
+
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `start_command` | `argv`, optional `timeout_seconds` | Returns a `command_id` promptly, without waiting for exit |
@@ -62,7 +74,6 @@ A session has one shell at a time: mounting a second `Shell` raises
 | `terminate_command` | `command_id` | Kills the command and descendants, then waits for cleanup; repeated termination is safe |
 | `list_commands` | None | Retained IDs, argv, states and exit codes, without output bodies |
 
-A typical tool sequence is:
 
 ```text
 start_command(argv=["python", "-m", "pytest"], timeout_seconds=300)
@@ -80,11 +91,11 @@ Commands use argv without shell expansion. Invoke an actual shell explicitly whe
 needed, such as `["bash", "-lc", "..."]` or `["pwsh", "-Command", "..."]`.
 Stdin is a pipe, not a PTY: terminal applications and keyboard control sequences
 are not supported. Use `terminate_command`, rather than writing Ctrl-C, to stop a job.
-Programs may buffer their own output; Python's `-u` flag is useful for live logs.
+Use `python -u` for live logs.
 
 ## Completion and ownership
 
-Each terminal command queues one durable steering input with its ID, state and
+Each retained background command queues one durable steering input with its ID, state and
 exit code. The next agent step receives it; an idle session wakes for a new turn.
 A paused session keeps the notification queued until resumed. Read the output
 through `read_command`, which uses the normal tool review and output-limit path;
@@ -103,9 +114,9 @@ the owned process tree. Keep the session context open for background work;
 `agent.run(...)` closes its temporary session when that run returns.
 `wait_until_idle()` waits for the agent and its inbox, not for running shell jobs.
 
-A background command may run for `background_timeout_seconds`, by default
+`start_command` uses `background_timeout_seconds`, by default
 `max_timeout_seconds`. Both are at most 600 seconds. `max_background_commands`,
-by default 32, bounds retained commands per mount. `Shell` rejects the two
+by default 32, bounds retained commands per mount. `Shell` rejects
 background options without `background=True`. At capacity, a new start evicts
 the oldest completed command whose notification has been queued.
 

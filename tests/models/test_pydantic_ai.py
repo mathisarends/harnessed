@@ -60,7 +60,7 @@ from harnessed.models import (
     ToolStatus,
 )
 from harnessed.models.pydantic_ai import PydanticAIModel
-from harnessed.plugins import ToolSearch
+from harnessed.plugins import Subagents, ToolSearch
 from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
 from tests._skills import SKILL_TOOLS
@@ -197,6 +197,33 @@ async def test_native_tool_argument_previews_arrive_while_the_provider_is_still_
         assert [delta.arguments for delta in deltas] == ['{"a":', '1,"b":2}']
         assert effects == [(1, 2)]
         assert notifications[-1].result.text == "done"
+
+
+async def test_native_part_end_starts_read_while_following_part_streams():
+    started = asyncio.Event()
+    seen = []
+
+    class Reader(Plugin):
+        @tool(readonly=True, parallel=True)
+        async def lookup(self, number: int) -> str:
+            seen.append(number)
+            started.set()
+            return str(number)
+
+    async def stream(messages, info):
+        if started.is_set():
+            yield "done"
+            return
+        yield {0: DeltaToolCall("lookup", '{"number":1}', tool_call_id="first")}
+        yield {1: DeltaToolCall("lookup", '{"number":', tool_call_id="second")}
+        await started.wait()
+        yield {1: DeltaToolCall(json_args="2}")}
+
+    model = PydanticAIModel(FunctionModel(stream_function=stream))
+    async with asyncio.timeout(5):
+        result = await Agent(model=model, plugins=[Reader()]).run("go")
+    assert result.text == "done"
+    assert seen == [1, 2]
 
 
 async def test_interleaved_native_calls_keep_part_indices_names_and_updated_ids():
@@ -1435,9 +1462,27 @@ async def test_providers_without_native_tool_search_receive_revealed_tools_in_fu
     assert after["weather_forecast"]["parameters"]["required"] == ["city"]
 
 
-def _responses_sse(response):
+def _responses_frames(response):
     frames = [{"type": "response.created", "response": {**response, "output": []}}]
     for index, item in enumerate(response["output"]):
+        if item["type"] == "function_call":
+            frames.extend(
+                [
+                    {
+                        "type": "response.output_item.added",
+                        "output_index": index,
+                        "item": {**item, "arguments": ""},
+                    },
+                    {
+                        "type": "response.function_call_arguments.delta",
+                        "output_index": index,
+                        "item_id": item["id"],
+                        "delta": item["arguments"],
+                    },
+                    {"type": "response.output_item.done", "output_index": index, "item": item},
+                ]
+            )
+            continue
         if item["type"] == "compaction":
             frames.append(
                 {
@@ -1470,9 +1515,11 @@ def _responses_sse(response):
             )
         frames.append({"type": "response.output_item.done", "output_index": index, "item": item})
     frames.append({"type": "response.completed", "response": response})
-    return "".join(
-        f"data: {json.dumps({**frame, 'sequence_number': i})}\n\n" for i, frame in enumerate(frames)
-    )
+    return [json.dumps({**frame, "sequence_number": i}) for i, frame in enumerate(frames)]
+
+
+def _responses_sse(response):
+    return "".join(f"data: {frame}\n\n" for frame in _responses_frames(response))
 
 
 async def test_chat_completions_rejects_required_compaction_even_for_a_gpt_model():
@@ -1704,3 +1751,157 @@ async def test_other_transports_preserve_text_boundaries_and_own_their_phase_met
         AssistantTextPart("second", ref=TextPartRef(1)),
     )
     assert message.answer_text == "first\nsecond"
+
+
+def _calculator_response(step):
+    response = _openai_response("done")
+    response["id"] = f"resp_{step}"
+    if step <= 2:
+        response["output"] = [
+            {
+                "type": "function_call",
+                "name": "add",
+                "arguments": json.dumps({"a": 1, "b": step}),
+                "id": f"fc_{step}",
+                "call_id": f"call_{step}",
+                "status": "completed",
+            }
+        ]
+    return response
+
+
+async def test_responses_auto_continues_tools_and_reopened_history():
+    pytest.importorskip("openai")
+    import httpx2
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    bodies = []
+
+    def respond(request):
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            text=_responses_sse(_calculator_response(len(bodies))),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        provider = OpenAIProvider(api_key="test", http_client=client)
+        model = PydanticAIModel(
+            OpenAIResponsesModel("gpt-6.1-terra", provider=provider),
+            settings=GenerationSettings(provider_options={"openai_previous_response_id": "auto"}),
+        )
+        agent = Agent(model=model, instructions="Calculate.", plugins=[Calculator()])
+        async with agent.session() as session:
+            await session.run("add")
+            state = SessionState.from_json(session.state().to_json())
+        async with agent.session(state=state) as session:
+            await session.run("again")
+        async with agent.session(state=state) as session:
+            history = session.messages
+            for prefix in [
+                (UserMessage("edited"), *history[1:]),
+                (SystemMessage("summary"), history[-1]),
+            ]:
+                async with model.stream(ModelRequest((*prefix, UserMessage("next")))) as stream:
+                    async for _ in stream:
+                        pass
+
+    assert [body.get("previous_response_id") for body in bodies] == [
+        None,
+        "resp_1",
+        "resp_2",
+        "resp_3",
+        None,
+        None,
+    ]
+    for step, body in enumerate(bodies[1:3], start=1):
+        assert body["input"] == [
+            {"type": "function_call_output", "call_id": f"call_{step}", "output": str(step + 1)}
+        ]
+    assert bodies[3]["input"] == [{"role": "user", "content": "again"}]
+    assert bodies[4]["input"][0]["content"] == "edited"
+    assert bodies[5]["input"][0]["content"] == "summary"
+
+
+async def test_responses_websocket_session_lifetime_and_continuation():
+    pytest.importorskip("openai")
+    pytest.importorskip("websockets")
+    from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+    from pydantic_ai.providers.openai import OpenAIProvider
+    from websockets.asyncio.server import serve
+
+    bodies = []
+    connections = []
+
+    async def respond(socket):
+        connections.append(socket)
+        async for frame in socket:
+            bodies.append(json.loads(frame))
+            response = _calculator_response(len(bodies))
+            response["store"] = len(bodies) != 7
+            if len(bodies) == 4:
+                response["output"] = [
+                    {
+                        "type": "function_call",
+                        "name": "delegate",
+                        "arguments": json.dumps({"agent": "child", "task": "independent"}),
+                        "id": "fc_4",
+                        "call_id": "call_4",
+                        "status": "completed",
+                    }
+                ]
+            if len(bodies) == 3:
+                response["output"].insert(
+                    0, {"type": "compaction", "id": "cmp_1", "encrypted_content": "opaque"}
+                )
+            for packet in _responses_frames(response):
+                await socket.send(packet)
+
+    async with serve(respond, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        provider = OpenAIProvider(api_key="test", base_url=f"http://127.0.0.1:{port}/v1")
+        model = PydanticAIModel(
+            OpenAIResponsesModel(
+                "gpt-6.1-terra",
+                provider=provider,
+                settings=OpenAIResponsesModelSettings(openai_transport="websocket"),
+            )
+        )
+        agent = Agent(
+            model=model,
+            instructions="Calculate.",
+            plugins=[Calculator(), Subagents({"child": Agent(model=model)})],
+            context=Context(compaction=ServerSideCompaction(threshold_tokens=8000)),
+        )
+        async with asyncio.timeout(15):
+            async with agent.session() as session:
+                await session.run("add")
+                await session.run("again")
+                assert len(connections) == 1
+                assert len(session.children) == 1
+                await connections[0].close()
+                await session.run("reconnect")
+                assert len(connections) == 2
+                state = SessionState.from_json(session.state().to_json())
+            await connections[-1].wait_closed()
+            async with agent.session(state=state) as session:
+                await session.run("resume")
+    assert len(connections) == 3
+    assert [body.get("previous_response_id") for body in bodies] == [
+        None,
+        "resp_1",
+        "resp_2",
+        "resp_3",
+        None,
+        "resp_4",
+        "resp_6",
+        None,
+    ]
+    assert [len(body["input"]) for body in bodies[:4]] == [2, 1, 1, 1]
+    assert "independent" in str(bodies[4]["input"])
+    assert "Calculate." not in str(bodies[4]["input"])
+    assert len(bodies[5]["input"]) == len(bodies[6]["input"]) == 1
+    assert len(bodies[7]["input"]) > 1
+    assert bodies[3]["input"] == [{"role": "user", "content": "again"}]
