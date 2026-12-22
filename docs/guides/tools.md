@@ -462,6 +462,8 @@ to this call. It does not expose the model driver. Normal service arguments use
 parameter always belongs to the model. Plugin-owned service bindings normally use
 `needs(T)` or `observes(T)` fields instead.
 
+[Call other tools](code-mode.md#call-tools-from-your-own-tool) with `call_tool`.
+
 ### Explain unavailable tools
 
 `session.tools` remains a mapping of definitions currently visible to the model.

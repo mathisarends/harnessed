@@ -30,7 +30,6 @@ from harnessed.tools import (
     PreparedToolCall,
     ToolChain,
     ToolContexts,
-    ToolInfo,
     ToolRegistry,
     ToolScheduler,
     ToolScheduling,
@@ -40,6 +39,7 @@ from harnessed.tools.freshness import review_scope, validate_reviews
 from harnessed.tracing import span
 
 from .early import ExecutionEvent, PendingRead
+from .nested import NestedCalls
 from .options import StepSettings
 
 _CHAIN_BROKEN = "Skipped because an earlier tool ended this action chain"
@@ -157,24 +157,30 @@ class ToolExecutor:
 
     async def execute(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
         call = plan.call
+        inner = ToolBatch()
+        nested = self._nested_calls(call, inner)
         created = self.scope[ToolContexts].create(call)
-        execution = replace(created, approval_identity=plan.grant_key, execution=plan.execution)
+        execution = replace(
+            created, approval_identity=plan.grant_key, execution=plan.execution, caller=nested
+        )
         result: ToolResult | None = None
         reviewable = False
         try:
-            await self._record(ToolExecutionStartedEvent(call.id, retryable=_retryable(plan.tool)))
+            retryable = plan.tool is not None and plan.tool.retryable
+            await self._record(ToolExecutionStartedEvent(call.id, retryable=retryable))
             validate_reviews()
-            returned = await self.scope.dispatch(
-                ExecuteTool(call, self.context, tool=plan.tool, envelope=plan.envelope),
-                default=lambda: self.scope[ToolRegistry].execute(
-                    call,
-                    scope=self.scope,
-                    call_context=execution,
-                    _expected=plan.binding,
-                    error_formatter=self.options.error_formatter,
-                    default_timeout_seconds=self.options.tool_timeout_seconds,
-                ),
-            )
+            async with nested:
+                returned = await self.scope.dispatch(
+                    ExecuteTool(call, self.context, tool=plan.tool, envelope=plan.envelope),
+                    default=lambda: self.scope[ToolRegistry].execute(
+                        call,
+                        scope=self.scope,
+                        call_context=execution,
+                        _expected=plan.binding,
+                        error_formatter=self.options.error_formatter,
+                        default_timeout_seconds=self.options.tool_timeout_seconds,
+                    ),
+                )
             if not isinstance(returned, ToolResult):
                 raise DeclarationError("Tool hooks must return a ToolResult")
             result = returned
@@ -189,16 +195,13 @@ class ToolExecutor:
             result = ToolResult.error(format_tool_error(call, exc, self.options.error_formatter))
         finally:
             if result is not None:
-                if plan.tool is not None and plan.tool.chain is ToolChain.STOP_AFTER:
+                stops = plan.tool is not None and plan.tool.chain is ToolChain.STOP_AFTER
+                if stops or inner.broken:
                     result = replace(result, break_chain=True)
                 if result.break_chain:
                     batch.broken = True
-            if result is not None and (
-                call.id in self._pending or self.log.execution_pending(call.id)
-            ):
-                limit = self._output_limit(plan)
-                receipt = limit(result) if limit is not None else result
-                await self._record(ToolExecutionFinishedEvent(call.id, receipt))
+                result = self._account_for_nested(call, result)
+                await self._record_receipt(plan, result)
         assert result is not None
         return result, reviewable
 
@@ -301,6 +304,32 @@ class ToolExecutor:
             reason if reason is not None else "Denied by policy", source=DenialSource.POLICY
         )
 
+    def _nested_calls(self, parent: ToolCall, batch: ToolBatch) -> NestedCalls:
+        slots = asyncio.Semaphore(self.options.max_parallel_tools)
+
+        async def run(plan: PreparedToolCall) -> ToolResult:
+            with review_scope():
+                result, reviewable = await self._attempt(plan, batch, slots)
+            if reviewable:
+                result = await self._reviewed(plan, result, batch)
+            return result
+
+        return NestedCalls(self.log, parent.id, plan=self._plan_nested, run=run)
+
+    def _plan_nested(self, call: ToolCall) -> PreparedToolCall:
+        return replace(self._plan(call, None), output_limit=None)
+
+    def _account_for_nested(self, call: ToolCall, result: ToolResult) -> ToolResult:
+        report = self.log.nested_call_report(call.id) if result.is_error else None
+        return result if report is None else result.with_note(report)
+
+    async def _record_receipt(self, plan: PreparedToolCall, result: ToolResult) -> None:
+        call_id = plan.call.id
+        if call_id in self._pending or self.log.execution_pending(call_id):
+            limit = self._output_limit(plan)
+            receipt = limit(result) if limit is not None else result
+            await self._record(ToolExecutionFinishedEvent(call_id, receipt))
+
     async def _record(self, event: ExecutionEvent) -> None:
         read = self._pending.get(event.call_id)
         if read is None:
@@ -326,8 +355,8 @@ class ToolExecutor:
                 continue
             if receipt.status is not ToolStatus.UNKNOWN:
                 earlier[call_id] = EarlierExecution(receipt, reviewable=True)
-            elif call_id not in interrupted.retryable or not registry.retries_safely(call.name):
-                unknown = ToolResult(_UNKNOWN_OUTCOME, ToolStatus.UNKNOWN)
+            elif not interrupted.may_repeat(call_id) or not registry.retries_safely(call.name):
+                unknown = interrupted.unknown_outcome(call_id, _UNKNOWN_OUTCOME)
                 earlier[call_id] = EarlierExecution(unknown, reviewable=False)
         return ToolBatch(interrupted.chain_broken, earlier)
 
@@ -348,12 +377,7 @@ class ToolExecutor:
                 if index:
                     await reviewed[index - 1].wait()
                 if reviewable:
-                    requested_break = result.break_chain
-                    result = await self._review(plan, result)
-                    if requested_break and not result.break_chain:
-                        result = replace(result, break_chain=True)
-                    if result.break_chain:
-                        batch.broken = True
+                    result = await self._reviewed(plan, result, batch)
                 if limit is not None:
                     result = limit(result)
                 await self.log.append(ToolCallFinishedEvent(plan.call, result))
@@ -380,6 +404,16 @@ class ToolExecutor:
             raise DeclarationError("ToolPolicy hooks must return a Decision or a Denial")
         return restriction
 
+    async def _reviewed(
+        self, plan: PreparedToolCall, result: ToolResult, batch: ToolBatch
+    ) -> ToolResult:
+        reviewed = await self._review(plan, result)
+        if result.break_chain and not reviewed.break_chain:
+            reviewed = replace(reviewed, break_chain=True)
+        if reviewed.break_chain:
+            batch.broken = True
+        return reviewed
+
     async def _review(
         self,
         plan: PreparedToolCall,
@@ -402,7 +436,3 @@ class ToolExecutor:
             return result
         except Exception as exc:  # noqa: BLE001 -- A review hook failure becomes the call's error result.
             return ToolResult.error(format_tool_error(plan.call, exc, self.options.error_formatter))
-
-
-def _retryable(tool: ToolInfo | None) -> bool:
-    return tool is not None and (tool.readonly or tool.idempotent)

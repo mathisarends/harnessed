@@ -10,6 +10,8 @@ class ToolExecutionBudget:
     def __init__(self, timeout_seconds: float | None) -> None:
         self._timer = asyncio.timeout(timeout_seconds)
         self._pause_depth = 0
+        self._remaining_seconds: float | None = None
+        self._finished = False
 
     async def __aenter__(self) -> Self:
         await self._timer.__aenter__()
@@ -23,6 +25,7 @@ class ToolExecutionBudget:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool | None:
+        self._finished = True
         try:
             return await self._timer.__aexit__(exc_type, exc, traceback)
         finally:
@@ -30,24 +33,42 @@ class ToolExecutionBudget:
 
     @contextmanager
     def suspended(self) -> Generator[None]:
-        if self._task is not asyncio.current_task() or self._timer.expired():
-            yield
-            return
-        remaining = None
-        deadline = self._timer.when()
-        if self._pause_depth == 0 and deadline is not None:
-            remaining = deadline - asyncio.get_running_loop().time()
-            if remaining <= 0:
+        if self._task is asyncio.current_task():
+            with self.paused():
                 yield
-                return
-            self._timer.reschedule(None)
-        self._pause_depth += 1
+        else:
+            yield
+
+    @contextmanager
+    def paused(self) -> Generator[None]:
+        self._pause()
         try:
             yield
         finally:
-            self._pause_depth -= 1
-            if remaining is not None:
-                self._timer.reschedule(asyncio.get_running_loop().time() + remaining)
+            self._resume()
+
+    @property
+    def _stopped(self) -> bool:
+        return self._finished or self._timer.expired()
+
+    def _pause(self) -> None:
+        self._pause_depth += 1
+        deadline = self._timer.when()
+        if self._pause_depth > 1 or deadline is None or self._stopped:
+            return
+        remaining_seconds = deadline - asyncio.get_running_loop().time()
+        if remaining_seconds > 0:
+            self._remaining_seconds = remaining_seconds
+            self._timer.reschedule(None)
+
+    def _resume(self) -> None:
+        self._pause_depth -= 1
+        remaining_seconds = self._remaining_seconds
+        if self._pause_depth or remaining_seconds is None:
+            return
+        self._remaining_seconds = None
+        if not self._stopped:
+            self._timer.reschedule(asyncio.get_running_loop().time() + remaining_seconds)
 
 
 @contextmanager
@@ -57,6 +78,16 @@ def suspend_tool_execution() -> Generator[None]:
         yield
     else:
         with budget.suspended():
+            yield
+
+
+@contextmanager
+def pause_calling_tool() -> Generator[None]:
+    budget = _CURRENT_BUDGET.get()
+    if budget is None:
+        yield
+    else:
+        with budget.paused():
             yield
 
 

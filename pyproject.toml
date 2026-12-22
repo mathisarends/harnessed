@@ -37,6 +37,7 @@ anthropic = ["pydantic-ai-slim[anthropic]>=2.63,<3"]
 google = ["pydantic-ai-slim[google]>=2.63,<3"]
 typesafe = ["pydantic-ai-slim[typesafe]>=2.63,<3"]
 openai-live = ["openai>=3.40,<4", "websockets>=14"]
+code-mode = ["pydantic-monty>=1.7,<2"]
 skills = ["pyyaml>=6.0.3,<7"]
 pricing = ["genai-prices>=0.1.13,<0.5"]
 mcp = [

@@ -217,6 +217,10 @@ call was never saved. `ToolExecutionStartedEvent.retryable` records whether the
 tool was readonly or idempotent when the execution started.
 `log.execution_pending(call_id)` reports a start awaiting its receipt.
 
+A call that a [running tool makes](code-mode.md#call-tools-from-your-own-tool) has the
+same lifecycle. Its `ToolCallRequestedEvent` and `ToolCallFinishedEvent` name the
+calling tool in `parent_call_id`, which is `None` for calls of the model.
+
 ## Compaction records
 
 `CompactionAppliedEvent` enters the session log and the UI stream.

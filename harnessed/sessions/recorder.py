@@ -32,6 +32,7 @@ from .checkpoint import (
     TurnCheckpoint,
 )
 from .files import MemoryFiles
+from .nested import NestedCallLedger
 from .records import AcceptedOutput, RejectedOutput, TurnStart
 from .state import HistoryEntry, image_refs, images
 
@@ -42,6 +43,7 @@ class TurnRecorder:
         self._earlier: list[EarlierStep] = []
         self._latest: StepCheckpoint | None = None
         self._calls: dict[str, CallCheckpoint] = {}
+        self._nested = NestedCallLedger()
         self._reset(checkpoint)
 
     def capture(self, *, active_seconds: float) -> TurnCheckpoint | None:
@@ -78,7 +80,9 @@ class TurnRecorder:
         self._turn = checkpoint
         self._earlier = list(checkpoint.earlier) if checkpoint is not None else []
         self._latest = latest
-        self._calls = {call.id: call for call in latest.calls} if latest is not None else {}
+        calls = latest.calls if latest is not None else ()
+        self._calls = {call.id: call for call in calls}
+        self._nested = NestedCallLedger.restore(calls)
 
     def _observe_step(self, event: RecordedEvent, position: int) -> None:
         if isinstance(event, StepStartedEvent):
@@ -99,6 +103,7 @@ class TurnRecorder:
                 )
                 self._latest = replace(step, reply=reply)
                 self._calls = {call.id: CallCheckpoint(call.id) for call in message.tool_calls}
+                self._nested = NestedCallLedger()
             case OutputValidatedEvent():
                 self._latest = replace(step, accepted=(*step.accepted, AcceptedOutput.of(event)))
             case OutputValidationFailedEvent():
@@ -111,14 +116,19 @@ class TurnRecorder:
                 self._observe_call(event)
 
     def _observe_call(self, event: RecordedEvent) -> None:
+        if self._nested.observe(event):
+            return
         match event:
             case ToolCallRequestedEvent(call=call):
                 self._update(call.id, requested=True)
             case ToolExecutionStartedEvent(call_id=call_id, retryable=retryable):
+                self._nested.forget(call_id)
                 self._update(call_id, started=True, retryable=retryable, receipt=None)
             case ToolExecutionFinishedEvent(call_id=call_id, result=result):
+                self._nested.forget(call_id)
                 self._update(call_id, receipt=result)
             case ToolCallFinishedEvent(call_id=call_id, result=result):
+                self._nested.forget(call_id)
                 self._update(call_id, receipt=None, finished=True, break_chain=result.break_chain)
 
     def _update(self, call_id: str, **changes: object) -> None:
@@ -133,11 +143,15 @@ class TurnRecorder:
             outcome = step.outcome if step.outcome is not None else StepOutcome.INTERRUPTED
             self._earlier.append(EarlierStep(step.start, outcome, answered))
         self._calls = {}
+        self._nested = NestedCallLedger()
 
     def _step(self) -> StepCheckpoint | None:
         if self._latest is None:
             return None
-        return replace(self._latest, calls=tuple(self._calls.values()))
+        calls = tuple(
+            replace(call, nested=self._nested.below(call.id)) for call in self._calls.values()
+        )
+        return replace(self._latest, calls=calls)
 
 
 class SessionRecorder:

@@ -246,6 +246,7 @@ class MCP(Plugin[MCPConfig]):
                 execution=ExternalExecution(server=self.config.server_name, tool=name),
                 owner=scope,
                 reachable=lambda: connection.active,
+                returns=tool.output_schema,
                 spec=ToolSpec(
                     timeout_seconds=timeout_seconds,
                     parallel=self.config.parallel,
