@@ -110,11 +110,11 @@ class OutputValues:
     def __contains__(self, event_id: str) -> bool:
         return event_id in self._values
 
-    def put(self, event_id: str, schema_id: str, value: Any) -> None:
+    def put(self, event_id: str, schema_id: str, value: object) -> None:
         self._values[event_id] = (schema_id, value)
         self._prune()
 
-    def pop(self, event_id: str) -> Any:
+    def pop(self, event_id: str) -> object:
         return self._values.pop(event_id)[1]
 
     def _prune(self) -> None:

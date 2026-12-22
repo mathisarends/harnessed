@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import Any
+from typing import Any, Self
 
 from harnessed.errors import HarnessedError, LifecycleError
 from harnessed.models import (
@@ -44,7 +46,7 @@ class ScriptedModel:
         self.requests: list[ModelRequest] = []
 
     @asynccontextmanager
-    async def stream(self, request: ModelRequest):
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[_Stream]:
         self.requests.append(request)
         if not self.responses:
             raise ScriptExhausted("ScriptedModel ran out of responses")
@@ -74,7 +76,7 @@ class CallbackModel:
         self.requests: list[ModelRequest] = []
 
     @asynccontextmanager
-    async def stream(self, request: ModelRequest):
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[_Stream]:
         self.requests.append(request)
         stream = _Stream(self.callback(request))
         try:
@@ -84,6 +86,26 @@ class CallbackModel:
 
     async def request(self, request: ModelRequest) -> ModelResponse:
         return await _collect(self.stream(request))
+
+
+def reply(text: str, *, reasoning: str = "", usage: ModelUsage | None = None) -> ModelResponse:
+    return ModelResponse(
+        AssistantMessage(text, reasoning=reasoning),
+        usage if usage is not None else ModelUsage(0),
+    )
+
+
+def call(  # smelt: ignore[typing/implicit-keyword-contract] -- The scripted tool names them.
+    name: str | Callable[..., Any] | ToolReference, /, **arguments: object
+) -> ModelResponse:
+    if not isinstance(name, str):
+        reference = tool_reference(name)
+        arguments = call_arguments(reference, arguments)
+        name = reference.name
+    return ModelResponse(
+        AssistantMessage(tool_calls=(ToolCall(name, arguments),)),
+        stop_reason=StopReason.TOOL_CALLS,
+    )
 
 
 def _chunk_source(
@@ -130,7 +152,7 @@ class _Stream:
         self._response: ModelResponse | None = None
         self._closed = False
 
-    def __aiter__(self):
+    def __aiter__(self) -> Self:
         return self
 
     async def __anext__(self) -> ModelChunk:
@@ -204,23 +226,3 @@ def _check_requirement(requirement: ToolRequirement, calls: tuple[ToolCall, ...]
         case _:
             return
     raise ScriptMismatch(f"The request {problem}")
-
-
-def reply(text: str, *, reasoning: str = "", usage: ModelUsage | None = None) -> ModelResponse:
-    return ModelResponse(
-        AssistantMessage(text, reasoning=reasoning),
-        usage if usage is not None else ModelUsage(0),
-    )
-
-
-def call(  # smelt: ignore[typing/implicit-keyword-contract] -- The scripted tool names them.
-    name: str | Callable[..., Any] | ToolReference, /, **arguments
-) -> ModelResponse:
-    if not isinstance(name, str):
-        reference = tool_reference(name)
-        arguments = call_arguments(reference, arguments)
-        name = reference.name
-    return ModelResponse(
-        AssistantMessage(tool_calls=(ToolCall(name, arguments),)),
-        stop_reason=StopReason.TOOL_CALLS,
-    )

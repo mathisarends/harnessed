@@ -1,9 +1,10 @@
 """Run with: uv run python -m examples.applications.12_compaction_policies"""
 
 import asyncio
+from collections.abc import Callable
 
 from harnessed import Agent, Compaction, Context
-from harnessed.context import at_ratio, every_turns
+from harnessed.context import ContextState, at_ratio, every_turns
 from harnessed.errors import ContextBudgetExceeded
 from harnessed.events import CompactionAppliedEvent
 from harnessed.models import GenerationSettings
@@ -11,7 +12,7 @@ from harnessed.sessions import SessionState
 from harnessed.testing import ScriptedModel
 
 
-async def compare(name, trigger):
+async def compare(name: str, trigger: Callable[[ContextState], bool]) -> None:
     model = ScriptedModel(
         [f"answer {index}" for index in range(6)], settings=GenerationSettings(max_tokens=256)
     )
@@ -48,7 +49,7 @@ async def compare(name, trigger):
         print("  Recent steps retained; compacted state round trip verified.")
 
 
-async def main():
+async def main() -> None:
     await compare("threshold", at_ratio(0.6))
     await compare("window", every_turns(1))
     await compare("periodic", every_turns(3))

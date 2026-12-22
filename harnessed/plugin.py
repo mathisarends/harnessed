@@ -118,7 +118,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
         super().__init__(name=name)
         self.config = self._validated_config(config)
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
+    def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401 -- Forward cooperative class keywords.
         super().__init_subclass__(**kwargs)
         if "Config" in vars(cls):
             raise DeclarationError(
@@ -140,7 +140,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
                     raise DeclarationError(f"{name}() is reserved for plugin contributions")
                 setattr(cls, name, activation_tool(member))
 
-    def __setattr__(self, name: str, value: Any) -> None:
+    def __setattr__(self, name: str, value: object) -> None:
         if name == "config" and "config" in vars(self):
             raise AttributeError("Plugin configuration cannot be replaced after construction")
         super().__setattr__(name, value)

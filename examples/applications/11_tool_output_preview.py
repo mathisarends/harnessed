@@ -17,7 +17,7 @@ class Logs(Plugin):
         return ToolResult(TEXT, ToolStatus.ERROR, exit_code=3)
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel([call("test_log"), "The full output is stored."])
     preview = ToolOutputPreview(
         threshold_tokens=100, preview_tokens=16, max_files=8, max_bytes=1_000_000

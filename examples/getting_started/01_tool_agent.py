@@ -13,7 +13,7 @@ class Calculator(Plugin):
         return a + b
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [
             [ModelChunk(tool_call=ToolCall("add", {"a": 19, "b": 23}))],

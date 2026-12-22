@@ -37,7 +37,7 @@ class IssueReceipt(BaseModel):
     priority: Priority
 
 
-async def validated_tool():
+async def validated_tool() -> None:
     created = []
 
     class IssuesTools(Plugin):
@@ -87,7 +87,7 @@ async def validated_tool():
         print("The optional provider integration receives this same schema.")
 
 
-def configuration_validation():
+def configuration_validation() -> None:
     try:
         Limits(max_steps=0)
     except ValidationError as error:
@@ -96,7 +96,7 @@ def configuration_validation():
         )
 
 
-async def main():
+async def main() -> None:
     await validated_tool()
     configuration_validation()  # No provider SDK, API key or network request is needed.
 

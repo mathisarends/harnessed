@@ -1,5 +1,6 @@
 import ctypes
 import sys
+from collections.abc import Callable
 from ctypes import wintypes
 
 from harnessed.errors import ProcessStartError
@@ -54,7 +55,7 @@ class _Thread(ctypes.Structure):
     ]
 
 
-def _function(name, restype, *argtypes):
+def _function(name: str, restype: type, *argtypes: type) -> Callable[..., int | None]:
     fn = getattr(_api, name)
     fn.restype, fn.argtypes = restype, argtypes
     return fn
@@ -134,7 +135,7 @@ class WindowsJob:
             self.handle = None
 
 
-def _checked(value):
+def _checked(value: int | None) -> int:
     if not value:
         raise ctypes.WinError(ctypes.get_last_error())
     return value

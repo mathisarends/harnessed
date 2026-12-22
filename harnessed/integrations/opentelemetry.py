@@ -259,7 +259,7 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
         scope.provide(HookInstrumentation, HookTracing(trace_hooks=self.config.trace_hooks))
 
     @contextmanager
-    def span(self, name: str, **attributes: Any) -> Generator[Span]:
+    def span(self, name: str, **attributes: object) -> Generator[Span]:
         inherited = _correlation.get()
         correlation = dict(inherited) if inherited is not None else {}
         session = attributes.get("session_id")
@@ -427,7 +427,7 @@ class _Span:
         for name, value in self._identity.items():
             self._native.set_attribute(name, value)
 
-    def set_attribute(self, name: str, value: Any) -> None:
+    def set_attribute(self, name: str, value: object) -> None:
         if not self._native.is_recording():
             return
         match value:
@@ -468,7 +468,7 @@ class _Span:
             if value is not None:
                 self._set(key, value)
 
-    def content(self, direction: str, kind: TraceContentKind, value: Any) -> None:
+    def content(self, direction: str, kind: TraceContentKind, value: object) -> None:
         captured = self._capture(kind, value, field=direction)
         if captured is None:
             return
@@ -562,7 +562,7 @@ class _Span:
         self,
         direction: str,
         kind: TraceContentKind,
-        value: Any,
+        value: object,
         *,
         images: dict[str, TraceImage],
     ) -> None:
@@ -686,7 +686,7 @@ class _Span:
             if value is not None:
                 self._set(f"harnessed.usage.{key}", value)
 
-    def _capture(self, kind: TraceContentKind, value: Any, *, field: str) -> TraceContent | None:
+    def _capture(self, kind: TraceContentKind, value: object, *, field: str) -> TraceContent | None:
         try:
             captured = TraceContent(kind, _trace_value(value), self.tool_name)
         except (TypeError, ValueError, RecursionError):
@@ -721,7 +721,7 @@ class _Span:
         return max(0, self._attribute_limit - len(self._keys) - _LATE_MODEL_ATTRIBUTES)
 
 
-def _trace_value(value: Any) -> Any:
+def _trace_value(value: object) -> Any:  # noqa: ANN401 -- Unrecognized scalar values pass through until serialization.
     match value:
         case SecretText() | SecretBytes():
             return "[redacted]"

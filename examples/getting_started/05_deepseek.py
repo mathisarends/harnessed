@@ -10,7 +10,7 @@ from harnessed.models import Decision
 from harnessed.plugins import Filesystem, LocalWorkspace
 
 
-async def main():
+async def main() -> None:
     workspace = Path.cwd()
     filesystem = Filesystem()
     agent = Agent(

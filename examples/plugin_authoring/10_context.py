@@ -18,8 +18,8 @@ from harnessed import (
     needs,
     tool,
 )
-from harnessed.hooks import PrepareRequest
-from harnessed.models import ModelChunk, ToolCall, UserMessage
+from harnessed.hooks import Next, PrepareRequest
+from harnessed.models import ModelChunk, ModelRequest, ToolCall, UserMessage
 from harnessed.testing import ScriptedModel
 
 
@@ -43,7 +43,7 @@ class RelevantMemories(Plugin):
     memory = needs(Memory)
 
     @hook(PrepareRequest)
-    async def recall(self, _event: PrepareRequest, next_):
+    async def recall(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
         request = await next_()
         query = next(
             (
@@ -70,7 +70,7 @@ class MemoryTools(Plugin):
 memory_tools = MemoryTools()
 
 
-async def main():
+async def main() -> None:
     with TemporaryDirectory(prefix="harnessed-context-") as directory:
         root = Path(directory)
         (root / "AGENTS.md").write_text("Keep changes focused.", encoding="utf-8")

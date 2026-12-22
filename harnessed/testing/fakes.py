@@ -76,7 +76,7 @@ class InMemoryFS:
                 raise NotADirectoryError(str(parent))
         self.files[key] = text
 
-    async def list(self, path: PurePath):
+    async def list(self, path: PurePath) -> tuple[FileStat, ...]:
         key = _path(path)
         if not (await self.stat(path)).is_dir:
             raise NotADirectoryError(key)
@@ -86,7 +86,7 @@ class InMemoryFS:
             if name and _path(PurePosixPath(name).parent) == key
         )
 
-    async def glob(self, pattern: str, *, limit: int = 1000):
+    async def glob(self, pattern: str, *, limit: int = 1000) -> tuple[PurePosixPath, ...]:
         if limit < 1:
             raise ConfigError("Glob limit must be positive")
         normalized = _path(pattern)
@@ -99,13 +99,13 @@ class InMemoryFS:
     async def grep(self, query: str, *, pattern: str = "**/*", limit: int = 100) -> SearchResult:
         return await search_files(self, query, pattern=pattern, limit=limit)
 
-    async def stat(self, path: PurePath):
+    async def stat(self, path: PurePath) -> FileStat:
         key = _path(path)
         if key not in (entries := self._entries()):
             raise FileNotFoundError(key)
         return entries[key]
 
-    async def exists(self, path: PurePath):
+    async def exists(self, path: PurePath) -> bool:
         return _path(path) in self._entries()
 
     async def delete(self, path: PurePath) -> None:

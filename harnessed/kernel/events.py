@@ -13,6 +13,7 @@ from .di import BindingPlan, binding_plan
 from .effects import Disposer, resolve
 from .hooks import (
     HookFactory,
+    ListenerFactory,
     ObserverCallback,
     ObserverFactory,
     ObserverHook,
@@ -33,11 +34,13 @@ _Result = TypeVar("_Result")
 # smelt: ignore-next[typing/prefer-inline-type-parameters] -- Results stay invariant.
 class Event(Generic[_Result]):  # noqa: UP046 -- Invariance keeps the result contract fixed.
     @classmethod
-    def _callback(cls, callback: Any) -> Any:
+    def _callback(cls, callback: Any) -> Any:  # noqa: ANN401 -- Subclasses define callback signatures.
         return callback
 
     @classmethod
-    def _hook(cls, owner=None, *, prepend=False, priority=0) -> Any:
+    def _hook(
+        cls, owner: Scope | None = None, *, prepend: bool = False, priority: int = 0
+    ) -> ObserverHook[Self, _Result] | WaterfallHook[Self, _Result]:
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
@@ -53,7 +56,9 @@ class Emit(Event[None]):
         return callback
 
     @classmethod
-    def _hook(cls, owner=None, *, prepend=False, priority=0) -> ObserverHook[Self, None]:
+    def _hook(
+        cls, owner: Scope | None = None, *, prepend: bool = False, priority: int = 0
+    ) -> ObserverHook[Self, None]:
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
@@ -76,7 +81,9 @@ class Bail[R](Event[R | None]):
         return callback
 
     @classmethod
-    def _hook(cls, owner=None, *, prepend=False, priority=0) -> ObserverHook[Self, R | None]:
+    def _hook(
+        cls, owner: Scope | None = None, *, prepend: bool = False, priority: int = 0
+    ) -> ObserverHook[Self, R | None]:
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
@@ -86,7 +93,9 @@ class Waterfall[R](Event[R]):
         return callback
 
     @classmethod
-    def _hook(cls, owner=None, *, prepend=False, priority=0) -> WaterfallHook[Self, R]:
+    def _hook(
+        cls, owner: Scope | None = None, *, prepend: bool = False, priority: int = 0
+    ) -> WaterfallHook[Self, R]:
         return WaterfallHook(cls, owner, prepend=prepend, priority=priority)
 
 
@@ -96,7 +105,9 @@ class Parallel(Event[None]):
         return callback
 
     @classmethod
-    def _hook(cls, owner=None, *, prepend=False, priority=0) -> ObserverHook[Self, None]:
+    def _hook(
+        cls, owner: Scope | None = None, *, prepend: bool = False, priority: int = 0
+    ) -> ObserverHook[Self, None]:
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
@@ -120,7 +131,7 @@ class HookInstrumentation(Protocol):
 @dataclass(eq=False, slots=True)
 class _Listener:  # smelt: ignore[modeling/missing-dataclass-option] -- Live flag read by dispatch.
     event: type[Event[Any]]
-    callback: Any
+    callback: Callable[..., object]
     owner: Scope
     plan: BindingPlan
     priority: int = 0
@@ -132,7 +143,15 @@ class EventBus:
         self.parent = parent
         self.listeners: list[_Listener] = []
 
-    def on(self, owner: Scope, event, callback, *, prepend=False, priority=0) -> Disposer:
+    def on[C: Callable[..., object]](
+        self,
+        owner: Scope,
+        event: ListenerFactory[C],
+        callback: C,
+        *,
+        prepend: bool = False,
+        priority: int = 0,
+    ) -> Disposer:
         if not isinstance(event, type) or not issubclass(event, Event):
             raise TypeError("Listener keys must be Event classes")
         owner._check_open()
@@ -180,7 +199,7 @@ class EventBus:
                         return cast(R, result)
                 return cast(R, None)
 
-    def matching(self, event):
+    def matching(self, event: Event[Any]) -> list[_Listener]:
         inherited = self.parent.matching(event) if self.parent is not None else []
         return sorted(
             [
@@ -197,11 +216,11 @@ class EventBus:
 
 async def _invoke(
     listener: _Listener,
-    *args: Any,
+    *args: object,
     scope: Scope,
     instrumentation: HookInstrumentation | None,
     kind: type[Event[Any]],
-) -> Any:
+) -> object:
     if not _listening(listener):
         return None
     with listener.owner.activate():
@@ -227,11 +246,11 @@ def _listening(listener: _Listener) -> bool:
 async def _waterfall(
     listeners: list[_Listener],
     event: Event[Any],
-    invoke: Callable[..., Awaitable[Any]],
+    invoke: Callable[..., Awaitable[object]],
     *,
-    default: Callable[[], Any] | None,
-) -> Any:
-    async def chain(index: int) -> Any:
+    default: Callable[[], object] | None,
+) -> object:
+    async def chain(index: int) -> object:
         while index < len(listeners) and not _listening(listeners[index]):
             index += 1
         if index == len(listeners):
@@ -240,7 +259,7 @@ async def _waterfall(
             return await resolve(default())
         called = False
 
-        async def next_() -> Any:
+        async def next_() -> object:
             nonlocal called
             if called:
                 raise RuntimeError("A waterfall continuation can only be called once")

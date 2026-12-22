@@ -43,7 +43,7 @@ class BrowserTools(Plugin):
         print(f"Teardown with {self.browser.name}")
 
 
-async def main():
+async def main() -> None:
     async with Scope() as scope:
         scope.provide(ToolRegistry, ToolRegistry(scope))
         scope.provide(SystemPromptStore, SystemPromptStore(scope))

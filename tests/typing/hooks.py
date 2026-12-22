@@ -8,7 +8,7 @@ from harnessed.events import (
     ModelRetryScheduledEvent,
     RecordedEvent,
 )
-from harnessed.kernel import Bail, Emit, Inject, Next, PluginBase, Scope, Waterfall, hook
+from harnessed.kernel import Bail, Bundle, Emit, Inject, Next, PluginBase, Scope, Waterfall, hook
 
 
 class Notice(Emit):
@@ -144,6 +144,12 @@ async def wrong_shared_transform_result(event: Transform | OtherTransform, next_
 
 
 async def consumer(scope: Scope) -> None:
+    bundle = Bundle("typed")
+    registered = bundle.on(Question, answer)
+    decorated = bundle.on(Question)(answer)
+    assert_type(await registered(Question()), int | None)
+    assert_type(await decorated(Question()), int | None)
+
     scope.on(Notice, lambda event: None)
     scope.on(Question, answer)
     scope.on(Transform, transform)

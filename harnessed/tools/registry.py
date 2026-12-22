@@ -302,7 +302,7 @@ class ToolRegistry:
         return self.register(callback, spec=spec, owner=owner, parameter_fields=fields)
 
     def reference(self, selected: ToolReference, *, owner: Scope | PluginScope) -> None:
-        def install(_registration: RegistrationState):
+        def install(_registration: RegistrationState) -> Callable[[], None]:
             self._references.append(selected)
             return lambda: self._references.remove(selected)
 
@@ -331,7 +331,7 @@ class ToolRegistry:
     ) -> Disposer:
         owner = owner if owner is not None else Scope.current() or self._ctx
 
-        def install(registration: RegistrationState):
+        def install(registration: RegistrationState) -> Callable[[], None]:
             entries = self._converters.setdefault(kind, [])
             entry = _Converter(callback, registration)
             entries.append(entry)
@@ -403,7 +403,7 @@ class ToolRegistry:
                         raise DeclarationError("External tools require a ToolContext")
                     return await tool.handler(own_arguments, call_context)
                 arguments = tool.arguments.parse(own_arguments)
-                extra: dict[type, Any] = (
+                extra: dict[ServiceKey[Any], object] = (
                     {ToolContext: call_context} if call_context is not None else {}
                 )
                 bound = tool.plan.bind(scope, kwargs=arguments, extra=extra)
@@ -442,7 +442,7 @@ class ToolRegistry:
     def _active_envelopes(self) -> tuple[_RegistryEnvelope, ...]:
         return tuple(entry for entry in self._envelopes if entry.registration.active)
 
-    def _result(self, value: Any) -> ToolResult:
+    def _result(self, value: object) -> ToolResult:
         if isinstance(value, ToolResult):
             return value
         for kind in type(value).__mro__:
@@ -502,7 +502,7 @@ class ToolRegistry:
         envelope: tuple[type[BaseModel], ...] = (),
         deferred: bool | None = None,
     ):
-        def register(callback):
+        def register[C: Callable[..., object]](callback: C) -> C:
             self.register(
                 callback,
                 name=name,
@@ -596,7 +596,7 @@ class ToolRegistry:
             params=spec.params,
         )
 
-        def install(registration: RegistrationState):
+        def install(registration: RegistrationState) -> Callable[[], None]:
             effective = arguments.activate(callback, registration, scope=owner)
             definition = ToolDefinition(
                 tool_name,

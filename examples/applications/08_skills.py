@@ -30,7 +30,7 @@ class Hue(Plugin):
         return f"{name}: {brightness}%"
 
 
-async def main():
+async def main() -> None:
     with TemporaryDirectory(prefix="harnessed-skills-") as directory:
         source = Path(directory) / "release-notes"
         source.mkdir()

@@ -29,7 +29,7 @@ class Browser(Protocol):
 
 
 class DemoBrowser:
-    def __init__(self):
+    def __init__(self) -> None:
         self.current_url = "https://example.test/"
         self.title = "Home"
 
@@ -91,7 +91,7 @@ class BrowserTools(Plugin):
 browser_tools = BrowserTools()
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [[ModelChunk(tool_call=ToolCall("click", {"ref": "settings"}))], "Settings opened."]
     )

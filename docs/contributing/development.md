@@ -28,6 +28,10 @@ replace the installed Git hooks. The hook definitions stay in
 `.pre-commit-config.yml`, which prek reads directly; Dependabot continues to
 update the pinned hook revisions through its `pre-commit` ecosystem.
 
+Ruff requires parameter and return annotations in the SDK, examples, scripts,
+test support and typing contracts. Pytest modules (`test_*.py`) may infer
+signatures. The check for explicit `Any` (`ANN401`) applies throughout.
+
 Ruff enforces modern syntax and rejects parent-relative imports. It
 also bounds function complexity (McCabe 12, at most 12 branches, 6 returns and
 50 statements), simplifies expressions (`SIM`, `C4`, `RUF`, `PTH`) and guards

@@ -170,7 +170,7 @@ class ToolArguments:
         return arguments
 
 
-def tool_result_content(value: Any) -> str:
+def tool_result_content(value: object) -> str:
     if isinstance(value, str):
         return value
     return result_content(_SERIALIZER_ADAPTER.dump_python(value, mode="json"))
@@ -191,7 +191,7 @@ def _reject_uninjected_context(
             )
 
 
-def _unwrap(annotation: Any) -> Any:
+def _unwrap(annotation: object) -> object:
     while isinstance(annotation, TypeAliasType) or get_origin(annotation) is Annotated:
         if isinstance(annotation, TypeAliasType):
             annotation = annotation.__value__

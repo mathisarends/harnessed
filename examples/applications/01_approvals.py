@@ -6,8 +6,13 @@ from time import perf_counter
 
 from harnessed import Agent, ApprovalRules, Approvals, Decision, Plugin, hook, tool
 from harnessed.errors import ApprovalUnavailable
-from harnessed.events import ApprovalResolvedEvent, ApprovalStatus, ToolCallFinishedEvent
-from harnessed.hooks import RequestApproval, ToolPolicy
+from harnessed.events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    ApprovalStatus,
+    ToolCallFinishedEvent,
+)
+from harnessed.hooks import Denial, Next, RequestApproval, ToolPolicy
 from harnessed.models import ApprovalResponse, ModelChunk, ToolCall, ToolStatus
 from harnessed.testing import ScriptedModel, call
 
@@ -16,7 +21,7 @@ class DocumentAction(StrEnum):
     PUBLISH = "publish"
 
 
-async def without_ui():
+async def without_ui() -> None:
     class HeadlessTools(Plugin):
         @tool(action=DocumentAction.PUBLISH)
         async def publish(self) -> str:
@@ -39,7 +44,7 @@ async def without_ui():
         print(f"No UI: {returned.result.status}; action was not executed.")
 
 
-async def remembered_approval():
+async def remembered_approval() -> None:
     asked = []
 
     class Publisher(Plugin):
@@ -47,7 +52,7 @@ async def remembered_approval():
         async def publish(self) -> str:
             return "Published."
 
-    async def approve(request):
+    async def approve(request: ApprovalRequestedEvent) -> ApprovalResponse:
         asked.append(request.call.name)
         # remember=True allows matching calls for the rest of this session.
         return ApprovalResponse(Decision.ALLOW, remember=True)
@@ -63,7 +68,7 @@ async def remembered_approval():
     print(f"Remembered approval: asked {len(asked)} time for 2 calls; {result.text}")
 
 
-async def listener_and_priorities():
+async def listener_and_priorities() -> None:
     order = []
 
     class ApprovedTools(Plugin):
@@ -73,7 +78,9 @@ async def listener_and_priorities():
             return "Artifact published by the offline example."
 
         @hook(ToolPolicy, priority=0)
-        async def timing(self, _event, next_):
+        async def timing(
+            self, _event: ToolPolicy, next_: Next[Decision | Denial]
+        ) -> Decision | Denial:
             order.append("timer")
             start = perf_counter()
             result = await next_()
@@ -81,13 +88,15 @@ async def listener_and_priorities():
             return result
 
         @hook(ToolPolicy, priority=100)
-        async def check(self, _event, next_):
+        async def check(
+            self, _event: ToolPolicy, next_: Next[Decision | Denial]
+        ) -> Decision | Denial:
             order.append("policy")
             await asyncio.sleep(0.005)
             return await next_()
 
         @hook(RequestApproval)
-        async def answer(self, _event):
+        async def answer(self, _event: RequestApproval) -> Decision:
             order.append("approval")
             start = perf_counter()
             await asyncio.sleep(0.025)
@@ -107,10 +116,10 @@ async def listener_and_priorities():
         print("Order:", " -> ".join(order))
 
 
-async def response_timeout():
+async def response_timeout() -> None:
     stopped = asyncio.Event()
 
-    async def disconnected(_request):
+    async def disconnected(_request: ApprovalRequestedEvent) -> None:
         try:
             await asyncio.Event().wait()
         finally:
@@ -128,7 +137,7 @@ async def response_timeout():
         assert resolution is not None and resolution.status is ApprovalStatus.UNAVAILABLE
 
 
-async def main():
+async def main() -> None:
     await without_ui()
     await remembered_approval()
     await listener_and_priorities()

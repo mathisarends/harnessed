@@ -21,7 +21,7 @@ from weakref import WeakKeyDictionary
 from .keys import Key, ServiceKey
 
 if TYPE_CHECKING:
-    from .scope import Scope
+    from .scope import PluginScope, Scope
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,13 +37,13 @@ class Dependency:
     key: ServiceKey[Any]
     optional: bool = False
 
-    def resolve(self, scope: Scope) -> Any:
+    def resolve(self, scope: Scope | PluginScope) -> object:
         if self.optional and self.key not in scope:
             return None
         return scope[self.key]
 
 
-def annotation_dependency(annotation) -> Dependency | None:
+def annotation_dependency(annotation: object) -> Dependency | None:
     if get_origin(annotation) is Inject:
         return _marked(get_args(annotation)[0], InjectMarker())
     if isinstance(annotation, TypeAliasType):
@@ -56,7 +56,7 @@ def annotation_dependency(annotation) -> Dependency | None:
     return None
 
 
-def _marked(annotation, marker: InjectMarker) -> Dependency:
+def _marked(annotation: object, marker: InjectMarker) -> Dependency:
     optional = False
     if get_origin(annotation) in (types.UnionType, Union):
         args = get_args(annotation)
@@ -76,9 +76,17 @@ class BindingPlan:
     hints: Mapping[str, Any]
     dependencies: Mapping[str, Dependency]
 
-    def bind(self, scope, args: tuple = (), kwargs=None, *, extra=None) -> inspect.BoundArguments:
-        bound = self.signature.bind_partial(*args, **(kwargs or {}))
-        extra = extra or {}
+    def bind(
+        self,
+        scope: Scope | PluginScope,
+        args: tuple[object, ...] = (),
+        kwargs: Mapping[str, object] | None = None,
+        *,
+        extra: Mapping[ServiceKey[Any], object] | None = None,
+    ) -> inspect.BoundArguments:
+        bound = self.signature.bind_partial(*args, **({} if kwargs is None else kwargs))
+        if extra is None:
+            extra = {}
         for name, dependency in self.dependencies.items():
             if name in bound.arguments:
                 raise TypeError(f"Injected parameter {name!r} cannot be supplied by the caller")
@@ -95,8 +103,8 @@ _plans: WeakKeyDictionary[Callable, BindingPlan] = WeakKeyDictionary()
 
 def bind_injected(
     callback: Callable,
-    scope,
-    args: tuple = (),
+    scope: Scope | PluginScope,
+    args: tuple[object, ...] = (),
     *,
     kwargs: Mapping[str, Any] | None = None,
     extra: Mapping[ServiceKey[Any], Any] | None = None,
