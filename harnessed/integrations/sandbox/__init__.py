@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from harnessed.filesystem import FilesystemBackend
-from harnessed.kernel import Key, PluginScope, run_sync
+from harnessed.kernel import Key, PluginScope, PluginSpec, run_sync
 from harnessed.plugin import Plugin
 from harnessed.shell import SANDBOX_SHELL, ShellBackend
 
@@ -89,6 +90,12 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         if len(data) > self.config.limits.max_transfer_bytes:
             raise SandboxError("Export exceeds max_transfer_bytes")
         await run_sync(partial(export_file, Path(destination), data))
+
+    def _as_plugin_spec(self) -> PluginSpec:
+        return replace(
+            super()._as_plugin_spec(),
+            provides=(FilesystemBackend, SANDBOX_SHELL, ShellBackend),
+        )
 
 
 __all__ = [

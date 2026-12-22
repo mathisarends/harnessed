@@ -40,6 +40,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - Commands can [install tools](docs/guides/sandboxes.md#workspaces-networking-and-limits)
   into a running sandbox. `$HOME/.local/bin` is on `PATH`, npm, Go and Cargo install
   there, and Docker no longer mounts `/tmp` and copied workspaces with `noexec`.
+- [Extensions](docs/guides/extensions.md#in-a-sandbox) work in a sandbox. The model
+  writes to `.harnessed/extensions` in its workspace, and `load_extension` copies what
+  it loads to the host directory. A version that cannot be mounted brings the previous
+  one back, and an extension that cannot be restored stays listed with its `failure`.
 - Development uses Smelt 0.32.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
@@ -107,6 +111,10 @@ Other changes:
   `type: "bound"` or `type: "unbound"`. This also changes the JSON of
   `inspect_plugin` and `list_services`. Replace `service.bound` with
   `service.type is ServiceKind.BOUND` or `isinstance(service, BoundService)`.
+- `Extensions` no longer takes `source_roots`. Put modules an extension should reload
+  into its directory, or install them as a package and restart to pick up changes.
+  `harnessed.experimental.extensions` exports only `Extensions` and
+  `ExtensionAction`; `unload_extension` drops an extension that no longer loads.
 - A failed tool names the new class in the text the model reads, such as
   `ConfigError` instead of `ValueError`.
 
