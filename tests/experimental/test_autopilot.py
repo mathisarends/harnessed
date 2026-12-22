@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from enum import StrEnum
 from typing import override
 
@@ -17,6 +17,7 @@ from harnessed import (
     Agent,
     ApprovalRules,
     Approvals,
+    AutoReview,
     CurrentState,
     FinalStepPolicy,
     Limits,
@@ -138,13 +139,13 @@ def sort_mail(question: native.DecisionQuestion, state: dict) -> native.Decision
         return native.NoulAnswer(noul=0.03)
     subject = state["mail"]["subject"]
     choice = "Finance" if subject in {"Invoice", "Contract"} else "Archive"
-    probability = 0.5 if subject == "Hello" else 0.95
+    probability = 0.5 if subject == "Hello" and subject not in state["rule"] else 0.95
     probabilities = dict.fromkeys(question.criteria, 1 - probability) | {choice: probability}
     return native.ChoiceAnswer(choice=choice, confidence=0.9, probabilities=probabilities)
 
 
 class RuleModel(native.DecisionModel):
-    def __init__(self, rule: Rule = sort_mail, *, failures: int = 0) -> None:
+    def __init__(self, rule: Rule = sort_mail, *, failures: Collection[int] = ()) -> None:
         super().__init__()
         self.rule = rule
         self.failures = failures
@@ -167,8 +168,7 @@ class RuleModel(native.DecisionModel):
         self, request: native.DecisionRequest, model_settings: native.DecisionModelSettings
     ) -> native.DecisionResponse:
         self.requests.append(request)
-        if self.failures:
-            self.failures -= 1
+        if len(self.requests) in self.failures:
             raise ModelHTTPError(503, "rules")
         assert isinstance(request.state, dict)
         answers = {
@@ -184,6 +184,10 @@ SORT = "Sort my inbox"
 
 def start(**task: str) -> object:
     return call("autopilot", rule=RULE, **task)
+
+
+def move_invoice() -> object:
+    return call(Mails.move, mail_id=INVOICE.id, folder="Finance")
 
 
 def move_unclear() -> object:
@@ -254,7 +258,8 @@ async def test_the_planner_reads_a_report_instead_of_the_autopilot_steps():
         "Actions since your last step:",
         '- move {"mail_id": 1, "folder": "Finance"}: moved 1 to Finance',
         '- move {"mail_id": 2, "folder": "Archive"}: moved 2 to Archive',
-        "Take one step with a tool call and the autopilot continues after it.",
+        "Take one step with a tool call and the autopilot continues after it. "
+        "To change its task, call `autopilot` again with the complete new task.",
     ]
     assert report(finished).startswith("[autopilot] The inbox is empty.")
     assert handed_over[: len(first)] == first
@@ -344,21 +349,77 @@ async def test_an_action_without_effect_goes_to_the_planner():
     assert "led to the same action again" in report(model.requests[-1].messages)
 
 
-async def test_an_unavailable_decision_model_leaves_the_task_to_the_planner(caplog):
-    by_hand = call(Mails.move, mail_id=INVOICE.id, folder="Finance")
-    model = planner(start(), by_hand, "Done by hand.")
-    pilot = RuleModel(failures=1)
+async def test_a_failed_decision_costs_the_planner_one_step(caplog):
+    model = planner(start(), move_invoice(), move_unclear(), "Sorted.")
+    pilot = RuleModel(failures={1})
+    inbox = Inbox()
+
+    await mail_agent(model, pilot, inbox).run(SORT)
+
+    assert [mail_id for mail_id, _ in inbox.moved] == [1, 2, 3, 4]
+    assert len(pilot.requests) == 4
+    text = report(model.requests[1].messages)
+    assert text.startswith("[autopilot] The decision model did not answer.\nTake one step")
+    assert "status_code: 503" in caplog.text
+
+
+async def test_two_failed_decisions_in_a_row_end_the_assignment():
+    model = planner(start(), move_invoice(), move_unclear(), "Done by hand.")
+    pilot = RuleModel(failures={1, 2})
     inbox = Inbox()
 
     result = await mail_agent(model, pilot, inbox).run(SORT)
 
     assert result.text == "Done by hand."
-    assert len(pilot.requests) == 1
-    assert inbox.moved == [(1, "Finance")]
-    text = report(model.requests[1].messages)
-    assert text.splitlines()[0] == "[autopilot] The decision model did not answer."
+    assert inbox.mails == [NEWSLETTER, CONTRACT]
+    assert len(pilot.requests) == 2
+    text = report(model.requests[-1].messages)
+    assert text.startswith("[autopilot] The decision model did not answer.")
     assert text.endswith("Continue without it or give it a new task.")
-    assert "status_code: 503" in caplog.text
+
+
+async def test_an_answer_between_two_failures_keeps_the_assignment():
+    by_hand = call(Mails.move, mail_id=UNCLEAR.id, folder="Archive")
+    model = planner(start(), move_invoice(), by_hand, "Sorted.")
+    pilot = RuleModel(failures={1, 3})
+    inbox = Inbox()
+
+    await mail_agent(model, pilot, inbox).run(SORT)
+
+    assert inbox.moved == [(1, "Finance"), (2, "Archive"), (3, "Archive"), (4, "Finance")]
+    assert len(pilot.requests) == 4
+
+
+async def test_a_new_task_from_the_planner_replaces_the_old_one():
+    clearer = f"{RULE}. Hello goes to the archive"
+    model = planner(start(), call("autopilot", rule=clearer), "Sorted.")
+    pilot = RuleModel()
+    inbox = Inbox()
+
+    await mail_agent(model, pilot, inbox).run(SORT)
+
+    assert inbox.mails == []
+    rules = [request.state["rule"] for request in pilot.requests]
+    assert rules == [RULE, RULE, RULE, clearer, clearer]
+    assert len(model.requests) == 3
+
+
+async def test_a_reviewer_checks_an_action_before_it_runs():
+    denial = call("final_answer", decision="deny", reason="Invoices stay in the inbox.")
+    reviewer = ScriptedModel([denial])
+    model = planner(start(), "I leave the invoice.")
+    inbox = Inbox()
+    approvals = Approvals(
+        rules=ApprovalRules(ask=[Mails.move]),
+        reviewer=AutoReview(model=reviewer, instructions="Protect invoices."),
+    )
+
+    await mail_agent(model, RuleModel(), inbox, approvals=approvals).run(SORT)
+
+    assert inbox.moved == []
+    evidence = json.loads(reviewer.requests[0].messages[-1].text)
+    assert evidence["action"]["arguments"] == {"mail_id": 1, "folder": "Finance"}
+    assert "(denied): Reviewer declined" in report(model.requests[-1].messages)
 
 
 @pytest.mark.parametrize(
@@ -589,6 +650,22 @@ def test_options_reject_arguments_the_tool_does_not_take():
         Options().add("archive", None, Mails.move, mail_id=1, target="Archive")  # ty: ignore
 
 
+def test_a_call_names_the_tool_and_its_arguments():
+    moved = MailSorter.call(Mails.move, mail_id=1, folder="Archive")
+
+    assert (moved.name, to_dict(moved.arguments)) == ("move", {"mail_id": 1, "folder": "Archive"})
+
+
+def test_a_call_rejects_arguments_the_tool_does_not_take():
+    with pytest.raises(ValueError, match="folder"):
+        MailSorter.call(Mails.move, mail_id=1, target="Archive")  # ty: ignore
+
+
+def test_a_call_takes_its_arguments_by_name():
+    with pytest.raises(DeclarationError, match="by name"):
+        MailSorter.call(Mails.move, 1, folder="Archive")
+
+
 def test_an_autopilot_declares_its_task():
     class Aimless(Autopilot):
         pass
@@ -649,7 +726,7 @@ async def test_next_action_may_act_without_asking_the_model():
         async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
             if not self.inbox.mails:
                 return Done("Archived everything.")
-            return ToolCall("move", {"mail_id": self.inbox.mails[0].id, "folder": "Archive"})
+            return self.call(Mails.move, mail_id=self.inbox.mails[0].id, folder="Archive")
 
     model = planner(start(), "Archived.")
     pilot = RuleModel()

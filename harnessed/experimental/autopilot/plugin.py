@@ -1,10 +1,10 @@
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, replace
 from json import dumps
 from types import get_original_bases
-from typing import cast, get_args, get_origin, overload, override
+from typing import Any, Concatenate, cast, get_args, get_origin, overload, override
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -38,6 +38,7 @@ from harnessed.tools import ToolError, ToolRegistry
 
 from .decisions import Inquiry, Response, native, resolve_model
 from .events import AutopilotDecisionEvent
+from .options import named_call
 from .questions import Question
 from .steps import (
     AUTOPILOT_TOOL,
@@ -87,6 +88,7 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
     _asked = PluginState[list[Inquiry]](list)
     _seen = PluginState[set[str]](set)
     _unresolved = PluginState[set[str]](set)
+    _failed = PluginState[bool](lambda: False)
 
     def __init__(
         self, model: str | native.DecisionModel, *, description: str = _DESCRIPTION
@@ -155,6 +157,12 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
             return await self._ask(state, tuple(questions), recent_actions)
         (answer,) = await self._ask(state, (questions,), recent_actions)
         return answer
+
+    @staticmethod
+    def call[**P](
+        method: Callable[Concatenate[Any, P], Any], /, *args: P.args, **kwargs: P.kwargs
+    ) -> ToolCall:
+        return named_call(method, args, kwargs)
 
     def recent(self, count: int) -> tuple[PastAction, ...]:
         if count < 1:
@@ -266,8 +274,12 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
         except ToolError as error:
             return HandOff(str(error))
         except ProviderError as error:
-            logger.warning("The autopilot stops: %s", error)
-            return Done("The decision model did not answer.")
+            logger.warning("The decision model failed: %s", error)
+            failed_before = self._failed
+            self._failed = True
+            reason = "The decision model did not answer."
+            return Done(reason) if failed_before else HandOff(reason)
+        self._failed = False
         if not isinstance(decision, ToolCall | HandOff | Done):
             raise DeclarationError("next_action must return a ToolCall, HandOff or Done")
         return decision

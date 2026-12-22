@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, Concatenate, NamedTuple
 
@@ -27,13 +27,9 @@ class Options:
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> None:
-        if args:
-            raise DeclarationError("Options pass tool arguments by name")
         if name in self._options:
             raise ConfigError(f"Two options are named {name!r}; the model cannot tell them apart")
-        reference = tool_reference(method)
-        arguments = call_arguments(reference, dict(kwargs))
-        self._options[name] = _Option(criteria, ToolCall(reference.name, arguments))
+        self._options[name] = _Option(criteria, named_call(method, args, kwargs))
 
     def choice(self, instructions: JsonValue) -> OptionChoice:
         criteria = {name: option.criteria for name, option in self._options.items()}
@@ -41,6 +37,15 @@ class Options:
         return OptionChoice(
             Choice(instructions, MappingProxyType(criteria)), MappingProxyType(calls)
         )
+
+
+def named_call(
+    method: Callable[..., Any], positional: tuple[object, ...], named: Mapping[str, Any]
+) -> ToolCall:
+    if positional:
+        raise DeclarationError("Pass tool arguments by name")
+    reference = tool_reference(method)
+    return ToolCall(reference.name, call_arguments(reference, dict(named)))
 
 
 class _Option(NamedTuple):

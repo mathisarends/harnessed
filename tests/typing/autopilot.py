@@ -73,4 +73,7 @@ class MailSorter(Autopilot[Sorting]):
         several = await self.decide(task, [Noul(topic) for topic in ("money", "travel")])
         assert_type(several, tuple[NoulAnswer, ...])
         await self.decide(task, "Is it urgent?")  # ty: ignore[no-matching-overload]
+        assert_type(self.call(Mails.move, mail_id=1, folder="Archive"), ToolCall)
+        self.call(Mails.move, mail_id=1)  # ty: ignore[missing-argument]
+        self.call(Mails.move, mail_id="1", folder="Archive")  # ty: ignore[invalid-argument-type]
         return folder.call

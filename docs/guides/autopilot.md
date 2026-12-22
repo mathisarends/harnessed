@@ -23,62 +23,76 @@ Subclass `Autopilot` with a Pydantic model for the task and implement `next_acti
 It runs before every step the autopilot takes:
 
 ```python
+from enum import StrEnum
 from typing import override
 
 from pydantic import BaseModel, Field
 
-from harnessed import Agent
-from harnessed.experimental.autopilot import Autopilot, Done, HandOff, Noul, Options
+from harnessed import Agent, ApprovalRules, Approvals
+from harnessed.experimental.autopilot import Autopilot, Choice, Done, HandOff
 from harnessed.models import ToolCall
 
 
-class Sorting(BaseModel):
-    rule: str = Field(description="How to sort the inbox, in one sentence.")
+class Cleanup(BaseModel):
+    rule: str = Field(description="Which mails to delete and which to keep.")
 
 
-class Situation(BaseModel):
-    rule: str
-    mail: Mail
+class Action(StrEnum):
+    DELETE = "delete"
+    KEEP = "keep"
 
 
-class MailSorter(Autopilot[Sorting]):
+class MailCleaner(Autopilot[Cleanup]):
     def __init__(self, model: str, inbox: Inbox) -> None:
         super().__init__(model)
         self.inbox = inbox
 
     @override
-    async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
-        mail = await self.inbox.oldest()
-        if mail is None:
-            return Done("The inbox is empty.")
-        options = Options()
-        for target in self.inbox.folders:
-            options.add(
-                target.name, target.description, Mails.move, mail_id=mail.id, folder=target.name
+    async def next_action(self, task: Cleanup) -> ToolCall | HandOff | Done:
+        while mails := await self.inbox.unchecked(limit=20):
+            answers = await self.decide(
+                state={"rule": task.rule, "mails": mails},
+                questions=[
+                    Choice(
+                        f"What does `rule` say about `mails[{index}]`?",
+                        {Action.DELETE: None, Action.KEEP: None},
+                    )
+                    for index in range(len(mails))
+                ],
             )
-
-        urgent, folder = await self.decide(
-            state=Situation(rule=task.rule, mail=mail),
-            questions=(
-                Noul("Does `mail.text` need an answer today?"),
-                options.choice("Which folder fits `mail`?"),
-            ),
-        )
-        if urgent.noul > 0.5:
-            return HandOff(f"Mail {mail.id} needs an answer: {mail.subject}")
-        if folder.probability < 0.8:
-            return HandOff(f"No folder clearly fits mail {mail.id}.")
-        return folder.call
+            delete: list[int] = []
+            unsure: list[int] = []
+            for mail, answer in zip(mails, answers, strict=True):
+                if answer.probability < 0.9:
+                    unsure.append(mail.id)
+                elif answer.choice is Action.DELETE:
+                    delete.append(mail.id)
+                else:
+                    await self.inbox.keep(mail.id)
+            if delete:
+                return self.call(Mails.delete, mail_ids=delete)
+            if unsure:
+                return HandOff(f"Unsure about mails {unsure}.")
+        return Done("Every mail is checked.")
 
 
 agent = Agent(
     model="openai:gpt-5",
-    plugins=[Mails(inbox), MailSorter("typesafe:jev-latest", inbox)],
+    plugins=[Mails(inbox), MailCleaner("typesafe:jev-latest", inbox)],
+    approvals=Approvals(rules=ApprovalRules(ask=[Mails.delete]), approver=ask_user),
 )
 ```
 
-`Mail`, `Mails` and `inbox` stand for your own mail model, tool plugin and the
-resource it controls.
+`Mails` and `inbox` stand for your own tool plugin and the resource it controls, and
+`ask_user` for your [approval callback](approvals.md).
+
+One request decides about up to 20 mails, and one tool call deletes the clear cases.
+The planner sees the unclear ones together, once no clear case is left in the batch.
+It can delete them itself or call `autopilot` again with a better rule.
+
+A decision model can be confident and wrong, and the planner reads about an action only
+after it ran. Ask for approval before actions that cannot be undone, as above, or let
+[`AutoReview`](approvals.md#review-an-approval-with-a-model) check them.
 
 The task model becomes the parameters of a tool named `autopilot`, so its field
 descriptions tell the planner what to fill in. Pass `description=` to the constructor
@@ -102,27 +116,29 @@ questions. A list with questions of one type, such as one `Noul` per topic, work
 
 The criteria of a `Score` describe its levels in order, starting at 0. Those of a
 `Choice` map each option to its meaning, or to `None`. With `StrEnum` members as
-options, `choice` is the member:
+options, `choice` is the member.
+
+Use `Options` when each option stands for a tool call of its own:
 
 ```python
-class Priority(StrEnum):
-    HIGH = "high"
-    LOW = "low"
-
-
-priority = await self.decide(
+options = Options()
+for folder in self.inbox.folders:
+    options.add(folder.name, folder.description, Mails.move, mail_id=mail.id, folder=folder.name)
+urgent, target = await self.decide(
     state={"mail": mail},
-    questions=Choice(
-        "How urgent is `mail`?",
-        {Priority.HIGH: "Needs an answer today", Priority.LOW: None},
+    questions=(
+        Noul("Does `mail.text` need an answer today?"),
+        options.choice("Which folder fits `mail`?"),
     ),
 )
-if priority.choice is Priority.HIGH:
-    return HandOff(f"Mail {mail.id} is urgent.")
+if urgent.noul > 0.5 or target.probability < 0.8:
+    return HandOff(f"Look at mail {mail.id}.")
+return target.call
 ```
 
-You choose the thresholds, and `next_action` may ask several times or not at all. It can
-also return a `ToolCall` of its own, for example for an MCP tool.
+You choose the thresholds, and `next_action` may ask several times or not at all.
+`self.call(method, **arguments)` builds a call of a `@tool` method and checks its
+arguments. Return a plain `ToolCall` for other tools, such as those of an MCP server.
 
 ## Control what the model sees
 
@@ -160,7 +176,7 @@ The planner also takes over without your code:
 | --- | --- |
 | The last action was denied or failed, or `next_action` raises `ToolError` | Like `HandOff` |
 | The same state and questions lead to the same call again | Like `HandOff` |
-| The decision model is unavailable or its answer does not fit the questions | Like `Done` |
+| The decision model is unavailable or its answer does not fit the questions | Like `HandOff`; the second time in a row like `Done` |
 | A new message arrives during the task | The planner takes a step, then the autopilot continues |
 | The step is reserved for a [final summary](sessions.md#step-progress-and-a-reserved-summary) | The planner writes it |
 
@@ -168,8 +184,12 @@ The planner also takes over without your code:
 because it changes with every action. Put a value that shows progress, such as a wait
 count, into the state if repeating a call is intended.
 
-A task ends with its turn, and the planner ends it early by answering without a tool
-call. A turn that [resumes after a crash](sessions.md#resume-after-a-crash)
+Catch `ProviderError` from `decide()` to react to a failed request yourself, for example
+to retry with a smaller state.
+
+The planner's step may also be another call of `autopilot`. Its task replaces the current
+one completely. A task ends with its turn, and the planner ends it early by answering
+without a tool call. A turn that [resumes after a crash](sessions.md#resume-after-a-crash)
 continues with the autopilot. Every action counts as a step, so set `Limits(max_steps=...)` accordingly.
 
 ## What the planner sees

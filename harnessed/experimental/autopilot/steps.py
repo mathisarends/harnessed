@@ -114,7 +114,10 @@ def without_reported_steps(
 _CALL_PREFIX = "autopilot-"
 _REPORT_PREFIX = "autopilot-report-"
 _MAX_RESULT_CHARS = 200
-_CONTINUES = "Take one step with a tool call and the autopilot continues after it."
+_CONTINUES = (
+    "Take one step with a tool call and the autopilot continues after it. "
+    f"To change its task, call `{AUTOPILOT_TOOL}` again with the complete new task."
+)
 _ENDED = "The autopilot has stopped. Continue without it or give it a new task."
 
 
