@@ -35,9 +35,6 @@ from harnessed.experimental.autopilot import (
     HandOff,
     Noul,
     NoulAnswer,
-    NoulCriteria,
-    Options,
-    Question,
     Score,
     ScoreAnswer,
 )
@@ -113,14 +110,11 @@ class MailSorter(Autopilot[Sorting]):
         if not self.inbox.mails:
             return Done("The inbox is empty.")
         mail = self.inbox.mails[0]
-        options = Options()
-        for name, criteria in FOLDERS.items():
-            options.add(name, criteria, Mails.move, mail_id=mail.id, folder=name)
         urgent, folder = await self.decide(
             state=Situation(rule=task.rule, mail=mail),
             questions=(
                 Noul(task.urgent_when),
-                options.choice({"question": "Which folder fits `mail`?"}),
+                Choice({"question": "Which folder fits `mail`?"}, FOLDERS),
             ),
             recent_actions=[action.result for action in self.recent(3)],
         )
@@ -128,7 +122,7 @@ class MailSorter(Autopilot[Sorting]):
             return HandOff(f"{mail.subject} needs an answer today.")
         if folder.probability < 0.8:
             return HandOff(f"No folder clearly fits {mail.subject}.")
-        return folder.call
+        return self.call(Mails.move, mail_id=mail.id, folder=folder.choice)
 
 
 type Rule = Callable[[native.DecisionQuestion, dict], native.DecisionAnswer]
@@ -206,9 +200,7 @@ def report(messages: tuple[Message, ...]) -> str:
     return next(m.text for m in reversed(messages) if m.text.startswith("[autopilot]"))
 
 
-async def ask(
-    questions: Question[object] | Sequence[Question[object]], *answers: native.DecisionAnswer
-) -> tuple[object, RuleModel]:
+async def ask(questions, *answers: native.DecisionAnswer) -> tuple[object, RuleModel]:
     received: list[object] = []
     scripted = iter(answers)
 
@@ -609,15 +601,20 @@ async def test_a_list_of_questions_is_answered_in_order():
     assert len(pilot.requests) == 1
 
 
-async def test_noul_criteria_describe_both_outcomes():
-    criteria = NoulCriteria(true="Asks for a reply", false={"what": "Only informs"})
+async def test_a_noul_describes_its_outcomes():
+    question = Noul("Is it a question?", true="Asks for a reply", false={"what": "Only informs"})
 
-    _, pilot = await ask(Noul("Is `mail` a question?", criteria), native.NoulAnswer(noul=1))
+    _, pilot = await ask(question, native.NoulAnswer(noul=1))
 
     (question,) = pilot.requests[0].questions.values()
     assert question.criteria == native.NoulCriteria(
         true="Asks for a reply", false={"what": "Only informs"}
     )
+
+
+async def test_a_question_takes_only_json():
+    with pytest.raises(DeclarationError, match="Not a lossless JSON value: Mail"):
+        await ask(Noul({"mail": INVOICE}))  # ty: ignore
 
 
 async def test_decide_needs_a_question():
@@ -627,27 +624,12 @@ async def test_decide_needs_a_question():
 
 def test_a_choice_needs_an_option():
     with pytest.raises(ConfigError, match="at least one option"):
-        Options().choice("Which folder fits `mail`?")
+        Choice("Which folder fits `mail`?", {})
 
 
 def test_a_score_needs_a_level():
     with pytest.raises(ConfigError, match="at least one level"):
         Score("How angry is `mail`?", [])
-
-
-def test_options_reject_a_repeated_name():
-    options = Options()
-    options.add("archive", None, Mails.move, mail_id=1, folder="Archive")
-
-    with pytest.raises(ConfigError, match="Two options are named 'archive'"):
-        options.add("archive", None, Mails.move, mail_id=2, folder="Archive")
-
-    assert len(options) == 1
-
-
-def test_options_reject_arguments_the_tool_does_not_take():
-    with pytest.raises(ValueError, match="folder"):
-        Options().add("archive", None, Mails.move, mail_id=1, target="Archive")  # ty: ignore
 
 
 def test_a_call_names_the_tool_and_its_arguments():

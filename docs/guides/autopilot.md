@@ -105,40 +105,56 @@ The question types follow the TypeSafe SDK. Each one determines the type of its 
 
 | Question | Answer |
 | --- | --- |
-| `Noul(instructions, criteria)` | `NoulAnswer`: `noul`, the probability of yes |
+| `Noul(instructions, true=..., false=...)` | `NoulAnswer`: `noul`, the probability of yes |
 | `Choice(instructions, criteria)` | `ChoiceAnswer`: `choice`, its `probability`, `confidence` and all `probabilities` |
-| `options.choice(instructions)` | `OptionAnswer`: a `ChoiceAnswer` with the `call` of the chosen option |
 | `Score(instructions, criteria)` | `ScoreAnswer`: `score`, `confidence` and `probabilities` by level |
 
 `decide()` answers a single question with one answer, and a tuple of questions with a
 tuple in the same order. Type checkers know each answer's type for up to four
 questions. A list with questions of one type, such as one `Noul` per topic, works too.
 
-The criteria of a `Score` describe its levels in order, starting at 0. Those of a
-`Choice` map each option to its meaning, or to `None`. With `StrEnum` members as
-options, `choice` is the member.
+The criteria of a `Choice` map each option to its meaning, or to `None`. With `StrEnum`
+members as options, `choice` is the member. The criteria of a `Score` describe its
+levels in order, starting at 0. `true` and `false` optionally say what yes and no mean.
 
-Use `Options` when each option stands for a tool call of its own:
+You choose the thresholds, and `next_action` may ask several times or not at all.
+
+## Turn an answer into a tool call
+
+`self.call(method, **arguments)` builds a call of a `@tool` method and checks its
+arguments. An answer can fill in an argument:
 
 ```python
-options = Options()
-for folder in self.inbox.folders:
-    options.add(folder.name, folder.description, Mails.move, mail_id=mail.id, folder=folder.name)
+folders = {folder.name: folder.description for folder in self.inbox.folders}
 urgent, target = await self.decide(
     state={"mail": mail},
     questions=(
         Noul("Does `mail.text` need an answer today?"),
-        options.choice("Which folder fits `mail`?"),
+        Choice("Which folder fits `mail`?", folders),
     ),
 )
 if urgent.noul > 0.5 or target.probability < 0.8:
     return HandOff(f"Look at mail {mail.id}.")
-return target.call
+return self.call(Mails.move, mail_id=mail.id, folder=target.choice)
 ```
 
-You choose the thresholds, and `next_action` may ask several times or not at all.
-`self.call(method, **arguments)` builds a call of a `@tool` method and checks its
-arguments. Return a plain `ToolCall` for other tools, such as those of an MCP server.
+When the options belong to different tools, let the model choose between the calls:
+
+```python
+actions = {
+    "archive": self.call(Mails.move, mail_id=mail.id, folder="Archive"),
+    "delete": self.call(Mails.delete, mail_ids=[mail.id]),
+}
+action = await self.decide(
+    state={"mail": mail},
+    questions=Choice("What should happen to `mail`?", dict.fromkeys(actions)),
+)
+return actions[action.choice]
+```
+
+The model reads only the names and criteria, not the calls. Give every option its own
+name, because a repeated key silently replaces the earlier one. Return a plain
+`ToolCall` for tools without a method, such as those of an MCP server.
 
 ## Control what the model sees
 
@@ -147,13 +163,9 @@ nothing else: no conversation, system prompt or tool schemas. Both reach it
 unchanged, as JSON.
 
 - `state` is a mapping or a Pydantic model. Leave out what the questions do not need.
-- `instructions` and `criteria` take text or JSON. Backticked paths such as
+- Instructions, criteria, `true` and `false` take text or JSON. Backticked paths such as
   `` `mail.text` `` point into the state. A dotted path that the state lacks is
   logged once as a warning.
-- `Options.add(name, criteria, method, **arguments)` ties an option to a call of a
-  `@tool` method. The model reads the name and criteria, but not the call.
-  Arguments are checked against the tool. A repeated name raises `ConfigError`, and
-  so does `choice()` without any option.
 - `recent(count)` returns the latest calls since the task began with their results,
   including the planner's. Pass them as `recent_actions=` when the model needs to know
   what already happened.

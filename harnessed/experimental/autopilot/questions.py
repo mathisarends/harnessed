@@ -1,14 +1,16 @@
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from types import MappingProxyType
 from typing import Protocol
 
 from pydantic import JsonValue
 
 from harnessed.errors import ConfigError, ProviderError
-from harnessed.models import ToolCall
+from harnessed.models import freeze, to_dict
 
 from .decisions import native
+
+type Content = str | float | Mapping[str, Content] | Sequence[Content] | None
 
 
 class Question[AnswerT](Protocol):
@@ -40,11 +42,6 @@ class ChoiceAnswer[OptionT: str]:
 
 
 @dataclass(frozen=True, slots=True)
-class OptionAnswer(ChoiceAnswer[str]):
-    call: ToolCall
-
-
-@dataclass(frozen=True, slots=True)
 class ScoreAnswer:
     score: float
     confidence: float
@@ -52,21 +49,17 @@ class ScoreAnswer:
 
 
 @dataclass(frozen=True, slots=True)
-class NoulCriteria:
-    true: JsonValue = None
-    false: JsonValue = None
-
-
-@dataclass(frozen=True, slots=True)
 class Noul:
-    instructions: JsonValue
-    criteria: NoulCriteria | None = None
+    instructions: Content
+    _: KW_ONLY
+    true: Content = None
+    false: Content = None
 
     def request(self) -> native.DecisionQuestion:
         criteria = None
-        if self.criteria is not None:
-            criteria = native.NoulCriteria(true=self.criteria.true, false=self.criteria.false)
-        return native.NoulQuestion(instructions=self.instructions, criteria=criteria)
+        if self.true is not None or self.false is not None:
+            criteria = native.NoulCriteria(true=_json(self.true), false=_json(self.false))
+        return native.NoulQuestion(instructions=_json(self.instructions), criteria=criteria)
 
     def read(self, answer: native.DecisionAnswer) -> NoulAnswer:
         if not isinstance(answer, native.NoulAnswer):
@@ -76,16 +69,16 @@ class Noul:
 
 @dataclass(frozen=True, slots=True)
 class Choice[OptionT: str]:
-    instructions: JsonValue
-    criteria: Mapping[OptionT, JsonValue]
+    instructions: Content
+    criteria: Mapping[OptionT, Content]
 
     def __post_init__(self) -> None:
         if not self.criteria:
             raise ConfigError("A choice needs at least one option")
 
     def request(self) -> native.DecisionQuestion:
-        criteria = {str(option): meaning for option, meaning in self.criteria.items()}
-        return native.ChoiceQuestion(instructions=self.instructions, criteria=criteria)
+        criteria = {str(option): _json(meaning) for option, meaning in self.criteria.items()}
+        return native.ChoiceQuestion(instructions=_json(self.instructions), criteria=criteria)
 
     def read(self, answer: native.DecisionAnswer) -> ChoiceAnswer[OptionT]:
         options = {str(option): option for option in self.criteria}
@@ -106,36 +99,27 @@ class Choice[OptionT: str]:
 
 
 @dataclass(frozen=True, slots=True)
-class OptionChoice:
-    choice: Choice[str]
-    calls: Mapping[str, ToolCall]
-
-    def request(self) -> native.DecisionQuestion:
-        return self.choice.request()
-
-    def read(self, answer: native.DecisionAnswer) -> OptionAnswer:
-        chosen = self.choice.read(answer)
-        call = self.calls[chosen.choice]
-        return OptionAnswer(chosen.choice, chosen.confidence, chosen.probabilities, call)
-
-
-@dataclass(frozen=True, slots=True)
 class Score:
-    instructions: JsonValue
-    criteria: Sequence[JsonValue]
+    instructions: Content
+    criteria: Sequence[Content]
 
     def __post_init__(self) -> None:
         if not self.criteria:
             raise ConfigError("A score needs at least one level")
 
     def request(self) -> native.DecisionQuestion:
-        return native.ScoreQuestion(instructions=self.instructions, criteria=list(self.criteria))
+        criteria = [_json(level) for level in self.criteria]
+        return native.ScoreQuestion(instructions=_json(self.instructions), criteria=criteria)
 
     def read(self, answer: native.DecisionAnswer) -> ScoreAnswer:
         if not isinstance(answer, native.ScoreAnswer):
             raise _unfitting(answer)
         probabilities = MappingProxyType(dict(answer.probabilities))
         return ScoreAnswer(answer.score, answer.confidence, probabilities)
+
+
+def _json(content: Content) -> JsonValue:
+    return to_dict(freeze(content))
 
 
 def _unfitting(answer: native.DecisionAnswer) -> ProviderError:

@@ -35,10 +35,10 @@ from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext, SessionValue
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import ToolError, ToolRegistry
+from harnessed.tools.references import call_arguments, tool_reference
 
 from .decisions import Inquiry, Response, native, resolve_model
 from .events import AutopilotDecisionEvent
-from .options import named_call
 from .questions import Question
 from .steps import (
     AUTOPILOT_TOOL,
@@ -162,7 +162,10 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
     def call[**P](
         method: Callable[Concatenate[Any, P], Any], /, *args: P.args, **kwargs: P.kwargs
     ) -> ToolCall:
-        return named_call(method, args, kwargs)
+        if args:
+            raise DeclarationError("Pass tool arguments by name")
+        reference = tool_reference(method)
+        return ToolCall(reference.name, call_arguments(reference, dict(kwargs)))
 
     def recent(self, count: int) -> tuple[PastAction, ...]:
         if count < 1:
