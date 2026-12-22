@@ -603,6 +603,11 @@ execute at once; a call waiting for an approval answer holds no slot, so calls
 that need no approval run meanwhile and every question of the group is pending
 together.
 
+Leading `readonly=True`, `parallel=True` calls and their policy and execution
+hooks can start during streaming until an approval, resource conflict or
+`ToolContext` dependency. Tool events wait for the assistant message. Failed
+responses discard reads. Chain breaks can skip subsequent policy hooks.
+
 Results commit in the model's original call order even when execution finishes
 out of order. An explicit `override=True` is required to replace an existing
 live tool name. Removing that registration restores the previous owner.

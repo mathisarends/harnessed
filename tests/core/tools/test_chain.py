@@ -120,7 +120,7 @@ async def test_dynamic_parallel_break_drains_started_calls_and_prevents_further_
         with release_on_exit(release_second):
             await asyncio.wait_for(break_recorded.wait(), 3)
         result = await asyncio.wait_for(task, 3)
-    assert executed == [0, 1] and sorted(policies) == [0, 1, 2, 3, 4]
+    assert executed == [0, 1] and policies == [0, 1]
     assert [value.status for _, value in result.tool_calls] == [
         ToolStatus.OK,
         ToolStatus.OK,

@@ -199,6 +199,33 @@ async def test_native_tool_argument_previews_arrive_while_the_provider_is_still_
         assert notifications[-1].result.text == "done"
 
 
+async def test_native_part_end_starts_read_while_following_part_streams():
+    started = asyncio.Event()
+    seen = []
+
+    class Reader(Plugin):
+        @tool(readonly=True, parallel=True)
+        async def lookup(self, number: int) -> str:
+            seen.append(number)
+            started.set()
+            return str(number)
+
+    async def stream(messages, info):
+        if started.is_set():
+            yield "done"
+            return
+        yield {0: DeltaToolCall("lookup", '{"number":1}', tool_call_id="first")}
+        yield {1: DeltaToolCall("lookup", '{"number":', tool_call_id="second")}
+        await started.wait()
+        yield {1: DeltaToolCall(json_args="2}")}
+
+    model = PydanticAIModel(FunctionModel(stream_function=stream))
+    async with asyncio.timeout(5):
+        result = await Agent(model=model, plugins=[Reader()]).run("go")
+    assert result.text == "done"
+    assert seen == [1, 2]
+
+
 async def test_interleaved_native_calls_keep_part_indices_names_and_updated_ids():
     async def chunks(messages, info):
         yield {0: DeltaToolCall(json_args='{"a":', tool_call_id="first")}
