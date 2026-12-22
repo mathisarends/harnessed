@@ -29,14 +29,12 @@ async def exercise(sandbox: Sandbox, directory: Path) -> None:
     )
     async with agent.session() as session:
         result = await session.run("Create a file and read it through the shell.")
-        await sandbox.export(session, source="result.txt", destination=directory / "exported.txt")
-        services = sandbox.services(session)
-        shell = services.shell
-        filesystem = services.filesystem
-        version = await shell.run(["python3", "--version"], cwd=Path(), timeout_seconds=5)
+        box = session.plugin(sandbox)
+        await box.export(source="result.txt", destination=directory / "exported.txt")
+        version = await box.shell.run(["python3", "--version"], cwd=Path(), timeout_seconds=5)
         print(version.stdout.strip())
-        print(await filesystem.read(Path("result.txt")))
-        print(await filesystem.grep("Created", pattern="*.txt"))
+        print(await box.filesystem.read(Path("result.txt")))
+        print(await box.filesystem.grep("Created", pattern="*.txt"))
         print(result.text)
         print((directory / "exported.txt").read_text(encoding="utf-8"))
 

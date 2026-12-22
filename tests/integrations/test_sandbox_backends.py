@@ -419,8 +419,8 @@ async def test_live_docker_batched_search_and_transfer_failures(tmp_path, monkey
     )
     agent = Agent(model=ScriptedModel([]), plugins=[sandbox])
     async with agent.session() as session:
-        services = sandbox.services(session)
-        created = await services.shell.run(
+        box = session.plugin(sandbox)
+        created = await box.shell.run(
             [
                 "python3",
                 "-c",
@@ -443,7 +443,7 @@ async def test_live_docker_batched_search_and_transfer_failures(tmp_path, monkey
             return await original_run(argv, **kwargs)
 
         monkeypatch.setattr(docker, "run_process", counted)
-        files = services.filesystem
+        files = box.filesystem
         result = await files.grep("needle", pattern="many/*.txt")
         assert result.matches == () and result.scanned_files == 1000 and result.notes == ()
         assert len(calls) == 1 and calls[0][1] == "exec"
@@ -477,9 +477,9 @@ async def exercise_live_sandbox(sandbox, tmp_path):
         plugins=[sandbox, Filesystem(), Shell()],
     )
     async with agent.session() as session:
-        services = sandbox.services(session)
-        files = services.filesystem
-        shell = services.shell
+        box = session.plugin(sandbox)
+        files = box.filesystem
+        shell = box.shell
         await files.write(Path("nested/data.txt"), "ä😀")
         assert await files.read(Path("nested/data.txt"), offset=1, limit=1) == "😀"
         result = await shell.run(
@@ -508,7 +508,7 @@ async def exercise_live_sandbox(sandbox, tmp_path):
             await shell.run(["sleep", "30"], cwd=Path(), timeout_seconds=1)
         result = await shell.run(["tool"], cwd=Path(), timeout_seconds=5)
         assert result.stdout.strip() == "installed"
-        await sandbox.export(session, source="output.bin", destination=tmp_path / "export.bin")
+        await box.export(source="output.bin", destination=tmp_path / "export.bin")
         assert (tmp_path / "export.bin").read_bytes() == b"\x00\xff"
         assert await files.read_bytes(Path("output.bin"), limit=1) == b"\x00"
         with pytest.raises(UnicodeError):

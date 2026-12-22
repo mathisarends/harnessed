@@ -227,7 +227,6 @@ class DockerSandbox(Sandbox):
 
 
 __all__ = [
-    "DockerBackend",
     "DockerCommands",
     "DockerSandbox",
 ]

@@ -33,26 +33,18 @@ agent = Agent(model=model, plugins=[sandbox, Shell(), Filesystem()])
 
 async with agent.session() as session:
     await session.run("Create a report at reports/result.md.")
-    services = sandbox.services(session)
-    shell = services.shell
-    filesystem = services.filesystem
+    box = session.plugin(sandbox)
 
-    result = await shell.run(["python3", "--version"], cwd=Path("."), timeout_seconds=30)
-    report = await filesystem.read(Path("reports/result.md"))
-    matches = await filesystem.grep("TODO", pattern="**/*.py", limit=20)
-    await sandbox.export(
-        session,
-        source="reports/result.md",
-        destination="./output/result.md",
-    )
+    result = await box.shell.run(["python3", "--version"], cwd=Path("."), timeout_seconds=30)
+    report = await box.filesystem.read(Path("reports/result.md"))
+    matches = await box.filesystem.grep("TODO", pattern="**/*.py", limit=20)
+    await box.export(source="reports/result.md", destination="./output/result.md")
 ```
 
-`sandbox.services(session)` returns immutable, typed `SandboxServices` with
-`shell` and `filesystem` fields for that recipe's live session mount. Resolve
-them once and call `shell.run(...)`, `filesystem.read(...)`,
-`filesystem.write(...)`, `filesystem.read_bytes(...)` or `filesystem.grep(...)`
-directly. The services are also available through the existing kernel injection
-contracts. These direct Python calls are application operations; model tool calls still pass through the
+`session.plugin(sandbox)` returns the sandbox running in this session. Its `shell`
+and `filesystem` are the services that plugins reach with `needs(ShellBackend)` and
+`needs(FilesystemBackend)`, and `export()` copies one file to the host. These direct
+Python calls are application operations; model tool calls still pass through the
 tool registry and approval policy.
 
 Each mount creates a fresh container, a read-only root filesystem and bounded
