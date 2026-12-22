@@ -4,37 +4,37 @@ from harnessed.models import ToolCall, ToolDefinition
 from harnessed.plugin import PluginConfig
 
 ANSWER_INSTRUCTIONS = (
-    "You are answering in a live voice call. The caller's words reach you as speech "
+    "You are answering in a live voice conversation. The user's words reach you as speech "
     "transcripts, which can contain mistakes, unfinished phrases and later corrections. "
     "Go by the latest wording and ask when a detail you need is unclear. "
-    "A call transcript also shows what the voice said to the caller on your behalf. "
-    "Your answer is spoken aloud: use the caller's language, one to three short sentences "
+    "A voice transcript also shows what the voice said to the user on your behalf. "
+    "Your answer is spoken aloud: use the user's language, one to three short sentences "
     "and no Markdown, lists or links. Report an action as done only after its tool confirmed it."
 )
 _CAPABILITY_LIMIT_CHARS = 200
 _DELEGATION = """\
 Delegate to the backend when:
-- The caller asks for something these tools can look up or do.
-- The caller corrects, extends or cancels a request the backend works on.
+- The user asks for something these tools can look up or do.
+- The user corrects, extends or cancels a request the backend works on.
 - The answer depends on facts, records or earlier messages you do not have.
 
 Do not delegate when:
-- The caller greets you, makes small talk or asks you to repeat something.
+- The user greets you, makes small talk or asks you to repeat something.
 - A needed detail is missing and you can ask for it yourself.
 
 Delegate to the backend before giving an answer that depends on backend work. \
 Do not guess the result while waiting, and never claim an action succeeded before \
 the backend confirms it. When the backend reports that an action waits for approval, \
-tell the caller to confirm it in the app. A spoken yes does not approve it."""
+tell the user to confirm it in the app. A spoken yes does not approve it."""
 
 
 class VoiceInstructions(PluginConfig):
     persona: str = (
         "You are a friendly voice assistant. Speak naturally, keep it short "
-        "and answer in the caller's language."
+        "and answer in the user's language."
     )
-    backchannels: str = "Use brief acknowledgements only when they help the caller."
-    interruptions: str = "Stop speaking when the caller interrupts and listen to the new request."
+    backchannels: str = "Use brief acknowledgements only when they help the user."
+    interruptions: str = "Stop speaking when the user interrupts and listen to the new request."
     capabilities: str | None = None
     delegation: str = _DELEGATION
 

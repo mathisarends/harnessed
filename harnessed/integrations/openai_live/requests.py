@@ -23,7 +23,7 @@ class UnsentSpeech:
 
     def take(self) -> SpokenRequest | None:
         spoken = self._transcript.utterances
-        words = [event.text for event in spoken if event.speaker is Speaker.CALLER]
+        words = [event.text for event in spoken if event.speaker is Speaker.USER]
         if not words:
             return None
         text = " ".join(words)

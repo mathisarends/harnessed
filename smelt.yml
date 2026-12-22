@@ -114,7 +114,7 @@ architecture:
     openai-live:
       dependencies: [openai, websockets]
       only: [harnessed.integrations.openai_live.**]
-      reason: Voice calls need the Live API. Every other model request goes through the PydanticAI adapter.
+      reason: Voice agents need the Live API. Every other model request goes through the PydanticAI adapter.
     harnessed.runtime.session:
       only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
       reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.

@@ -52,7 +52,7 @@ _OFFLINE_EXAMPLES = (
     "examples.applications.22_review_approvals",
     "examples.applications.23_resume_after_crash",
     "examples.applications.24_extensions",
-    "examples.applications.25_voice_call",
+    "examples.applications.25_voice_agent",
     "examples.plugin_authoring.01_explicit_composition",
     "examples.plugin_authoring.02_tool_context",
     "examples.plugin_authoring.03_validated_forms",
@@ -78,7 +78,7 @@ _OFFLINE_EXAMPLES = (
 def test_offline_sdk_example_runs(module):
     if module == "examples.applications.21_tracing":
         pytest.importorskip("opentelemetry.sdk")
-    if module == "examples.applications.25_voice_call":
+    if module == "examples.applications.25_voice_agent":
         pytest.importorskip("openai")
     try:
         result = subprocess.run(

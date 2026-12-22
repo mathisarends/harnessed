@@ -1,4 +1,4 @@
-"""Answer the OpenAI Live API on localhost, so a voice call runs without audio or network."""
+"""Answer the OpenAI Live API on localhost, so a voice agent runs without audio or network."""
 
 import asyncio
 import json
@@ -25,7 +25,7 @@ class SimulatedOpenAI:
     def __init__(self) -> None:
         self.session: dict[str, Any] = {}
         self.commands: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self.hangups: list[str] = []
+        self.closed_over_http: list[str] = []
         self.time_ms = 0
         self.connection: ServerConnection | None = None
         self.connected = asyncio.Event()
@@ -46,7 +46,7 @@ class SimulatedOpenAI:
             ) as client:
                 yield Simulation(openai, client)
 
-    async def caller(self, text: str) -> None:
+    async def user(self, text: str) -> None:
         await self._speak("session.input_transcript.delta", text)
 
     async def voice(self, text: str) -> None:
@@ -79,7 +79,7 @@ class SimulatedOpenAI:
 
     def respond(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith("/hangup"):
-            self.hangups.append(request.url.path)
+            self.closed_over_http.append(request.url.path)
             return httpx2.Response(200)
         created = json.loads(request.content)
         self.session = created["session"]

@@ -1,15 +1,13 @@
 from .agent import VoiceAgent
-from .call import CallResult, VoiceCall
 from .config import Voice, VoiceModel
-from .connection import CallEndReason
+from .ending import VoiceEndReason
 from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
 from .prompt import Announcements, VoiceInstructions
+from .stream import VoiceResult, VoiceStream
 from .transcript import SpeechFragment, Transcript
 
 __all__ = [
     "Announcements",
-    "CallEndReason",
-    "CallResult",
     "DelegationEvent",
     "Speaker",
     "SpeechDeltaEvent",
@@ -18,7 +16,9 @@ __all__ = [
     "Transcript",
     "Voice",
     "VoiceAgent",
-    "VoiceCall",
+    "VoiceEndReason",
     "VoiceInstructions",
     "VoiceModel",
+    "VoiceResult",
+    "VoiceStream",
 ]

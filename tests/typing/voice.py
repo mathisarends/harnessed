@@ -3,8 +3,6 @@ from typing import assert_type
 from harnessed import Agent, Session
 from harnessed.integrations.openai_live import (
     Announcements,
-    CallEndReason,
-    CallResult,
     Speaker,
     SpeechDeltaEvent,
     SpeechEvent,
@@ -12,9 +10,11 @@ from harnessed.integrations.openai_live import (
     Transcript,
     Voice,
     VoiceAgent,
-    VoiceCall,
+    VoiceEndReason,
     VoiceInstructions,
     VoiceModel,
+    VoiceResult,
+    VoiceStream,
 )
 
 voice = VoiceAgent(Agent(), voice=Voice.CEDAR, instructions="Be brief.")
@@ -30,21 +30,21 @@ VoiceAgent("agent")  # ty: ignore[invalid-argument-type]
 
 
 async def take(session: Session) -> None:
-    async with voice.stream("offer", session=session) as call:
-        assert_type(call, VoiceCall)
-        assert_type(call.answer, str)
-        assert_type(call.session, Session)
-        assert_type(call.transcript, tuple[SpeechEvent, ...])
-        async for event in call:
+    async with voice.stream("offer", session=session) as stream:
+        assert_type(stream, VoiceStream)
+        assert_type(stream.sdp_answer, str)
+        assert_type(stream.session, Session)
+        assert_type(stream.transcript, tuple[SpeechEvent, ...])
+        async for event in stream:
             match event:
                 case SpeechEvent(speaker=speaker, text=text):
                     assert_type(speaker, Speaker)
                     assert_type(text, str)
-    result = await call.result()
-    assert_type(result, CallResult)
-    assert_type(result.reason, CallEndReason)
+    result = await stream.result()
+    assert_type(result, VoiceResult)
+    assert_type(result.reason, VoiceEndReason)
 
 
 transcript = Transcript()
-events = transcript.add(SpeechFragment(Speaker.CALLER, "Hello", 0, 200))
+events = transcript.add(SpeechFragment(Speaker.USER, "Hello", 0, 200))
 assert_type(events, tuple[SpeechEvent | SpeechDeltaEvent, ...])

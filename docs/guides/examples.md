@@ -68,7 +68,7 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 22 | [Reviewing approvals](#reviewing-approvals) | Review shell calls with a separate model and pass uncertain decisions to a UI responder |
 | 23 | [Resume after a crash](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_resume_after_crash.py) | Kill a process inside a tool and continue its turn in another one |
 | 24 | [Extensions](https://github.com/mathisarends/harnessed/blob/main/examples/applications/24_extensions.py) | An agent that writes, loads, replaces and unloads its own plugin |
-| 25 | [Voice call](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_voice_call.py) | A [voice call](voice.md) with transcript, approval and spoken answer over a simulated connection |
+| 25 | [Voice agent](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_voice_agent.py) | A [voice agent](voice.md) with transcript, approval and spoken answer over a simulated connection |
 
 ### UI streaming
 

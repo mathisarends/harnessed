@@ -98,7 +98,7 @@ class ClientDelegation(_Section):
     type: Literal[DelegationOwner.CLIENT] = DelegationOwner.CLIENT
 
 
-class CallConfig(_Section):
+class LiveSessionConfig(_Section):
     model: str
     audio: Audio
     instructions: str = ""
@@ -114,7 +114,7 @@ class CallConfig(_Section):
         try:
             return cls.model_validate(fields)
         except ValidationError as error:
-            raise ConfigError(f"Invalid options for the voice call: {error}") from error
+            raise ConfigError(f"Invalid options for the voice conversation: {error}") from error
 
     def with_instructions(self, instructions: str) -> Self:
         return self.model_copy(update={"instructions": instructions})

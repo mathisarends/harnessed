@@ -17,7 +17,7 @@ from harnessed.events.stream import StreamItem
 from harnessed.runtime.streaming import StreamProjection
 from harnessed.sessions.buffering import EventBuffer
 
-from .connection import CallEnded, CallEndReason
+from .ending import VoiceEnded, VoiceEndReason
 from .events import SpeechDeltaEvent, SpeechEvent
 from .transcript import Transcript
 
@@ -26,19 +26,19 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
-class CallResult:
-    reason: CallEndReason
+class VoiceResult:
+    reason: VoiceEndReason
     duration_seconds: float
     transcript: tuple[SpeechEvent, ...]
 
 
-class CallFeed:
+class EventFeed:
     def __init__(self, transcript: Transcript, *, buffer_size: int) -> None:
         self.transcript = transcript
         self._project = StreamProjection()
         self._events: EventBuffer[StreamItem[Any] | None] = EventBuffer(buffer_size, merge=_merge)
         loop = asyncio.get_running_loop()
-        self._outcome: asyncio.Future[CallResult | Exception] = loop.create_future()
+        self._outcome: asyncio.Future[VoiceResult | Exception] = loop.create_future()
 
     def publish(self, event: RecordedEvent | TransientEvent) -> None:
         if isinstance(event, TurnStartedEvent):
@@ -49,12 +49,12 @@ class CallFeed:
         if isinstance(event, TurnEndedEvent):
             self._events.put(SessionStatusChangedEvent(SessionStatus.IDLE))
 
-    def finish(self, outcome: CallEnded | Exception) -> None:
+    def finish(self, outcome: VoiceEnded | Exception) -> None:
         if isinstance(outcome, Exception):
             self._outcome.set_result(outcome)
         else:
             transcript = self.transcript.utterances
-            self._outcome.set_result(CallResult(*outcome, transcript=transcript))
+            self._outcome.set_result(VoiceResult(*outcome, transcript=transcript))
         self._events.put(None)
 
     async def next(self) -> StreamItem[Any] | None:
@@ -63,17 +63,17 @@ class CallFeed:
             self._events.put(None)
         return event
 
-    async def result(self) -> CallResult:
+    async def result(self) -> VoiceResult:
         outcome = await asyncio.shield(self._outcome)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
 
 
-class VoiceCall:
-    def __init__(self, session: Session, feed: CallFeed, *, answer: str) -> None:
+class VoiceStream:
+    def __init__(self, session: Session, feed: EventFeed, *, sdp_answer: str) -> None:
         self.session = session
-        self.answer = answer
+        self.sdp_answer = sdp_answer
         self._feed = feed
 
     def __aiter__(self) -> Self:
@@ -90,7 +90,7 @@ class VoiceCall:
     def transcript(self) -> tuple[SpeechEvent, ...]:
         return self._feed.transcript.utterances
 
-    async def result(self) -> CallResult:
+    async def result(self) -> VoiceResult:
         return await self._feed.result()
 
 

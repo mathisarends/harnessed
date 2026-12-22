@@ -5,7 +5,7 @@ from harnessed.events.authoring import event
 
 
 class Speaker(StrEnum):
-    CALLER = "caller"
+    USER = "user"
     VOICE = "voice"
 
 

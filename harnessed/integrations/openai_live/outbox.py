@@ -17,16 +17,9 @@ class Reply(NamedTuple):
     delegation_id: str | None
 
 
-class VoiceLine:
+class VoiceOutbox:
     def __init__(self) -> None:
-        self._outbox: asyncio.Queue[Reply] = asyncio.Queue()
-        self._expected: dict[str, str] = {}
-
-    def expect(self, message_id: str, *, delegation_id: str) -> None:
-        self._expected[message_id] = delegation_id
-
-    def claim(self, message_id: str, *, default: str | None) -> str | None:
-        return self._expected.pop(message_id, default)
+        self._replies: asyncio.Queue[Reply] = asyncio.Queue()
 
     def speak(self, text: str, *, delegation_id: str | None) -> None:
         self._put(ReplyChannel.SPOKEN, text, delegation_id)
@@ -35,13 +28,13 @@ class VoiceLine:
         self._put(ReplyChannel.SILENT, text, delegation_id)
 
     async def next(self) -> Reply:
-        return await self._outbox.get()
+        return await self._replies.get()
 
     def _put(self, channel: ReplyChannel, text: str, delegation_id: str | None) -> None:
         rest = text.strip()
         while rest:
             head = _head(rest)
-            self._outbox.put_nowait(Reply(channel, head.strip(), delegation_id))
+            self._replies.put_nowait(Reply(channel, head.strip(), delegation_id))
             rest = rest[len(head) :].strip()
 
 

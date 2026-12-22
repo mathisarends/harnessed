@@ -7,63 +7,66 @@ from typing import TYPE_CHECKING
 
 from harnessed.errors import ProviderUnavailable, SessionClosed
 
-from .call import CallFeed
-from .connection import CallEnded, CallEndReason, LiveConnection
+from .connection import LiveConnection
+from .ending import VoiceEnded, VoiceEndReason
 from .events import DelegationEvent
-from .line import VoiceLine
+from .outbox import VoiceOutbox
 from .plugins import SpokenRequests, Transcription
+from .stream import EventFeed
 from .transcript import SpeechFragment
 
 if TYPE_CHECKING:
     from harnessed.runtime.session import Session
 
-_CLOSE_TIMEOUT_SECONDS = 5.0
+_FINISH_TIMEOUT_SECONDS = 5.0
 
 
-class CallDriver:
-    def __init__(self, session: Session, connection: LiveConnection, *, line: VoiceLine) -> None:
+class VoiceRunner:
+    def __init__(
+        self, session: Session, connection: LiveConnection, *, outbox: VoiceOutbox
+    ) -> None:
         self._session = session
         self._connection = connection
-        self._line = line
+        self._outbox = outbox
         self._transcription = session.plugin(Transcription)
         self._requests = session.plugin(SpokenRequests)
         self._abandoned = asyncio.Event()
 
     @asynccontextmanager
-    async def serve(self, feed: CallFeed) -> AsyncGenerator[None]:
+    async def serve(self, feed: EventFeed) -> AsyncGenerator[None]:
         serving = asyncio.create_task(self._run(feed))
         try:
             yield
         finally:
             if not serving.done() and await self._connection.request_close():
-                await asyncio.wait((serving,), timeout=_CLOSE_TIMEOUT_SECONDS)
+                await asyncio.wait((serving,), timeout=_FINISH_TIMEOUT_SECONDS)
             if not serving.done():
-                await self._connection.hang_up()
+                await self._connection.close()
                 self._abandoned.set()
             await serving
 
-    async def _run(self, feed: CallFeed) -> None:
-        outcome: CallEnded | Exception = self._closed()
+    async def _run(self, feed: EventFeed) -> None:
+        outcome: VoiceEnded | Exception = self._closed()
         try:
             try:
                 outcome = await self._converse()
             finally:
                 with suppress(SessionClosed):
                     await self._transcription.finish()
-        except* Exception as failures:  # noqa: BLE001 -- The caller of result() receives every failure.
+        except* Exception as failures:  # noqa: BLE001 -- VoiceStream.result() raises every failure.
             outcome = failures.exceptions[0] if len(failures.exceptions) == 1 else failures
-            await self._connection.hang_up()
+            await self._connection.close()
         finally:
             feed.finish(outcome)
 
-    async def _converse(self) -> CallEnded:
+    async def _converse(self) -> VoiceEnded:
         async with asyncio.TaskGroup() as tasks:
             listening = tasks.create_task(self._listen())
             leaving = tasks.create_task(self._abandoned.wait())
             running = [
                 listening,
                 leaving,
-                tasks.create_task(self._connection.deliver(self._line)),
+                tasks.create_task(self._connection.deliver(self._outbox)),
                 tasks.create_task(self._transcription.run()),
                 tasks.create_task(self._requests.run()),
             ]
@@ -72,7 +75,7 @@ class CallDriver:
                 task.cancel()
         return self._closed() if listening.cancelled() else listening.result()
 
-    async def _listen(self) -> CallEnded:
+    async def _listen(self) -> VoiceEnded:
         async with aclosing(self._connection.events()) as events:
             async for event in events:
                 match event:
@@ -80,9 +83,9 @@ class CallDriver:
                         await self._transcription.hear(event)
                     case DelegationEvent():
                         await self._session.emit(event)
-                    case CallEnded():
+                    case VoiceEnded():
                         return event
-        raise ProviderUnavailable("The connection to the voice call was lost")
+        raise ProviderUnavailable("The connection to the voice conversation was lost")
 
-    def _closed(self) -> CallEnded:
-        return CallEnded(CallEndReason.CLOSE_REQUESTED, self._connection.duration_seconds)
+    def _closed(self) -> VoiceEnded:
+        return VoiceEnded(VoiceEndReason.CLOSE_REQUESTED, self._connection.duration_seconds)

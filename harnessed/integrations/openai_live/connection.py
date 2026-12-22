@@ -4,8 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
-from enum import StrEnum
-from typing import TYPE_CHECKING, NamedTuple, Self, cast
+from typing import TYPE_CHECKING, Self, cast
 
 from harnessed.errors import (
     AuthError,
@@ -17,9 +16,10 @@ from harnessed.errors import (
     RateLimited,
 )
 
-from .config import CallConfig
+from .config import LiveSessionConfig
+from .ending import VoiceEnded, VoiceEndReason
 from .events import DelegationEvent, Speaker
-from .line import Reply, ReplyChannel, VoiceLine
+from .outbox import Reply, ReplyChannel, VoiceOutbox
 from .transcript import SpeechFragment
 
 if TYPE_CHECKING:
@@ -50,29 +50,22 @@ else:
 
 _ATTACH_DELAYS_SECONDS = (0.25, 0.5, 1.0, 2.0, 4.0)
 _RESEND_DELAY_SECONDS = 0.1
-_HANG_UP_TIMEOUT_SECONDS = 5.0
+_CLOSE_TIMEOUT_SECONDS = 5.0
+_END_REASONS = {
+    "close_requested": VoiceEndReason.CLOSE_REQUESTED,
+    "remote_hangup": VoiceEndReason.USER_LEFT,
+    "expired": VoiceEndReason.EXPIRED,
+    "content": VoiceEndReason.CONTENT,
+    "connection_lost": VoiceEndReason.CONNECTION_LOST,
+}
 
 
-class CallEndReason(StrEnum):
-    CLOSE_REQUESTED = "close_requested"
-    REMOTE_HANGUP = "remote_hangup"
-    EXPIRED = "expired"
-    CONTENT = "content"
-    CONNECTION_LOST = "connection_lost"
-    UNKNOWN = "unknown"
-
-
-class CallEnded(NamedTuple):
-    reason: CallEndReason
-    duration_seconds: float
-
-
-type LiveEvent = SpeechFragment | DelegationEvent | CallEnded
+type LiveEvent = SpeechFragment | DelegationEvent | VoiceEnded
 
 
 class LiveConnection:
-    def __init__(self, client: AsyncOpenAI, session_id: str, *, answer: str) -> None:
-        self.answer = answer
+    def __init__(self, client: AsyncOpenAI, session_id: str, *, sdp_answer: str) -> None:
+        self.sdp_answer = sdp_answer
         self.duration_seconds = 0.0
         self._client = client
         self._session_id = session_id
@@ -81,7 +74,7 @@ class LiveConnection:
         self._received: set[str] = set()
 
     @classmethod
-    async def open(cls, client: AsyncOpenAI, config: CallConfig, *, offer: str) -> Self:
+    async def open(cls, client: AsyncOpenAI, config: LiveSessionConfig, *, offer: str) -> Self:
         session = cast("MediaSessionConfigParam", config.model_dump(mode="json"))
         try:
             created = await client.live.create(
@@ -89,7 +82,7 @@ class LiveConnection:
             )
         except openai.APIError as error:
             raise _provider_error(error) from error
-        return cls(client, created.session.id, answer=created.transport.sdp)
+        return cls(client, created.session.id, sdp_answer=created.transport.sdp)
 
     async def events(self) -> AsyncGenerator[LiveEvent]:
         failures = 0
@@ -106,11 +99,11 @@ class LiveConnection:
                             yield event
             except (ConnectionClosed, InvalidHandshake, OSError) as error:
                 _raise_if_denied(error)
-                logger.info("The connection to the voice call dropped: %s", error)
+                logger.info("The connection to the voice conversation dropped: %s", error)
 
-    async def deliver(self, line: VoiceLine) -> None:
+    async def deliver(self, outbox: VoiceOutbox) -> None:
         while True:
-            reply = await line.next()
+            reply = await outbox.next()
             await self._send(reply)
 
     async def request_close(self) -> bool:
@@ -122,14 +115,14 @@ class LiveConnection:
             return False
         return True
 
-    async def hang_up(self) -> None:
+    async def close(self) -> None:
         try:
-            async with asyncio.timeout(_HANG_UP_TIMEOUT_SECONDS):
+            async with asyncio.timeout(_CLOSE_TIMEOUT_SECONDS):
                 await self._client.live.sessions.hangup(self._session_id)
         except openai.NotFoundError:
-            logger.debug("The voice call had already ended")
+            logger.debug("The voice conversation had already ended")
         except (openai.APIError, TimeoutError) as error:
-            logger.warning("Could not hang up the voice call: %s", error)
+            logger.warning("Could not close the voice conversation: %s", error)
 
     @asynccontextmanager
     async def _attach(self) -> AsyncGenerator[AsyncSidebandConnection]:
@@ -166,7 +159,7 @@ class LiveConnection:
                 return None
             case InputTranscriptDeltaEvent():
                 self._received.add(event.event_id)
-                return SpeechFragment(Speaker.CALLER, event.delta, event.start_ms, event.end_ms)
+                return SpeechFragment(Speaker.USER, event.delta, event.start_ms, event.end_ms)
             case OutputTranscriptDeltaEvent():
                 self._received.add(event.event_id)
                 return SpeechFragment(Speaker.VOICE, event.delta, event.start_ms, event.end_ms)
@@ -177,11 +170,9 @@ class LiveConnection:
                 self.duration_seconds = usage.seconds
             case SessionClosedEvent(reason=reason, usage=usage):
                 self.duration_seconds = usage.seconds
-                known = reason in CallEndReason
-                ended = CallEndReason(reason) if known else CallEndReason.UNKNOWN
-                return CallEnded(ended, usage.seconds)
+                return VoiceEnded(_END_REASONS.get(reason, VoiceEndReason.UNKNOWN), usage.seconds)
             case ErrorEvent(error=problem):
-                logger.warning("The voice call reported an error: %s", problem.message)
+                logger.warning("The voice conversation reported an error: %s", problem.message)
         return None
 
 
@@ -202,7 +193,9 @@ def create_client() -> AsyncOpenAI:
 def _raise_if_denied(error: Exception) -> None:
     if isinstance(error, InvalidStatus) and error.response.status_code in (401, 403):
         status = error.response.status_code
-        raise AuthError("OpenAI denied access to the voice call", status_code=status) from error
+        raise AuthError(
+            "OpenAI denied access to the voice conversation", status_code=status
+        ) from error
 
 
 def _provider_error(error: APIError) -> ProviderError:
@@ -216,4 +209,4 @@ def _provider_error(error: APIError) -> ProviderError:
             kind = InvalidRequest
         case _:
             kind = ProviderUnavailable
-    return kind(f"Could not start the voice call: {error.message}", status_code=status)
+    return kind(f"Could not start the voice conversation: {error.message}", status_code=status)
