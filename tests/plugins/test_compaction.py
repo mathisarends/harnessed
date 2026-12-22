@@ -526,18 +526,23 @@ def test_trigger_state_includes_reserved_output_and_new_turn_count():
 
 async def test_provider_context_error_compacts_once_then_retries_as_a_new_step():
     effects = []
+    started = asyncio.Event()
     model = None
 
     class Work(Plugin):
-        @tool(readonly=True)
+        @tool(readonly=True, parallel=True)
         async def work(self) -> str:
             effects.append("work")
+            started.set()
             return "ready"
 
     async def chunks(request):
         assert model is not None
         number = len(model.requests)
         if number == 3:
+            yield ModelChunk(tool_call=ToolCall("work"))
+            async with asyncio.timeout(5):
+                await started.wait()
             raise ContextLengthExceeded("Provider window was exceeded")
         if number == 4:
             yield ModelChunk(tool_call=ToolCall("work"))
@@ -557,7 +562,7 @@ async def test_provider_context_error_compacts_once_then_retries_as_a_new_step()
         await session.run("x" * 4000)
         await session.run("retained")
         result = await session.run("current")
-        assert result.text == "answer 5" and effects == ["work"]
+        assert result.text == "answer 5" and effects == ["work", "work"]
         assert len(brief.sources) == 1 and len(result.tool_calls) == 1
         assert [step.reason for step in session_audit.turns[-1].steps] == [
             "context_limit",

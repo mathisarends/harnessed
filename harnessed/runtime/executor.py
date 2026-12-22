@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -38,6 +39,7 @@ from harnessed.tools import (
 from harnessed.tools.freshness import review_scope, validate_reviews
 from harnessed.tracing import span
 
+from .early import ExecutionEvent, PendingRead
 from .options import StepSettings
 
 _CHAIN_BROKEN = "Skipped because an earlier tool ended this action chain"
@@ -72,6 +74,40 @@ class ToolExecutor:
         self.options = options
         self.approvals = approvals
         self.context = context
+        self._pending: dict[str, PendingRead] = {}
+        self._planned: dict[str, PreparedToolCall] = {}
+        self._accepting = False
+        self._batch = ToolBatch()
+        self._scheduler = ToolScheduler(options.max_parallel_tools)
+
+    @asynccontextmanager
+    async def streaming(self, *, enabled: bool) -> AsyncGenerator[None, None]:
+        self._accepting = enabled
+        self._batch = ToolBatch()
+        try:
+            yield
+        finally:
+            await self.discard()
+
+    def offer(self, call: ToolCall) -> None:
+        if not self._accepting or call.id in self._planned:
+            return
+        plan = self._plan(call, None)
+        self._planned[call.id] = plan
+        if not self._eligible(plan):
+            self._accepting = False
+            return
+        previous = next(reversed(self._pending.values()), None)
+
+        async def attempt() -> tuple[ToolResult, bool]:
+            with review_scope():
+                return await self._attempt(plan, self._batch, self._scheduler.slots)
+
+        read = PendingRead(plan, previous, attempt)
+        self._pending[call.id] = read
+        read.registered.set()
+        if len(self._pending) >= self.options.max_parallel_tools:
+            self._accepting = False
 
     async def run(
         self,
@@ -83,6 +119,10 @@ class ToolExecutor:
     ) -> None:
         if interrupted is not None:
             calls = tuple(call for call in calls if call.id in interrupted.unanswered)
+        prefix = tuple(plan.call for plan in self._planned.values())
+        if prefix != calls[: len(prefix)] or results:
+            await self.discard()
+            self._batch = ToolBatch()
         if not calls:
             return
         plans: list[PreparedToolCall] = []
@@ -92,9 +132,10 @@ class ToolExecutor:
             if not allow_execution:
                 await self.skip(call, "Application actions are disabled in the final step")
                 continue
-            plans.append(self._plan(call, results))
-        scheduler = ToolScheduler(self.options.max_parallel_tools)
-        batch = ToolBatch() if interrupted is None else self._reopened_batch(interrupted)
+            planned = self._planned.get(call.id)
+            plans.append(planned if planned is not None else self._plan(call, results))
+        scheduler = self._scheduler
+        batch = self._batch if interrupted is None else self._reopened_batch(interrupted)
         for group in scheduler.groups(plans):
             await self._run_group(group, scheduler, batch)
 
@@ -121,9 +162,7 @@ class ToolExecutor:
         result: ToolResult | None = None
         reviewable = False
         try:
-            await self.log.append(
-                ToolExecutionStartedEvent(call.id, retryable=_retryable(plan.tool))
-            )
+            await self._record(ToolExecutionStartedEvent(call.id, retryable=_retryable(plan.tool)))
             validate_reviews()
             returned = await self.scope.dispatch(
                 ExecuteTool(call, self.context, tool=plan.tool, envelope=plan.envelope),
@@ -154,12 +193,120 @@ class ToolExecutor:
                     result = replace(result, break_chain=True)
                 if result.break_chain:
                     batch.broken = True
-            if result is not None and self.log.execution_pending(call.id):
+            if result is not None and (
+                call.id in self._pending or self.log.execution_pending(call.id)
+            ):
                 limit = self._output_limit(plan)
                 receipt = limit(result) if limit is not None else result
-                await self.log.append(ToolExecutionFinishedEvent(call.id, receipt))
+                await self._record(ToolExecutionFinishedEvent(call.id, receipt))
         assert result is not None
         return result, reviewable
+
+    async def discard(self) -> None:
+        tasks = [read.task for read in self._pending.values()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._pending.clear()
+        self._planned.clear()
+        self._accepting = False
+
+    def _eligible(self, plan: PreparedToolCall) -> bool:
+        if plan.tool is None or not plan.tool.readonly or not plan.scheduling.parallel:
+            return False
+        if ToolRegistry.needs_context(plan):
+            return False
+        keys = set(plan.scheduling.resources)
+        return all(
+            keys.isdisjoint(read.plan.scheduling.resources) for read in self._pending.values()
+        )
+
+    async def _attempt(
+        self, plan: PreparedToolCall, batch: ToolBatch, slots: asyncio.Semaphore
+    ) -> tuple[ToolResult, bool]:
+        earlier = batch.earlier.get(plan.call.id)
+        if earlier is not None:
+            return earlier
+        if batch.broken:
+            return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
+        result = await self._authorize(plan)
+        if result is not None:
+            return result, False
+        async with slots:
+            if batch.broken:
+                return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
+            return await self.invoke(plan, batch)
+
+    async def _authorize(self, plan: PreparedToolCall) -> ToolResult | None:
+        call = plan.call
+        try:
+            if plan.error is not None:
+                return plan.error
+            unavailable = self.scope[ToolRegistry].check_enabled(plan)
+            if unavailable is not None:
+                return unavailable
+            return await self._apply_policy(plan)
+        except ApprovalUnavailable as exc:
+            await self._record(
+                ToolPolicyAppliedEvent(call.id, Decision.DENY, PolicySource.UNAVAILABLE)
+            )
+            return ToolResult.unavailable(str(exc))
+        except Exception as exc:  # noqa: BLE001 -- A policy hook failure becomes the call's error result.
+            return ToolResult.error(format_tool_error(call, exc, self.options.error_formatter))
+
+    async def _apply_policy(self, plan: PreparedToolCall) -> ToolResult | None:
+        call = plan.call
+        previous = self.log.latest_approval(call.id)
+        approvals = self.scope.get(Approvals)
+        decision = Decision.ALLOW if approvals is None else approvals.decide(plan)
+        denial: Denial | None = None
+        if decision is not Decision.DENY:
+            restriction = await self._restriction(plan)
+            if isinstance(restriction, Denial):
+                denial = restriction
+                decision = Decision.DENY
+            else:
+                decision = decision.restrict(restriction)
+        if decision in (Decision.ASK, Decision.HUMAN):
+            pending = self._pending.get(call.id)
+            if pending is not None:
+                await pending.accepted.wait()
+            decision = await self.approvals.request(
+                call,
+                "Tool policy requested approval",
+                human=decision is Decision.HUMAN,
+                identity=plan.grant_key,
+                execution=plan.execution,
+            )
+        record = self.log.latest_approval(call.id)
+        answered = record is not None and record is not previous
+        source = (
+            PolicySource.APPROVAL
+            if answered and (decision is Decision.ALLOW or record.decision is Decision.DENY)
+            else PolicySource.POLICY
+        )
+        reason = denial.reason if denial is not None else None
+        await self._record(ToolPolicyAppliedEvent(call.id, decision, source, reason=reason))
+        if decision is not Decision.DENY:
+            return None
+        if answered and record.decision is Decision.DENY:
+            resolution = record.resolution
+            if resolution is not None and resolution.source is ApprovalSource.REVIEWER:
+                return ToolResult.denied(
+                    "Reviewer declined this action", source=DenialSource.REVIEWER
+                )
+            return ToolResult.denied("User declined this action", source=DenialSource.USER)
+        return ToolResult.denied(
+            reason if reason is not None else "Denied by policy", source=DenialSource.POLICY
+        )
+
+    async def _record(self, event: ExecutionEvent) -> None:
+        read = self._pending.get(event.call_id)
+        if read is None:
+            await self.log.append(event)
+        else:
+            await read.record(self.log, event)
 
     def _plan(self, call: ToolCall, results: Mapping[str, ToolResult] | None) -> PreparedToolCall:
         if results is not None and call.id in results:
@@ -192,8 +339,12 @@ class ToolExecutor:
         async def worker(index: int, plan: PreparedToolCall) -> None:
             try:
                 limit = self._output_limit(plan)
-                with review_scope():
-                    result, reviewable = await self._attempt(plan, batch, scheduler.slots)
+                pending = self._pending.get(plan.call.id)
+                if pending is None:
+                    with review_scope():
+                        result, reviewable = await self._attempt(plan, batch, scheduler.slots)
+                else:
+                    result, reviewable = await pending.accept(self.log)
                 if index:
                     await reviewed[index - 1].wait()
                 if reviewable:
@@ -219,82 +370,6 @@ class ToolExecutor:
                 return self.scope[ToolOutputLimit]
             case _:
                 return ToolOutputLimit(plan.output_limit)
-
-    async def _attempt(
-        self, plan: PreparedToolCall, batch: ToolBatch, slots: asyncio.Semaphore
-    ) -> tuple[ToolResult, bool]:
-        earlier = batch.earlier.get(plan.call.id)
-        if earlier is not None:
-            return earlier
-        if batch.broken:
-            return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
-        result = await self._authorize(plan)
-        if result is not None:
-            return result, False
-        async with slots:
-            if batch.broken:
-                return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
-            return await self.invoke(plan, batch)
-
-    async def _authorize(self, plan: PreparedToolCall) -> ToolResult | None:
-        call = plan.call
-        try:
-            if plan.error is not None:
-                return plan.error
-            unavailable = self.scope[ToolRegistry].check_enabled(plan)
-            if unavailable is not None:
-                return unavailable
-            return await self._apply_policy(plan)
-        except ApprovalUnavailable as exc:
-            await self.log.append(
-                ToolPolicyAppliedEvent(call.id, Decision.DENY, PolicySource.UNAVAILABLE)
-            )
-            return ToolResult.unavailable(str(exc))
-        except Exception as exc:  # noqa: BLE001 -- A policy hook failure becomes the call's error result.
-            return ToolResult.error(format_tool_error(call, exc, self.options.error_formatter))
-
-    async def _apply_policy(self, plan: PreparedToolCall) -> ToolResult | None:
-        call = plan.call
-        previous = self.log.latest_approval(call.id)
-        approvals = self.scope.get(Approvals)
-        decision = Decision.ALLOW if approvals is None else approvals.decide(plan)
-        denial: Denial | None = None
-        if decision is not Decision.DENY:
-            restriction = await self._restriction(plan)
-            if isinstance(restriction, Denial):
-                denial = restriction
-                decision = Decision.DENY
-            else:
-                decision = decision.restrict(restriction)
-        if decision in (Decision.ASK, Decision.HUMAN):
-            decision = await self.approvals.request(
-                call,
-                "Tool policy requested approval",
-                human=decision is Decision.HUMAN,
-                identity=plan.grant_key,
-                execution=plan.execution,
-            )
-        record = self.log.latest_approval(call.id)
-        answered = record is not None and record is not previous
-        source = (
-            PolicySource.APPROVAL
-            if answered and (decision is Decision.ALLOW or record.decision is Decision.DENY)
-            else PolicySource.POLICY
-        )
-        reason = denial.reason if denial is not None else None
-        await self.log.append(ToolPolicyAppliedEvent(call.id, decision, source, reason=reason))
-        if decision is not Decision.DENY:
-            return None
-        if answered and record.decision is Decision.DENY:
-            resolution = record.resolution
-            if resolution is not None and resolution.source is ApprovalSource.REVIEWER:
-                return ToolResult.denied(
-                    "Reviewer declined this action", source=DenialSource.REVIEWER
-                )
-            return ToolResult.denied("User declined this action", source=DenialSource.USER)
-        return ToolResult.denied(
-            reason if reason is not None else "Denied by policy", source=DenialSource.POLICY
-        )
 
     async def _restriction(self, plan: PreparedToolCall) -> Decision | Denial:
         restriction = await self.scope.dispatch(

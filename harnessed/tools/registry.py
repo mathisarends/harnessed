@@ -863,6 +863,11 @@ class ToolRegistry:
     def _visible(self, entries: list[_Tool]) -> _Tool | None:
         return next((tool for tool in reversed(entries) if tool.registration.active), None)
 
+    @staticmethod
+    def needs_context(plan: PreparedToolCall) -> bool:
+        binding = plan.binding
+        return isinstance(binding, _Binding) and _needs_context(binding.tool)
+
     def check_enabled(self, plan: PreparedToolCall) -> ToolResult | None:
         tool = self._visible(self._tools.get(plan.call.name, []))
         bound = plan.binding.tool if isinstance(plan.binding, _Binding) else plan.binding
