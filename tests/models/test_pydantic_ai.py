@@ -1438,6 +1438,24 @@ async def test_providers_without_native_tool_search_receive_revealed_tools_in_fu
 def _responses_sse(response):
     frames = [{"type": "response.created", "response": {**response, "output": []}}]
     for index, item in enumerate(response["output"]):
+        if item["type"] == "function_call":
+            frames.extend(
+                [
+                    {
+                        "type": "response.output_item.added",
+                        "output_index": index,
+                        "item": {**item, "arguments": ""},
+                    },
+                    {
+                        "type": "response.function_call_arguments.delta",
+                        "output_index": index,
+                        "item_id": item["id"],
+                        "delta": item["arguments"],
+                    },
+                    {"type": "response.output_item.done", "output_index": index, "item": item},
+                ]
+            )
+            continue
         if item["type"] == "compaction":
             frames.append(
                 {
@@ -1704,3 +1722,75 @@ async def test_other_transports_preserve_text_boundaries_and_own_their_phase_met
         AssistantTextPart("second", ref=TextPartRef(1)),
     )
     assert message.answer_text == "first\nsecond"
+
+
+def _calculator_response(step):
+    response = _openai_response("done")
+    response["id"] = f"resp_{step}"
+    if step <= 2:
+        response["output"] = [
+            {
+                "type": "function_call",
+                "name": "add",
+                "arguments": json.dumps({"a": 1, "b": step}),
+                "id": f"fc_{step}",
+                "call_id": f"call_{step}",
+                "status": "completed",
+            }
+        ]
+    return response
+
+
+async def test_responses_auto_continues_tools_and_reopened_history():
+    pytest.importorskip("openai")
+    import httpx2
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    bodies = []
+
+    def respond(request):
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            text=_responses_sse(_calculator_response(len(bodies))),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        provider = OpenAIProvider(api_key="test", http_client=client)
+        model = PydanticAIModel(
+            OpenAIResponsesModel("gpt-6.1-terra", provider=provider),
+            settings=GenerationSettings(provider_options={"openai_previous_response_id": "auto"}),
+        )
+        agent = Agent(model=model, instructions="Calculate.", plugins=[Calculator()])
+        async with agent.session() as session:
+            await session.run("add")
+            state = SessionState.from_json(session.state().to_json())
+        async with agent.session(state=state) as session:
+            await session.run("again")
+        async with agent.session(state=state) as session:
+            history = session.messages
+            for prefix in [
+                (UserMessage("edited"), *history[1:]),
+                (SystemMessage("summary"), history[-1]),
+            ]:
+                async with model.stream(ModelRequest((*prefix, UserMessage("next")))) as stream:
+                    async for _ in stream:
+                        pass
+
+    assert [body.get("previous_response_id") for body in bodies] == [
+        None,
+        "resp_1",
+        "resp_2",
+        "resp_3",
+        None,
+        None,
+    ]
+    for step, body in enumerate(bodies[1:3], start=1):
+        assert body["input"] == [
+            {"type": "function_call_output", "call_id": f"call_{step}", "output": str(step + 1)}
+        ]
+    assert bodies[3]["input"] == [{"role": "user", "content": "again"}]
+    assert bodies[4]["input"][0]["content"] == "edited"
+    assert bodies[5]["input"][0]["content"] == "summary"
