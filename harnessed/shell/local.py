@@ -10,7 +10,7 @@ from typing import Annotated, NamedTuple, override
 
 from pydantic import Field
 
-from harnessed.errors import ConfigError, LifecycleError
+from harnessed.errors import CommandTimeout, ConfigError, LifecycleError
 from harnessed.models import ShellExecution
 from harnessed.plugin import PluginConfig
 
@@ -62,6 +62,10 @@ class LocalShell:
         except asyncio.CancelledError:
             await process.terminate()
             raise
+        if result.state is ProcessState.TIMED_OUT:
+            raise CommandTimeout(
+                "Command exceeded its deadline", stdout=result.stdout, stderr=result.stderr
+            ) from process.failure
         if process.failure is not None:
             raise process.failure
         assert result.returncode is not None

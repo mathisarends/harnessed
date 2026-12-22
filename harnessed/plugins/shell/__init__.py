@@ -9,7 +9,7 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 from pydantic.fields import FieldInfo
 
-from harnessed.errors import ConfigError
+from harnessed.errors import CommandTimeout, ConfigError
 from harnessed.hooks import SessionClosing
 from harnessed.kernel import Inject, PluginScope, needs
 from harnessed.models import (
@@ -54,13 +54,15 @@ _COMMAND_INSTRUCTIONS = Instructions(
 )
 _BACKGROUND_INSTRUCTIONS = Instructions(
     text=(
-        "Use start_command for long shell work, then continue other tasks. "
+        "run_command returns a command_id and live output if work continues. "
+        "Use start_command to skip the initial wait. "
         "Completion arrives through the session inbox, including while idle. "
         "read_command inspects live output; write_command sends stdin or EOF; "
         "terminate_command kills a dead end before retrying. list_commands finds retained IDs."
     )
 )
 _MAX_BACKGROUND_COMMANDS = 32
+_INITIAL_WAIT_SECONDS = 10.0
 
 
 class ShellConfig(PluginConfig):
@@ -68,6 +70,7 @@ class ShellConfig(PluginConfig):
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
     max_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
     background: bool = False
+    background_wait_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
     background_timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
     max_background_commands: Annotated[int, Field(ge=1)] | None = None
 
@@ -77,11 +80,11 @@ class ShellConfig(PluginConfig):
             raise ValueError("timeout_seconds must not exceed max_timeout_seconds")
         lifetime = self.background_timeout_seconds
         if not self.background and (
-            lifetime is not None or self.max_background_commands is not None
+            lifetime is not None
+            or self.max_background_commands is not None
+            or self.background_wait_seconds is not None
         ):
-            raise ValueError(
-                "background_timeout_seconds and max_background_commands require background=True"
-            )
+            raise ValueError("Background options require background=True")
         if lifetime is not None and lifetime > self.max_timeout_seconds:
             raise ValueError("background_timeout_seconds must not exceed max_timeout_seconds")
         return self
@@ -97,6 +100,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         timeout_seconds: float = 30.0,
         max_timeout_seconds: float = 600.0,
         background: bool = False,
+        background_wait_seconds: float | None = None,
         background_timeout_seconds: float | None = None,
         max_background_commands: int | None = None,
     ) -> None:
@@ -106,6 +110,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
                 timeout_seconds=timeout_seconds,
                 max_timeout_seconds=max_timeout_seconds,
                 background=background,
+                background_wait_seconds=background_wait_seconds,
                 background_timeout_seconds=background_timeout_seconds,
                 max_background_commands=max_background_commands,
             )
@@ -170,9 +175,42 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         self,
         argv: Annotated[list[str], Field(min_length=1)],
         timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None,
-    ) -> ProcResult:
+        *,
+        context: Inject[ToolContext],
+    ) -> ProcResult | CommandResult | ToolResult:
+        if self.config.background:
+            wait = self.config.background_wait_seconds
+            lifetime = self.config.background_timeout_seconds
+            return await self._commands.start(
+                argv,
+                cwd=self.cwd,
+                timeout_seconds=self._limit(
+                    timeout_seconds, self.config.timeout_seconds if lifetime is None else lifetime
+                ),
+                inbox=context.inbox,
+                wait_seconds=wait if wait is not None else _INITIAL_WAIT_SECONDS,
+            )
         limit = self._limit(timeout_seconds, self.config.timeout_seconds)
-        return await self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit)
+        try:
+            return await self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit)
+        except CommandTimeout as error:
+            return ToolResult(
+                result_content(
+                    {
+                        "state": "timed_out",
+                        "stdout": error.stdout,
+                        "stderr": error.stderr,
+                        "error": str(error),
+                    }
+                ),
+                ToolStatus.TIMEOUT,
+            )
+
+    def _lifetime(self, timeout_seconds: float | None) -> float:
+        lifetime = self.config.background_timeout_seconds
+        return self._limit(
+            timeout_seconds, lifetime if lifetime is not None else self.config.max_timeout_seconds
+        )
 
     @tool(
         deferred=False,
@@ -196,13 +234,11 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         *,
         context: Inject[ToolContext],
     ) -> CommandResult:
-        lifetime = self.config.background_timeout_seconds
-        limit = self._limit(
-            timeout_seconds, lifetime if lifetime is not None else self.config.max_timeout_seconds
+        result = await self._commands.start(
+            argv, cwd=self.cwd, timeout_seconds=self._lifetime(timeout_seconds), inbox=context.inbox
         )
-        return await self._commands.start(
-            argv, cwd=self.cwd, timeout_seconds=limit, inbox=context.inbox
-        )
+        assert isinstance(result, CommandResult)
+        return result
 
     @tool(
         deferred=False,

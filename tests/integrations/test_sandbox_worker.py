@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from harnessed.errors import SandboxTimeout
 from harnessed.filesystem import LocalFilesystem, search_files
 from harnessed.integrations.sandbox import SandboxConfig, SandboxLimits, Workspace, worker
 from harnessed.integrations.sandbox.client import (
@@ -299,3 +300,16 @@ async def test_worker_io_uses_time_remaining_after_queue_wait():
         with pytest.raises(TimeoutError):
             await channel.request(b"second", timeout_seconds=0.5, maximum=1024)
         assert (await asyncio.wait_for(first, timeout=5)).stdout.strip() == b"first"
+
+
+async def test_worker_command_timeout_keeps_both_output_streams(worker_files, monkeypatch):
+    def timeout(payload):
+        assert 0 < json.loads(payload)["timeout_seconds"] < 1
+        value = {"returncode": -9, "stdout": "partial", "stderr": "warning", "timed_out": True}
+        return json.dumps({"value": value, "error": None, "error_type": None})
+
+    monkeypatch.setattr(worker, "response", timeout)
+    with pytest.raises(SandboxTimeout) as raised:
+        await worker_files.run(["example"], cwd=Path(), timeout_seconds=1)
+    assert raised.value.stdout == "partial"
+    assert raised.value.stderr == "warning"
