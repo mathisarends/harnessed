@@ -27,7 +27,7 @@ agent = Agent(
 )
 ```
 
-The option adds the arguments `network` and `reason` to the `execute` tool. A call with
+The option adds the arguments `network` and `reason` to the `run_command` tool. A call with
 `network=True` asks the [reviewer, approver or live UI](approvals.md#respond-to-a-request),
 even under a policy that allows everything. Without one, or without a reason, the
 command does not run.
@@ -52,8 +52,8 @@ the workspace may come from earlier commands and run with network access as well
 
 Bubblewrap and `LocalWorkspace` do not support requests, and the session fails to start
 with `ConfigError`. No backend detects reliably that a command failed because it was
-offline; the tool instructions tell the model that commands have
-no network.
+offline; the tool instructions tell the model that commands have no
+network.
 
 A [custom sandbox](sandboxes.md#implement-another-backend) supports requests when its
 shell implements `run_with_network()` of `NetworkShellBackend` from `harnessed.shell`.

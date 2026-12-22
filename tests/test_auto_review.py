@@ -479,10 +479,10 @@ async def test_local_shell_context_is_shared_with_policy_and_review_model(tmp_pa
         [call("final_answer", risk="low", authorization="explicit", reason="Local read")]
     )
     agent = Agent(
-        model=ScriptedModel([call(Shell.execute, argv=["git", "status"]), "Done."]),
+        model=ScriptedModel([call(Shell.run_command, argv=["git", "status"]), "Done."]),
         plugins=[LocalWorkspace(tmp_path), Shell(cwd="release")],
         approvals=Approvals(
-            rules=ApprovalRules(ask=[Shell.execute]),
+            rules=ApprovalRules(ask=[Shell.run_command]),
             reviewer=AutoReview(model=review_model, policy=inspect),
         ),
     )

@@ -63,9 +63,9 @@ async def main(model_name: str | None) -> None:
     agent = Agent(
         model=ScriptedModel(
             [
-                call(Shell.execute, argv=["git", "status"]),
-                call(Shell.execute, argv=["git", "push"]),
-                call(Shell.execute, argv=["git", "fetch"]),
+                call(Shell.run_command, argv=["git", "status"]),
+                call(Shell.run_command, argv=["git", "push"]),
+                call(Shell.run_command, argv=["git", "fetch"]),
                 "Done.",
             ]
         ),

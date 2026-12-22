@@ -407,7 +407,7 @@ async def test_core_workflows_stay_direct_and_diagnostics_are_searchable(tmp_pat
     assert {
         "read_file",
         "edit",
-        "execute",
+        "run_command",
         "start_command",
         "terminate_command",
         "spawn",

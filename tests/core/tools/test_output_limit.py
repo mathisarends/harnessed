@@ -192,7 +192,7 @@ async def test_large_shell_stdout_stderr_and_exit_code_remain_bounded(tmp_path):
             [
                 ModelChunk(
                     tool_call=ToolCall(
-                        "execute",
+                        "run_command",
                         {
                             "argv": [
                                 sys.executable,

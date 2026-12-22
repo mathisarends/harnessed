@@ -36,7 +36,7 @@ class OfflineShell:
 
 
 def network_call(*argv: str, reason: str = "Install the dependencies"):
-    return call("execute", argv=list(argv), network=True, reason=reason)
+    return call("run_command", argv=list(argv), network=True, reason=reason)
 
 
 def agent(shell: OfflineShell, approvals: Approvals | None = None, *steps) -> Agent:
@@ -55,7 +55,7 @@ async def results(session: Session) -> list[ToolResult]:
 async def test_a_request_shows_the_command_the_access_and_the_reason_and_runs_once():
     shell = OfflineShell()
     approvals = Approvals(approver=lambda request: Decision.ALLOW)
-    steps = [network_call("uv", "sync"), call("execute", argv=["uv", "run", "pytest"])]
+    steps = [network_call("uv", "sync"), call("run_command", argv=["uv", "run", "pytest"])]
     async with agent(shell, approvals, *steps).session() as session:
         audit = Audit(session)
         assert [receipt.status for receipt in await results(session)] == [ToolStatus.OK] * 2
@@ -130,7 +130,7 @@ async def test_a_grant_for_the_offline_command_does_not_cover_network_access(gra
         return ApprovalResponse(Decision.ALLOW, remember=True)
 
     approvals = Approvals(default=Decision.ASK, approver=remember, grant_key=grant_key)
-    offline = call("execute", argv=["uv", "sync"])
+    offline = call("run_command", argv=["uv", "sync"])
     steps = [offline, offline, network_call("uv", "sync"), network_call("uv", "add", "httpx")]
     async with agent(shell, approvals, *steps).session() as session:
         await results(session)
@@ -159,7 +159,7 @@ async def test_a_timeout_keeps_the_output_of_the_command():
 async def test_a_request_without_a_reason_is_refused_before_anyone_is_asked(reason):
     shell = OfflineShell()
     approvals = Approvals(approver=lambda request: pytest.fail("Asked without a reason"))
-    request = call("execute", argv=["curl"], network=True, reason=reason)
+    request = call("run_command", argv=["curl"], network=True, reason=reason)
     async with agent(shell, approvals, request).session() as session:
         (receipt,) = await results(session)
     assert receipt.status is ToolStatus.DENIED
@@ -170,7 +170,7 @@ async def test_a_request_without_a_reason_is_refused_before_anyone_is_asked(reas
 @pytest.mark.parametrize("network", ["true", 1, "yes", None])
 async def test_a_malformed_network_argument_cannot_skip_the_approval(network):
     shell = OfflineShell()
-    request = call("execute", argv=["curl"], network=network, reason="Download")
+    request = call("run_command", argv=["curl"], network=network, reason="Download")
     async with agent(shell, None, request).session() as session:
         (receipt,) = await results(session)
     assert receipt.status is ToolStatus.UNAVAILABLE
@@ -179,7 +179,7 @@ async def test_a_malformed_network_argument_cannot_skip_the_approval(network):
 
 async def test_a_command_that_declines_network_access_runs_without_a_question():
     shell = OfflineShell()
-    request = call("execute", argv=["pytest"], network=False)
+    request = call("run_command", argv=["pytest"], network=False)
     async with agent(shell, None, request).session() as session:
         (receipt,) = await results(session)
     assert receipt.status is ToolStatus.OK
@@ -188,12 +188,12 @@ async def test_a_command_that_declines_network_access_runs_without_a_question():
 
 @pytest.mark.parametrize("allowed", [False, True])
 async def test_network_arguments_exist_only_when_the_application_allows_requests(allowed):
-    model = ScriptedModel([call("execute", argv=["curl"], network=True, reason="x"), "done"])
+    model = ScriptedModel([call("run_command", argv=["curl"], network=True, reason="x"), "done"])
     shell = OfflineShell()
     plugins = [CustomWorkspace(shell=shell), Shell(network_on_request=allowed)]
     async with Agent(model=model, plugins=plugins).session() as session:
         (receipt,) = await results(session)
-    (tool,) = [tool for tool in model.requests[0].tools if tool.name == "execute"]
+    (tool,) = [tool for tool in model.requests[0].tools if tool.name == "run_command"]
     assert ({"network", "reason"} <= set(tool.parameters["properties"])) == allowed
     assert receipt.status is (ToolStatus.UNAVAILABLE if allowed else ToolStatus.ERROR)
     assert (shell.offline, shell.online) == ([], [])

@@ -30,7 +30,7 @@ async def test_explicit_project_composition_adds_only_the_requested_tools(tmp_pa
     assert request.messages[0].text.startswith("Use focused changes.")
     names = {tool.name for tool in request.tools}
     assert {"read_file", "write_file"} <= names
-    assert ("execute" in names) == shell
+    assert ("run_command" in names) == shell
 
 
 async def test_session_installs_waiting_plugins_and_disposes_the_driver_once(monkeypatch):
@@ -83,7 +83,9 @@ async def test_local_file_and_shell_tools_share_one_workspace(tmp_path):
         )
         assert not written.is_error
         command = await tools.execute(
-            ToolCall("execute", {"argv": [sys.executable, "-c", "print(open('check.txt').read())"]})
+            ToolCall(
+                "run_command", {"argv": [sys.executable, "-c", "print(open('check.txt').read())"]}
+            )
         )
         assert not command.is_error and "shared" in command.text
 

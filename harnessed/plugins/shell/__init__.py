@@ -60,7 +60,7 @@ _COMMAND_INSTRUCTIONS = Instructions(
 )
 _BACKGROUND_INSTRUCTIONS = Instructions(
     text=(
-        "execute returns a command_id and live output if work continues. "
+        "run_command returns a command_id and live output if work continues. "
         "Use start_command to skip the initial wait. "
         "Completion arrives through the session inbox, including while idle. "
         "read_command inspects live output; write_command sends stdin or EOF; "
@@ -69,8 +69,8 @@ _BACKGROUND_INSTRUCTIONS = Instructions(
 )
 _NETWORK_INSTRUCTIONS = Instructions(
     text=(
-        "Commands have no network access. If one needs it, call execute for that command with "
-        "network=True and a reason. If the request is denied, find a way without network."
+        "Commands have no network access. If one needs it, use run_command with network=True "
+        "and a reason. If the request is denied, find a way without network."
     )
 )
 _NETWORK_ENABLED = "enabled"
@@ -223,7 +223,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         parameter_fields=_command_fields,
         description="Run argv without shell expansion. Output and execution time are bounded.",
     )
-    async def execute(
+    async def run_command(
         self,
         argv: _Argv,
         timeout_seconds: _CommandSeconds | None = None,

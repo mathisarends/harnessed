@@ -114,7 +114,7 @@ class ForeignApprover:
 async def test_foreign_shell_and_approver_are_accepted_structurally(tmp_path):
     shell = ForeignShell(ProcResult(7, "failed test", ""))
     approver = ForeignApprover(Decision.ALLOW)
-    call = ToolCall("execute", {"argv": ["python", "-m", "pytest"]})
+    call = ToolCall("run_command", {"argv": ["python", "-m", "pytest"]})
     model = ForeignModel([[ModelChunk(tool_call=call)], [ModelChunk(text="reviewed")]])
 
     class ForeignServices(Plugin):

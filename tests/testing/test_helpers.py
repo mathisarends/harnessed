@@ -12,13 +12,13 @@ pytest_plugins = ["harnessed.testing.pytest_plugin"]
 
 async def test_scripted_replies_and_fake_shell_keep_process_results_and_arguments():
     shell = FakeShell({"pytest": "1 passed"})
-    model = ScriptedModel([call("execute", argv=["pytest"]), reply("done")])
+    model = ScriptedModel([call("run_command", argv=["pytest"]), reply("done")])
     result = await Agent(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
         plugins=[CustomWorkspace(shell=shell), Shell()],
     ).run("Test")
-    _, output = assert_tool_called(result, "execute", argv=["pytest"])
+    _, output = assert_tool_called(result, "run_command", argv=["pytest"])
     assert output.exit_code == 0 and "1 passed" in output.content
     assert shell.calls[0].argv == ("pytest",)
     assert result.text == "done"

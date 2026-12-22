@@ -643,7 +643,7 @@ async with agent.session() as session:
     shell = await session.mount(Shell())
     inspection = session.inspection
     before = inspection.snapshot()
-    diagnostic = inspection.explain_tool("execute")
+    diagnostic = inspection.explain_tool("run_command")
     for candidate in diagnostic.candidates:
         for need in candidate.missing:
             print(candidate.name, need.key.__name__, need.candidates)
@@ -651,7 +651,7 @@ async with agent.session() as session:
             print(provider.name, provider.status)
 
     await session.mount(LocalWorkspace(root="."))
-    assert inspection.explain_tool("execute").mount_id == shell.mount_id
+    assert inspection.explain_tool("run_command").mount_id == shell.mount_id
     assert before.mount(shell.mount_id).missing
 ```
 

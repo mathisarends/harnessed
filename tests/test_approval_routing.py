@@ -58,9 +58,9 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
     backend = RecordingBackend()
     model = ScriptedModel(
         [
-            call(Shell.execute, argv=["git", "status"]),
-            call(Shell.execute, argv=["git", "status"]),
-            call(Shell.execute, argv=["git", "fetch"]),
+            call(Shell.run_command, argv=["git", "status"]),
+            call(Shell.run_command, argv=["git", "status"]),
+            call(Shell.run_command, argv=["git", "fetch"]),
             "done",
         ]
     )
@@ -303,7 +303,7 @@ async def test_shell_grant_without_backend_metadata_stays_with_its_activation():
         return request.allow(remember=True)
 
     agent = Agent(
-        model=ScriptedModel([call(Shell.execute, argv=["pwd"]), "ok"] * 2),
+        model=ScriptedModel([call(Shell.run_command, argv=["pwd"]), "ok"] * 2),
         plugins=[CustomWorkspace(shell=backend)],
         approvals=Approvals(default=Decision.ASK, approver=answer),
     )

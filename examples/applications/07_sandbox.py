@@ -18,7 +18,7 @@ async def exercise(sandbox: Sandbox, directory: Path) -> None:
     model = ScriptedModel(
         [
             call(Filesystem.write_file, path="result.txt", text="Created inside the sandbox."),
-            call(Shell.execute, argv=["python3", "-c", "print(open('result.txt').read())"]),
+            call(Shell.run_command, argv=["python3", "-c", "print(open('result.txt').read())"]),
             reply("The sandbox file is ready."),
         ]
     )

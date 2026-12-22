@@ -321,7 +321,7 @@ the rootfs `python`.
 the host. Grep returns `SearchResult(matches, scanned_files, notes)` and executes in
 one built-in worker request.
 
-`Shell(network_on_request=True)` adds `network` and `reason` to `execute`. It requires a
+`Shell(network_on_request=True)` adds `network` and `reason` to `run_command`. It requires a
 `NetworkShellBackend`; see [network requests](../guides/network-requests.md).
 
 Text ranges count Unicode characters; a range beyond the transfer budget raises
@@ -370,7 +370,7 @@ A background command may run for `background_timeout_seconds`, by default
 `background=True`. It adds `start_command(argv, timeout_seconds=None)`,
 `read_command(command_id, wait_seconds=0.0)`,
 `write_command(command_id, text="", *, eof=False)`,
-`terminate_command(command_id)` and `list_commands()` beside `execute`.
+`terminate_command(command_id)` and `list_commands()` beside `run_command`.
 
 `start_command` returns a mount-scoped ID promptly. Completion, failure, timeout
 or cancellation queues one durable session-inbox notification and wakes an idle
