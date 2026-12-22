@@ -13,6 +13,7 @@ from tests._crashes import CrashingStore
 
 _ALLOWANCE_SECONDS = 60.0
 _GUARD_SECONDS = 120.0
+_FLOAT_ERROR_SECONDS = 1e-6
 
 
 class Signals:
@@ -108,14 +109,14 @@ async def test_paused_time_is_not_part_of_the_turn_allowance(clock):
         async with asyncio.timeout(_GUARD_SECONDS):
             result = await handle.result()
     assert result.completed and result.text == "done"
-    assert 20 <= spent[0] < 30
-    assert 40 <= spent[1] < 50
+    assert 20 - _FLOAT_ERROR_SECONDS <= spent[0] < 30
+    assert 40 - _FLOAT_ERROR_SECONDS <= spent[1] < 50
 
 
 async def test_a_reopened_turn_continues_with_the_rest_of_its_allowance(clock):
     store = CrashingStore()
     await _crash_with_spent_time(store, clock)
-    assert store.checkpoints["case"]["turn"]["active_seconds"] >= 50
+    assert store.checkpoints["case"]["turn"]["active_seconds"] >= 50 - _FLOAT_ERROR_SECONDS
 
     model = _model(clock, (20, ModelChunk(text="too late")), (20, ModelChunk(text="next")))
     second = Agent(model=model, limits=Limits(timeout_seconds=600), plugins=[Hold()])
