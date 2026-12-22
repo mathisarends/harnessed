@@ -30,7 +30,9 @@ Issues = "https://github.com/mathisarends/harnessed/issues"
 Changelog = "https://github.com/mathisarends/harnessed/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-openai = ["pydantic-ai-slim[openai]>=2.63,<3"]
+openai = [
+    "pydantic-ai-slim[openai,openai-realtime]>=2.65,<3",
+]
 anthropic = ["pydantic-ai-slim[anthropic]>=2.63,<3"]
 google = ["pydantic-ai-slim[google]>=2.63,<3"]
 typesafe = ["pydantic-ai-slim[typesafe]>=2.63,<3"]
