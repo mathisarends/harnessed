@@ -1,4 +1,3 @@
-import ast
 import os
 import subprocess
 import sys
@@ -107,15 +106,3 @@ def test_examples_follow_a_contiguous_learning_path():
         found.update(f"examples.{stage}.{name}" for name in numbered)
     assert sorted(path.name for path in root.glob("[0-9]*.py")) == []
     assert found == set(_OFFLINE_EXAMPLES) | _EXTERNAL_EXAMPLES
-
-
-def test_examples_do_not_import_the_internal_runtime():
-    root = Path(__file__).resolve().parents[1] / "examples"
-    found = set()
-    for path in root.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
-                "harnessed.runtime"
-            ):
-                found.update((node.module, alias.name) for alias in node.names)
-    assert found == set()

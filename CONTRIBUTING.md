@@ -1,8 +1,7 @@
 # Contributing
 
-Use Python 3.12-3.15. Read [AGENTS.md](AGENTS.md) for repository conventions and
-[development and CI](docs/contributing/development.md) for checks, docs maintenance
-and the release process.
+Use Python 3.12-3.15. See [development and CI](docs/contributing/development.md)
+for checks, docs maintenance and the release process.
 
 ```bash
 uv sync --locked --all-extras
@@ -15,7 +14,7 @@ uv run pytest
 
 Keep the standalone kernel standard-library-only and imports pointed at their
 owning layer. Follow [Smelt policy](docs/contributing/smelt.md); inspect a module
-with `uv run smelt context <module-or-path>` before editing it.
+with `uv run smelt context <module-or-path> --guide` before editing it.
 
 Validate external configuration and payloads with Pydantic. Keep constructors
 repeatable, mutable activation state in `PluginState`, and resource cleanup in

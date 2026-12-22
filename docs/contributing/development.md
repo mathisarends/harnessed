@@ -69,9 +69,10 @@ The test tree groups topics under `tests/kernel/`, `tests/core/` (including
 runtime, prompt, session and tools), `tests/plugins/`, `tests/models/` and
 `tests/testing/`. Application composition, architecture and executable-example
 checks stay at the test root; consumer typing contracts live in `tests/typing/`.
-The architecture suite checks the known runtime cycle, plugin independence
-(including package and relative imports), public exports and the unloaded extras
-of a plain SDK import.
+The `repository-contracts` hook runs the architecture and repository tests locally
+and in CI. They check the known runtime cycle, plugin independence, public exports,
+optional imports, SDK imports in examples and Python snippets, and the Smelt
+version in the bundled skill and schema URL.
 
 Smelt checks strict architecture coverage, direct and transitive dependencies,
 the owners of provider SDKs and YAML, startup without optional extras, kernel
