@@ -20,8 +20,7 @@ from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import SessionValue
 from harnessed.sessions.inbox import SessionInbox
 from harnessed.sessions.log import SessionLog
-from harnessed.tools import ToolInfo, ToolReference, ToolSelector
-from harnessed.tools.references import tool_selector
+from harnessed.tools import ToolInfo, ToolReference, ToolSelector, tool_selector
 
 from . import events
 from .events import RuleAction

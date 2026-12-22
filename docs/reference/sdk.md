@@ -1,7 +1,7 @@
 # SDK reference
 
-This page describes the implemented application API. Detailed behavior and complete
-examples live in the topic guides. Optional features are imported from
+This page describes the application API; the topic guides explain it with
+examples. Import optional features from
 `harnessed.plugins`; model contracts and message types come from `harnessed.models`,
 and SDK errors from `harnessed.errors`. `harnessed.experimental` holds features
 outside the [compatibility policy](../releases.md#compatibility-policy):
@@ -898,7 +898,8 @@ Each name has one import home:
 | @tool(description="...") | The model-facing description; the docstring is never sent, and omitting it leaves the description empty |
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | ToolSearch(direct=(), search=None, max_results=5) | Opt in to [tool search](../guides/tool-search.md) from `harnessed.plugins`. Tools matching a method or action in `direct` keep their full schemas. |
-| @tool(deferred=None) | Plugin tools are direct without `ToolSearch` and deferred with it. `False` keeps a tool direct. `True` explicitly requests deferral when search is active. |
+| CodeMode(direct=()) | Call tools from [scripts](../guides/code-mode.md); in `harnessed.plugins.code_mode` |
+| @tool(deferred=None) | Plugin tools are direct without `ToolSearch` and deferred with it. `False` keeps a tool direct; `True` defers it. |
 | Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |
@@ -920,7 +921,7 @@ Each name has one import home:
 | class Capability(Plugin, needs=(Backend,)) / Inject[T] | Temporal lifetime / per-call service resolution |
 | @hook / Scope.hook | Typed observer, bail or waterfall extension |
 | @hook(EventA, EventB, ...) | One handler accepting every listed event; shared priority and prepend options |
-| ToolContext | Call, log, signal, cancelled, progress, emit and approve(reason) |
+| ToolContext | Call, log, signal, cancelled, progress, emit, approve(reason), [call_tool](../guides/code-mode.md#call-tools-from-your-own-tool) |
 | scope.register(install) / RegistrationState.active | Owned registration and lifecycle visibility |
 | RegistrationState.activate() | Invoke an integration callback in its registration owner's ambient context |
 | scope.effect(cleanup) | Owned idempotent sync/async cleanup |

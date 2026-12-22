@@ -17,6 +17,7 @@ from harnessed.events import (
 )
 from harnessed.models import ToolCall, ToolResult, ToolStatus
 
+from .nested import NestedCallLedger
 from .projections.control import RunControl
 from .reopening import RestoredTurn
 
@@ -33,6 +34,7 @@ class InterruptedActivity:
         self.receipts: dict[str, ToolResult] = {}
         self.batches: dict[str, str] = {}
         self.broken_batches: set[str] = set()
+        self.nested = NestedCallLedger()
 
     @classmethod
     def restore(cls, saved: RestoredTurn) -> Self:
@@ -46,6 +48,7 @@ class InterruptedActivity:
         if step.reply is None or answer is None:
             return activity
         activity.answered = not step.reply.interrupted
+        activity.nested = NestedCallLedger.restore(step.calls)
         for call, state in zip(answer.tool_calls, step.calls, strict=True):
             if state.break_chain:
                 activity.broken_batches.add(answer.id)
@@ -72,7 +75,26 @@ class InterruptedActivity:
         return any(self.batches.get(call_id) in self.broken_batches for call_id in self.unanswered)
 
     def execution_pending(self, call_id: str) -> bool:
+        if self.nested.running(call_id):
+            return True
         return call_id in self.started and call_id not in self.receipts
+
+    def direct_call(self, call_id: str) -> str:
+        return self.nested.root(call_id)
+
+    def nested_call_unfinished(self, call_id: str) -> bool:
+        return self.nested.unfinished(call_id)
+
+    def nested_call_report(self, call_id: str) -> str | None:
+        return self.nested.report(call_id)
+
+    def may_repeat(self, call_id: str) -> bool:
+        return call_id in self.retryable and self.nested.repeatable(call_id)
+
+    def unknown_outcome(self, call_id: str, message: str) -> ToolResult:
+        result = ToolResult(message, ToolStatus.UNKNOWN)
+        report = self.nested.report(call_id)
+        return result if report is None else result.with_note(report)
 
     def repairs(self, control: RunControl) -> tuple[RecordedEvent, ...]:
         records: list[RecordedEvent] = [*self.unconfirmed()]
@@ -104,6 +126,10 @@ class InterruptedActivity:
         )
 
     def apply(self, event: RecordedEvent) -> None:
+        if not self.nested.observe(event):
+            self._apply(event)
+
+    def _apply(self, event: RecordedEvent) -> None:
         match event:
             case TurnStartedEvent(turn_id=turn_id):
                 self.turn = turn_id
@@ -145,6 +171,7 @@ class InterruptedActivity:
         self.started.discard(call_id)
         self.retryable.discard(call_id)
         self.receipts.pop(call_id, None)
+        self.nested.forget(call_id)
 
     def _break_batch(self, call_id: str, result: ToolResult) -> None:
         if result.break_chain and call_id in self.batches:
@@ -167,7 +194,7 @@ class InterruptedActivity:
         message = "Tool execution interrupted" if control.paused else "Tool execution aborted"
         if call.id not in self.started:
             return ToolResult(message, ToolStatus.ERROR)
-        return ToolResult(
+        return self.unknown_outcome(
+            call.id,
             f"{message}; external outcome is unknown. Inspect external state before retrying.",
-            ToolStatus.UNKNOWN,
         )

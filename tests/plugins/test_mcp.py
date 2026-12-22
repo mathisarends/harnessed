@@ -204,6 +204,44 @@ async def run_tool(transport, arguments=None, **options):
     return result, model
 
 
+async def test_a_script_reads_the_fields_of_a_declared_output():
+    pytest.importorskip("pydantic_monty")
+    from harnessed.plugins.code_mode import CodeMode
+
+    output = {
+        "type": "object",
+        "properties": {"answer": {"type": "integer"}},
+        "required": ["answer"],
+    }
+    transport = MemoryTransport(
+        [
+            Tool(name="search", input_schema=SCHEMA, output_schema=output),
+            Tool(name="read-page", input_schema={"type": "object"}),
+        ],
+        result=CallToolResult(
+            content=[TextContent(type="text", text="summary")], structured_content={"answer": 42}
+        ),
+    )
+    code = "(await docs__search(query='hello'))['answer'] + 1"
+    model = ScriptedModel(
+        [[ModelChunk(tool_call=ToolCall("run_code", {"code": code}, id="script"))], "done"]
+    )
+    agent = Agent(
+        model=model,
+        approvals=Approvals(default=Decision.ALLOW),
+        plugins=[MCP("docs", transport=transport), CodeMode()],
+    )
+
+    result = await agent.run("search")
+
+    assert result.tool_calls[0][1].text == "43"
+    assert [tool.name for tool in own_tools(model.requests[0].tools)] == ["run_code"]
+    prompt = str(model.requests[0].messages)
+    assert "async def docs__search(*, query: str) -> DocsSearchResult" in prompt
+    assert "class DocsSearchResult(TypedDict): answer: int" in prompt
+    assert "async def docs__read_page() -> str" in prompt
+
+
 async def test_deferred_server_without_search_exposes_all_schemas():
     transport = MemoryTransport(
         [

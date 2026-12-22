@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from pydantic.dataclasses import dataclass as validated_dataclass
 
 from harnessed.errors import ConfigError, DeclarationError
-from harnessed.models import JSONMapping, ToolDefinition, freeze
+from harnessed.models import JSONMapping, ToolDefinition, ToolKind, freeze
 
 from .references import ToolReference, ToolSelector, tool_selector
 
@@ -151,6 +151,14 @@ class ToolInfo:
     callback: Callable[..., object] | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
+
+    @property
+    def dispatches(self) -> bool:
+        return self.definition.kind is ToolKind.DISPATCH
+
+    @property
+    def retryable(self) -> bool:
+        return self.readonly or self.idempotent or self.dispatches
 
     def matches(self, selector: ToolSelector) -> bool:
         selected = tool_selector(selector)

@@ -70,6 +70,7 @@ class ToolCallRequestedEvent(RecordedEvent):
         default=EventKind.TOOL_CALL_REQUESTED, kw_only=True
     )
     call: ToolCall
+    parent_call_id: Identifier | None = field(default=None, kw_only=True)
 
     @property
     def name(self) -> str:
@@ -85,6 +86,7 @@ class ToolCallFinishedEvent(RecordedEvent):
     )
     call: ToolCall
     result: ToolResult
+    parent_call_id: Identifier | None = field(default=None, kw_only=True)
 
     @property
     def call_id(self) -> str:

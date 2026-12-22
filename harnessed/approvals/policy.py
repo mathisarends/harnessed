@@ -11,8 +11,13 @@ from harnessed.errors import ConfigError, DeclarationError
 from harnessed.kernel import PluginScope
 from harnessed.models import Decision, ExecutionContext, Model, RiskLevel, ToolCall, to_dict
 from harnessed.plugin import Plugin, PluginConfig
-from harnessed.tools import PreparedToolCall, ToolRegistry
-from harnessed.tools.references import ToolReference, ToolSelector, tool_selector
+from harnessed.tools import (
+    PreparedToolCall,
+    ToolReference,
+    ToolRegistry,
+    ToolSelector,
+    tool_selector,
+)
 
 from .responders import ApprovalCallback, ApprovalReviewer, Approver, CallbackApprover
 
@@ -161,6 +166,8 @@ class Approvals(Plugin[ApprovalsConfig], slot="approvals", needs=(ToolRegistry,)
                 if not isinstance(decision, Decision):
                     raise DeclarationError("Approval policies must return Decision or None")
                 return decision
+        if plan.tool is not None and plan.tool.dispatches:
+            return Decision.ALLOW
         return self.default
 
 

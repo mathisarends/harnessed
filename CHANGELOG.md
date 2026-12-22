@@ -12,6 +12,13 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   `harnessed.experimental.autopilot` lets a decision model such as TypeSafe's Jev take
   the routine steps of a task and hand the others back to the agent's model. Its usage is
   recorded with the new `UsagePurpose.DECISION`. It requires `harnessed[typesafe]`.
+- [Code mode](docs/guides/code-mode.md): `CodeMode` from
+  `harnessed.plugins.code_mode` lets the model combine several tool calls in one
+  Python script. Every call keeps its approvals and hooks, and a failed script reports
+  what it already changed. It requires `harnessed[code-mode]`.
+- A tool can [call other tools](docs/guides/code-mode.md#call-tools-from-your-own-tool)
+  with `ToolContext.call_tool()`. Tool events name the calling tool in
+  `parent_call_id`.
 - [Tool search](docs/guides/tool-search.md#before-the-first-search) lists deferred
   tools before the first search when the model lacks native hints. Plugins and MCP
   servers can supply a description to summarize a group of tools.

@@ -72,6 +72,7 @@ class UsagePurpose(StrEnum):
 class ToolKind(StrEnum):
     FUNCTION = "function"
     TOOL_SEARCH = "tool_search"
+    DISPATCH = "dispatch"
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)

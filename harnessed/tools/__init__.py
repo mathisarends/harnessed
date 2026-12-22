@@ -1,5 +1,5 @@
 from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
-from .context import BoundToolContexts, ToolContext, ToolContexts
+from .context import BoundToolContexts, ToolCaller, ToolContext, ToolContexts
 from .decorator import activation_tool, tool
 from .envelope import (
     EnvelopePosition,
@@ -19,9 +19,10 @@ from .info import (
     ToolMetadata,
     ToolPresentation,
 )
+from .offered import OfferedTool
 from .parameters import ToolParameter
 from .policy import OutputLimit, OutputLimitSetting
-from .references import ToolReference, ToolSelector, tool_name
+from .references import ToolReference, ToolSelector, tool_name, tool_selector
 from .registry import ErrorFormatter, ToolError, ToolRegistry, ToolSpec, format_tool_error
 from .scheduling import PreparedToolCall, ToolScheduler, ToolScheduling
 from .view import SessionTools
@@ -32,12 +33,14 @@ __all__ = [
     "EnvelopeSelector",
     "ErrorFormatter",
     "InvalidEnvelope",
+    "OfferedTool",
     "OutputLimit",
     "OutputLimitSetting",
     "PreparedToolCall",
     "SessionTools",
     "ToolAnnotations",
     "ToolAvailability",
+    "ToolCaller",
     "ToolChain",
     "ToolContext",
     "ToolContexts",
@@ -65,4 +68,5 @@ __all__ = [
     "suspend_tool_execution",
     "tool",
     "tool_name",
+    "tool_selector",
 ]

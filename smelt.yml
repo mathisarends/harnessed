@@ -68,7 +68,7 @@ architecture:
     plugins:
       modules: [harnessed.plugins]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters]
-      third_party: {allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]}
+      third_party: {allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio, pydantic_monty]}
     experimental:
       modules: [harnessed.experimental]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
@@ -101,6 +101,9 @@ architecture:
     yaml:
       only: [harnessed.skills.files]
       reason: Skill front matter is the only YAML the SDK reads.
+    pydantic_monty:
+      only: [harnessed.plugins.code_mode.sandbox]
+      reason: One module runs scripts; the catalog and the calls do not depend on the sandbox.
     mcp-client:
       dependencies: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
       only: [harnessed.plugins.mcp.**]
@@ -130,6 +133,9 @@ architecture:
       skills:
         add_entries: [harnessed.skills.files]
         imports: [yaml]
+      code-mode:
+        add_entries: [harnessed.plugins.code_mode]
+        imports: [pydantic_monty]
       mcp:
         imports: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
       otel:
@@ -229,6 +235,7 @@ docs:
     docs/guides/approvals.md: 2500
     docs/guides/autopilot.md: 1500
     docs/guides/background-shell.md: 1000
+    docs/guides/code-mode.md: 1000
     docs/guides/compaction.md: 2000
     docs/guides/context.md: 2100
     docs/guides/events.md: 2400

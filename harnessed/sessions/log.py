@@ -437,7 +437,7 @@ class SessionLog:
         return tuple(dict.fromkeys(resource_refs(self._history.items())))
 
     def fork_conversation(self, call_id: str) -> SessionState:
-        history = self._history.fork_entries(call_id)
+        history = self._history.fork_entries(self.activity.direct_call(call_id))
         keys = {ref.path for ref in resource_refs(history)}
         return SessionState(
             history=history,
@@ -656,6 +656,12 @@ class SessionLog:
 
     def execution_pending(self, call_id: str) -> bool:
         return self.activity.execution_pending(call_id)
+
+    def nested_call_unfinished(self, call_id: str) -> bool:
+        return self.activity.nested_call_unfinished(call_id)
+
+    def nested_call_report(self, call_id: str) -> str | None:
+        return self.activity.nested_call_report(call_id)
 
     @property
     def turns(self) -> tuple[Turn, ...]:

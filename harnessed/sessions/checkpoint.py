@@ -20,6 +20,7 @@ from harnessed.models import (
     StopReason,
     ToolRequirement,
     ToolResult,
+    ToolStatus,
 )
 
 from .documents import STORAGE_CONFIG, StoredDocument, StoredValue
@@ -105,6 +106,17 @@ class ReplyCheckpoint:
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
+class NestedCallCheckpoint:
+    id: str
+    parent_id: str
+    summary: str
+    started: bool = False
+    retryable: bool = False
+    status: ToolStatus | None = None
+    finished: bool = False
+
+
+@dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
 class CallCheckpoint:
     id: str
     requested: bool = False
@@ -113,6 +125,7 @@ class CallCheckpoint:
     receipt: ToolResult | None = None
     finished: bool = False
     break_chain: bool = False
+    nested: tuple[NestedCallCheckpoint, ...] = ()
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)

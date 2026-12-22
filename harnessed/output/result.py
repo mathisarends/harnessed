@@ -120,11 +120,12 @@ class RunResult[T]:
             for e in self.events
             if isinstance(e, OutputValidatedEvent | OutputValidationFailedEvent)
         }
-        calls = {
-            event.call.id: event.call
+        requested = [
+            event.call
             for event in self.events
-            if isinstance(event, ToolCallRequestedEvent) and event.call.id not in control_calls
-        }
+            if isinstance(event, ToolCallRequestedEvent) and event.parent_call_id is None
+        ]
+        calls = {call.id: call for call in requested if call.id not in control_calls}
         return tuple(
             (calls[event.call_id], event.result)
             for event in self.events

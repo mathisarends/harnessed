@@ -16,6 +16,7 @@ a feature or inspect a running session.
 | Replace defaults or share services | [Plugins](guides/plugins.md) |
 | Connect MCP server tools | [MCP tools](guides/mcp.md) |
 | Send large tool sets without filling the context | [Tool search](guides/tool-search.md) |
+| Let one script combine several tool calls | [Code mode](guides/code-mode.md) |
 | Delegate tasks to specialist agents | [Subagents](guides/subagents.md) |
 | Provide instructions, facts or memories | [Context](guides/context.md) |
 | Reuse the provider's prompt cache | [Prompt caching](guides/prompt-caching.md) |

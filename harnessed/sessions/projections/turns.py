@@ -156,7 +156,7 @@ class Turn:
         live = (
             CompletedTool(e.call, e.result.status)
             for e in self.events
-            if isinstance(e, ToolCallFinishedEvent)
+            if isinstance(e, ToolCallFinishedEvent) and e.parent_call_id is None
         )
         return (*previous, *live)
 

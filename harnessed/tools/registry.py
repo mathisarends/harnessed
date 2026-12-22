@@ -29,6 +29,7 @@ from harnessed.kernel import (
 from harnessed.models import (
     ExecutionContext,
     ExternalExecution,
+    JSONMapping,
     ModelRequest,
     ToolCall,
     ToolDefinition,
@@ -60,6 +61,7 @@ from .info import (
     ToolMetadata,
     ToolPresentation,
 )
+from .offered import TEXT_RESULT, OfferedTool, result_schema
 from .parameters import DisabledToolParameterError
 from .policy import OutputLimit, OutputLimitSetting, validate_output_limit
 from .references import ToolReference, ToolSelector, tool_reference, tool_selector
@@ -263,6 +265,7 @@ type ExternalToolHandler = Callable[[Mapping[str, object], ToolContext], Awaitab
 class _ExternalTool(_RegisteredTool):
     handler: ExternalToolHandler
     execution: ExecutionContext | None = field(default=None, kw_only=True)
+    returns: JSONMapping = field(default=TEXT_RESULT, kw_only=True)
 
     def execution_context(
         self,
@@ -285,6 +288,7 @@ class _Binding:
 class _Converter:
     callback: Callable[[Any], ToolResult]
     registration: RegistrationState
+    structured: bool
 
 
 class ToolRegistry:
@@ -295,6 +299,7 @@ class ToolRegistry:
         self._references: list[ToolReference] = []
         self._envelopes: list[_RegistryEnvelope] = []
         self._layouts: WeakKeyDictionary[_RegisteredTool, _CachedLayout] = WeakKeyDictionary()
+        self._returns: WeakKeyDictionary[_RegisteredTool, JSONMapping] = WeakKeyDictionary()
 
     def mount_declared(self, spec: ToolSpec, callback: Callable, *, owner: Scope) -> Disposer:
         fields = None
@@ -330,19 +335,22 @@ class ToolRegistry:
         kind: type[T],
         callback: Callable[[T], ToolResult],
         *,
+        structured: bool = False,
         owner: Scope | PluginScope | None = None,
     ) -> Disposer:
         owner = owner if owner is not None else Scope.current() or self._ctx
 
         def install(registration: RegistrationState) -> Callable[[], None]:
             entries = self._converters.setdefault(kind, [])
-            entry = _Converter(callback, registration)
+            entry = _Converter(callback, registration, structured)
             entries.append(entry)
+            self._returns.clear()
 
             def remove() -> None:
                 entries.remove(entry)
                 if not entries:
                     self._converters.pop(kind, None)
+                self._returns.clear()
 
             return remove
 
@@ -448,11 +456,21 @@ class ToolRegistry:
     def _result(self, value: object) -> ToolResult:
         if isinstance(value, ToolResult):
             return value
-        for kind in type(value).__mro__:
-            for entry in reversed(self._converters.get(kind, ())):
-                if entry.registration.active:
-                    return entry.callback(value)
+        converter = self._converter(type(value))
+        if converter is not None:
+            return converter.callback(value)
         return ToolResult(tool_result_content(value))
+
+    def _converts_to_text(self, kind: type) -> bool:
+        converter = self._converter(kind)
+        return converter is not None and not converter.structured
+
+    def _converter(self, kind: type) -> _Converter | None:
+        for base in kind.__mro__:
+            for entry in reversed(self._converters.get(base, ())):
+                if entry.registration.active:
+                    return entry
+        return None
 
     @overload
     def tool[F: Callable[..., Any]](self, fn: F, /) -> F: ...
@@ -652,6 +670,7 @@ class ToolRegistry:
         owner: Scope | PluginScope,
         spec: ToolSpec | None = None,
         reachable: Callable[[], bool] | None = None,
+        returns: JSONMapping | None = None,
     ) -> Disposer:
         spec = spec or ToolSpec()
         if spec.name is not None and spec.name != definition.name:
@@ -682,6 +701,7 @@ class ToolRegistry:
                 declared=declared,
                 reachable=reachable,
                 execution=execution,
+                returns=TEXT_RESULT if returns is None else returns,
             )
             entries = self._tools.setdefault(definition.name, [])
             entries.append(entry)
@@ -701,7 +721,9 @@ class ToolRegistry:
 
     def retries_safely(self, name: str) -> bool:
         tool = self._visible(self._tools.get(name, []))
-        return tool is not None and (tool.spec.readonly or tool.spec.idempotent)
+        if tool is None:
+            return False
+        return _tool_info(tool.spec, self._layout(tool), callback=tool.callback).retryable
 
     def ownership(self, mounts: tuple[MountInfo, ...]) -> ToolOwnership:
         declared = {
@@ -777,6 +799,25 @@ class ToolRegistry:
     @property
     def definitions(self) -> tuple[ToolDefinition, ...]:
         return self.visible_definitions(self._ctx)
+
+    @property
+    def offered(self) -> tuple[OfferedTool, ...]:
+        offered: list[OfferedTool] = []
+        for entries in self._tools.values():
+            tool = self._visible(entries)
+            if tool is not None and self._offered(tool, self._ctx):
+                info = _tool_info(tool.spec, self._layout(tool), callback=tool.callback)
+                offered.append(OfferedTool(info, tool.search_source, self._result_schema(tool)))
+        return tuple(offered)
+
+    def _result_schema(self, tool: _Tool) -> JSONMapping:
+        if isinstance(tool, _ExternalTool):
+            return tool.returns
+        schema = self._returns.get(tool)
+        if schema is None:
+            schema = result_schema(tool.plan.hints, is_text=self._converts_to_text)
+            self._returns[tool] = schema
+        return schema
 
     def _offered(self, tool: _Tool, scope: Scope | PluginScope) -> bool:
         return tool.serves() and self._available(tool, scope)

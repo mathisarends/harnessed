@@ -145,7 +145,8 @@ in a new step receives a new identity. See the
 Execution completion and call completion describe different stages: the raw
 receipt precedes review and limits, while `ToolCallFinishedEvent` commits the
 final result. Calls denied before execution still finish without execution
-events. See the [tool lifecycle](../guides/events.md#tool-lifecycle).
+events. `parent_call_id` names the tool that made the call, if any. See the
+[tool lifecycle](../guides/events.md#tool-lifecycle).
 
 ## Application events and matching
 

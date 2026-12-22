@@ -251,7 +251,7 @@ class WorkingHistory:
                     self._system = SystemMessage(event.content, id="system")
             case UserMessageEvent() | AssistantMessageEvent():
                 self._put(event.message, is_input=isinstance(event, UserMessageEvent))
-            case ToolCallFinishedEvent():
+            case ToolCallFinishedEvent(parent_call_id=None):
                 self._put(
                     ToolMessage(
                         event.result.content,
@@ -436,7 +436,7 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
             case ObservationRecordedEvent(message=message):
                 if message.content and index in visible_observations:
                     add(index, message)
-            case ToolCallFinishedEvent(call_id=call_id, result=result):
+            case ToolCallFinishedEvent(call_id=call_id, result=result, parent_call_id=None):
                 add(
                     index,
                     ToolMessage(

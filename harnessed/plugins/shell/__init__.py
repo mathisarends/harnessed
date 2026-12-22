@@ -156,7 +156,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
     async def setup(self, scope: PluginScope) -> None:
         self.cwd = self.config.cwd
         registry = scope[ToolRegistry]
-        registry.result_converter(ProcResult, proc_result, owner=scope)
+        registry.result_converter(ProcResult, proc_result, structured=True, owner=scope)
         if self.config.network_on_request:
             if not isinstance(self.backend, NetworkShellBackend):
                 raise ConfigError(
@@ -177,7 +177,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         )
         scope.effect(self._commands.close)
         scope.on(SessionClosing, self._close_commands)
-        registry.result_converter(CommandResult, command_result, owner=scope)
+        registry.result_converter(CommandResult, command_result, structured=True, owner=scope)
 
     async def _close_commands(self, _event: SessionClosing) -> None:
         await self._commands.close()
