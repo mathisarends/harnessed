@@ -1,17 +1,3 @@
-from .plugin import (
-    ExtensionAction,
-    ExtensionName,
-    ExtensionRecord,
-    Extensions,
-    ExtensionsConfig,
-    ExtensionStatus,
-)
+from .plugin import ExtensionAction, Extensions
 
-__all__ = [
-    "ExtensionAction",
-    "ExtensionName",
-    "ExtensionRecord",
-    "ExtensionStatus",
-    "Extensions",
-    "ExtensionsConfig",
-]
+__all__ = ["ExtensionAction", "Extensions"]

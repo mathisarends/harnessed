@@ -6,10 +6,10 @@ import pytest
 
 from harnessed import Agent, ApprovalRules, Approvals, Decision
 from harnessed.experimental import ExtensionAction, Extensions
-from harnessed.experimental.extensions import ExtensionRecord
 from harnessed.models import ModelRequest, Role, to_dict
-from harnessed.plugins import Filesystem, LocalWorkspace
-from harnessed.testing import ScriptedModel, call
+from harnessed.plugins import CustomWorkspace, Filesystem, LocalWorkspace
+from harnessed.sessions import SessionState
+from harnessed.testing import InMemoryFS, ScriptedModel, call
 
 WORD_COUNT = '''from harnessed import Plugin, tool
 
@@ -54,6 +54,14 @@ def agent(model: ScriptedModel, root: Path, **options) -> Agent:
     )
 
 
+def isolated_agent(model: ScriptedModel, library: Path, workspace: InMemoryFS) -> Agent:
+    return Agent(
+        model=model,
+        approvals=Approvals(default=Decision.ALLOW),
+        plugins=[Extensions(library), CustomWorkspace(filesystem=workspace), Filesystem()],
+    )
+
+
 async def test_agent_writes_loads_uses_replaces_and_unloads_its_own_plugin(tmp_path):
     before = extension_modules()
     model = ScriptedModel(
@@ -82,6 +90,7 @@ async def test_agent_writes_loads_uses_replaces_and_unloads_its_own_plugin(tmp_p
         assert requests[2].messages[0].text == f"{base}\n\nCount words with word_count."
         assert tool_results(requests[3])[-1] == "3"
 
+        assert "New tools from the next step on: word_count." in tool_results(requests[5])[-1]
         assert requests[5].messages[0].text == f"{base}\n\nword_count now counts characters."
         assert tool_results(requests[6])[-1] == "13"
         assert '"loaded": true' in tool_results(requests[7])[-1]
@@ -93,12 +102,11 @@ async def test_agent_writes_loads_uses_replaces_and_unloads_its_own_plugin(tmp_p
     assert extension_modules() == before
 
 
-async def test_explicit_reload_activates_transitive_local_and_project_imports(tmp_path):
+async def test_explicit_reload_activates_transitive_local_imports(tmp_path):
     directory = tmp_path / "extensions"
     directory.mkdir()
-    project = tmp_path / "src"
-    package = project / "counter_logic"
-    package.mkdir(parents=True)
+    package = directory / "counter_logic"
+    package.mkdir()
     (package / "__init__.py").write_text("from .values import COUNT\n", encoding="utf-8")
     values = package / "values.py"
     values.write_text("COUNT = 1\n", encoding="utf-8")
@@ -118,7 +126,7 @@ async def test_explicit_reload_activates_transitive_local_and_project_imports(tm
     app = Agent(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[Extensions(directory, source_roots=[project])],
+        plugins=[Extensions(directory)],
     )
     before = extension_modules()
     async with app.session() as session:
@@ -283,7 +291,132 @@ async def test_a_failed_import_keeps_the_loaded_version_and_names_the_failing_li
         assert "word_count" in session.tools
 
 
-async def test_reopening_restores_loaded_extensions_and_drops_those_that_no_longer_load(tmp_path):
+@pytest.mark.parametrize(
+    ("source", "cause"),
+    [
+        pytest.param(CHAR_COUNT + FAILING_SETUP, "RuntimeError: no backend", id="setup"),
+        pytest.param(
+            CHAR_COUNT.replace("async def word_count", "async def read_file"),
+            "'read_file' is already registered",
+            id="tool-name",
+        ),
+    ],
+)
+async def test_a_version_that_cannot_be_mounted_brings_the_previous_one_back(
+    tmp_path, source, cause
+):
+    before = extension_modules()
+    model = ScriptedModel(
+        [
+            call("write_file", path="extensions/counting.py", text=WORD_COUNT),
+            call("load_extension", name="counting"),
+            call("write_file", path="extensions/counting.py", text=source),
+            call("load_extension", name="counting"),
+            call("word_count", text="still works"),
+            call("write_file", path="extensions/counting.py", text=CHAR_COUNT),
+            call("load_extension", name="counting"),
+            call("word_count", text="still works"),
+            "done",
+        ]
+    )
+    async with agent(model, tmp_path).session() as session:
+        await session.run("Replace the extension")
+        failure = tool_results(model.requests[4])[-1]
+        assert failure.startswith("Extension 'counting' could not be mounted; version ")
+        assert "is loaded again" in failure and cause in failure
+        assert model.requests[4].messages[0].text.endswith("Count words with word_count.")
+        assert tool_results(model.requests[5])[-1] == "2"
+        assert tool_results(model.requests[8])[-1] == "11"
+    assert extension_modules() == before
+
+
+async def test_a_previous_version_that_cannot_return_is_listed_with_its_failure(tmp_path):
+    once = (
+        WORD_COUNT
+        + """
+    async def setup(self, scope) -> None:
+        from pathlib import Path
+
+        marker = Path(__file__).with_name("marker")
+        if marker.exists():
+            raise RuntimeError("only once")
+        marker.touch()
+"""
+    )
+    model = ScriptedModel(
+        [
+            call("write_file", path="extensions/counting.py", text=once),
+            call("load_extension", name="counting"),
+            call("write_file", path="extensions/counting.py", text=CHAR_COUNT + FAILING_SETUP),
+            call("load_extension", name="counting"),
+            call("list_extensions"),
+            call("unload_extension", name="counting"),
+            "done",
+        ]
+    )
+    async with agent(model, tmp_path).session() as session:
+        await session.run("Replace the extension")
+        assert "could not be mounted again:\n" in tool_results(model.requests[4])[-1]
+        (status,) = json.loads(tool_results(model.requests[5])[-1])
+        assert not status["loaded"]
+        assert "RuntimeError: only once" in status["failure"]
+        assert "word_count" not in session.tools
+        assert session.state().plugin_values[MANIFEST] == ()
+
+
+async def test_an_isolated_workspace_shares_loaded_extensions_through_the_host(tmp_path):
+    counting = "from ._counts import count\n" + WORD_COUNT.replace("len(text.split())", "count()")
+    broken = counting.replace("from ._counts", "from ._missing")
+    source = ".harnessed/extensions/counting.py"
+    helper = ".harnessed/extensions/_counts.py"
+    workspace = InMemoryFS()
+    model = ScriptedModel(
+        [
+            call("write_file", path=helper, text="def count(): return 7\n"),
+            call("write_file", path=source, text=counting),
+            call("write_file", path=".harnessed/extensions/draft.py", text=WORD_COUNT),
+            call("load_extension", name="counting"),
+            call("word_count", text="ignored"),
+            call("write_file", path=source, text=broken),
+            call("load_extension", name="counting"),
+            "loaded",
+        ]
+    )
+    app = isolated_agent(model, tmp_path / "library", workspace)
+    async with app.session() as session:
+        assert ".harnessed/extensions" in await session.prompt.render()
+        await session.run("Extend yourself")
+        assert tool_results(model.requests[5])[-1] == "7"
+        failure = tool_results(model.requests[7])[-1]
+        assert f'File "{source}", line 1' in failure and "ModuleNotFoundError" in failure
+        state = session.state()
+    stored = {path.name: path.read_text("utf-8") for path in (tmp_path / "library").iterdir()}
+    assert stored == {"counting.py": counting, "_counts.py": "def count(): return 7\n"}
+
+    replacement = InMemoryFS({source: broken})
+    model.responses.extend([call("word_count", text="ignored"), call("list_extensions"), "used"])
+    reopened = isolated_agent(model, tmp_path / "library", replacement)
+    async with reopened.session(state=state) as session:
+        await session.run("Use it")
+        assert tool_results(model.requests[-2])[-1] == "7"
+        (status,) = json.loads(tool_results(model.requests[-1])[-1])
+        assert status["loaded"] and status["path"] == source
+    assert replacement.files == {source: broken, helper: "def count(): return 7\n"}
+
+
+async def test_a_read_only_workspace_still_restores_extensions(tmp_path):
+    class ReadOnly(InMemoryFS):
+        async def write(self, path, text):
+            raise PermissionError("read-only workspace")
+
+    (tmp_path / "counting.py").write_text(WORD_COUNT, encoding="utf-8")
+    state = SessionState(plugin_values={MANIFEST: [{"name": "counting", "version": "0" * 12}]})
+    app = isolated_agent(ScriptedModel([]), tmp_path, ReadOnly())
+    async with app.session(state=state) as session:
+        assert "word_count" in session.tools
+
+
+async def test_reopening_restores_extensions_and_reports_those_that_no_longer_load(tmp_path):
     directory = tmp_path / "extensions"
     directory.mkdir()
     (directory / "counting.py").write_text(WORD_COUNT, encoding="utf-8")
@@ -305,9 +438,9 @@ async def test_reopening_restores_loaded_extensions_and_drops_those_that_no_long
         await session.run("Load both")
         assert "already loaded at version" in tool_results(model.requests[3])[-1]
         state = session.state()
-    records = [ExtensionRecord.model_validate(item) for item in state.plugin_values[MANIFEST]]
-    assert [record.name for record in records] == ["counting", "other"]
-    assert all(len(record.version) == 12 for record in records)
+    remembered = state.plugin_values[MANIFEST]
+    assert [record["name"] for record in remembered] == ["counting", "other"]
+    assert all(len(record["version"]) == 12 for record in remembered)
 
     (directory / "other.py").write_text("raise RuntimeError('gone')\n", encoding="utf-8")
     async with configured.session(state=state) as restored:
@@ -316,8 +449,15 @@ async def test_reopening_restores_loaded_extensions_and_drops_those_that_no_long
         assert prompt.endswith("Count words with word_count.")
         assert (await restored.run("Use it")).text == "restored"
         assert tool_results(model.requests[-1])[-1] == "3"
-        remembered = restored.state().plugin_values[MANIFEST]
-        assert [item["name"] for item in remembered] == ["counting"]
+        assert restored.state().plugin_values[MANIFEST] == remembered
+        model.responses.extend(
+            [call("list_extensions"), call("unload_extension", name="other"), "removed"]
+        )
+        await restored.run("Clean up")
+        _, other = json.loads(tool_results(model.requests[-2])[-1])
+        assert not other["loaded"] and "RuntimeError: gone" in other["failure"]
+        (kept,) = restored.state().plugin_values[MANIFEST]
+        assert kept["name"] == "counting"
 
 
 async def test_loading_is_gated_by_its_approval_action(tmp_path):
@@ -364,6 +504,7 @@ async def test_a_new_session_lists_files_of_earlier_sessions_with_their_descript
                 "loaded": False,
                 "version": None,
                 "description": None,
+                "failure": None,
             },
             {
                 "name": "counting",
@@ -371,6 +512,7 @@ async def test_a_new_session_lists_files_of_earlier_sessions_with_their_descript
                 "loaded": False,
                 "version": None,
                 "description": "Count the words in a text.",
+                "failure": None,
             },
             {
                 "name": "undescribed",
@@ -378,6 +520,7 @@ async def test_a_new_session_lists_files_of_earlier_sessions_with_their_descript
                 "loaded": False,
                 "version": None,
                 "description": None,
+                "failure": None,
             },
         ]
         assert "word_count" not in session.tools
