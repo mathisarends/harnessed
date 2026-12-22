@@ -64,13 +64,23 @@ class ExtensionImports(PathEntryFinder):
         level: int = 0,
     ) -> ModuleType:
         top = name.partition(".")[0]
-        if level or top not in self._sources.modules or top in SHARED_MODULES:
-            return builtins.__import__(name, globals_, locals_, fromlist, level)
         qualified = f"{self._name}.{name}"
-        if fromlist:
-            return builtins.__import__(qualified, globals_, locals_, fromlist)
-        import_module(qualified)
+        try:
+            if level or top not in self._sources.modules or top in SHARED_MODULES:
+                return builtins.__import__(name, globals_, locals_, fromlist, level)
+            if fromlist:
+                return builtins.__import__(qualified, globals_, locals_, fromlist)
+            import_module(qualified)
+        except ModuleNotFoundError as error:
+            self._detach(error)
+            raise
         return sys.modules[f"{self._name}.{top}"]
+
+    def _detach(self, error: ModuleNotFoundError) -> None:
+        prefix = f"{self._name}."
+        if error.name is not None and error.name.startswith(prefix):
+            error.name = None
+            error.msg = error.msg.replace(prefix, "")
 
 
 class _SnapshotLoader(Loader):

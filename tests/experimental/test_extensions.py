@@ -388,7 +388,8 @@ async def test_an_isolated_workspace_shares_loaded_extensions_through_the_host(t
         await session.run("Extend yourself")
         assert tool_results(model.requests[5])[-1] == "7"
         failure = tool_results(model.requests[7])[-1]
-        assert f'File "{source}", line 1' in failure and "ModuleNotFoundError" in failure
+        assert f'File "{source}", line 1' in failure
+        assert failure.endswith("ModuleNotFoundError: No module named '_missing'")
         state = session.state()
     stored = {path.name: path.read_text("utf-8") for path in (tmp_path / "library").iterdir()}
     assert stored == {"counting.py": counting, "_counts.py": "def count(): return 7\n"}
