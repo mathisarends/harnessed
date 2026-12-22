@@ -52,6 +52,10 @@ class ProcessStartError(HarnessedError, OSError):
     pass
 
 
+class ExecutableError(HarnessedError, RuntimeError):
+    pass
+
+
 class PluginConflict(ConfigError):
     pass
 
@@ -184,6 +188,7 @@ __all__ = [
     "ContextBudgetExceeded",
     "ContextLengthExceeded",
     "DeclarationError",
+    "ExecutableError",
     "ExtraNotInstalled",
     "HarnessedError",
     "InvalidRequest",

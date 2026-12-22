@@ -5,8 +5,7 @@ examples live in the topic guides. Optional features are imported from
 `harnessed.plugins`; model contracts and message types come from `harnessed.models`,
 and SDK errors from `harnessed.errors`. `harnessed.experimental` holds features
 outside the [compatibility policy](../releases.md#compatibility-policy):
-[`Extensions`](../guides/extensions.md),
-[`Installables`](../guides/installables.md) and
+[`Extensions`](../guides/extensions.md) and
 [`Autopilot`](../guides/autopilot.md).
 
 ## Tracing
@@ -912,7 +911,7 @@ Each name has one import home:
 | Plugin.create_instance() | Customize fresh instance construction; defaults to replaying explicit constructor arguments |
 | Plugin.instructions() | Synchronous provider of text, `Instructions`, or a tuple of sections derived from configuration. An empty tuple contributes no block |
 | Plugin.skills() | Synchronous provider of `SkillSource` values, derived from configuration. `Skill.scan(files(__package__) / "skills")` selects the skill folders a package ships; filesystem paths must be absolute. See [skills a plugin brings](../guides/skills.md#skills-a-plugin-brings) |
-| Plugin.installables() | Synchronous provider of sandbox package recipes. The experimental [Installables plugin](../guides/installables.md) prepares them on demand or before setup. |
+| Plugin.executables() | Synchronous provider of `Executable(name, install=None)` values, the [commands](../guides/executables.md) the workspace must have before setup |
 | Plugin.mcp_servers() | Synchronous provider of MCP recipes. Each activation owns its connections and remote tools. See the [MCP guide](../guides/mcp.md#bring-servers-with-a-plugin) |
 | Plugin.setup(scope: PluginScope) / teardown(scope: PluginScope) | Async activation lifecycle; dependencies bind first and cleanup remains framework-owned |
 | Plugin.scope | The activation's PluginScope for tools and hooks; raises on a recipe or finished activation |

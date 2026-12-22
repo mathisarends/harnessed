@@ -78,11 +78,10 @@ arguments. It may declare tools, hooks, `needs`, `PluginState`,
 Loading a new version releases the event tags of the old one, so the new version
 can declare them again.
 
-An extension can [declare sandbox packages](installables.md) alongside its
-skills by overriding `installables()`. With `Installables()` the model requests
-each installation. With `Installables(on_mount=True)` loading or
-restoring the extension prepares its packages before setup, without another
-tool approval. Both modes require a sandbox.
+An extension can [bring command-line programs](executables.md)
+with `executables()`. In a sandbox, `load_extension` installs the missing ones before
+it replaces the running version, and reports them. If that fails, the running version
+stays.
 
 ## What loading does
 

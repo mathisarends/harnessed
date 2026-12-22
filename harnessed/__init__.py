@@ -18,7 +18,7 @@ from .events.turn import FinalStepPolicy
 from .kernel import Inject, PluginScope, PluginState, hook, needs, observes
 from .models import Decision
 from .output.result import RunResult
-from .plugin import Plugin, PluginConfig, Service
+from .plugin import Executable, Plugin, PluginConfig, Service
 from .prompts import Instructions, SystemPrompt
 from .runtime.composition import PluginValidation
 from .runtime.limits import Limits
@@ -47,6 +47,7 @@ __all__ = [
     "ContextStrategy",
     "CurrentState",
     "Decision",
+    "Executable",
     "File",
     "FinalStepPolicy",
     "Image",

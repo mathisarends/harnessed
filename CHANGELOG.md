@@ -40,6 +40,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - Commands can [install tools](docs/guides/sandboxes.md#workspaces-networking-and-limits)
   into a running sandbox. `$HOME/.local/bin` is on `PATH`, npm, Go and Cargo install
   there, and Docker no longer mounts `/tmp` and copied workspaces with `noexec`.
+- Plugins [bring command-line programs](docs/guides/executables.md)
+  with `Executable("yt-dlp", install="uv tool install yt-dlp")`. A sandbox runs the line
+  if the command is missing, other workspaces name it in the error. This replaces the
+  experimental `Installables`.
 - [Extensions](docs/guides/extensions.md#in-a-sandbox) work in a sandbox. The model
   writes to `.harnessed/extensions` in its workspace, and `load_extension` copies what
   it loads to the host directory. A version that cannot be mounted brings the previous
@@ -111,6 +115,25 @@ Other changes:
   `type: "bound"` or `type: "unbound"`. This also changes the JSON of
   `inspect_plugin` and `list_services`. Replace `service.bound` with
   `service.type is ServiceKind.BOUND` or `isinstance(service, BoundService)`.
+- `Installable`, `Installables` and `SANDBOX_SHELL` are removed. Rename
+  `installables()` to `executables()`, import `Executable` from `harnessed`, and drop
+  `Installables(...)` from the plugin list. `list_installables` and
+  `ensure_installable` have no successor: install lines run before the plugin starts.
+
+  | Before | Now |
+  | --- | --- |
+  | `Installable.uv("yt-dlp", "2025.1.1")` | `Executable("yt-dlp", install="uv tool install yt-dlp==2025.1.1")` |
+  | `Installable.npm("prettier", "3.5.3")` | `Executable("prettier", install="npm install --global prettier@3.5.3")` |
+  | `Installable.go("example.com/cli@v1.0.0")` | `Executable("cli", install="go install example.com/cli@v1.0.0")` |
+  | `Installable.cargo("ripgrep")` | `Executable("rg", install="cargo install ripgrep")` |
+  | `Installable.require("git")`, `Installable.apt("git")` | `Executable("git")`, with the package in the image |
+  | `Installable.binary(url, sha256=digest)` | An install line with `curl` and `sha256sum -c` |
+  | `Installable.custom("analyze", ensure=...)` | `Executable("analyze", install="...")` |
+  | `Installable.pip("pandas")` | Run scripts with `uv run --with pandas`, or put the library in the image |
+  | `Installable.bundled("bin/extract")` | No replacement; put the file in the image or the workspace |
+
+  To decide which plugins may install, choose which ones to list, and ask for
+  `ExtensionAction.LOAD` when the agent writes its own.
 - `Extensions` no longer takes `source_roots`. Put modules an extension should reload
   into its directory, or install them as a package and restart to pick up changes.
   `harnessed.experimental.extensions` exports only `Extensions` and
@@ -326,7 +349,7 @@ summary when it lacks the `summary` field.
 - Ship [skills](docs/guides/skills.md#skills-a-plugin-brings) as package data.
   [MCP](docs/guides/mcp.md) supports server skills and instructions, background
   tasks and application-provided input handlers.
-- Experimental [installables](docs/guides/installables.md) prepare sandbox
+- Experimental installables prepare sandbox
   dependencies on demand or before setup with `Installables(on_mount=True)`.
   [Extensions](docs/guides/extensions.md#what-loading-does) track local imports
   under the extension directory and `source_roots`. Reload after editing a helper.

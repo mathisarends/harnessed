@@ -144,63 +144,66 @@ The model sees `count_lines(path: str)`. The plugin starts when its backend is
 available, follows a replaced backend, and releases everything it registered when
 the session closes.
 
-### Declare CLI dependencies alongside skills
+### Bring command-line programs with a plugin
 
-A plugin can declare the command-line tools its skills need. The same
-`installables()` method works for plugins loaded at runtime through
-[`Extensions`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/extensions.md).
-The application chooses which packages to allow and when to install them with
-the experimental [`Installables`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/installables.md) plugin.
+A plugin can name the commands its skills and tools need, and how to install them:
 
 ```python
 from typing import override
 
-from harnessed import Plugin, Skill
-from harnessed.experimental import Installable, Installables
+from harnessed import Executable, Plugin, Skill
 
 
 class Tube(Plugin):
     @override
-    def installables(self) -> list[Installable]:
-        return [Installable.uv("yt-dlp")]
+    def executables(self) -> list[Executable]:
+        return [
+            Executable("yt-dlp", install="uv tool install yt-dlp"),
+            Executable("ffmpeg"),  # no install line: must be in the image
+        ]
 
     @override
     def skills(self) -> list[Skill]:
         return [
             Skill(
                 name="tube",
-                description="Read the title from a saved video metadata file.",
-                instructions="Run yt-dlp --simulate --load-info-json FILE --print title via run_command.",
+                description="Read the title of an online video.",
+                instructions="Run yt-dlp --simulate --print title URL via run_command.",
             )
         ]
-
-
-installer = Installables(on_mount=True, allow=[Installable.uv("yt-dlp")])
 ```
 
-Use `plugins=[sandbox, Shell(), installer, Tube()]` with a
-[sandbox](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md)
-that has uv, access to the wheel and a writable tool directory on `PATH`.
-`Shell()` gives the model `run_command`. The installer uses the separate
-`SANDBOX_SHELL` binding from `harnessed.shell`, which `LocalWorkspace` cannot supply.
+In a [sandbox](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md),
+Harnessed runs the install line if the command is missing, before the plugin
+starts. On your own machine it installs nothing and tells you the line to run.
+[More on command-line programs](https://github.com/mathisarends/harnessed/blob/main/docs/guides/executables.md)
 
-- **On mount** (`on_mount=True`) prepares allowed packages before
-  `setup()`, including on restore, without a separate tool approval. If installation
-  fails, the plugin's tools and skills stay unavailable.
-- **On demand** (`on_mount=False`) is the default for `Installables()`.
-  The model calls `list_installables()` to discover each package's manager, name
-  and version, then `ensure_installable(name="yt-dlp")`
-  under the application's approval policy.
+The agent can also write such plugins itself and load them into its running
+session, without restarting the sandbox. The experimental
+[`Extensions`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/extensions.md)
+plugin adds the tools for that:
 
-| What the plugin needs | Declare it with `Installable` |
-| --- | --- |
-| Python CLI or importable library | `Installable.uv("yt-dlp")` or `Installable.pip("pandas")` |
-| npm or Debian package | `Installable.npm("prettier", "3.5.3")` or `Installable.apt("ffmpeg")` |
-| Go or Rust CLI | `Installable.go("example.com/cli@v1.0.0")` or `Installable.cargo("ripgrep")` |
-| Executable shipped with the plugin | `Installable.bundled("bin/extract")` |
-| Download with a pinned digest | `Installable.binary(url=url, sha256=digest)` |
-| Command already on the sandbox PATH | `Installable.require("git")` |
-| Another installer | `Installable.custom("analyze", ensure=install_analyzer)` |
+```python
+from harnessed import Agent
+from harnessed.experimental import Extensions
+from harnessed.integrations.docker import DockerSandbox
+from harnessed.integrations.sandbox import NetworkAccess, Workspace
+from harnessed.plugins import Filesystem, Shell
+
+agent = Agent(
+    model="deepseek:deepseek-chat",
+    plugins=[
+        DockerSandbox(
+            image="ghcr.io/astral-sh/uv:python3.12-bookworm-slim",
+            workspace=Workspace.copy_from("."),
+            network=NetworkAccess.ENABLED,
+        ),
+        Shell(),
+        Filesystem(),
+        Extensions(".harnessed/extensions"),
+    ],
+)
+```
 
 ## Explore the SDK
 
@@ -218,7 +221,7 @@ Read the [documentation on GitHub](https://github.com/mathisarends/harnessed/blo
 | Connect MCP servers | [MCP](https://github.com/mathisarends/harnessed/blob/main/docs/guides/mcp.md) |
 | Delegate tasks | [Subagents](https://github.com/mathisarends/harnessed/blob/main/docs/guides/subagents.md) |
 | Isolate tool execution | [Sandboxes](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md) |
-| Bundle CLI requirements with a plugin | [Installables](https://github.com/mathisarends/harnessed/blob/main/docs/guides/installables.md) |
+| Let an agent extend itself | [Extensions](https://github.com/mathisarends/harnessed/blob/main/docs/guides/extensions.md) |
 | Trace agent runs | [Tracing](https://github.com/mathisarends/harnessed/blob/main/docs/guides/tracing.md) |
 
 The [SDK reference](https://github.com/mathisarends/harnessed/blob/main/docs/reference/sdk.md)
