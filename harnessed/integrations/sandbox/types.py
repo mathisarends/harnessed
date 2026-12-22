@@ -11,6 +11,7 @@ from harnessed.errors import SandboxError as SandboxError
 from harnessed.filesystem import FilesystemBackend
 from harnessed.plugin import PluginConfig
 from harnessed.shell import ShellBackend
+from harnessed.shell.contracts import EnvironmentVariables
 
 BYTES_PER_MIB = 1_048_576
 
@@ -65,7 +66,7 @@ class SandboxLimits(PluginConfig):
 class SandboxConfig(PluginConfig):
     workspace: Workspace
     network: NetworkAccess = NetworkAccess.NONE
-    env: dict[str, str] = Field(default_factory=dict)
+    env: EnvironmentVariables = Field(default_factory=dict)
     limits: SandboxLimits = Field(default_factory=SandboxLimits)
     max_output_bytes: int = Field(default=1_048_576, ge=256)
     startup_timeout_seconds: float = Field(default=60.0, gt=0, le=600)

@@ -105,6 +105,9 @@ Other changes:
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.
+- **Breaking:** `SandboxConfig.env`, which a custom `SandboxBackend` receives in
+  `start()`, is a read-only copy. Changing it raises `TypeError`; build a new
+  mapping with `{**config.env, "NAME": "value"}` or `dict(config.env)`.
 - **Breaking:** Messages use `type` instead of `role`. Replace `message.role` with
   `message.type`; the values stay `Role` members. Stored messages and exported
   session states with `role` still open and are written with `type`, which earlier

@@ -1,7 +1,17 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from types import MappingProxyType
+from typing import Annotated, Protocol, runtime_checkable
+
+from pydantic import AfterValidator, PlainSerializer
+
+type EnvironmentVariables = Annotated[
+    Mapping[str, str],
+    AfterValidator(MappingProxyType),
+    PlainSerializer(dict, return_type=dict[str, str]),
+]
 
 
 @dataclass(frozen=True, slots=True)
