@@ -68,7 +68,7 @@ def portable_message(message: Message, images: dict[str, TraceImage]) -> Portabl
         content = message.content
     else:
         content = [portable_part(part, images) for part in message.content]
-    value: PortableMessage = {"role": message.role.value, "content": content}
+    value: PortableMessage = {"role": message.type.value, "content": content}
     if message.tool_calls:
         value["tool_calls"] = [
             {"id": call.id, "name": call.name, "arguments": call.arguments}
@@ -105,7 +105,7 @@ def _fingerprint(message: Message) -> MessageFingerprint:
                     pass
     call_ids = tuple(call.id for call in message.tool_calls)
     return MessageFingerprint(
-        message.role.value,
+        message.type.value,
         message.text,
         message.tool_call_id,
         call_ids,

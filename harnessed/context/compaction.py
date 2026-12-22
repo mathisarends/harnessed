@@ -728,7 +728,7 @@ def _target(settings: CompactionSettings, state: ContextState) -> int | None:
 
 def _transcript(messages: tuple[Message, ...]) -> str:
     return "\n\n".join(
-        f"{message.role}: {message.text}"
+        f"{message.type}: {message.text}"
         + (
             "\n[Image content omitted]"
             if not isinstance(message.content, str)

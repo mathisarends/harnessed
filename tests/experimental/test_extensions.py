@@ -37,7 +37,7 @@ MANIFEST = "harnessed.extensions"
 
 
 def tool_results(request: ModelRequest) -> list[str]:
-    return [message.text for message in request.messages if message.role is Role.TOOL]
+    return [message.text for message in request.messages if message.type is Role.TOOL]
 
 
 def extension_modules() -> set[str]:

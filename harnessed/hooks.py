@@ -76,7 +76,7 @@ class PreStep(Waterfall[StepDecision]):
     @property
     def latest_user_text(self) -> str:
         for message in reversed(self.messages):
-            if message.role == Role.USER:
+            if message.type == Role.USER:
                 return message.text
         event = self.session.log.last(UserMessageEvent)
         if event is not None:

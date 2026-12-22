@@ -35,7 +35,7 @@ async def test_roundtrip_continuation_matches_a_live_conversation_and_uses_curre
     async with agent.session(state=restored) as session:
         await session.run("Continue.")
         actual = model.requests[-1].messages
-        assert [(m.role, m.text) for m in actual] == [(m.role, m.text) for m in expected]
+        assert [(m.type, m.text) for m in actual] == [(m.type, m.text) for m in expected]
         assert session.state().plugin_values == {"customer": "one"}
         assert not session.events and not session.turns
     newer = ScriptedModel(["updated"])

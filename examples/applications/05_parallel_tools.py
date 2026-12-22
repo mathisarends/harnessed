@@ -47,7 +47,7 @@ async def independent_calls() -> None:
         print("Results in the log:", [event.result.content for event in returned])
         assert completion_order == [2, 1, 0]
         assert [event.call_id for event in returned] == [call.id for call in calls]
-        assert [m.tool_call_id for m in model.requests[-1].messages if m.role == Role.TOOL] == [
+        assert [m.tool_call_id for m in model.requests[-1].messages if m.type == Role.TOOL] == [
             call.id for call in calls
         ]
 

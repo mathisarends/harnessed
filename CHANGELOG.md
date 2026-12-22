@@ -68,6 +68,10 @@ Other changes:
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.
+- **Breaking:** Messages use `type` instead of `role`. Replace `message.role` with
+  `message.type`; the values stay `Role` members. Stored messages and exported
+  session states with `role` still open and are written with `type`, which earlier
+  versions cannot read.
 - **Breaking:** `BoundService` and `UnboundService` in
   `harnessed.plugins.introspection` replace the boolean `bound` with
   `type: "bound"` or `type: "unbound"`. This also changes the JSON of

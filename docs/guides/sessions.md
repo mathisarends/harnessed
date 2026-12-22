@@ -236,6 +236,7 @@ step when Harnessed adds to them:
 | --- | --- |
 | Has fields this version does not know | They are ignored. |
 | Lacks fields this version added | They get their default. |
+| Message with `role` instead of `type` | It opens. The next export writes `type`. |
 | Checkpoint with an unreadable part | That part is dropped with a logged warning. An open turn is closed and its unanswered tool calls report an unknown outcome. |
 | Message that is invalid or missing from the visible conversation | Opening fails with `SessionFormatError`. |
 | Two messages at the same position, even identical ones | Opening fails with `SessionFormatError`. |

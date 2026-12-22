@@ -268,7 +268,7 @@ class StepRunner:
     ) -> None:
         accepted_ids = {message.id for message in accepted}
         if len(accepted_ids) != len(accepted) or any(
-            message.role not in (Role.USER, Role.SYSTEM) for message in accepted
+            message.type not in (Role.USER, Role.SYSTEM) for message in accepted
         ):
             raise RecordError("PreStep must return unique user or system messages")
         for message in accepted:

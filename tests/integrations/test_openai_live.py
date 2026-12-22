@@ -99,7 +99,7 @@ async def _collect[E](stream: VoiceStream, kind: type[E]) -> E:
 
 
 def _user_texts(request: ModelRequest) -> list[str]:
-    return [message.text for message in request.messages if message.role == Role.USER]
+    return [message.text for message in request.messages if message.type == Role.USER]
 
 
 async def test_a_spoken_request_runs_the_agent_and_its_answer_is_spoken(simulated):

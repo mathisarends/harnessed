@@ -32,5 +32,5 @@ class ExtractiveSummarizer(Summarizer):
                 head = truncate(body, allowance // 2, self.counter)
                 tail = truncate(body[::-1], allowance // 2, self.counter)[::-1]
                 body = f"{head}\n[...]\n{tail}"
-            excerpts.append(f"{message.role}: {body}")
+            excerpts.append(f"{message.type}: {body}")
         return Summary(truncate("\n\n".join(excerpts), max_tokens, self.counter))

@@ -70,7 +70,7 @@ async def prepare_input(
     validate_conversation_message_id(message.id)
     attachments = tuple(attachments)
     if attachments:
-        if message.role != Role.USER:
+        if message.type != Role.USER:
             raise ConfigError("Attachments belong to user messages")
         parts = (
             [TextPart(message.content)]

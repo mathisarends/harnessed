@@ -18,7 +18,7 @@ class PausingModel(CallbackModel):
         if len(self.requests) == 1:
             self.started.set()
             await self.proceed.wait()
-        users = [m.content for m in request.messages if m.role == Role.USER]
+        users = [m.content for m in request.messages if m.type == Role.USER]
         yield ModelChunk(text=f"Step {len(self.requests)}: {users[-1]}")
 
 
@@ -40,7 +40,7 @@ async def main() -> None:
         for index, request in enumerate(model.requests, 1):
             print(f"\nRequest {index}:")
             for message in request.messages:
-                if message.role in (Role.USER, Role.SYSTEM):
+                if message.type in (Role.USER, Role.SYSTEM):
                     print(f"  {message.text}")
         print(f"\n{len(results)} turns, {len(model.requests)} steps, status: {session.status}")
         for number, result in enumerate(results, 1):
