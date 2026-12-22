@@ -22,7 +22,7 @@ from harnessed.sessions.inbox import SessionInbox
 from .call import CallFeed
 from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
 from .line import VoiceLine
-from .prompt import BACKEND_INSTRUCTIONS
+from .prompt import Announcements
 from .quiet import QuietPeriod
 from .requests import UnsentSpeech
 from .transcript import SpeechFragment, Transcript
@@ -30,12 +30,6 @@ from .transcript import SpeechFragment, Transcript
 _UTTERANCE_QUIET_SECONDS = 1.5
 _REQUEST_QUIET_SECONDS = 0.3
 _REQUEST_LIMIT_SECONDS = 1.5
-_DIALOGUE = "Speech transcript of the live call. The voice speaks to the caller on your behalf."
-_NOT_HEARD = "I did not catch the request. Please say it again."
-_UNFINISHED = (
-    "I could not finish this request. Some steps may already have run, "
-    "so do not report it as done. Offer to try again."
-)
 
 
 class CallStream(Plugin):
@@ -88,17 +82,26 @@ class SpokenRequests(Plugin):
     session = needs(SessionContext)
     inbox = needs(SessionInbox)
 
-    def __init__(self, line: VoiceLine, transcript: Transcript) -> None:
+    def __init__(
+        self,
+        line: VoiceLine,
+        transcript: Transcript,
+        *,
+        answer_instructions: str,
+        announcements: Announcements,
+    ) -> None:
         super().__init__()
         self._line = line
         self._transcript = transcript
+        self._answer_instructions = answer_instructions
+        self._announcements = announcements
         self._unsent = UnsentSpeech()
         self._quiet = QuietPeriod(_REQUEST_QUIET_SECONDS, limit_seconds=_REQUEST_LIMIT_SECONDS)
         self._delegation: DelegationEvent | None = None
 
     @override
     def instructions(self) -> str:
-        return BACKEND_INSTRUCTIONS
+        return self._answer_instructions
 
     @override
     async def teardown(self, scope: PluginScope) -> None:
@@ -137,7 +140,7 @@ class SpokenRequests(Plugin):
         request = self._unsent.take()
         if request is None:
             if self.session.status is SessionStatus.IDLE:
-                self._line.speak(_NOT_HEARD, delegation_id=delegation_id)
+                self._line.speak(self._announcements.not_heard, delegation_id=delegation_id)
             return
         for utterance in self._transcript.finish(Speaker.CALLER):
             await self.session.emit(utterance)
@@ -149,9 +152,10 @@ class SpokenRequests(Plugin):
 
 
 class SpokenReplies(Plugin):
-    def __init__(self, line: VoiceLine) -> None:
+    def __init__(self, line: VoiceLine, announcements: Announcements) -> None:
         super().__init__()
         self._line = line
+        self._announcements = announcements
         self._delegation_id: str | None = None
 
     @hook(UserMessageEvent)
@@ -170,15 +174,15 @@ class SpokenReplies(Plugin):
 
     @hook(ApprovalNeededEvent)
     def waiting(self, event: ApprovalNeededEvent) -> None:
-        text = f"The action {event.call.name!r} waits for approval in the app before it can run."
+        text = self._announcements.for_approval(event.call)
         self._line.speak(text, delegation_id=self._delegation_id)
 
     @hook(TurnEndedEvent)
     def ended(self, event: TurnEndedEvent) -> None:
         if event.reason is not TurnOutcome.COMPLETED:
-            self._line.speak(_UNFINISHED, delegation_id=self._delegation_id)
+            self._line.speak(self._announcements.unfinished, delegation_id=self._delegation_id)
         self._delegation_id = None
 
 
 def _context(dialogue: str) -> UserMessage:
-    return UserMessage(f"{_DIALOGUE}\n{dialogue}")
+    return UserMessage(f"Call transcript:\n{dialogue}")

@@ -100,24 +100,17 @@ class ClientDelegation(_Section):
 
 class CallConfig(_Section):
     model: str
-    instructions: str
     audio: Audio
+    instructions: str = ""
     client: BrowserClient = BrowserClient()
     delegation: ClientDelegation = ClientDelegation()
 
     @classmethod
-    def create(
-        cls, options: Mapping[str, Any], *, model: str, voice: str, instructions: str
-    ) -> Self:
+    def create(cls, options: Mapping[str, Any], *, model: str, voice: str) -> Self:
         owned = sorted(_OWNED_OPTIONS & options.keys())
         if owned:
             raise ConfigError(f"VoiceAgent sets these options itself: {', '.join(owned)}")
-        fields = {
-            "audio": {"output": {"voice": voice}},
-            **options,
-            "model": model,
-            "instructions": instructions,
-        }
+        fields = {"audio": {"output": {"voice": voice}}, **options, "model": model}
         try:
             return cls.model_validate(fields)
         except ValidationError as error:

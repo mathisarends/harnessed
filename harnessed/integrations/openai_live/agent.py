@@ -5,6 +5,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcon
 from typing import TYPE_CHECKING, Any, Protocol
 
 from harnessed.errors import SessionStateError
+from harnessed.models import ToolDefinition
 
 from .call import CallFeed, VoiceCall
 from .config import CallConfig, Voice, VoiceModel
@@ -12,13 +13,15 @@ from .connection import LiveConnection, create_client, require_openai
 from .driver import CallDriver
 from .line import VoiceLine
 from .plugins import CallStream, SpokenReplies, SpokenRequests, Transcription
-from .prompt import DEFAULT_PERSONA, voice_instructions
+from .prompt import ANSWER_INSTRUCTIONS, Announcements, VoiceInstructions
 from .transcript import Transcript
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
 
     from harnessed.runtime.session import Session
+
+_SKILL_TOOLS = frozenset({"load_skill", "read_skill_file"})
 
 
 class SessionFactory(Protocol):
@@ -34,7 +37,9 @@ class VoiceAgent:
         *,
         model: VoiceModel | str = VoiceModel.GPT_LIVE_1_2,
         voice: Voice | str = Voice.MARIN,
-        instructions: str = DEFAULT_PERSONA,
+        instructions: VoiceInstructions | str = VoiceInstructions(),
+        answer_instructions: str = ANSWER_INSTRUCTIONS,
+        announcements: Announcements = Announcements(),
         provider_options: Mapping[str, Any] | None = None,
         client: AsyncOpenAI | None = None,
     ) -> None:
@@ -42,9 +47,12 @@ class VoiceAgent:
         options = provider_options if provider_options is not None else {}
         self._agent = agent
         self._client = client
-        self._config = CallConfig.create(
-            options, model=model, voice=voice, instructions=instructions
-        )
+        self._config = CallConfig.create(options, model=model, voice=voice)
+        if isinstance(instructions, str):
+            instructions = VoiceInstructions(persona=instructions)
+        self._instructions = instructions
+        self._answer_instructions = answer_instructions
+        self._announcements = announcements
 
     @asynccontextmanager
     async def stream(
@@ -64,13 +72,24 @@ class VoiceAgent:
                 raise SessionStateError("This session already has a voice call")
             async with (
                 active.mount(CallStream(feed)),
-                active.mount(SpokenRequests(line, transcript)),
-                active.mount(SpokenReplies(line)),
+                active.mount(
+                    SpokenRequests(
+                        line,
+                        transcript,
+                        answer_instructions=self._answer_instructions,
+                        announcements=self._announcements,
+                    )
+                ),
+                active.mount(SpokenReplies(line, self._announcements)),
                 active.approvals.responder(),
             ):
-                prompt = voice_instructions(self._config.instructions, active.tools.values())
+                prompt = self._instructions.render(_caller_tools(active))
                 config = self._config.with_instructions(prompt)
                 connection = await LiveConnection.open(client, config, offer=offer)
                 driver = CallDriver(active, connection, line=line)
                 async with driver.serve(feed):
                     yield VoiceCall(active, feed, answer=connection.answer)
+
+
+def _caller_tools(session: Session) -> tuple[ToolDefinition, ...]:
+    return tuple(tool for tool in session.tools.values() if tool.name not in _SKILL_TOOLS)

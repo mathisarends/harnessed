@@ -339,7 +339,8 @@ lifecycle, security boundaries, runtime requirements and the extension protocol.
 ## Voice calls
 
 `harnessed.integrations.openai_live` requires `harnessed[openai-live]`.
-`VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2, voice=Voice.MARIN, instructions=...,
+`VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2, voice=Voice.MARIN,
+instructions=VoiceInstructions(), answer_instructions=..., announcements=Announcements(),
 provider_options=None, client=None)` connects callers with an `Agent` through GPT-Live.
 `async with voice.stream(offer, *, session=None, buffer_size=256) as call` yields a
 `VoiceCall`:

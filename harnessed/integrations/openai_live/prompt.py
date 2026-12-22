@@ -1,30 +1,18 @@
-from collections.abc import Iterable
+from collections.abc import Sequence
 
-from harnessed.models import ToolDefinition
+from harnessed.models import ToolCall, ToolDefinition
+from harnessed.plugin import PluginConfig
 
-DEFAULT_PERSONA = (
-    "You are a friendly voice assistant. Speak naturally, keep it short "
-    "and answer in the caller's language."
-)
-BACKEND_INSTRUCTIONS = (
+ANSWER_INSTRUCTIONS = (
     "You are answering in a live voice call. The caller's words reach you as speech "
     "transcripts, which can contain mistakes, unfinished phrases and later corrections. "
     "Go by the latest wording and ask when a detail you need is unclear. "
+    "A call transcript also shows what the voice said to the caller on your behalf. "
     "Your answer is spoken aloud: use the caller's language, one to three short sentences "
     "and no Markdown, lists or links. Report an action as done only after its tool confirmed it."
 )
 _CAPABILITY_LIMIT_CHARS = 200
-_POLICIES = """\
-{persona}
-
-Backchannel policy: Use brief acknowledgements only when they help the caller.
-
-Interruption policy: Stop speaking when the caller interrupts and listen to the new request.
-
-Delegation policy:
-Backend tools:
-{capabilities}
-
+_DELEGATION = """\
 Delegate to the backend when:
 - The caller asks for something these tools can look up or do.
 - The caller corrects, extends or cancels a request the backend works on.
@@ -40,13 +28,53 @@ the backend confirms it. When the backend reports that an action waits for appro
 tell the caller to confirm it in the app. A spoken yes does not approve it."""
 
 
-def voice_instructions(persona: str, tools: Iterable[ToolDefinition]) -> str:
-    capabilities = [_capability(tool) for tool in tools]
-    if not capabilities:
-        capabilities.append("- Answers questions with the backend's own knowledge.")
-    return _POLICIES.format(persona=persona.strip(), capabilities="\n".join(capabilities))
+class VoiceInstructions(PluginConfig):
+    persona: str = (
+        "You are a friendly voice assistant. Speak naturally, keep it short "
+        "and answer in the caller's language."
+    )
+    backchannels: str = "Use brief acknowledgements only when they help the caller."
+    interruptions: str = "Stop speaking when the caller interrupts and listen to the new request."
+    capabilities: str | None = None
+    delegation: str = _DELEGATION
+
+    def render(self, tools: Sequence[ToolDefinition]) -> str:
+        capabilities = _describe(tools) if self.capabilities is None else self.capabilities
+        delegation = _join(_label("Backend tools:\n", capabilities), self.delegation)
+        return _join(
+            self.persona,
+            _label("Backchannel policy: ", self.backchannels),
+            _label("Interruption policy: ", self.interruptions),
+            _label("Delegation policy:\n", delegation),
+        )
+
+
+class Announcements(PluginConfig):
+    approval: str = "The action '{action}' waits for approval in the app before it can run."
+    unfinished: str = (
+        "I could not finish this request. Some steps may already have run, "
+        "so do not report it as done. Offer to try again."
+    )
+    not_heard: str = "I did not catch the request. Please say it again."
+
+    def for_approval(self, call: ToolCall) -> str:
+        return self.approval.replace("{action}", call.name)
+
+
+def _describe(tools: Sequence[ToolDefinition]) -> str:
+    if not tools:
+        return "- Answers questions with the backend's own knowledge."
+    return "\n".join(_capability(tool) for tool in tools)
 
 
 def _capability(tool: ToolDefinition) -> str:
     summary = tool.description.strip().partition("\n")[0][:_CAPABILITY_LIMIT_CHARS]
     return f"- {tool.name}: {summary}" if summary else f"- {tool.name}"
+
+
+def _label(heading: str, text: str) -> str:
+    return f"{heading}{text}" if text.strip() else ""
+
+
+def _join(*sections: str) -> str:
+    return "\n\n".join(section.strip() for section in sections if section.strip())

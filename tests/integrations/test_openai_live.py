@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import get_args
 
@@ -25,14 +25,16 @@ from harnessed.events import (
     ToolCallFinishedEvent,
 )
 from harnessed.integrations.openai_live import (
+    Announcements,
     CallEndReason,
     SpeechDeltaEvent,
     SpeechEvent,
     Voice,
     VoiceAgent,
     VoiceCall,
+    VoiceInstructions,
 )
-from harnessed.models import InputOrigin, ModelRequest, Role, UserMessage
+from harnessed.models import InputOrigin, ModelRequest, Role, ToolDefinition, UserMessage
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import ScriptedModel, call
 from tests._clock import AdvancingClock
@@ -162,7 +164,7 @@ async def test_the_voice_prompt_names_the_tools_and_closes_the_browser_channel(s
         session = openai.session
 
     assert session["instructions"].startswith("You are Nova.\n")
-    assert "- book: Book an appointment for a day." in session["instructions"]
+    assert "- book: Book an appointment for a day.\n\nDelegate" in session["instructions"]
     assert session["model"] == "gpt-live-1.2"
     assert session["delegation"] == {"type": "client", "acknowledgement_delay_ms": 300}
     assert session["audio"] == {"output": {"voice": "cedar"}}
@@ -253,6 +255,82 @@ async def test_a_late_transcript_still_reaches_the_agent(simulated):
     assert reply.startswith("I did not catch the request")
     assert answer == "Booked."
     assert _user_texts(model.requests[0]) == ["Book Thursday"]
+
+
+def test_every_section_of_the_voice_prompt_can_be_replaced():
+    instructions = VoiceInstructions(
+        persona="You are Nova.",
+        backchannels="None.",
+        interruptions="Finish your sentence.",
+        capabilities="- Appointments",
+        delegation="Always ask the backend.",
+    )
+
+    assert instructions.render(()) == (
+        "You are Nova.\n\n"
+        "Backchannel policy: None.\n\n"
+        "Interruption policy: Finish your sentence.\n\n"
+        "Delegation policy:\nBackend tools:\n- Appointments\n\nAlways ask the backend."
+    )
+
+
+def test_empty_sections_leave_the_voice_prompt():
+    instructions = VoiceInstructions(
+        persona="The whole prompt.",
+        backchannels="",
+        interruptions="",
+        capabilities="",
+        delegation="",
+    )
+
+    assert instructions.render(()) == "The whole prompt."
+
+
+async def test_an_application_renders_its_own_voice_prompt(simulated):
+    openai, client = simulated
+
+    class Script(VoiceInstructions):
+        def render(self, tools: Sequence[ToolDefinition]) -> str:
+            return f"Own prompt with {[tool.name for tool in tools]}"
+
+    agent = Agent(model=ScriptedModel([]), plugins=[Calendar()])
+    async with VoiceAgent(agent, instructions=Script(), client=client).stream("offer"):
+        instructions = openai.session["instructions"]
+
+    assert instructions == "Own prompt with ['book']"
+
+
+async def test_answer_instructions_and_announcements_can_be_replaced(simulated):
+    openai, client = simulated
+    model = ScriptedModel([call(Calendar.book, day="Thursday")])
+    approvals = Approvals(rules=ApprovalRules(ask=[Calendar.book]))
+    voice = VoiceAgent(
+        Agent(model=model, approvals=approvals, plugins=[Calendar()]),
+        answer_instructions="Antworte in einem Satz.",
+        announcements=Announcements(
+            approval="Bitte {action} in der App bestätigen.",
+            unfinished="Das hat nicht geklappt.",
+            not_heard="Wie bitte?",
+        ),
+        client=client,
+    )
+
+    async with voice.stream("offer") as phone:
+        await openai.delegate()
+        not_heard = await openai.spoken()
+        await openai.caller("Book Thursday")
+        await openai.delegate()
+        needed = await _collect(phone, ApprovalNeededEvent)
+        approval = await openai.spoken()
+        await phone.session.approvals.allow(needed.request_id)
+        unfinished = await openai.spoken()
+
+    assert not_heard == "Wie bitte?"
+    assert approval == "Bitte book in der App bestätigen."
+    assert unfinished == "Das hat nicht geklappt."
+    texts = [message.text for message in model.requests[0].messages]
+    assert any("Antworte in einem Satz." in text for text in texts)
+    assert not any("live voice call" in text for text in texts)
 
 
 async def test_a_failed_turn_is_reported_instead_of_silence(simulated):

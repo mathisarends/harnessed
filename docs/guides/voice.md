@@ -46,7 +46,7 @@ turn of the call, plus the speech events below. It ends with the call. Instead o
 
 `instructions` describe how the voice speaks. The instructions of the `Agent` stay
 with the agent. `VoiceAgent` tells the voice which tools the agent has and when to
-hand over to it.
+hand over to it. [Every one of these prompts](#configure-the-prompts) can be replaced.
 
 ## Read the transcript
 
@@ -107,14 +107,63 @@ Speech during a running turn steers that turn. A correction such as "no, Friday"
 reaches the agent before its next model request. Final answers and failures of the
 agent are spoken, and text it writes between tool calls informs the voice silently.
 
-During the call the agent is told to answer in short sentences and to expect
-transcription mistakes. This instruction disappears when the call ends.
+## Configure the prompts
+
+All texts have defaults. Replace the ones you need:
+
+```python
+from harnessed.integrations.openai_live import Announcements, VoiceAgent, VoiceInstructions
+
+voice = VoiceAgent(
+    agent,
+    instructions=VoiceInstructions(
+        persona="You are Nova, friendly and brief.",
+        backchannels="Stay silent while the caller speaks.",
+        interruptions="Stop at once and listen until the caller has finished.",
+        delegation=VoiceInstructions().delegation + "\n\nNever name a price yourself.",
+    ),
+    answer_instructions="Answer in at most two sentences. Name the currency of a price.",
+    announcements=Announcements(approval="Please confirm {action} in the app."),
+)
+```
+
+| Argument | Who reads it | Content |
+| --- | --- | --- |
+| `instructions` | The voice | `persona`, `backchannels`, `interruptions`, `capabilities` and `delegation` |
+| `answer_instructions` | The agent, during the call | How to read transcripts and phrase spoken answers |
+| `announcements` | The voice, when it happens | `approval`, `unfinished` and `not_heard` |
+
+Your text replaces the default. To extend a default, start from it, as `delegation`
+does above. The default delegation rules keep the voice from guessing results, so
+cover that if you write your own.
+
+A string for `instructions` sets the persona and keeps the other defaults.
+`capabilities` lists the agent's tools unless you describe them yourself, for example
+when the agent works mainly with skills. An empty section is left out, and an empty
+announcement is not spoken. The voice may rephrase announcements in the caller's
+language.
+
+Override `render()` to write the whole prompt of the voice yourself:
+
+```python
+from collections.abc import Sequence
+
+from harnessed.integrations.openai_live import VoiceInstructions
+from harnessed.models import ToolDefinition
+
+
+class Script(VoiceInstructions):
+    def render(self, tools: Sequence[ToolDefinition]) -> str:
+        names = ", ".join(tool.name for tool in tools)
+        return f"You are Nova. Delegate to the backend for: {names}."
+```
 
 ## Approvals
 
 An action that needs approval is announced to the caller and appears as an
 `ApprovalNeededEvent`. Answer it in your interface with `call.session.approvals`.
-A spoken "yes" does not grant an approval, because a transcript can be wrong.
+A spoken "yes" does not grant an approval, because a transcript can be wrong. This
+holds for every prompt.
 
 ## Continue a session
 

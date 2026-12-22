@@ -2,6 +2,7 @@ from typing import assert_type
 
 from harnessed import Agent, Session
 from harnessed.integrations.openai_live import (
+    Announcements,
     CallEndReason,
     CallResult,
     Speaker,
@@ -12,11 +13,18 @@ from harnessed.integrations.openai_live import (
     Voice,
     VoiceAgent,
     VoiceCall,
+    VoiceInstructions,
     VoiceModel,
 )
 
 voice = VoiceAgent(Agent(), voice=Voice.CEDAR, instructions="Be brief.")
 VoiceAgent(Agent(), model=VoiceModel.GPT_LIVE_1_1, voice="cedar")
+VoiceAgent(
+    Agent(),
+    instructions=VoiceInstructions(persona="Be brief.", backchannels=""),
+    answer_instructions="One sentence.",
+    announcements=Announcements(not_heard="Pardon?"),
+)
 VoiceAgent(Agent(), voice=5)  # ty: ignore[invalid-argument-type]
 VoiceAgent("agent")  # ty: ignore[invalid-argument-type]
 
