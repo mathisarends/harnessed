@@ -10,6 +10,7 @@ from harnessed.sessions.checkpoint import RequestCheckpoint
 from harnessed.sessions.log import SessionLog
 
 from .options import StepSettings
+from .requests import prefix_change
 
 
 class RequestRetries:
@@ -20,6 +21,7 @@ class RequestRetries:
     def request(
         self, request: ModelRequest, request_id: str, model: ModelInfo
     ) -> ModelRequestedEvent:
+        change = prefix_change(self.log, request, model)
         steps = self.log.current_turn().steps
         previous = steps[-2] if len(steps) > 1 else None
         if previous is not None and previous.reason == StepOutcome.CONTEXT_LIMIT:
@@ -30,7 +32,9 @@ class RequestRetries:
             kind = None
         prior = previous.attempt if previous is not None and kind is not None else None
         if kind is None or prior is None:
-            return ModelRequestedEvent(request, model=model, request_id=request_id)
+            return ModelRequestedEvent(
+                request, model=model, request_id=request_id, prefix_change=change
+            )
         return ModelRequestedEvent(
             request,
             model=model,
@@ -39,6 +43,7 @@ class RequestRetries:
             retry_kind=kind,
             attempt=prior.attempt + 1 if prior.retry_kind == kind else 2,
             max_retries=self._limit(prior, kind),
+            prefix_change=change,
         )
 
     async def started(self, request: ModelRequestedEvent) -> None:

@@ -162,35 +162,43 @@ These session-dependent content sources run once per opened session.
 
 `print(agent.prompt)` lists the format, final section order, plugin origins and
 previews. Files and factories show paths or descriptions. Inside a session,
-`await session.prompt.render()` returns the actual text.
+`await session.prompt.render()` returns the instructions in force.
 
 The instructions of the plugins an agent was built with are a session snapshot:
 they stay unchanged, including while such a plugin waits for dependencies or is
-suspended. Only a runtime mount changes the system prompt. `session.messages`
-exposes retained conversation input. Request-only contributions are visible in
-recorded model requests, not in that conversation view.
+suspended. `session.messages` exposes retained conversation input. Request-only
+contributions are visible in recorded model requests, not in that conversation view.
 
 ## Instructions of runtime mounts
 
 `async with session.mount(plugin)` treats the plugin like one listed when building
-the agent. Its tools reach the next model request and its instructions join the
-system prompt, after the agent's own text and in mount order, in the session's
-prompt format. There is no delivery option to choose.
+the agent. Its tools reach the next model request, and its instructions reach the
+model in the session's prompt format. There is no delivery option to choose.
+
+Instructions mounted before the first step join the system prompt, after the
+agent's own text and in mount order. From then on the system prompt stays as it
+is, and the next step appends every change to the conversation as a system message
+naming the plugin:
+
+| Change | Appended message |
+| --- | --- |
+| Mounted | `Instructions from 'Calendar':` and the text |
+| Text changed | `These instructions from 'Calendar' replace the earlier ones:` and the text |
+| Unmounted or suspended | `The instructions from 'Calendar' no longer apply.` |
 
 Configuration providers and session factories run once per mount activation, and
-their effects belong to the mount. The text leaves the system prompt on unmount
-or dependency suspension, and a restart evaluates it again. Setup, provider, file
-or factory failures roll back the mount's registrations and resources. At the
-start of each step, the runtime records a `SystemMessageEvent` if the effective
-system text has changed since it was last recorded.
+their effects belong to the mount. A restart after a suspension evaluates them
+again. Setup, provider, file or factory failures roll back the mount's
+registrations and resources. Compaction keeps the latest of these messages for each
+plugin and drops the earlier ones.
 
-A mount is not restored when reopening a session; the next step then records the
-prompt without it. Mount a tools-only plugin when you need to select its tools
-independently of guidance in another plugin. Plugin skills appear in a
+A mount is not restored when reopening a session; the next step then withdraws its
+instructions. Mounting the plugin again with the same text appends nothing. Mount a
+tools-only plugin when you need to select its tools independently of guidance in
+another plugin. Plugin skills appear in a
 [separate section](skills.md#skills-a-plugin-brings).
 
-Mounts can change the system text and tool catalog. How much of the next request
-can reuse the cached prefix depends on the provider. Use a
+Appending keeps the [cached prompt](prompt-caching.md) valid. Use a
 [`PrepareRequest` hook](#enrich-one-model-request) for request-only guidance.
 
 Keep guidance about one tool's parameters, return values and normal use in that

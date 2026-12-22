@@ -58,6 +58,7 @@ from harnessed.tracing import TraceSession, bind_tracer
 
 from .executor import ToolExecutor
 from .handles import RunHandle, RunStream
+from .instructions import InstructionDelivery
 from .mounts import PluginMount, SessionMounts
 from .options import RunOptions, RunRequest, StepSettings
 from .respond import ModelResponder
@@ -125,6 +126,7 @@ class Session:
         scope.provide(SessionControl, self.control)
         scope.provide(SessionInbox, self.inbox)
         scope.provide(SessionMounts, SessionMounts(scope, session.registry))
+        scope.provide(InstructionDelivery, InstructionDelivery(scope, session))
         scope.provide(ToolContexts, BoundToolContexts(session, self.inbox, self.approvals))
         self._streams = TurnStreams(self.control, self.inbox)
         self._output_values = OutputValues()

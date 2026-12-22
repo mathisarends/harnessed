@@ -157,17 +157,8 @@ sessions. Explicitly supplied HTTP or provider SDK clients remain caller-owned;
 manage those clients yourself. Standalone adapter requests and streams also enter
 the model context and exit it on completion, failure or cancellation.
 
-Provider cache behavior comes from native settings, not generic message offsets:
-
-```python
-# Inside an async session using an Anthropic model:
-# await session.run("Review", settings=GenerationSettings(provider_options={
-#     "anthropic_cache_instructions": True,
-#     "anthropic_cache_tool_definitions": True,
-# }))
-```
-
-These controls are covered by offline native-provider request tests. Usage keeps
+The adapter asks the provider to cache the conversation; see
+[prompt caching](prompt-caching.md) for its cost and settings. Usage keeps
 input, output, cache-read, cache-write and available reasoning counters separate.
 A cache hit rate is cache-read tokens divided by input tokens; a cache write is not
 a cache miss. Missing optional counters remain unknown when usages are combined.

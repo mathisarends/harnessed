@@ -17,6 +17,17 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   servers can supply a description to summarize a group of tools.
 - [`SystemPrompt.from_sections()`](docs/guides/context.md#compose-content-and-select-a-renderer)
   builds a prompt from a mapping of titles to text, using Markdown headings by default.
+- [Requests grow only at the end](docs/guides/prompt-caching.md)
+  between two compactions, so providers can reuse the cached prompt. Instructions of
+  a mounted plugin, replacements and withdrawals are appended to the conversation
+  instead of changing the system prompt. `Rules` states each remembered fact once, and
+  a loaded skill is repeated only after compaction removed it.
+- [Prompt caching](docs/guides/prompt-caching.md#provider-settings) is on by default for
+  PydanticAI models. Claude previously cached nothing without extra settings.
+- `ModelRequestedEvent.prefix_change` and the `harnessed.prefix_change` trace attribute
+  name the first reason why a request does not extend the previous one.
+- System messages inside a conversation keep their place on every provider. Gemini and
+  older Claude models receive them as tagged user text; they used to move to the front.
 - SDK failures now derive from `HarnessedError`. New classes in `harnessed.errors`
   are `DeclarationError`, `RecordError`, `LifecycleError`, `NotFoundError`,
   `ExtraNotInstalled`, `ProcessStartError` and `SandboxTimeout`. Each one also
@@ -34,6 +45,15 @@ frequently used tools direct with `ToolSearch(direct=[Calendar.list_events])`
 or declare `deferred=False` on a tool or server. Without `ToolSearch()`, all
 schemas stay direct and `session.tools` reports `deferred=False` even for
 explicit `deferred=True` declarations.
+
+Prompt caching changes what Claude bills: a cache write costs 1.25 times the input
+price and a read a tenth of it. Set `provider_options={"cache": False}` in the model's
+`GenerationSettings` to keep the previous behavior.
+
+Instructions mounted after the first step no longer appear in the system message.
+Look for them in the conversation, or read `await session.prompt.render()` for the
+instructions in force. A custom `ContextStrategy` that sends the whole history sets
+`keeps_history = True`; without it, loaded skills are repeated in its requests.
 
 Long constructor signatures now take grouped values:
 

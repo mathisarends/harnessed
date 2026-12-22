@@ -18,6 +18,7 @@ from .inbox import InboxAddedEvent, InboxMode, InboxRemovalReason, InboxRemovedE
 from .kinds import EventKind
 from .messages import (
     AssistantMessageEvent,
+    InstructionUpdate,
     MessageAppendedEvent,
     MessageLifetime,
     PluginValueChangedEvent,
@@ -35,6 +36,7 @@ from .model import (
     ModelRequestOutcome,
     ModelRetryScheduledEvent,
     ModelUsageRecordedEvent,
+    PrefixChange,
 )
 from .observations import (
     IncludedObservation,
@@ -104,6 +106,7 @@ __all__ = [
     "InboxRemovedEvent",
     "InboxTarget",
     "IncludedObservation",
+    "InstructionUpdate",
     "LogEvent",
     "MessageAppendedEvent",
     "MessageLifetime",
@@ -122,6 +125,7 @@ __all__ = [
     "OutputValidationFailedEvent",
     "PluginValueChangedEvent",
     "PolicySource",
+    "PrefixChange",
     "ReasoningDeltaEvent",
     "RecordedEvent",
     "SessionControlChangedEvent",

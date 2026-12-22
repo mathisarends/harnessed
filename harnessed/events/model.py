@@ -21,6 +21,15 @@ from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
 
 
+class PrefixChange(StrEnum):
+    MODEL = "model"
+    TOOLS = "tools"
+    OUTPUT = "output"
+    SYSTEM_PROMPT = "system_prompt"
+    COMPACTION = "compaction"
+    MESSAGES = "messages"
+
+
 class ModelRequestOutcome(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -41,6 +50,7 @@ class ModelRequestedEvent(RecordedEvent):
     retry_kind: RetryKind | None = field(default=None, kw_only=True)
     attempt: Annotated[int, Field(ge=1)] = field(default=1, kw_only=True)
     max_retries: Annotated[int, Field(ge=0)] | None = field(default=None, kw_only=True)
+    prefix_change: PrefixChange | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)

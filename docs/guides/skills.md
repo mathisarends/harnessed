@@ -184,16 +184,14 @@ async def inspect(agent: Agent):
             print(entry.plugin, entry.info.name, entry.source, entry.shadows)
 ```
 
-Loaded instructions are ordinary durable tool results. After compaction, the
-session restores them as `skill:<name>` context facts from the log. Reopening a
-session uses the previously loaded instructions for these facts, even if a
-source has changed. A subsequent load reads the new body and updates retained
-context.
+Loaded instructions are ordinary durable tool results. Once compaction removes a
+result, the next request states the instructions again as a system message from
+`skill:<name>`. `CurrentState` leaves tool results out, so it states them from the
+start. Reopening a session uses the previously loaded instructions, even if a
+source has changed. A subsequent load reads the new body and replaces a restated one.
 
-Retained facts follow the leading system messages, before the conversation, so
-the current user input or tool result keeps its place at the end of the
-dialogue. The facts join a request only while a plugin contributes a skill of
-that name, so instructions do not outlive the tools they describe. Historical
-results and retained facts remain part of the session log.
+Instructions are restated only while a plugin contributes a skill of that name.
+When that plugin leaves, a system message withdraws the restated instructions, so
+they do not outlive the tools they describe.
 
 Run `uv run python -m examples.applications.08_skills` for an offline example.

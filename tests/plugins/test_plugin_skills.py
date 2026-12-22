@@ -13,6 +13,8 @@ from harnessed import (
     Agent,
     ApprovalRules,
     Approvals,
+    Compaction,
+    Context,
     Plugin,
     PluginConfig,
     Skill,
@@ -22,11 +24,11 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ConfigError, PluginConflict, ToolNameConflict
-from harnessed.models import ToolCall, ToolStatus
+from harnessed.models import ToolCall, ToolMessage, ToolStatus
 from harnessed.plugins import Skills
 from harnessed.prompts import PromptFormat
 from harnessed.skills import SkillCatalog, SkillDirectory, SkillSource
-from harnessed.testing import ScriptedModel, call, mount_plugin
+from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call, mount_plugin
 from harnessed.tools import ToolAvailability, ToolRegistry
 from tests._skills import SKILL_TOOLS
 
@@ -428,24 +430,35 @@ async def test_a_failed_setup_publishes_no_skills():
         assert names(session) == [] and tool_names(session) == SKILL_TOOLS
 
 
-async def test_loaded_instructions_leave_the_request_with_their_plugin():
-    def retained(request):
-        return any(
-            message.text.startswith("Loaded skill hue-scenes") for message in request.messages
-        )
-
+async def test_a_compacted_skill_is_restated_until_its_plugin_leaves():
     model = ScriptedModel([call("load_skill", name="hue-scenes"), "loaded", "with", "without"])
     other = Skills(Skill(name="notes", description="Notes.", instructions="Be concise."))
-    async with Agent(model=model, plugins=[other]).session() as session:
+    context = Context(
+        compaction=Compaction(
+            trigger=lambda _: False,
+            keep_last_steps=1,
+            summarizer=ExtractiveSummarizer(),
+            max_summary_tokens=8,
+        )
+    )
+    async with Agent(model=model, plugins=[other], context=context).session() as session:
         async with session.mount(Hue()):
             await session.run("Load the scenes")
+            assert await session.compact() is not None
             await session.run("Next")
-            assert retained(model.requests[-1])
+            stated = [message.text for message in model.requests[-1].messages]
+            assert any(
+                text.startswith("Instructions from 'skill:hue-scenes':")
+                and "Dim before color." in text
+                for text in stated
+            )
         await session.run("Afterwards")
-        assert not retained(model.requests[-1])
+        assert "The instructions from 'skill:hue-scenes' no longer apply." in [
+            message.text for message in model.requests[-1].messages
+        ]
 
 
-async def test_reopening_without_the_plugin_keeps_its_loaded_instructions_out_of_requests():
+async def test_reopening_reads_a_loaded_skill_from_its_tool_result_alone():
     model = ScriptedModel([call("load_skill", name="hue-scenes"), "loaded"])
     async with Agent(model=model, plugins=[Hue()]).session() as session:
         await session.run("Load the scenes")
@@ -453,16 +466,15 @@ async def test_reopening_without_the_plugin_keeps_its_loaded_instructions_out_of
     reopened = ScriptedModel(["again", "again"])
     async with Agent(model=reopened).session(state=state) as session:
         await session.run("Continue")
-        assert all(
-            not message.text.startswith("Loaded skill") for message in reopened.requests[0].messages
-        )
         state = session.state()
     async with Agent(model=reopened, plugins=[Hue()]).session(state=state) as session:
         await session.run("Continue")
-        assert any(
-            "Dim before color." in message.text and message.text.startswith("Loaded skill")
-            for message in reopened.requests[1].messages
-        )
+
+    statements = [
+        [type(message) for message in request.messages if "Dim before color." in message.text]
+        for request in reopened.requests
+    ]
+    assert statements == [[ToolMessage], [ToolMessage]]
 
 
 def test_the_skills_name_is_reserved_for_a_synchronous_provider():

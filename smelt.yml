@@ -237,6 +237,7 @@ docs:
     docs/guides/models.md: 3000
     docs/guides/output.md: 500
     docs/guides/plugins.md: 5100
+    docs/guides/prompt-caching.md: 600
     docs/guides/sandboxes.md: 2000
     docs/guides/sessions.md: 4800
     docs/guides/skills.md: 1200

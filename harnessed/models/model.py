@@ -135,6 +135,7 @@ class ModelRequest:
     settings: GenerationSettings = field(default_factory=GenerationSettings)
     output_schema: OutputSchema | None = None
     tool_requirement: ToolRequirement = field(default_factory=ToolRequirement, kw_only=True)
+    stable_messages: Annotated[int, Field(ge=0)] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _check_requirement(self.tool_requirement, self.tools)

@@ -201,7 +201,9 @@ known models with genai-prices, and the `Pricing` plugin prices custom models.
 See [usage and costs](models.md#usage-and-costs).
 
 Model spans carry one-hour cache writes as
-`harnessed.usage.cache_write_1h_tokens`. Step and turn spans expose their
+`harnessed.usage.cache_write_1h_tokens`. `harnessed.prefix_change` names why a
+request [does not extend the previous one](prompt-caching.md)
+and is absent when it does. Step and turn spans expose their
 recorded totals under `harnessed.usage.input_tokens`, `output_tokens`,
 `total_tokens`, `cache_read_tokens`, `cache_write_tokens`,
 `cache_write_1h_tokens`, `reasoning_tokens` and `cost` (all with the same

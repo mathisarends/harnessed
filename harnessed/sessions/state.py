@@ -9,7 +9,7 @@ from pydantic import Discriminator, Field, Tag, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import RecordError, SessionFormatError
-from harnessed.events import IncludedObservation, MessageLifetime
+from harnessed.events import IncludedObservation, InstructionUpdate, MessageLifetime
 from harnessed.models import (
     AssetRef,
     AssetValue,
@@ -57,6 +57,7 @@ class HistoryEntry:
     resources: tuple[SpillRef, ...] = ()
     is_input: bool = False
     summary: bool = False
+    instructions: InstructionUpdate | None = None
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)
@@ -82,6 +83,19 @@ def images(contents: Iterable[Content]) -> set[AssetRef]:
         if not isinstance(content, str):
             found.update(part.asset for part in content if isinstance(part, ImageReference))
     return found
+
+
+def instruction_updates(entries: Iterable[HistoryEntry]) -> dict[str, HistoryEntry]:
+    return {entry.instructions.source: entry for entry in entries if entry.instructions is not None}
+
+
+def outdated_instructions(entries: tuple[HistoryEntry, ...]) -> frozenset[str]:
+    current = {entry.position for entry in instruction_updates(entries).values()}
+    return frozenset(
+        entry.message.id
+        for entry in entries
+        if entry.instructions is not None and entry.position not in current
+    )
 
 
 def resource_refs(entries: Iterable[HistoryEntry]) -> Iterator[SpillRef]:

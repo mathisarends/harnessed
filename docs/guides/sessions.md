@@ -93,7 +93,8 @@ conversation, and is otherwise rejected with `ConfigError`.
 
 A `StoredMessage` holds the typed `message`, its `position` in the conversation
 and the `turn_id` it belongs to. `summary` marks a summary that compaction
-wrote; the latest one leads the conversation after reopening. Positions start at
+wrote; the latest one leads the conversation after reopening. `instructions` names
+the source whose instructions a message states or withdraws. Positions start at
 zero and advance once per stored message, including summaries.
 
 The system prompt and events take no positions. `checkpoint.next_position`

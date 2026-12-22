@@ -7,6 +7,7 @@ from harnessed.kernel import PluginScope, PluginStatus
 from harnessed.models import ModelChunk, Role, ToolCall, ToolResult, ToolStatus
 from harnessed.plugins import ShellAction
 from harnessed.plugins.rules import RuleAction, Rules, RuleTriggeredEvent, when
+from harnessed.prompts import SystemPromptStore
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues
 from harnessed.shell import ProcResult
@@ -383,6 +384,7 @@ async def test_rule_and_observation_policies_mount_with_narrow_services_without_
         scope.provide(PluginValues, PluginValues(log))
         scope.provide(SessionInbox, SessionInbox(log, control, InboxWriter(log, control)))
         scope.provide(TokenCounter, ApproximateTokenCounter())
+        scope.provide(SystemPromptStore, SystemPromptStore(scope))
         handles = await scope.install(
             [Rules([when(tool=Commands.bash).context("fact")]), LatestObservationOnly()],
             settle=True,

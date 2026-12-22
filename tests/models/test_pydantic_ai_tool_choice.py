@@ -19,6 +19,7 @@ from pydantic_ai.models.function import FunctionModel
 from harnessed import Agent, FinalStepPolicy, Limits, Plugin, hook, tool
 from harnessed.hooks import PrepareRequest, TurnStopping
 from harnessed.models.pydantic_ai import PydanticAIModel
+from tests._anthropic import Rejection, anthropic_client, claude
 
 LOOKUP = ToolDefinition(
     "lookup", "Look something up.", {"type": "object", "properties": {}, "required": []}
@@ -91,7 +92,7 @@ async def test_openai_preserves_the_tool_list_for_forced_and_disabled_calls():
 
 async def test_anthropic_summary_preserves_tools_system_and_the_message_prefix():
     bodies = []
-    async with _anthropic_client(bodies) as client:
+    async with anthropic_client(bodies) as client:
         agent = Agent(
             model=PydanticAIModel(_opus(client)),
             instructions="Keep these instructions stable.",
@@ -113,7 +114,7 @@ async def test_anthropic_summary_preserves_tools_system_and_the_message_prefix()
 
 async def test_a_model_that_cannot_force_a_call_receives_the_request_without_it(caplog):
     bodies = []
-    async with _anthropic_client(bodies) as client:
+    async with anthropic_client(bodies) as client:
         model = PydanticAIModel(_opus(client))
         request = ModelRequest(
             (UserMessage("hi"),), (LOOKUP, WRITE), tool_requirement=ToolRequirement.tool("lookup")
@@ -130,7 +131,7 @@ async def test_a_model_that_cannot_force_a_call_receives_the_request_without_it(
 
 async def test_a_streamed_step_falls_back_the_same_way(caplog):
     bodies = []
-    async with _anthropic_client(bodies) as client:
+    async with anthropic_client(bodies) as client:
         app = Agent(model=PydanticAIModel(_opus(client)), plugins=[Notes(), RequireLookup()])
         with caplog.at_level(logging.WARNING):
             result = await app.run("Look it up")
@@ -146,17 +147,13 @@ async def test_a_provider_that_rejects_the_forced_call_receives_the_request_agai
 
     def reject_forcing(body):
         if body.get("tool_choice", {}).get("type") in ("any", "tool"):
-            return 400, {
-                "type": "error",
-                "error": {
-                    "type": "invalid_request_error",
-                    "message": 'tool_choice: type "any" is not supported for this model.',
-                },
-            }
+            message = 'tool_choice: type "any" is not supported for this model.'
+            error = {"type": "invalid_request_error", "message": message}
+            return Rejection(400, {"type": "error", "error": error})
         return None
 
-    async with _anthropic_client(bodies, reject=reject_forcing) as client:
-        model = PydanticAIModel(_claude(client, "claude-opus-5"))
+    async with anthropic_client(bodies, reject=reject_forcing) as client:
+        model = PydanticAIModel(claude(client, "claude-opus-5"))
         request = ModelRequest(
             (UserMessage("hi"),), (LOOKUP, WRITE), tool_requirement=ToolRequirement.any_tool()
         )
@@ -187,81 +184,7 @@ async def test_other_refusals_are_not_retried():
 
 
 def _opus(client):
-    return _claude(client, "claude-opus-5-5")
-
-
-def _claude(client, name):
-    pytest.importorskip("anthropic")
-    from pydantic_ai.models.anthropic import AnthropicModel
-    from pydantic_ai.providers.anthropic import AnthropicProvider
-
-    return AnthropicModel(name, provider=AnthropicProvider(api_key="test", http_client=client))
-
-
-def _anthropic_client(bodies, *, reject=lambda body: None):
-    import httpx2
-
-    def respond(request):
-        body = json.loads(request.content)
-        bodies.append(body)
-        rejection = reject(body)
-        if rejection is not None:
-            status, error = rejection
-            return httpx2.Response(status, json=error)
-        if body.get("stream"):
-            return httpx2.Response(
-                200, text=_anthropic_sse(), headers={"content-type": "text/event-stream"}
-            )
-        return httpx2.Response(200, json=_anthropic_message())
-
-    return httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
-
-
-def _anthropic_message():
-    return {
-        "id": "msg",
-        "type": "message",
-        "role": "assistant",
-        "model": "claude-opus-5-5",
-        "content": [{"type": "text", "text": "ok"}],
-        "stop_reason": "end_turn",
-        "stop_sequence": None,
-        "usage": {"input_tokens": 10, "output_tokens": 1},
-    }
-
-
-def _anthropic_sse():
-    start = {**_anthropic_message(), "content": [], "stop_reason": None}
-    events = [
-        ("message_start", {"type": "message_start", "message": start}),
-        (
-            "content_block_start",
-            {
-                "type": "content_block_start",
-                "index": 0,
-                "content_block": {"type": "text", "text": ""},
-            },
-        ),
-        (
-            "content_block_delta",
-            {
-                "type": "content_block_delta",
-                "index": 0,
-                "delta": {"type": "text_delta", "text": "ok"},
-            },
-        ),
-        ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-        (
-            "message_delta",
-            {
-                "type": "message_delta",
-                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-                "usage": {"output_tokens": 1},
-            },
-        ),
-        ("message_stop", {"type": "message_stop"}),
-    ]
-    return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events)
+    return claude(client, "claude-opus-5-5")
 
 
 def _openai_completion():
