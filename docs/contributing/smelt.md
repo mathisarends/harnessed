@@ -1,6 +1,6 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [House Policy](https://github.com/mathisarends/smelt/tree/v0.32.0/policies),
+Harnessed extends the [House Policy](https://github.com/mathisarends/smelt/tree/v0.33.0/policies),
 the shared rule set of the maintainer's Python projects. The base supplies the
 source style and reports every rule as an error. `smelt.yml` holds what only
 this project knows: its layers, package APIs, exception base, document budgets

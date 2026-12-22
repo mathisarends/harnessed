@@ -14,7 +14,13 @@ from harnessed.errors import CommandTimeout, ConfigError, LifecycleError
 from harnessed.models import ShellExecution
 from harnessed.plugin import PluginConfig
 
-from .contracts import ProcessSnapshot, ProcessState, ProcResult, ShellProcess
+from .contracts import (
+    EnvironmentVariables,
+    ProcessSnapshot,
+    ProcessState,
+    ProcResult,
+    ShellProcess,
+)
 
 if os.name == "nt":
     from .windows import WindowsJob
@@ -23,11 +29,11 @@ if os.name == "nt":
 class _Options(PluginConfig):
     max_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
     max_output_bytes: Annotated[int, Field(ge=256)] = 1_048_576
-    env: dict[str, str] | None = None
+    env: EnvironmentVariables | None = None
 
 
 class _Command(PluginConfig):
-    argv: Annotated[list[str], Field(min_length=1)]
+    argv: Annotated[tuple[str, ...], Field(min_length=1, strict=False)]
     timeout_seconds: Annotated[float, Field(gt=0, le=600)]
 
 

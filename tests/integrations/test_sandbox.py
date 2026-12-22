@@ -330,6 +330,17 @@ def test_config_and_environment_are_explicit(tmp_path, monkeypatch):
     assert Request(Operation.READ).version == 2
 
 
+def test_config_environment_is_a_read_only_copy(tmp_path):
+    variables = {"EXPLICIT": "value"}
+    config = SandboxConfig(workspace=Workspace.copy_from(tmp_path), env=variables)
+    variables["LATER"] = "value"
+
+    assert config.env == {"EXPLICIT": "value"}
+    with pytest.raises(TypeError):
+        config.env["LATER"] = "value"
+    assert SandboxConfig.model_validate_json(config.model_dump_json()) == config
+
+
 @pytest.mark.parametrize(
     "path,pattern,expected",
     [

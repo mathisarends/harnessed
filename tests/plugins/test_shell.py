@@ -39,6 +39,13 @@ async def test_owned_shell_configures_its_local_backend(tmp_path):
         assert isinstance(backend, LocalShell)
         assert backend.options.env == {"EXPLICIT": "yes"}
         assert backend.options.max_output_bytes == 256
+        with pytest.raises(TypeError):
+            backend.options.env["LATER"] = "yes"
+
+
+async def test_command_line_must_be_split_into_arguments(tmp_path):
+    with pytest.raises(ValidationError, match="valid tuple"):
+        await LocalShell().run("echo hello", cwd=tmp_path, timeout_seconds=10)
 
 
 async def test_capture_is_bounded_before_results_are_created(tmp_path):
