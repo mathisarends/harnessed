@@ -5,19 +5,19 @@ import asyncio
 from harnessed import Agent, Compaction, Context, Plugin, hook, tool
 from harnessed.context import at_ratio
 from harnessed.events import CompactionAppliedEvent, SpillCreatedEvent
-from harnessed.hooks import PreStep
+from harnessed.hooks import Next, PreStep, StepDecision
 from harnessed.models import ModelChunk, UserMessage
 from harnessed.plugins import LatestObservationOnly, ToolOutputPreview
 from harnessed.testing import ScriptedModel, call
 
 
 class WorkspaceState(Plugin):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.frame = 0
 
     @hook(PreStep)
-    async def observe(self, event: PreStep, next_):
+    async def observe(self, event: PreStep, next_: Next[StepDecision]) -> StepDecision:
         self.frame += 1
         event.session.observe(
             UserMessage(f"FULL current workspace frame {self.frame}"), source="workspace"
@@ -31,7 +31,7 @@ class Reports(Plugin):
         return f"Report: {path}\n" + "A long result with useful details.\n" * 1000
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [
             "Initial context accepted.",

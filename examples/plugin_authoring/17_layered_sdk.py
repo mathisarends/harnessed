@@ -24,7 +24,7 @@ class Feature(Plugin):
         print("Independent kernel teardown")
 
 
-async def main():
+async def main() -> None:
     async with Scope() as scope:
         handle = await scope.plugin(Feature())
         print("Before service:", handle.status)

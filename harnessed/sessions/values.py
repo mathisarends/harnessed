@@ -60,7 +60,7 @@ class PluginValues:
             )
 
 
-def _value_adapter(schema: Any, *, nullable: bool) -> TypeAdapter[Any]:
+def _value_adapter(schema: Any, *, nullable: bool) -> TypeAdapter[Any]:  # noqa: ANN401 -- Pydantic accepts runtime type expressions.
     if nullable:
         return TypeAdapter(schema | None)
     return TypeAdapter(schema)

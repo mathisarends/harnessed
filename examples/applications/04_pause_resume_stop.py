@@ -8,7 +8,7 @@ from harnessed.testing import ScriptedModel, call
 
 
 class Work(Plugin, provides=True):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.started = asyncio.Event()
         self.finished = []
@@ -24,7 +24,7 @@ class Work(Plugin, provides=True):
         return f"Processed {item}"
 
 
-async def pause_and_resume():
+async def pause_and_resume() -> None:
     work = Work()
     model = ScriptedModel([call("process", item="a"), "First complete.", "Second complete."])
     async with Agent(model=model, plugins=[work]).session() as session:
@@ -43,7 +43,7 @@ async def pause_and_resume():
         await session.wait_until_idle()
 
 
-async def end_a_turn(*, immediate: bool):
+async def end_a_turn(*, immediate: bool) -> None:
     work = Work()
     model = ScriptedModel([call("process", item="a"), "Fresh work complete."])
     async with Agent(model=model, plugins=[work]).session() as session:
@@ -64,7 +64,7 @@ async def end_a_turn(*, immediate: bool):
         print((await session.run("Start a fresh task.")).text)
 
 
-async def main():
+async def main() -> None:
     await pause_and_resume()
     await end_a_turn(immediate=False)
     await end_a_turn(immediate=True)

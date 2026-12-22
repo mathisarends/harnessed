@@ -1,19 +1,20 @@
 """Run with: uv run python -m examples.applications.03_inbox"""
 
 import asyncio
+from collections.abc import AsyncIterator
 
 from harnessed import Agent
-from harnessed.models import ModelChunk, Role, UserMessage
+from harnessed.models import ModelChunk, ModelRequest, Role, UserMessage
 from harnessed.testing import CallbackModel
 
 
 class PausingModel(CallbackModel):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(self._chunks)
         self.started = asyncio.Event()
         self.proceed = asyncio.Event()
 
-    async def _chunks(self, request):
+    async def _chunks(self, request: ModelRequest) -> AsyncIterator[ModelChunk]:
         if len(self.requests) == 1:
             self.started.set()
             await self.proceed.wait()
@@ -21,7 +22,7 @@ class PausingModel(CallbackModel):
         yield ModelChunk(text=f"Step {len(self.requests)}: {users[-1]}")
 
 
-async def main():
+async def main() -> None:
     model = PausingModel()
     agent = Agent(model=model)
     async with agent.session() as session:

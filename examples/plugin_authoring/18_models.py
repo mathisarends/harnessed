@@ -1,7 +1,9 @@
 """Run with: uv run python -m examples.plugin_authoring.18_models (offline Model contract)."""
 
 import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Self
 
 from harnessed import Agent
 from harnessed.models import (
@@ -17,10 +19,10 @@ from harnessed.models import (
 
 
 class EchoStream:
-    def __init__(self, text: str):
+    def __init__(self, text: str) -> None:
         self.text, self.finished = text, False
 
-    def __aiter__(self):
+    def __aiter__(self) -> Self:
         return self
 
     async def __anext__(self) -> ModelChunk:
@@ -50,7 +52,7 @@ class EchoModel:
         return ModelResponse(AssistantMessage(f"Echo: {request.messages[-1].text}"))
 
     @asynccontextmanager
-    async def stream(self, request: ModelRequest):
+    async def stream(self, request: ModelRequest) -> AsyncGenerator[EchoStream]:
         response = await self.request(request)
         try:
             yield EchoStream(response.message.text)
@@ -58,7 +60,7 @@ class EchoModel:
             print("Stream resources closed.")
 
 
-async def main():
+async def main() -> None:
     model: Model = EchoModel()
     result = await Agent(model=model).run("Hello from a custom Python model.")
     print(result.text)

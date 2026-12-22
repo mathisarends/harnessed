@@ -6,7 +6,7 @@ from typing import Any
 type Disposer = Callable[[], Awaitable[None]]
 
 
-async def resolve(value: Any) -> Any:
+async def resolve[T](value: T | Awaitable[T]) -> T:
     return await value if inspect.isawaitable(value) else value
 
 

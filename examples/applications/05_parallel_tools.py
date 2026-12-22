@@ -14,7 +14,7 @@ from harnessed.plugins import Filesystem, LocalWorkspace
 from harnessed.testing import ScriptedModel
 
 
-async def independent_calls():
+async def independent_calls() -> None:
     completion_order = []
 
     class LookupsTools(Plugin):
@@ -52,7 +52,7 @@ async def independent_calls():
         ]
 
 
-async def writes_with_resource_keys(root: Path):
+async def writes_with_resource_keys(root: Path) -> None:
     writes = []
 
     def resources(call: ToolCall) -> tuple[str, ...]:
@@ -89,7 +89,7 @@ async def writes_with_resource_keys(root: Path):
         print("b.txt may run concurrently. Built-in write_file remains a full barrier.")
 
 
-async def main():
+async def main() -> None:
     await independent_calls()
     with TemporaryDirectory(prefix="harnessed-parallel-") as directory:
         root = await asyncio.to_thread(Path(directory).resolve)

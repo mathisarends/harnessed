@@ -1,26 +1,31 @@
+from collections.abc import Callable, Iterable
+from contextlib import AbstractAsyncContextManager
+
 import pytest
 
+from harnessed import Session
 from harnessed.agent import Agent
 from harnessed.kernel import as_plugin_spec
-from harnessed.models import Model
-from harnessed.plugin import Service
+from harnessed.models import Model, ModelChunk, ModelResponse
+from harnessed.plugin import Plugin, Service
 from harnessed.prompts import SystemPrompt
 from harnessed.prompts.instructions import PromptRenderer
 from harnessed.runtime.definition import AgentDefinition, SessionOpening
+from harnessed.sessions import SessionState
 
 from .models import ScriptedModel
 
 
 @pytest.fixture
-def harnessed_session():
+def harnessed_session() -> Callable[..., AbstractAsyncContextManager[Session]]:
     def open_session(
         agent: Agent | None = None,
         *,
-        script=(),
-        plugins=(),
-        state=None,
+        script: Iterable[str | ModelResponse | Iterable[ModelChunk]] = (),
+        plugins: Iterable[Plugin] = (),
+        state: SessionState | None = None,
         instructions: str | SystemPrompt | None = None,
-    ):
+    ) -> AbstractAsyncContextManager[Session]:
         model = ScriptedModel(script)
         if agent is None:
             fresh = Agent(model=model, instructions=instructions, plugins=plugins)

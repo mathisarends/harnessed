@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 
 from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
 from harnessed.events import ChildReportState, SubagentUpdatedEvent
@@ -29,7 +30,7 @@ async def main() -> None:
 
     child_steps = 0
 
-    async def child_model(request: ModelRequest):
+    async def child_model(request: ModelRequest) -> AsyncIterator[ModelChunk]:
         nonlocal child_steps
         child_steps += 1
         if child_steps == 1:
@@ -56,7 +57,7 @@ async def main() -> None:
     parent_steps = 0
     child_id = ""
 
-    async def coordinator_model(request: ModelRequest):
+    async def coordinator_model(request: ModelRequest) -> AsyncIterator[ModelChunk]:
         nonlocal parent_steps, child_id
         parent_steps += 1
         if parent_steps == 1:

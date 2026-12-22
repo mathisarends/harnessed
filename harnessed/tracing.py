@@ -17,7 +17,7 @@ class Span(Protocol):
     without serialization. Scalar attributes describe IDs, outcomes and timing.
     """
 
-    def set_attribute(self, name: str, value: Any) -> None:
+    def set_attribute(self, name: str, value: object) -> None:
         """Attach a typed value; the exporter decides whether to capture content."""
         ...
 
@@ -25,7 +25,7 @@ class Span(Protocol):
 class Tracer(Protocol):
     """Open spans using the supplied name verbatim, without a vendor dependency."""
 
-    def span(self, name: str, **attributes: Any) -> AbstractContextManager[Span]:
+    def span(self, name: str, **attributes: object) -> AbstractContextManager[Span]:
         """Open and close a span named verbatim, starting with the supplied attributes."""
         ...
 
@@ -53,7 +53,7 @@ def traced[F: Callable[..., Any]](fn: F) -> F:
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn)
-        async def run_async(*args: Any, **kwargs: Any) -> Any:
+        async def run_async(*args: object, **kwargs: object) -> object:
             tracer = current()
             if tracer is _NOOP:
                 return await fn(*args, **kwargs)
@@ -63,7 +63,7 @@ def traced[F: Callable[..., Any]](fn: F) -> F:
         return cast(F, run_async)
 
     @functools.wraps(fn)
-    def run(*args: Any, **kwargs: Any) -> Any:
+    def run(*args: object, **kwargs: object) -> object:
         tracer = current()
         if tracer is _NOOP:
             return fn(*args, **kwargs)
@@ -82,7 +82,7 @@ def record(**attributes: str | bool | int | float) -> None:
 
 @contextmanager
 def span(
-    name: str, *, scope: Scope | PluginScope | None = None, **attributes: Any
+    name: str, *, scope: Scope | PluginScope | None = None, **attributes: object
 ) -> Generator[Span]:
     tracer = _select(scope) if scope is not None else current()
     session_id = _session(scope) if scope is not None else _session_id.get()
@@ -132,13 +132,13 @@ class HookTracing:
 
 
 class _NoopSpan(Span):
-    def set_attribute(self, name: str, value: Any) -> None:
+    def set_attribute(self, name: str, value: object) -> None:
         pass
 
 
 class _NoopTracer(Tracer):
     @override
-    def span(self, name: str, **attributes: Any) -> AbstractContextManager[Span]:
+    def span(self, name: str, **attributes: object) -> AbstractContextManager[Span]:
         return nullcontext(_NoopSpan())
 
 

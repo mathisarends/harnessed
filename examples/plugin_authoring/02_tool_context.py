@@ -24,7 +24,7 @@ class WorkspaceTools(Plugin):
         return len((await self.filesystem.read(Path(path))).splitlines())
 
 
-async def main():
+async def main() -> None:
     with TemporaryDirectory() as directory:
         await asyncio.to_thread(
             Path(directory, "notes.txt").write_text, "first\nsecond\nthird\n", encoding="utf-8"

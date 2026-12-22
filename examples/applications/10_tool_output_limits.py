@@ -25,7 +25,7 @@ class LargeResultsTools(Plugin):
 tools = LargeResultsTools()
 
 
-async def main():
+async def main() -> None:
     with TemporaryDirectory() as directory:
         source = "HEAD\n" + "x" * (2 * 1024 * 1024) + "\nTAIL ERROR"
         await asyncio.to_thread(Path(directory, "large.log").write_text, source, encoding="utf-8")

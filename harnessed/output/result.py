@@ -58,7 +58,7 @@ def _event_adapter(kind: type[RecordedEvent]) -> TypeAdapter[RecordedEvent]:
     return TypeAdapter(kind)
 
 
-def _result_event(value: Any, info: ValidationInfo) -> RecordedEvent:
+def _result_event(value: object, info: ValidationInfo) -> RecordedEvent:
     if isinstance(value, RecordedEvent):
         return value
     tag = value.get("type") if isinstance(value, dict) else None
@@ -133,7 +133,7 @@ class RunResult[T]:
 
 
 def _result_from_events(
-    events: tuple[RecordedEvent, ...], *, output: Any = None, state: SessionState | None = None
+    events: tuple[RecordedEvent, ...], *, output: object = None, state: SessionState | None = None
 ) -> RunResult[Any]:
     final = next((e for e in reversed(events) if isinstance(e, AssistantMessageEvent)), None)
     turn = next((e for e in events if isinstance(e, TurnEndedEvent)), None)

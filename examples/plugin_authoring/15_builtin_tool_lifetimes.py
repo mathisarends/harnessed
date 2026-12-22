@@ -12,7 +12,7 @@ from harnessed.testing import ScriptedModel
 
 
 class DemoShell(ShellBackend):
-    def __init__(self, name: str):
+    def __init__(self, name: str) -> None:
         self.name = name
 
     @override
@@ -20,7 +20,7 @@ class DemoShell(ShellBackend):
         return ProcResult(0, f"{self.name}: {' '.join(argv)}", "")
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [
             [ModelChunk(tool_call=ToolCall("run_command", {"argv": ["echo", "hello"]}))],

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic import ConfigDict, TypeAdapter
@@ -33,7 +34,7 @@ class SystemPromptStore:
         text = _TEXT_ADAPTER.validate_python(text)
         rendering = PromptFormat(format)
 
-        def install(registration: RegistrationState):
+        def install(registration: RegistrationState) -> Callable[[], None]:
             snapshot = _Snapshot(text, registration, rendering)
             self._snapshots.append(snapshot)
             return lambda: self._snapshots.remove(snapshot)
@@ -43,7 +44,7 @@ class SystemPromptStore:
     def section(self, text: str, *, owner: Scope | PluginScope) -> Disposer:
         text = _TEXT_ADAPTER.validate_python(text)
 
-        def install(registration: RegistrationState):
+        def install(registration: RegistrationState) -> Callable[[], None]:
             section = _Snapshot(text, registration)
             self._sections.append(section)
             return lambda: self._sections.remove(section)

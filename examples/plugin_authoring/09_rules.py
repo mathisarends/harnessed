@@ -4,7 +4,7 @@ import asyncio
 
 from harnessed import Agent, Plugin, hook, tool
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.hooks import ReviewToolResult
+from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus, UserMessage, user
 from harnessed.plugins import Filesystem
 from harnessed.plugins.rules import Rules, when
@@ -16,12 +16,12 @@ def is_pytest(call: ToolCall) -> bool:
 
 
 class TestDiscipline(Plugin):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.failures = 0
 
     @hook(ReviewToolResult)
-    async def after_tests(self, event: ReviewToolResult, next_):
+    async def after_tests(self, event: ReviewToolResult, next_: Next[ToolResult]) -> ToolResult:
         result = await next_()
         if not is_pytest(event.call):
             return result
@@ -52,7 +52,7 @@ class SimulatedCommandsTools(Plugin):
 commands = SimulatedCommandsTools()
 
 
-async def demo(name, policy):
+async def demo(name: str, policy: Plugin) -> None:
     model = ScriptedModel(
         [
             *[
@@ -79,7 +79,7 @@ async def demo(name, policy):
         print(f"steer: {steering}")
 
 
-async def main():
+async def main() -> None:
     await demo("class-plugin", TestDiscipline())
     await demo(
         "declarative-rules",

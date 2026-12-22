@@ -2,7 +2,6 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import wraps
-from typing import Any
 
 from harnessed.kernel import PluginLike, PluginSpec, Scope, as_plugin_spec
 
@@ -16,7 +15,7 @@ def runtime_sections(plugin: PluginLike, contribution: PromptContribution) -> Pl
         return spec
 
     @wraps(spec.factory)
-    async def mount(scope: Scope, *args: Any, **kwargs: Any) -> AsyncGenerator[object, None]:
+    async def mount(scope: Scope, *args: object, **kwargs: object) -> AsyncGenerator[object, None]:
         async with asynccontextmanager(spec.factory)(scope, *args, **kwargs) as instance:
             store = scope[SystemPromptStore]
             document = SystemPrompt(format=store.format)

@@ -11,8 +11,8 @@ from typing import override
 from pydantic import Field
 
 from harnessed import Agent, Plugin, PluginConfig, PluginScope, hook, tool
-from harnessed.hooks import PrepareRequest, ReviewToolResult
-from harnessed.models import ToolResult, ToolStatus, UserMessage
+from harnessed.hooks import Next, PrepareRequest, ReviewToolResult
+from harnessed.models import ModelRequest, ToolResult, ToolStatus, UserMessage
 from harnessed.testing import ScriptedModel, call
 
 NUDGE = "Check the file path before calling the tool again."
@@ -29,7 +29,7 @@ class FailureNudgeConfig(PluginConfig):
 
 
 class FailureNudge(Plugin[FailureNudgeConfig]):
-    def __init__(self, threshold: int = 2):
+    def __init__(self, threshold: int = 2) -> None:
         super().__init__(config=FailureNudgeConfig(threshold=threshold))
 
     @override
@@ -37,7 +37,7 @@ class FailureNudge(Plugin[FailureNudgeConfig]):
         self.failures = 0
 
     @hook(ReviewToolResult)
-    async def review(self, _event, next_):
+    async def review(self, _event: ReviewToolResult, next_: Next[ToolResult]) -> ToolResult:
         result = await next_()
         if result.is_error:
             self.failures += 1
@@ -45,14 +45,14 @@ class FailureNudge(Plugin[FailureNudgeConfig]):
         return result
 
     @hook(PrepareRequest)
-    async def enrich(self, _event, next_):
+    async def enrich(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
         request = await next_()
         if self.failures >= self.config.threshold:
             request = request.append_message(UserMessage(NUDGE))
         return request
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [
             call(Files.count_lines, path="missing.txt"),

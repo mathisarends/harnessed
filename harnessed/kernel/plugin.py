@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, suppress
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 from uuid import uuid4
 
 from .declarations import Bundle, PluginBase
@@ -16,9 +16,11 @@ from .keys import MissingService, ServiceKey
 from .spec import PluginDependencyIssue, PluginSpec, awaits_provider
 
 if TYPE_CHECKING:
-    from .scope import Scope
+    from .scope import Scope, ServiceBindingRecord
 
 logger = logging.getLogger(__name__)
+
+type _Signature = tuple[ServiceBindingRecord | None, ...]
 
 
 class PluginStatus(StrEnum):
@@ -43,17 +45,17 @@ class PluginHandle:
         self.error: Exception | None = None
         self._disposed = False
         self._transition = asyncio.Lock()
-        self._active_signature = None
-        self._failed_signature = None
-        self._starting_signature = None
+        self._active_signature: _Signature | None = None
+        self._failed_signature: _Signature | None = None
+        self._starting_signature: _Signature | None = None
         self._start_task: asyncio.Task | None = None
         self._dependents: set[PluginHandle] = set()
         self._instance: PluginBase | None = None
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, *exc) -> None:
+    async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
     @property
@@ -159,7 +161,7 @@ class PluginHandle:
                     self._instance = None
                 raise
 
-    def _signature(self):
+    def _signature(self) -> _Signature | None:
         try:
             bindings = tuple(self._mount._binding(key, exclude=self) for key in self.spec.needs)
         except MissingService:
@@ -178,8 +180,8 @@ class PluginHandle:
                 observed.append(None)
         return (*bindings, *observed)
 
-    def _cycle(self, signature):
-        def visit(handle, path):
+    def _cycle(self, signature: _Signature | None) -> list[PluginHandle] | None:
+        def visit(handle: PluginHandle, path: list[PluginHandle]) -> list[PluginHandle] | None:
             if handle is self:
                 return [self, *path, self]
             if handle in path:
@@ -200,7 +202,7 @@ class PluginHandle:
                 return cycle
         return None
 
-    def _depend_on_providers(self, child: Scope, signature) -> None:
+    def _depend_on_providers(self, child: Scope, signature: _Signature) -> None:
         for binding in signature:
             if binding is None:
                 continue
@@ -223,7 +225,7 @@ class PluginHandle:
                 raise RuntimeError(f"Plugin {spec.name} did not yield") from exc
         return generator
 
-    async def _activation_failed(self, exc: BaseException, signature) -> None:
+    async def _activation_failed(self, exc: BaseException, signature: _Signature) -> None:
         cancelled = isinstance(exc, asyncio.CancelledError)
         self.status = PluginStatus.WAITING if cancelled else PluginStatus.FAILED
         self._failed_signature = None if cancelled else signature

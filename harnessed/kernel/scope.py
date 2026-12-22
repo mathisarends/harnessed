@@ -28,7 +28,7 @@ class ScopeClosed(RuntimeError):
 
 
 @dataclass(frozen=True, eq=False, slots=True)
-class _Binding:
+class ServiceBindingRecord:
     value: Any
     owner: Scope
     binding_id: str = field(default_factory=lambda: uuid4().hex)
@@ -37,7 +37,7 @@ class _Binding:
 @dataclass(slots=True)
 class _Scope:  # smelt: ignore[modeling/missing-dataclass-option] -- Live table mutated by provide.
     parent: _Scope | None = None
-    services: dict[ServiceKey[Any], list[_Binding]] = field(default_factory=dict)
+    services: dict[ServiceKey[Any], list[ServiceBindingRecord]] = field(default_factory=dict)
     event_bus: EventBus = field(default_factory=EventBus)
 
 
@@ -151,7 +151,7 @@ class Scope:
         return owner
 
     @contextmanager
-    def activate(self):
+    def activate(self) -> Generator[Self, None, None]:
         token = _current.set(self)
         try:
             yield self
@@ -169,7 +169,9 @@ class Scope:
             or Scope.current() is self
         )
 
-    def _binding[T](self, key: ServiceKey[T], *, exclude: PluginHandle | None = None) -> _Binding:
+    def _binding[T](
+        self, key: ServiceKey[T], *, exclude: PluginHandle | None = None
+    ) -> ServiceBindingRecord:
         scope: _Scope | None = self._scope
         while scope is not None:
             for binding in reversed(scope.services.get(key, ())):
@@ -225,7 +227,7 @@ class Scope:
     def provide[T](self, key: ServiceKey[T], implementation: T) -> Disposer:
         self._check_open()
         bindings = self._scope.services.setdefault(key, [])
-        binding = _Binding(implementation, self)
+        binding = ServiceBindingRecord(implementation, self)
         bindings.append(binding)
         self._runtime.changed()
 
@@ -344,7 +346,7 @@ class Scope:
             return self.add_listener(event, fn, prepend=prepend, priority=priority)
         return event._hook(self, prepend=prepend, priority=priority)
 
-    def add_listener[C](
+    def add_listener[C: Callable[..., object]](
         self,
         event: ListenerFactory[C],
         callback: C,
@@ -377,11 +379,11 @@ class Scope:
     ) -> R:
         return await self._event_bus.dispatch(self, event, default=default)
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         self._check_open()
         return self
 
-    async def __aexit__(self, *exc) -> None:
+    async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
     def inspect_plugins(self) -> ScopeSnapshot:

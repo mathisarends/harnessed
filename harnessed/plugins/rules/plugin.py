@@ -26,7 +26,7 @@ from . import events
 from .events import RuleAction
 
 
-def _synchronous(callback):
+def _synchronous[C: Callable[..., bool]](callback: C) -> C:
     if inspect.iscoroutinefunction(callback) or inspect.iscoroutinefunction(
         type(callback).__call__
     ):
@@ -43,7 +43,7 @@ type ResultCondition = Annotated[
 _BOOL_ADAPTER = TypeAdapter(bool, config=ConfigDict(strict=True, hide_input_in_errors=True))
 
 
-def _condition(callback, *args) -> bool:
+def _condition(callback: Callable[..., object], *args: object) -> bool:
     result = callback(*args)
     if inspect.iscoroutine(result):
         result.close()

@@ -32,7 +32,7 @@ class Report(BaseModel):
     summary: str
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [
             [

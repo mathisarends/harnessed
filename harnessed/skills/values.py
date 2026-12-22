@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from importlib.resources.abc import Traversable
 from os import PathLike
 from pathlib import Path
-from typing import Annotated, Protocol
+from typing import Annotated, Protocol, Self
 from unicodedata import normalize
 
 from pydantic import (
@@ -47,7 +47,7 @@ class SkillInfo(BaseModel):
     metadata: JSONMapping = Field(default_factory=dict, validate_default=True)
 
     @model_validator(mode="after")
-    def _check_description(self):
+    def _check_description(self) -> Self:
         if not self.description.strip():
             raise ValueError("Skill descriptions cannot be blank")
         return self

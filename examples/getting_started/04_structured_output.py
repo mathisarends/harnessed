@@ -16,7 +16,7 @@ class Triage(BaseModel):
     summary: str
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel(
         [
             [ModelChunk(tool_call=ToolCall("final_answer", {"severity": "unknown"}))],

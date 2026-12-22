@@ -6,8 +6,8 @@ from typing import Protocol, override
 
 from harnessed import Agent, Approvals, Plugin, PluginScope, PluginState, needs, tool
 from harnessed.events import TurnEndedEvent
-from harnessed.hooks import ExecuteTool
-from harnessed.models import Decision, ModelChunk, ToolCall
+from harnessed.hooks import ExecuteTool, Next
+from harnessed.models import Decision, ModelChunk, ToolCall, ToolResult
 from harnessed.testing import ScriptedModel
 
 
@@ -19,7 +19,7 @@ class Notes(Protocol):
 
 
 class MemoryNotes:
-    def __init__(self):
+    def __init__(self) -> None:
         self.entries: list[str] = []
 
     async def save(self, text: str) -> str:
@@ -43,7 +43,7 @@ class NotesTools(Plugin):
 
     saved = PluginState[int](int)
 
-    def __init__(self, config: NotesConfig):
+    def __init__(self, config: NotesConfig) -> None:
         super().__init__()
         self._instruction = config.instruction
 
@@ -66,7 +66,7 @@ class Trace(Plugin):
     @override
     async def setup(self, scope: PluginScope) -> None:
         @scope.on(ExecuteTool)
-        async def around_tool(event, next_):
+        async def around_tool(event: ExecuteTool, next_: Next[ToolResult]) -> ToolResult:
             print(f"before {event.call.name}")
             result = await next_()
             print(f"after {event.call.name}: {result.status}")
@@ -74,11 +74,11 @@ class Trace(Plugin):
 
         # Recorded events are hooks themselves; no wrapper event is needed.
         @scope.on(TurnEndedEvent)
-        def record(event: TurnEndedEvent):
+        def record(event: TurnEndedEvent) -> None:
             print(f"turn {event.turn_id} ended: {event.reason}")
 
 
-async def main():
+async def main() -> None:
     notes = NotesTools(NotesConfig())
     agent = Agent(
         model=ScriptedModel(

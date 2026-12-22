@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import field, replace
 from enum import StrEnum
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import uuid4
 
 from pydantic import AfterValidator, Field, NonNegativeInt, PositiveInt
@@ -384,7 +384,7 @@ def system(text: str) -> SystemMessage:
     return SystemMessage(text)
 
 
-def result_content(value: Any) -> str:
+def result_content(value: object) -> str:
     return (
         value if isinstance(value, str) else json.dumps(to_dict(freeze(value)), ensure_ascii=False)
     )

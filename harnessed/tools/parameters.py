@@ -21,7 +21,7 @@ class ToolParameter:
         validate_condition(self.when)
 
 
-def parameter_condition(annotation: Any) -> ToolParameter | None:
+def parameter_condition(annotation: object) -> ToolParameter | None:
     conditions: list[ToolParameter] = []
     injected = False
     while isinstance(annotation, TypeAliasType) or get_origin(annotation) is Annotated:
@@ -53,7 +53,7 @@ def reject_model_conditions(model: type[BaseModel]) -> None:
     )
 
 
-def _reject_nested_conditions(annotation: Any, seen: set[Any], *, message: str) -> None:
+def _reject_nested_conditions(annotation: object, seen: set[Any], *, message: str) -> None:
     match annotation:
         case ToolParameter():
             raise DeclarationError(message)

@@ -73,7 +73,9 @@ class ToolScheduler:
             await worker(0, plans[0])
             return
 
-        async def invoke(index, plan, predecessors):
+        async def invoke(
+            index: int, plan: PreparedToolCall, predecessors: tuple[asyncio.Task[None], ...]
+        ) -> None:
             for predecessor in predecessors:
                 await asyncio.shield(predecessor)
             return await worker(index, plan)

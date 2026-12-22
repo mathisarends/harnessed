@@ -1,5 +1,6 @@
 import asyncio
 
+from harnessed import Session
 from harnessed.sessions import SessionCommit
 from tests._commits import CommitRecorder
 
@@ -36,6 +37,6 @@ class CrashingStore(CommitRecorder):
         self.left = None
 
 
-async def finish(session) -> None:
+async def finish(session: Session) -> None:
     await session.resume()
     await asyncio.wait_for(session.wait_until_idle(), WAIT_SECONDS)

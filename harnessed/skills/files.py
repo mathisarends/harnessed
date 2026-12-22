@@ -3,6 +3,7 @@ import os
 from collections.abc import Iterator
 from importlib.resources.abc import Traversable
 from pathlib import Path, PureWindowsPath
+from types import ModuleType
 from typing import ClassVar, override
 from unicodedata import normalize
 
@@ -105,7 +106,7 @@ def read_resource(root: Traversable, path: str) -> str:
         return stream.read()
 
 
-def require_yaml():
+def require_yaml() -> ModuleType:
     try:
         import yaml
     except ImportError as error:
@@ -120,7 +121,9 @@ def _metadata(text: str) -> dict[str, JSONValue]:
         yaml_implicit_resolvers: ClassVar[dict[str, list[object]]] = {}
 
         @override
-        def construct_mapping(self, node, deep=False):
+        def construct_mapping(
+            self, node: yaml.MappingNode, deep: bool = False
+        ) -> dict[object, object]:
             self.flatten_mapping(node)
             result = {}
             for key, value in node.value:

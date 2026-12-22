@@ -93,7 +93,7 @@ select = [
     # Readability: bounded complexity and simpler, canonical expressions.
     "C90", "PLR0911", "PLR0912", "PLR0915", "SIM", "C4", "RUF", "PTH",
     # Interface hygiene: unused parameters, boolean flags and private access.
-    "ARG", "FBT", "SLF001",
+    "ARG", "FBT", "SLF001", "ANN",
     # A broad handler raises again, logs the traceback or names its reason in its noqa.
     "BLE",
 ]
@@ -117,6 +117,8 @@ max-complexity = 12
 # Fakes implement protocols with unused parameters. Smelt tests/private-access covers SLF001.
 # Tests include intentionally ambiguous Unicode inputs.
 "tests/**/*.py" = ["PLC0415", "ARG", "FBT", "SLF001", "C90", "PLR09", "RUF001"]
+# Pytest cases and their local doubles infer parameters and returns. ANN401 stays active.
+"tests/**/test_*.py" = ["ANN0", "ANN2"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Frozen value objects are safe shared dataclass defaults.

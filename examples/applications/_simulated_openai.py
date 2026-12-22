@@ -68,7 +68,7 @@ class SimulatedOpenAI:
         usage = {"seconds": self.time_ms / 1_000}
         await self.send("session.closed", reason=reason, usage=usage, session={})
 
-    async def send(self, kind: str, **fields: Any) -> None:
+    async def send(self, kind: str, **fields: object) -> None:
         event = {"type": kind, "event_id": f"event_{next(self._ids)}", **fields}
         await self.transmit(json.dumps(event))
 

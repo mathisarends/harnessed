@@ -52,12 +52,13 @@ class _Declaration:
         self.prepend = prepend
         self.priority = priority
 
-    def _register(self, callback):
+    def _register[C: Callable[..., object]](self, callback: C) -> C:
         if self.owner is None:
-            callback._harnessed_hooks = [
+            hooks = [
                 *getattr(callback, "_harnessed_hooks", ()),
                 (self.event, self.prepend, self.priority),
             ]
+            setattr(callback, "_harnessed_hooks", hooks)  # noqa: B010 -- Decorators attach metadata to arbitrary callables.
         else:
             self.owner.add_listener(
                 self.event, callback, prepend=self.prepend, priority=self.priority

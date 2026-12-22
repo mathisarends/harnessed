@@ -29,7 +29,7 @@ type JSONMapping = Annotated[
 type NonEmptyText = Annotated[str, Field(min_length=1)]
 
 
-def freeze(value: Any) -> Any:
+def freeze(value: object) -> JSONValue:
     match value:
         case None | str() | bool() | int():
             return value
@@ -46,7 +46,7 @@ def freeze(value: Any) -> Any:
             raise DeclarationError(f"Not a lossless JSON value: {type(value).__name__}")
 
 
-def to_dict(value: Any) -> Any:
+def to_dict(value: object) -> Any:  # noqa: ANN401 -- Scalars pass through with their original type.
     if is_dataclass(value) and not isinstance(value, type):
         return {item.name: to_dict(getattr(value, item.name)) for item in fields(value)}
     match value:
@@ -70,7 +70,7 @@ def _frozen_json_object(value: object) -> Mapping[str, JSONValue]:
     return _frozen_json(value)
 
 
-def _frozen_json(value: object) -> Any:
+def _frozen_json(value: object) -> JSONValue:
     try:
         return freeze(value)
     except TypeError as error:

@@ -13,7 +13,7 @@ from harnessed.testing import ScriptedModel, call
 class Echo(Plugin):
     log = needs(SessionLog)
 
-    def __init__(self, prefix: str = ""):
+    def __init__(self, prefix: str = "") -> None:
         super().__init__()
         self.prefix = prefix
 
@@ -22,7 +22,7 @@ class Echo(Plugin):
         return self.prefix + text
 
     @hook(ReviewToolResult)
-    async def annotate(self, event: ReviewToolResult, next_: Next[ToolResult]):
+    async def annotate(self, event: ReviewToolResult, next_: Next[ToolResult]) -> ToolResult:
         result = await next_()
         print(f"Review in session {self.log.id}: {event.call.name}")
         return result.with_note("Reviewed by an owned hook.")
@@ -38,7 +38,7 @@ class TemporaryEcho(Plugin):
         print("Removed temporary_echo.")
 
 
-async def main():
+async def main() -> None:
     model = ScriptedModel([call(Echo.echo, text="Hello"), "Done."])
     agent = Agent(model=model, plugins=[Echo(prefix="Echo: ")])
     async with agent.session() as session:

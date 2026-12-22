@@ -119,14 +119,14 @@ def activation_tool(callback: Callable[..., Any]) -> Callable[..., Any]:
     if inspect.iscoroutinefunction(callback):
 
         @wraps(callback)
-        async def asynchronous(*args: Any, **kwargs: Any) -> Any:
+        async def asynchronous(*args: object, **kwargs: object) -> object:
             check_recipe(args, kwargs)
             return await callback(*args, **kwargs)
 
         return asynchronous
 
     @wraps(callback)
-    def synchronous(*args: Any, **kwargs: Any) -> Any:
+    def synchronous(*args: object, **kwargs: object) -> object:
         check_recipe(args, kwargs)
         return callback(*args, **kwargs)
 

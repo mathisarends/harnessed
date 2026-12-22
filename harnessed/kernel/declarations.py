@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Iterable
+from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Protocol, Self, runtime_checkable
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, Self, overload, runtime_checkable
 
 from .dependencies import ServiceView
 from .di import Dependency, annotation_dependency, bind_injected, injections
@@ -27,7 +27,7 @@ class Registration(Protocol):
         """Declare services that must be available before this registration is mounted."""
         ...
 
-    def mount(self, scope: Scope, callback: Callable) -> Any:
+    def mount(self, scope: Scope, callback: Callable) -> object:
         """Register the bound callback, with cleanup owned by the supplied scope."""
         ...
 
@@ -50,21 +50,40 @@ class Bundle:
         self._hooks: list[tuple] = []
         self._registrations: list[tuple[Registration, Callable]] = []
 
-    def add_hook(
-        self, event: type[Event], callback: Callable, *, prepend: bool = False, priority: int = 0
-    ):
+    def add_hook[C: Callable[..., object]](
+        self, event: type[Event], callback: C, *, prepend: bool = False, priority: int = 0
+    ) -> C:
         if not isinstance(priority, int) or isinstance(priority, bool):
             raise TypeError("Listener priority must be an integer")
         self._hooks.append((event, callback, prepend, priority))
         return callback
 
-    def on(self, event: type[Event], fn=None, *, prepend: bool = False, priority: int = 0):
-        def register(callback):
+    @overload
+    def on[C: Callable[..., object]](
+        self, event: type[Event], fn: C, *, prepend: bool = False, priority: int = 0
+    ) -> C: ...
+
+    @overload
+    def on[C: Callable[..., object]](
+        self, event: type[Event], fn: None = None, *, prepend: bool = False, priority: int = 0
+    ) -> Callable[[C], C]: ...
+
+    def on(
+        self,
+        event: type[Event],
+        fn: Callable[..., object] | None = None,
+        *,
+        prepend: bool = False,
+        priority: int = 0,
+    ) -> Callable[..., object]:
+        def register[C: Callable[..., object]](callback: C) -> C:
             return self.add_hook(event, callback, prepend=prepend, priority=priority)
 
         return register(fn) if fn is not None else register
 
-    def add_registration(self, registration: Registration, callback: Callable):
+    def add_registration[C: Callable[..., object]](
+        self, registration: Registration, callback: C
+    ) -> C:
         self._registrations.append((registration, callback))
         return callback
 
@@ -75,7 +94,7 @@ class Bundle:
         for registration, _ in registrations:
             needs.extend(registration.needs)
 
-        async def mount(scope):
+        async def mount[S: Scope](scope: S) -> AsyncGenerator[None]:
             for event, callback, prepend, priority in hooks:
                 scope.on(event, callback, prepend=prepend, priority=priority)
             for registration, callback in registrations:
@@ -136,7 +155,7 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         slot: str | None = None,
         needs: Iterable[ServiceKey[Any]] | None = None,
         provides: bool | ServiceKey[Any] | None = None,
-        **kwargs: Any,
+        **kwargs: object,
     ) -> None:
         super().__init_subclass__(**kwargs)
         if slot is not None:
@@ -165,16 +184,16 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
             )
         return self._mount_scope.plugin_scope
 
-    async def setup(self, *args: Any, **kwargs: Any) -> None:
+    async def setup(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 -- Subclasses declare injected lifecycle parameters.
         pass
 
-    async def teardown(self, *args: Any, **kwargs: Any) -> None:
+    async def teardown(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 -- Subclasses declare injected lifecycle parameters.
         pass
 
     def create_instance(self) -> Self:
         return type(self)(*self._constructor_args, **self._constructor_kwargs)
 
-    def _registration_entries(self):
+    def _registration_entries(self) -> tuple[tuple[Registration, Callable], ...]:
         return self.registrations
 
     def _as_plugin_spec(self) -> PluginSpec:
@@ -191,7 +210,7 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
         for registration, _ in registrations:
             needs.extend(registration.needs)
 
-        async def mount(scope):
+        async def mount[S: Scope](scope: S) -> AsyncGenerator[Self]:
             instance = self.create_instance()
             if instance is self or type(instance) is not type(self):
                 raise TypeError("create_instance must return a fresh instance of the recipe class")
@@ -324,7 +343,7 @@ def _record_constructor_inputs(cls: type[PluginBase]) -> None:
         return
 
     @wraps(constructor)
-    def initialize(self: PluginBase, *args: Any, **kwargs: Any) -> None:
+    def initialize(self: PluginBase, *args: object, **kwargs: object) -> None:
         if "_constructor_args" not in vars(self):
             self._constructor_args = args
             self._constructor_kwargs = dict(kwargs)
@@ -361,16 +380,22 @@ async def _connect(instance: PluginBase, scope: Scope, members: dict[str, object
             await resolve(registration.mount(scope, callback))
 
 
-def _hooks(entries: Iterable[HookEntry]):
+class _Hook(NamedTuple):
+    event: type[Event]
+    callback: Callable
+    priority: int = 0
+
+
+def _hooks(entries: Iterable[HookEntry]) -> Iterator[_Hook]:
     for entry in entries:
         if len(entry) == 2:
-            yield (*entry, 0)
+            yield _Hook(*entry)
         else:
             event, callback, priority = entry
-            yield event, callback, priority
+            yield _Hook(event, callback, priority)
 
 
-def _lifecycle_arguments(callback, scope):
+def _lifecycle_arguments(callback: Callable[..., object], scope: Scope) -> inspect.BoundArguments:
     parameters = tuple(inspect.signature(callback).parameters)
     args = (scope,) if parameters and parameters[0] not in injections(callback) else ()
     return bind_injected(callback, scope, args)
