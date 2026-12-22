@@ -146,7 +146,9 @@ architecture:
         imports: [pytest]
   canonical_exports:
     harnessed.models.hooks.PriceUsage: harnessed.hooks.PriceUsage
+    harnessed.tools.hooks.Denial: harnessed.hooks.Denial
     harnessed.tools.hooks.ReviewToolResult: harnessed.hooks.ReviewToolResult
+    harnessed.tools.hooks.ToolPolicy: harnessed.hooks.ToolPolicy
   packages:
     context-api:
       match: harnessed.context
@@ -237,6 +239,7 @@ docs:
     docs/guides/models.md: 3000
     docs/guides/output.md: 500
     docs/guides/plugins.md: 5100
+    docs/guides/network-requests.md: 500
     docs/guides/prompt-caching.md: 600
     docs/guides/sandboxes.md: 2000
     docs/guides/sessions.md: 4800

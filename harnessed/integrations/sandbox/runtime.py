@@ -52,8 +52,11 @@ class WorkerRuntime(ABC):
         if self._state is not RuntimeState.NEW:
             raise SandboxError(f"Sandbox cannot start from state {self._state}")
         self._state = RuntimeState.STARTING
-        self._client = WorkerClient(self, config)
+        self._client = self._create_client(config)
         return self._client
+
+    def _create_client(self, config: SandboxConfig) -> WorkerClient:
+        return WorkerClient(self, config)
 
     def _services(self) -> WorkerClient:
         if self._state is not RuntimeState.READY or self._client is None:

@@ -24,6 +24,22 @@ class ShellBackend(Protocol):
         ...
 
 
+@runtime_checkable
+class NetworkShellBackend(ShellBackend, Protocol):
+    """Optional capability of a workspace that keeps ordinary commands offline."""
+
+    async def run_with_network(
+        self, argv: list[str], *, cwd: Path, timeout_seconds: float
+    ) -> ProcResult:
+        """Run argv under the contract of run(), with network access for this command alone.
+
+        No other process of the workspace may reach the network meanwhile, and access
+        ends before this returns or raises. Raise NetworkUnavailable when the command
+        was not started because that cannot be guaranteed.
+        """
+        ...
+
+
 class ProcessState(StrEnum):
     RUNNING = "running"
     EXITED = "exited"

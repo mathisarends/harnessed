@@ -24,6 +24,8 @@ from harnessed.integrations.sandbox.worker import Request
 from harnessed.integrations.sandbox.workspace import seed_archive, source_root
 from harnessed.kernel import run_sync
 
+from .network import DockerClient, RequestGate
+
 
 @dataclass(frozen=True, slots=True)
 class DockerCommands:
@@ -55,9 +57,14 @@ class DockerBackend(WorkerRuntime):
         self.runtime = commands.runtime
         self.python = commands.python
         self.name = f"harnessed-{uuid4().hex}"
+        self._gate = RequestGate()
         self._attempted = False
         self._removed = False
         self._script: str | None = None
+
+    @property
+    def closed(self) -> bool:
+        return self._state is RuntimeState.CLOSED
 
     async def command(self, argv: list[str], *, timeout_seconds: float = 30.0) -> ProcessOutput:
         return await run_process([self.executable, *argv], timeout_seconds=timeout_seconds)
@@ -182,6 +189,14 @@ class DockerBackend(WorkerRuntime):
     async def exchange(
         self, request: Request, *, timeout_seconds: float, max_output_bytes: int
     ) -> ProcessOutput:
+        async with self._gate.shared(request) as turn:
+            return await self.execute(
+                turn, timeout_seconds=timeout_seconds, max_output_bytes=max_output_bytes
+            )
+
+    async def execute(
+        self, request: Request, *, timeout_seconds: float, max_output_bytes: int
+    ) -> ProcessOutput:
         if self._state not in (RuntimeState.STARTING, RuntimeState.READY):
             raise SandboxError(f"Docker sandbox is not available: {self._state}")
         assert self._script is not None
@@ -200,6 +215,9 @@ class DockerBackend(WorkerRuntime):
         except BaseException:
             await finish(self.aclose())
             raise
+
+    def _create_client(self, config: SandboxConfig) -> DockerClient:
+        return DockerClient(self, config, gate=self._gate)
 
 
 class DockerSandbox(Sandbox):
