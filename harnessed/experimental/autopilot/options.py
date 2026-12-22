@@ -1,20 +1,22 @@
 from collections.abc import Callable
+from types import MappingProxyType
 from typing import Any, Concatenate, NamedTuple
 
 from pydantic import JsonValue
 
-from harnessed.errors import ConfigError, DeclarationError, NotFoundError
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.models import ToolCall
 from harnessed.tools.references import call_arguments, tool_reference
+
+from .questions import Choice, OptionChoice
 
 
 class Options:
     def __init__(self) -> None:
         self._options: dict[str, _Option] = {}
 
-    @property
-    def criteria(self) -> dict[str, JsonValue]:
-        return {name: option.criteria for name, option in self._options.items()}
+    def __len__(self) -> int:
+        return len(self._options)
 
     def add[**P](
         self,
@@ -33,11 +35,12 @@ class Options:
         arguments = call_arguments(reference, dict(kwargs))
         self._options[name] = _Option(criteria, ToolCall(reference.name, arguments))
 
-    def __getitem__(self, name: str) -> ToolCall:
-        option = self._options.get(name)
-        if option is None:
-            raise NotFoundError(f"No option is named {name!r}")
-        return option.call
+    def choice(self, instructions: JsonValue) -> OptionChoice:
+        criteria = {name: option.criteria for name, option in self._options.items()}
+        calls = {name: option.call for name, option in self._options.items()}
+        return OptionChoice(
+            Choice(instructions, MappingProxyType(criteria)), MappingProxyType(calls)
+        )
 
 
 class _Option(NamedTuple):

@@ -12,7 +12,7 @@ class AutopilotEventKind(StrEnum):
 @event(AutopilotEventKind.DECISION)
 class AutopilotDecisionEvent(RecordedEvent):
     state: JSONMapping
-    questions: JSONMapping
-    answers: JSONMapping
+    questions: tuple[JSONMapping, ...]
+    answers: tuple[JSONMapping, ...]
     model: str
     input_tokens: int

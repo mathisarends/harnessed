@@ -1,24 +1,14 @@
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from enum import StrEnum
 from typing import override
 
 import httpx2
 import pytest
 from pydantic import BaseModel, Field
 from pydantic_ai import ModelHTTPError, RequestUsage
-from pydantic_ai.models.decision import (
-    ChoiceAnswer,
-    ChoiceQuestion,
-    DecisionAnswer,
-    DecisionModel,
-    DecisionModelSettings,
-    DecisionQuestion,
-    DecisionRequest,
-    DecisionResponse,
-    NoulAnswer,
-    NoulQuestion,
-)
+from pydantic_ai.models import decision as native
 from pydantic_ai.models.typesafe import TypeSafeModel
 from pydantic_ai.providers.typesafe import TypeSafeProvider
 from typesafe_sdk import AsyncTypeSafeClient
@@ -34,14 +24,21 @@ from harnessed import (
     ToolError,
     tool,
 )
-from harnessed.errors import ConfigError, DeclarationError, NotFoundError
+from harnessed.errors import ConfigError, DeclarationError
 from harnessed.events import ModelUsageRecordedEvent
 from harnessed.experimental.autopilot import (
     Autopilot,
     AutopilotDecisionEvent,
+    Choice,
     Done,
     HandOff,
+    Noul,
+    NoulAnswer,
+    NoulCriteria,
     Options,
+    Question,
+    Score,
+    ScoreAnswer,
 )
 from harnessed.models import (
     Message,
@@ -58,103 +55,100 @@ DECISION_TOKENS = 10_000
 PLANNER = ModelInfo("planner", context_window=128_000, supports_structured_output=True)
 
 
-class Page:
-    def __init__(self, *, broken: bool = False) -> None:
-        self.heading = "Search"
-        self.destination = ""
-        self.clicks: list[str] = []
-        self.broken = broken
+class Mail(BaseModel):
+    id: int
+    subject: str
+    text: str
 
 
-class Browser(Plugin):
-    def __init__(self, page: Page) -> None:
+INVOICE = Mail(id=1, subject="Invoice", text="Please find the invoice attached.")
+NEWSLETTER = Mail(id=2, subject="Newsletter", text="What is new in March.")
+UNCLEAR = Mail(id=3, subject="Hello", text="Did you see this?")
+CONTRACT = Mail(id=4, subject="Contract", text="The signed contract is attached.")
+MAILS = (INVOICE, NEWSLETTER, UNCLEAR, CONTRACT)
+FOLDERS = {"Finance": {"what": "Invoices and contracts"}, "Archive": None}
+
+
+class Inbox:
+    def __init__(self, mails: Sequence[Mail] = MAILS, *, stuck: bool = False) -> None:
+        self.mails = list(mails)
+        self.moved: list[tuple[int, str]] = []
+        self.stuck = stuck
+
+    def move(self, mail_id: int, folder: str) -> None:
+        self.moved.append((mail_id, folder))
+        if not self.stuck:
+            self.mails = [mail for mail in self.mails if mail.id != mail_id]
+
+
+class Mails(Plugin):
+    def __init__(self, inbox: Inbox) -> None:
         super().__init__()
-        self.page = page
+        self.inbox = inbox
 
-    @tool(description="Click an element.")
-    async def click(self, ref: str) -> str:
-        self.page.clicks.append(ref)
-        if not self.page.broken:
-            self.page.heading = {"search": "Cookies", "accept": "Results", "ice": "Details"}[ref]
-        return f"clicked {ref}"
-
-    @tool(description="Fill the destination.")
-    async def fill(self, text: str) -> str:
-        self.page.destination = text
-        return f"filled {text}"
+    @tool(description="Move a mail to a folder.")
+    async def move(self, mail_id: int, folder: str) -> str:
+        self.inbox.move(mail_id, folder)
+        return f"moved {mail_id} to {folder}"
 
 
-class Trip(BaseModel):
-    goal: str = Field(description="The goal in one sentence.")
-    destination: str
-    done_when: str = "Does `page.heading` show one train?"
+class Sorting(BaseModel):
+    rule: str = Field(description="How to sort the inbox.")
+    urgent_when: str = "Does `mail.text` need an answer today?"
 
 
-class TrainPilot(Autopilot[Trip]):
-    def __init__(self, model: DecisionModel, page: Page) -> None:
+class Situation(BaseModel):
+    rule: str
+    mail: Mail
+
+
+class MailSorter(Autopilot[Sorting]):
+    def __init__(self, model: native.DecisionModel, inbox: Inbox) -> None:
         super().__init__(model)
-        self.page = page
+        self.inbox = inbox
 
     @override
-    async def next_action(self, task: Trip) -> ToolCall | HandOff | Done:
+    async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
+        if not self.inbox.mails:
+            return Done("The inbox is empty.")
+        mail = self.inbox.mails[0]
         options = Options()
-        match self.page.heading:
-            case "Search":
-                options.add(
-                    "fill in", "Enters the destination", Browser.fill, text=task.destination
-                )
-                options.add("press Search", "Submits the form", Browser.click, ref="search")
-            case "Cookies":
-                options.add("accept all", None, Browser.click, ref="accept")
-                options.add("decline", None, Browser.click, ref="accept")
-            case "Results":
-                options.add("open ICE", {"what": "Direct"}, Browser.click, ref="ice")
-            case _:
-                pass
-        questions: dict[str, DecisionQuestion] = {"done": NoulQuestion(instructions=task.done_when)}
-        if options.criteria:
-            questions["action"] = ChoiceQuestion(
-                instructions={"question": "Which action brings `goal` closer?"},
-                criteria=options.criteria,
-            )
-        answers = await self.decide(
-            state={
-                "goal": task.goal,
-                "page": {"heading": self.page.heading, "destination": self.page.destination},
-            },
-            questions=questions,
+        for name, criteria in FOLDERS.items():
+            options.add(name, criteria, Mails.move, mail_id=mail.id, folder=name)
+        urgent, folder = await self.decide(
+            state=Situation(rule=task.rule, mail=mail),
+            questions=(
+                Noul(task.urgent_when),
+                options.choice({"question": "Which folder fits `mail`?"}),
+            ),
             recent_actions=[action.result for action in self.recent(3)],
         )
-        if answers.nouls["done"].noul > 0.9:
-            return Done(f"Reached {self.page.heading}.")
-        action = answers.choices["action"]
-        if action.probabilities[action.choice] < 0.8:
-            return HandOff(f"Unsure on {self.page.heading}.")
-        return options[action.choice]
+        if urgent.noul > 0.5:
+            return HandOff(f"{mail.subject} needs an answer today.")
+        if folder.probability < 0.8:
+            return HandOff(f"No folder clearly fits {mail.subject}.")
+        return folder.call
 
 
-def decide_trip(name: str, question: DecisionQuestion, state: dict) -> DecisionAnswer:
-    page = state["page"]
-    if not isinstance(question, ChoiceQuestion):
-        return NoulAnswer(noul=0.97 if page["heading"] == "Details" else 0.03)
-    choice = next(iter(question.criteria))
-    if page["heading"] == "Search" and page["destination"]:
-        choice = "press Search"
-    probability = 0.5 if page["heading"] == "Cookies" else 0.95
-    return ChoiceAnswer(choice=choice, confidence=probability, probabilities={choice: probability})
+type Rule = Callable[[native.DecisionQuestion, dict], native.DecisionAnswer]
 
 
-class RuleModel(DecisionModel):
-    def __init__(
-        self,
-        rule: Callable[[str, DecisionQuestion, dict], DecisionAnswer] = decide_trip,
-        *,
-        failures: int = 0,
-    ) -> None:
+def sort_mail(question: native.DecisionQuestion, state: dict) -> native.DecisionAnswer:
+    if not isinstance(question, native.ChoiceQuestion):
+        return native.NoulAnswer(noul=0.03)
+    subject = state["mail"]["subject"]
+    choice = "Finance" if subject in {"Invoice", "Contract"} else "Archive"
+    probability = 0.5 if subject == "Hello" else 0.95
+    probabilities = dict.fromkeys(question.criteria, 1 - probability) | {choice: probability}
+    return native.ChoiceAnswer(choice=choice, confidence=0.9, probabilities=probabilities)
+
+
+class RuleModel(native.DecisionModel):
+    def __init__(self, rule: Rule = sort_mail, *, failures: int = 0) -> None:
         super().__init__()
         self.rule = rule
         self.failures = failures
-        self.requests: list[DecisionRequest] = []
+        self.requests: list[native.DecisionRequest] = []
 
     @property
     def model_name(self) -> str:
@@ -170,274 +164,297 @@ class RuleModel(DecisionModel):
 
     @override
     async def decide(
-        self, request: DecisionRequest, model_settings: DecisionModelSettings
-    ) -> DecisionResponse:
+        self, request: native.DecisionRequest, model_settings: native.DecisionModelSettings
+    ) -> native.DecisionResponse:
         self.requests.append(request)
         if self.failures:
             self.failures -= 1
             raise ModelHTTPError(503, "rules")
         assert isinstance(request.state, dict)
         answers = {
-            name: self.rule(name, question, request.state)
-            for name, question in request.questions.items()
+            name: self.rule(question, request.state) for name, question in request.questions.items()
         }
         usage = RequestUsage(input_tokens=DECISION_TOKENS)
-        return DecisionResponse(answers=answers, model_name="rules-1", usage=usage)
+        return native.DecisionResponse(answers=answers, model_name="rules-1", usage=usage)
 
 
-TASK = {"goal": "Open the direct train to Hamburg", "destination": "Hamburg"}
+RULE = "Invoices and contracts go to Finance"
+SORT = "Sort my inbox"
 
 
-def start() -> object:
-    return call("autopilot", **TASK)
+def start(**task: str) -> object:
+    return call("autopilot", rule=RULE, **task)
+
+
+def move_unclear() -> object:
+    return call(Mails.move, mail_id=UNCLEAR.id, folder="Archive")
 
 
 def planner(*responses) -> ScriptedModel:
     return ScriptedModel(responses, info=PLANNER)
 
 
-def train_agent(model: ScriptedModel, pilot: DecisionModel, page: Page, **options) -> Agent:
-    return Agent(model=model, plugins=[Browser(page), TrainPilot(pilot, page)], **options)
+def mail_agent(model: ScriptedModel, pilot: native.DecisionModel, inbox: Inbox, **options) -> Agent:
+    return Agent(model=model, plugins=[Mails(inbox), MailSorter(pilot, inbox)], **options)
 
 
 def report(messages: tuple[Message, ...]) -> str:
     return next(m.text for m in reversed(messages) if m.text.startswith("[autopilot]"))
 
 
+async def ask(
+    questions: Question[object] | Sequence[Question[object]], *answers: native.DecisionAnswer
+) -> tuple[object, RuleModel]:
+    received: list[object] = []
+    scripted = iter(answers)
+
+    class Asker(Autopilot[Sorting]):
+        @override
+        async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
+            received.append(await self.decide({"mail": "Invoice"}, questions))
+            return Done("Asked.")
+
+    pilot = RuleModel(lambda _question, _state: next(scripted))
+    await Agent(model=planner(start(), "Asked."), plugins=[Asker(pilot)]).run(SORT)
+    (answer,) = received
+    return answer, pilot
+
+
 async def test_the_autopilot_acts_until_it_hands_off_and_continues_after_the_planner():
-    page = Page()
-    model = planner(start(), call(Browser.click, ref="accept"), "Found it.")
+    inbox = Inbox()
+    model = planner(start(), move_unclear(), "Sorted.")
     pilot = RuleModel()
 
-    result = await train_agent(model, pilot, page).run("Find a direct train to Hamburg")
+    result = await mail_agent(model, pilot, inbox).run(SORT)
 
-    assert result.text == "Found it."
-    assert page.clicks == ["search", "accept", "ice"]
+    assert result.text == "Sorted."
+    assert inbox.moved == [(1, "Finance"), (2, "Archive"), (3, "Archive"), (4, "Finance")]
     assert len(model.requests) == 3
-    assert len(pilot.requests) == 5
+    assert len(pilot.requests) == 4
 
 
 async def test_the_task_model_is_the_tool_schema():
     model = planner("Nothing to do.")
 
-    await train_agent(model, RuleModel(), Page()).run("Hello")
+    await mail_agent(model, RuleModel(), Inbox()).run("Hello")
 
     schema = next(tool for tool in model.requests[0].tools if tool.name == "autopilot").parameters
-    assert list(schema["properties"]) == ["goal", "destination", "done_when"]
-    assert schema["properties"]["goal"]["description"] == "The goal in one sentence."
+    assert list(schema["properties"]) == ["rule", "urgent_when"]
+    assert schema["properties"]["rule"]["description"] == "How to sort the inbox."
 
 
 async def test_the_planner_reads_a_report_instead_of_the_autopilot_steps():
-    model = planner(start(), call(Browser.click, ref="accept"), "Found it.")
+    model = planner(start(), move_unclear(), "Sorted.")
 
-    await train_agent(model, RuleModel(), Page()).run("Find a direct train to Hamburg")
+    await mail_agent(model, RuleModel(), Inbox()).run(SORT)
 
     first, handed_over, finished = (request.messages for request in model.requests)
     assert report(handed_over).splitlines() == [
-        "[autopilot] Unsure on Cookies.",
+        "[autopilot] No folder clearly fits Hello.",
         "Actions since your last step:",
-        '- fill {"text": "Hamburg"}: filled Hamburg',
-        '- click {"ref": "search"}: clicked search',
+        '- move {"mail_id": 1, "folder": "Finance"}: moved 1 to Finance',
+        '- move {"mail_id": 2, "folder": "Archive"}: moved 2 to Archive',
         "Take one step with a tool call and the autopilot continues after it.",
     ]
-    assert report(finished).startswith("[autopilot] Reached Details.")
+    assert report(finished).startswith("[autopilot] The inbox is empty.")
     assert handed_over[: len(first)] == first
     assert finished[: len(handed_over)] == handed_over
     calls = [item.name for message in finished for item in message.tool_calls]
-    assert calls == ["autopilot", "click"]
+    assert calls == ["autopilot", "move"]
 
 
 async def test_the_decision_model_gets_exactly_what_next_action_wrote():
     pilot = RuleModel()
-    model = planner(start(), call(Browser.click, ref="accept"), "Found it.")
+    model = planner(start(), move_unclear(), "Sorted.")
 
-    result = await train_agent(model, pilot, Page()).run("Find a direct train to Hamburg")
+    result = await mail_agent(model, pilot, Inbox()).run(SORT)
 
     second = pilot.requests[1]
     assert second.state == {
-        "goal": TASK["goal"],
-        "page": {"heading": "Search", "destination": "Hamburg"},
-        "recent_actions": ["filled Hamburg"],
+        "rule": RULE,
+        "mail": NEWSLETTER.model_dump(),
+        "recent_actions": ["moved 1 to Finance"],
     }
+    assert list(second.questions.values()) == [
+        native.NoulQuestion(instructions="Does `mail.text` need an answer today?"),
+        native.ChoiceQuestion(
+            instructions={"question": "Which folder fits `mail`?"}, criteria=FOLDERS
+        ),
+    ]
     assert pilot.requests[3].state["recent_actions"] == [
-        "filled Hamburg",
-        "clicked search",
-        "clicked accept",
+        "moved 1 to Finance",
+        "moved 2 to Archive",
+        "moved 3 to Archive",
     ]
     events = [event for event in result.events if isinstance(event, AutopilotDecisionEvent)]
     recorded = [to_dict(event.state) for event in events]
     assert recorded == [request.state for request in pilot.requests]
-    assert events[1].questions["action"]["criteria"] == second.questions["action"].criteria
-    assert events[1].answers["action"]["choice"] == "press Search"
+    urgent, folder = events[1].questions
+    assert urgent["type"] == "noul"
+    assert to_dict(folder["criteria"]) == FOLDERS
+    assert [answer["type"] for answer in events[1].answers] == ["noul", "choice"]
+    assert events[1].answers[1]["choice"] == "Archive"
     assert (events[1].model, events[1].input_tokens) == ("rules-1", DECISION_TOKENS)
 
 
-async def test_undescribed_options_stay_in_the_recorded_question():
-    model = planner(start(), "Which one?")
-
-    result = await train_agent(model, RuleModel(), Page()).run("Find a direct train to Hamburg")
-
-    cookies = [event for event in result.events if isinstance(event, AutopilotDecisionEvent)][-1]
-    assert cookies.questions["action"]["criteria"] == {"accept all": None, "decline": None}
-
-
 async def test_decisions_are_billed_to_the_decision_model():
-    model = planner(start(), call(Browser.click, ref="accept"), "Found it.")
+    model = planner(start(), move_unclear(), "Sorted.")
 
-    result = await train_agent(model, RuleModel(), Page()).run("Find a direct train to Hamburg")
+    result = await mail_agent(model, RuleModel(), Inbox()).run(SORT)
 
     recorded = [event for event in result.events if isinstance(event, ModelUsageRecordedEvent)]
     decisions = [event for event in recorded if event.purpose is UsagePurpose.DECISION]
-    assert [event.model for event in decisions] == [ModelInfo("rules", provider="offline")] * 5
-    assert sum(event.usage.input_tokens for event in recorded) == 5 * DECISION_TOKENS
-    assert result.usage.input_tokens == 5 * DECISION_TOKENS
+    assert [event.model for event in decisions] == [ModelInfo("rules", provider="offline")] * 4
+    assert sum(event.usage.input_tokens for event in recorded) == 4 * DECISION_TOKENS
+    assert result.usage.input_tokens == 4 * DECISION_TOKENS
 
 
 async def test_decisions_count_toward_the_token_budget():
     pilot = RuleModel()
-    page = Page()
     limits = Limits(token_budget=2 * DECISION_TOKENS)
 
-    result = await train_agent(planner(start()), pilot, page, limits=limits).run("Find a train")
+    result = await mail_agent(planner(start()), pilot, Inbox(), limits=limits).run(SORT)
 
     assert result.stop_reason is StopReason.TOKEN_BUDGET
     assert len(pilot.requests) == 2
 
 
 async def test_a_denied_action_goes_to_the_planner():
-    model = planner(start(), "I may not click.")
+    model = planner(start(), "I may not move mails.")
     pilot = RuleModel()
-    page = Page()
-    approvals = Approvals(rules=ApprovalRules(deny=[Browser.click]))
+    inbox = Inbox()
+    approvals = Approvals(rules=ApprovalRules(deny=[Mails.move]))
 
-    await train_agent(model, pilot, page, approvals=approvals).run("Find a train")
+    await mail_agent(model, pilot, inbox, approvals=approvals).run(SORT)
 
-    assert page.clicks == []
-    assert len(pilot.requests) == 2
+    assert inbox.moved == []
+    assert len(pilot.requests) == 1
     text = report(model.requests[-1].messages)
     assert text.startswith("[autopilot] The last action did not succeed.")
-    assert '- click {"ref": "search"} (denied): ' in text
+    assert '- move {"mail_id": 1, "folder": "Finance"} (denied): ' in text
 
 
 async def test_an_action_without_effect_goes_to_the_planner():
-    model = planner(start(), "The button is broken.")
-    page = Page(broken=True)
+    model = planner(start(), "The mail does not move.")
+    inbox = Inbox(stuck=True)
 
-    await train_agent(model, RuleModel(), page, limits=Limits(max_steps=12)).run("Find a train")
+    await mail_agent(model, RuleModel(), inbox, limits=Limits(max_steps=12)).run(SORT)
 
-    assert page.clicks == ["search"]
+    assert inbox.moved == [(1, "Finance")]
     assert "led to the same action again" in report(model.requests[-1].messages)
 
 
 async def test_an_unavailable_decision_model_leaves_the_task_to_the_planner(caplog):
-    model = planner(start(), call(Browser.fill, text="Hamburg"), "Done by hand.")
+    by_hand = call(Mails.move, mail_id=INVOICE.id, folder="Finance")
+    model = planner(start(), by_hand, "Done by hand.")
     pilot = RuleModel(failures=1)
-    page = Page()
+    inbox = Inbox()
 
-    result = await train_agent(model, pilot, page).run("Find a train")
+    result = await mail_agent(model, pilot, inbox).run(SORT)
 
     assert result.text == "Done by hand."
     assert len(pilot.requests) == 1
-    assert page.destination == "Hamburg"
+    assert inbox.moved == [(1, "Finance")]
     text = report(model.requests[1].messages)
     assert text.splitlines()[0] == "[autopilot] The decision model did not answer."
     assert text.endswith("Continue without it or give it a new task.")
     assert "status_code: 503" in caplog.text
 
 
-async def test_an_answer_outside_the_options_counts_as_no_answer():
-    def invent(name: str, question: DecisionQuestion, state: dict) -> DecisionAnswer:
-        if isinstance(question, ChoiceQuestion):
-            return ChoiceAnswer(choice="fly", confidence=1, probabilities={"fly": 1})
-        return NoulAnswer(noul=0)
+@pytest.mark.parametrize(
+    "unfitting",
+    [
+        native.ChoiceAnswer(choice="Trash", confidence=1, probabilities={"Trash": 1}),
+        native.ChoiceAnswer(choice="Finance", confidence=1, probabilities={}),
+        native.NoulAnswer(noul=0),
+    ],
+)
+async def test_an_answer_that_does_not_fit_the_choice_counts_as_no_answer(unfitting):
+    def answer(question: native.DecisionQuestion, state: dict) -> native.DecisionAnswer:
+        return unfitting if question.type == "choice" else sort_mail(question, state)
 
     model = planner(start(), "I will do it.")
-    page = Page()
+    inbox = Inbox()
 
-    await train_agent(model, RuleModel(invent), page).run("Find a train")
+    await mail_agent(model, RuleModel(answer), inbox).run(SORT)
 
-    assert page.clicks == [] and page.destination == ""
+    assert inbox.moved == []
     assert "did not answer" in report(model.requests[-1].messages)
 
 
 async def test_a_tool_error_in_next_action_reaches_the_planner():
-    class BlindPilot(TrainPilot):
+    class BlindSorter(MailSorter):
         @override
-        async def next_action(self, task: Trip) -> ToolCall | HandOff | Done:
-            raise ToolError("The page did not load.")
+        async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
+            raise ToolError("The inbox did not load.")
 
     model = planner(start(), "Try later.")
-    page = Page()
-    agent = Agent(model=model, plugins=[Browser(page), BlindPilot(RuleModel(), page)])
+    inbox = Inbox()
+    agent = Agent(model=model, plugins=[Mails(inbox), BlindSorter(RuleModel(), inbox)])
 
-    await agent.run("Find a train")
+    await agent.run(SORT)
 
-    assert "[autopilot] The page did not load." in report(model.requests[-1].messages)
+    assert "[autopilot] The inbox did not load." in report(model.requests[-1].messages)
 
 
 async def test_a_new_message_gives_the_planner_the_next_step():
-    page = Page()
+    inbox = Inbox()
     model = planner(start(), "Stopping.")
-    agent = train_agent(model, RuleModel(), page)
+    agent = mail_agent(model, RuleModel(), inbox)
 
-    async with agent.session() as session, session.stream("Find a train") as stream:
+    async with agent.session() as session, session.stream(SORT) as stream:
         async for event in stream:
             if isinstance(event, AutopilotDecisionEvent) and len(model.requests) == 1:
-                await session.steer("Stop, take the bus")
+                await session.steer("Stop, leave the rest")
         result = await stream.result()
 
     assert result.text == "Stopping."
-    assert model.requests[-1].messages[-1].text == "Stop, take the bus"
-    assert page.clicks == []
+    assert model.requests[-1].messages[-1].text == "Stop, leave the rest"
+    assert inbox.moved == [(1, "Finance")]
 
 
 async def test_a_text_answer_ends_the_assignment():
-    page = Page()
-    model = planner(start(), "Which cookies?", call(Browser.click, ref="accept"), "Accepted.")
+    inbox = Inbox()
+    model = planner(start(), "Where does Hello go?", move_unclear(), "Moved.")
     pilot = RuleModel()
 
-    async with train_agent(model, pilot, page).session() as session:
-        await session.run("Find a train")
+    async with mail_agent(model, pilot, inbox).session() as session:
+        await session.run(SORT)
         asked = len(pilot.requests)
-        await session.run("Accept them")
+        await session.run("To the archive")
 
-    assert page.clicks == ["search", "accept"]
+    assert inbox.mails == [CONTRACT]
     assert len(pilot.requests) == asked
 
 
 async def test_the_last_step_summarizes_without_the_autopilot():
-    model = planner(start(), "Got as far as the form.")
-    pilot = RuleModel()
-    page = Page()
+    model = planner(start(), "One mail is sorted.")
+    inbox = Inbox()
+    limits = Limits(max_steps=3, final_step=FinalStepPolicy.SUMMARIZE)
 
-    result = await train_agent(
-        model, pilot, page, limits=Limits(max_steps=3, final_step=FinalStepPolicy.SUMMARIZE)
-    ).run("Find a train")
+    result = await mail_agent(model, RuleModel(), inbox, limits=limits).run(SORT)
 
-    assert page.destination == "Hamburg"
-    assert page.clicks == []
-    assert result.text == "Got as far as the form."
+    assert inbox.moved == [(1, "Finance")]
+    assert result.text == "One mail is sorted."
 
 
 async def test_typed_output_is_left_to_the_planner():
-    class Train(BaseModel):
-        name: str
+    class Summary(BaseModel):
+        sorted: int
 
-    model = planner(start(), call(Browser.click, ref="accept"), '{"name": "ICE 705"}')
+    model = planner(start(), move_unclear(), '{"sorted": 4}')
 
-    result = await train_agent(model, RuleModel(), Page()).run("Find a train", output=Train)
+    result = await mail_agent(model, RuleModel(), Inbox()).run(SORT, output=Summary)
 
-    assert result.output == Train(name="ICE 705")
+    assert result.output == Summary(sorted=4)
 
 
 async def test_current_state_keeps_the_reports():
-    model = planner(start(), call(Browser.click, ref="accept"), "Found it.")
+    model = planner(start(), move_unclear(), "Sorted.")
 
-    result = await train_agent(model, RuleModel(), Page(), context=CurrentState()).run(
-        "Find a train"
-    )
+    result = await mail_agent(model, RuleModel(), Inbox(), context=CurrentState()).run(SORT)
 
-    assert result.text == "Found it."
+    assert result.text == "Sorted."
     texts = [message.text for message in model.requests[-1].messages]
     assert sum(text.startswith("[autopilot]") for text in texts) == 2
 
@@ -448,60 +465,128 @@ async def test_typesafe_receives_the_state_and_questions_as_json():
     def respond(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         bodies.append(body)
-        answers = {"done": {"type": "noul", "noul": 1.0}}
-        if "action" in body["questions"]:
-            names = list(body["questions"]["action"]["criteria"])
-            answers["action"] = {
+        answers = {
+            name: {"type": "noul", "noul": 0.0}
+            if question["type"] == "noul"
+            else {
                 "type": "choice",
-                "choice": names[0],
+                "choice": "Finance",
                 "confidence": 1.0,
-                "probabilities": {name: float(name == names[0]) for name in names},
+                "probabilities": {"Finance": 1.0, "Archive": 0.0},
             }
+            for name, question in body["questions"].items()
+        }
         usage = {"input_tokens": 12, "output_tokens": 1}
         return httpx2.Response(200, json={"model": "jev", "usage": usage, "answers": answers})
 
+    inbox = Inbox([INVOICE])
     transport = httpx2.MockTransport(respond)
     async with AsyncTypeSafeClient(
         api_key="offline", transport=transport, compression=False
     ) as client:
         provider = TypeSafeProvider(typesafe_client=client)
         pilot = TypeSafeModel("jev-latest", provider=provider)
-        await train_agent(planner(start(), "Done."), pilot, Page()).run("Find a train")
+        await mail_agent(planner(start(), "Sorted."), pilot, inbox).run(SORT)
 
     (body,) = bodies
-    assert body["state"]["page"] == {"heading": "Search", "destination": ""}
-    assert body["questions"]["action"]["criteria"] == {
-        "fill in": "Enters the destination",
-        "press Search": "Submits the form",
-    }
+    assert body["state"] == {"rule": RULE, "mail": INVOICE.model_dump(), "recent_actions": []}
+    urgent, folder = body["questions"].values()
+    assert urgent["instructions"] == "Does `mail.text` need an answer today?"
+    assert folder["criteria"] == FOLDERS
+    assert inbox.moved == [(1, "Finance")]
 
 
 async def test_a_path_the_state_does_not_have_is_logged_once(caplog):
-    task = {**TASK, "done_when": "Does `page.titel` show one train? See `page.heading`."}
-    model = planner(call("autopilot", **task), "Which cookies?")
+    urgent_when = "Does `mail.body` need an answer today? See `mail.subject`."
+    model = planner(start(urgent_when=urgent_when), "Where does Hello go?")
 
-    await train_agent(model, RuleModel(), Page()).run("Find a train")
+    await mail_agent(model, RuleModel(), Inbox()).run(SORT)
 
     warnings = [record.getMessage() for record in caplog.records]
-    assert warnings == ["Instructions point to `page.titel`, which the state does not have"]
+    assert warnings == ["Instructions point to `mail.body`, which the state does not have"]
+
+
+class Priority(StrEnum):
+    HIGH = "high"
+    LOW = "low"
+
+
+async def test_a_choice_over_an_enum_answers_with_its_member():
+    chosen = native.ChoiceAnswer(
+        choice="low", confidence=0.7, probabilities={"high": 0.2, "low": 0.8}
+    )
+
+    answer, pilot = await ask(
+        Choice("How urgent is `mail`?", {Priority.HIGH: "Today", Priority.LOW: None}), chosen
+    )
+
+    assert answer.choice is Priority.LOW
+    assert (answer.probability, answer.confidence) == (0.8, 0.7)
+    assert dict(answer.probabilities) == {Priority.HIGH: 0.2, Priority.LOW: 0.8}
+    (question,) = pilot.requests[0].questions.values()
+    assert question.criteria == {"high": "Today", "low": None}
+    assert [type(name) for name in question.criteria] == [str, str]
+
+
+async def test_a_score_answers_with_its_level():
+    scored = native.ScoreAnswer(score=1.6, confidence=0.7, probabilities={0: 0.1, 1: 0.2, 2: 0.7})
+
+    answer, pilot = await ask(Score("How angry is `mail`?", ["calm", "annoyed", "furious"]), scored)
+
+    assert answer == ScoreAnswer(1.6, 0.7, {0: 0.1, 1: 0.2, 2: 0.7})
+    (question,) = pilot.requests[0].questions.values()
+    assert question.criteria == ["calm", "annoyed", "furious"]
+
+
+async def test_a_list_of_questions_is_answered_in_order():
+    questions = [Noul(f"Is `mail` about {topic}?") for topic in ("money", "travel", "work")]
+    answers = [native.NoulAnswer(noul=noul) for noul in (0.9, 0.1, 0.4)]
+
+    answer, pilot = await ask(questions, *answers)
+
+    assert answer == (NoulAnswer(0.9), NoulAnswer(0.1), NoulAnswer(0.4))
+    assert len(pilot.requests) == 1
+
+
+async def test_noul_criteria_describe_both_outcomes():
+    criteria = NoulCriteria(true="Asks for a reply", false={"what": "Only informs"})
+
+    _, pilot = await ask(Noul("Is `mail` a question?", criteria), native.NoulAnswer(noul=1))
+
+    (question,) = pilot.requests[0].questions.values()
+    assert question.criteria == native.NoulCriteria(
+        true="Asks for a reply", false={"what": "Only informs"}
+    )
+
+
+async def test_decide_needs_a_question():
+    with pytest.raises(ConfigError, match="at least one question"):
+        await ask([])
+
+
+def test_a_choice_needs_an_option():
+    with pytest.raises(ConfigError, match="at least one option"):
+        Options().choice("Which folder fits `mail`?")
+
+
+def test_a_score_needs_a_level():
+    with pytest.raises(ConfigError, match="at least one level"):
+        Score("How angry is `mail`?", [])
 
 
 def test_options_reject_a_repeated_name():
     options = Options()
-    options.add("open details", None, Browser.click, ref="a")
+    options.add("archive", None, Mails.move, mail_id=1, folder="Archive")
 
-    with pytest.raises(ConfigError, match="Two options are named 'open details'"):
-        options.add("open details", None, Browser.click, ref="b")
+    with pytest.raises(ConfigError, match="Two options are named 'archive'"):
+        options.add("archive", None, Mails.move, mail_id=2, folder="Archive")
+
+    assert len(options) == 1
 
 
 def test_options_reject_arguments_the_tool_does_not_take():
-    with pytest.raises(ValueError, match="ref"):
-        Options().add("open details", None, Browser.click, element="a")  # ty: ignore
-
-
-def test_an_unknown_option_is_not_found():
-    with pytest.raises(NotFoundError, match="No option is named 'fly'"):
-        Options()["fly"]
+    with pytest.raises(ValueError, match="folder"):
+        Options().add("archive", None, Mails.move, mail_id=1, target="Archive")  # ty: ignore
 
 
 def test_an_autopilot_declares_its_task():
@@ -513,64 +598,65 @@ def test_an_autopilot_declares_its_task():
 
 
 def test_a_subclass_inherits_the_task_of_its_generic_base():
-    class Pilot[TaskT: Trip](Autopilot[TaskT]):
+    class Sorter[TaskT: Sorting](Autopilot[TaskT]):
         pass
 
-    class Flight(Trip):
-        gate: str
+    class Cleanup(Sorting):
+        older_than_days: int
 
-    class FlightPilot(Pilot[Flight]):
+    class CleanupSorter(Sorter[Cleanup]):
         pass
 
-    assert FlightPilot(RuleModel())._task_type is Flight
+    assert CleanupSorter(RuleModel())._task_type is Cleanup
 
 
 def test_a_language_model_is_no_decision_model():
     with pytest.raises(ConfigError, match="requires a decision model"):
-        TrainPilot("test", Page())
+        MailSorter("test", Inbox())
 
 
 async def test_a_reopened_turn_continues_with_the_autopilot():
-    page = Page()
     store = CrashingStore()
 
-    def crash_on_the_form(name: str, question: DecisionQuestion, state: dict) -> DecisionAnswer:
-        if state["page"]["destination"]:
+    def crash_on_the_newsletter(
+        question: native.DecisionQuestion, state: dict
+    ) -> native.DecisionAnswer:
+        if state["mail"]["subject"] == "Newsletter":
             store.die()
-        return decide_trip(name, question, state)
+        return sort_mail(question, state)
 
-    first = train_agent(planner(start()), RuleModel(crash_on_the_form), page)
-    async with first.session(id="trip", store=store) as session:
-        await session.submit("Find a train")
+    first = mail_agent(planner(start()), RuleModel(crash_on_the_newsletter), Inbox())
+    async with first.session(id="inbox", store=store) as session:
+        await session.submit(SORT)
         await asyncio.wait_for(store.died.wait(), WAIT_SECONDS)
     store.restart()
-    page.heading = "Search"
-    page.clicks.clear()
-    model = planner("Which cookies?")
+    inbox = Inbox(MAILS[1:])
+    model = planner("Where does Hello go?")
     pilot = RuleModel()
 
-    async with train_agent(model, pilot, page).session(id="trip", store=store) as session:
+    async with mail_agent(model, pilot, inbox).session(id="inbox", store=store) as session:
         await finish(session)
 
-    assert page.clicks == ["search"]
-    assert pilot.requests[0].state["recent_actions"] == ["filled Hamburg"]
-    assert report(model.requests[0].messages).startswith("[autopilot] Unsure on Cookies.")
+    assert inbox.moved == [(2, "Archive")]
+    assert pilot.requests[0].state["recent_actions"] == ["moved 1 to Finance"]
+    text = report(model.requests[0].messages)
+    assert text.startswith("[autopilot] No folder clearly fits Hello.")
 
 
 async def test_next_action_may_act_without_asking_the_model():
-    class RulePilot(TrainPilot):
+    class RuleSorter(MailSorter):
         @override
-        async def next_action(self, task: Trip) -> ToolCall | HandOff | Done:
-            if self.page.destination:
-                return Done("Filled in.")
-            return ToolCall("fill", {"text": task.destination})
+        async def next_action(self, task: Sorting) -> ToolCall | HandOff | Done:
+            if not self.inbox.mails:
+                return Done("Archived everything.")
+            return ToolCall("move", {"mail_id": self.inbox.mails[0].id, "folder": "Archive"})
 
-    model = planner(start(), "Filled in.")
+    model = planner(start(), "Archived.")
     pilot = RuleModel()
-    page = Page()
+    inbox = Inbox([NEWSLETTER])
 
-    await Agent(model=model, plugins=[Browser(page), RulePilot(pilot, page)]).run("Find a train")
+    await Agent(model=model, plugins=[Mails(inbox), RuleSorter(pilot, inbox)]).run(SORT)
 
-    assert page.destination == "Hamburg"
+    assert inbox.moved == [(2, "Archive")]
     assert pilot.requests == []
-    assert "[autopilot] Filled in." in report(model.requests[-1].messages)
+    assert "[autopilot] Archived everything." in report(model.requests[-1].messages)

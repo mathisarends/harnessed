@@ -13,9 +13,9 @@ Install it with a model provider for the planner:
 uv add 'harnessed[openai,typesafe]'
 ```
 
-Set `TYPESAFE_API_KEY` for `typesafe:` models. The questions and answers are
-PydanticAI's [decision types](https://ai.pydantic.dev/models/decision/), so any
-PydanticAI `DecisionModel` works in place of the model name.
+Set `TYPESAFE_API_KEY` for `typesafe:` models. Any PydanticAI
+[`DecisionModel`](https://ai.pydantic.dev/models/decision/) works in place of the
+model name.
 
 ## Write an autopilot
 
@@ -26,15 +26,19 @@ It runs before every step the autopilot takes:
 from typing import override
 
 from pydantic import BaseModel, Field
-from pydantic_ai.models.decision import ChoiceQuestion, NoulQuestion
 
 from harnessed import Agent
-from harnessed.experimental.autopilot import Autopilot, Done, HandOff, Options
+from harnessed.experimental.autopilot import Autopilot, Done, HandOff, Noul, Options
 from harnessed.models import ToolCall
 
 
 class Sorting(BaseModel):
     rule: str = Field(description="How to sort the inbox, in one sentence.")
+
+
+class Situation(BaseModel):
+    rule: str
+    mail: Mail
 
 
 class MailSorter(Autopilot[Sorting]):
@@ -48,30 +52,23 @@ class MailSorter(Autopilot[Sorting]):
         if mail is None:
             return Done("The inbox is empty.")
         options = Options()
-        for folder in self.inbox.folders:
+        for target in self.inbox.folders:
             options.add(
-                folder.name, folder.description, Mails.move, mail_id=mail.id, folder=folder.name
+                target.name, target.description, Mails.move, mail_id=mail.id, folder=target.name
             )
 
-        answers = await self.decide(
-            state={"rule": task.rule, "mail": {"subject": mail.subject, "text": mail.text}},
-            questions={
-                "urgent": NoulQuestion(instructions="Does `mail.text` need an answer today?"),
-                "folder": ChoiceQuestion(
-                    instructions={
-                        "question": "Which folder fits `mail`?",
-                        "focus": "Apply `rule` before anything else.",
-                    },
-                    criteria=options.criteria,
-                ),
-            },
+        urgent, folder = await self.decide(
+            state=Situation(rule=task.rule, mail=mail),
+            questions=(
+                Noul("Does `mail.text` need an answer today?"),
+                options.choice("Which folder fits `mail`?"),
+            ),
         )
-        if answers.nouls["urgent"].noul > 0.5:
+        if urgent.noul > 0.5:
             return HandOff(f"Mail {mail.id} needs an answer: {mail.subject}")
-        folder = answers.choices["folder"]
-        if folder.probabilities[folder.choice] < 0.8:
+        if folder.probability < 0.8:
             return HandOff(f"No folder clearly fits mail {mail.id}.")
-        return options[folder.choice]
+        return folder.call
 
 
 agent = Agent(
@@ -80,12 +77,52 @@ agent = Agent(
 )
 ```
 
-`Mails` and `inbox` stand for your own tool plugin and the resource it controls.
+`Mail`, `Mails` and `inbox` stand for your own mail model, tool plugin and the
+resource it controls.
 
 The task model becomes the parameters of a tool named `autopilot`, so its field
 descriptions tell the planner what to fill in. Pass `description=` to the constructor
 to say when the planner should use the tool. A subclass that overrides `setup` must
 await `super().setup(scope)`.
+
+## Ask typed questions
+
+The question types follow the TypeSafe SDK. Each one determines the type of its answer:
+
+| Question | Answer |
+| --- | --- |
+| `Noul(instructions, criteria)` | `NoulAnswer`: `noul`, the probability of yes |
+| `Choice(instructions, criteria)` | `ChoiceAnswer`: `choice`, its `probability`, `confidence` and all `probabilities` |
+| `options.choice(instructions)` | `OptionAnswer`: a `ChoiceAnswer` with the `call` of the chosen option |
+| `Score(instructions, criteria)` | `ScoreAnswer`: `score`, `confidence` and `probabilities` by level |
+
+`decide()` answers a single question with one answer, and a tuple of questions with a
+tuple in the same order. Type checkers know each answer's type for up to four
+questions. A list with questions of one type, such as one `Noul` per topic, works too.
+
+The criteria of a `Score` describe its levels in order, starting at 0. Those of a
+`Choice` map each option to its meaning, or to `None`. With `StrEnum` members as
+options, `choice` is the member:
+
+```python
+class Priority(StrEnum):
+    HIGH = "high"
+    LOW = "low"
+
+
+priority = await self.decide(
+    state={"mail": mail},
+    questions=Choice(
+        "How urgent is `mail`?",
+        {Priority.HIGH: "Needs an answer today", Priority.LOW: None},
+    ),
+)
+if priority.choice is Priority.HIGH:
+    return HandOff(f"Mail {mail.id} is urgent.")
+```
+
+You choose the thresholds, and `next_action` may ask several times or not at all. It can
+also return a `ToolCall` of its own, for example for an MCP tool.
 
 ## Control what the model sees
 
@@ -99,18 +136,15 @@ unchanged, as JSON.
   logged once as a warning.
 - `Options.add(name, criteria, method, **arguments)` ties an option to a call of a
   `@tool` method. The model reads the name and criteria, but not the call.
-  Arguments are checked against the tool, and repeated names raise `ConfigError`.
+  Arguments are checked against the tool. A repeated name raises `ConfigError`, and
+  so does `choice()` without any option.
 - `recent(count)` returns the latest calls since the task began with their results,
   including the planner's. Pass them as `recent_actions=` when the model needs to know
   what already happened.
 
-`decide()` returns `nouls`, `choices` and `scores`, keyed by question. You choose the
-thresholds, and `next_action` may ask several times or not at all. It can also return
-a `ToolCall` of its own, for example for an MCP tool.
-
-Each answered request is recorded as an `AutopilotDecisionEvent` with the exact state,
-questions and answers. Read them from `result.events` to collect real situations for tests.
-They contain whatever you put into the state.
+Each answered request is recorded as an `AutopilotDecisionEvent` with the exact state
+and the questions and answers in the order you asked. Read them from `result.events` to
+collect real situations for tests. They contain whatever you put into the state.
 
 ## Who takes a step
 

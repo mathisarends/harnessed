@@ -4,7 +4,7 @@ from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, replace
 from json import dumps
 from types import get_original_bases
-from typing import cast, get_args, get_origin, override
+from typing import cast, get_args, get_origin, overload, override
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -36,18 +36,9 @@ from harnessed.sessions import SessionContext, SessionValue
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import ToolError, ToolRegistry
 
-from .decisions import (
-    Answers,
-    DecisionModel,
-    DecisionQuestion,
-    DecisionResponse,
-    Inquiry,
-    answers_json,
-    decision_usage,
-    questions_json,
-    resolve_model,
-)
+from .decisions import Inquiry, Response, native, resolve_model
 from .events import AutopilotDecisionEvent
+from .questions import Question
 from .steps import (
     AUTOPILOT_TOOL,
     DecidedStream,
@@ -97,7 +88,9 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
     _seen = PluginState[set[str]](set)
     _unresolved = PluginState[set[str]](set)
 
-    def __init__(self, model: str | DecisionModel, *, description: str = _DESCRIPTION) -> None:
+    def __init__(
+        self, model: str | native.DecisionModel, *, description: str = _DESCRIPTION
+    ) -> None:
         super().__init__()
         self._model = resolve_model(model)
         self._description = description
@@ -106,19 +99,62 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
     async def next_action(self, task: TaskT) -> ToolCall | HandOff | Done:
         raise NotImplementedError
 
+    @overload
+    async def decide[A](
+        self,
+        state: Mapping[str, object] | BaseModel,
+        questions: Question[A],
+        *,
+        recent_actions: Sequence[object] | None = None,
+    ) -> A: ...
+
+    @overload
+    async def decide[A, B](
+        self,
+        state: Mapping[str, object] | BaseModel,
+        questions: tuple[Question[A], Question[B]],
+        *,
+        recent_actions: Sequence[object] | None = None,
+    ) -> tuple[A, B]: ...
+
+    @overload
+    async def decide[A, B, C](
+        self,
+        state: Mapping[str, object] | BaseModel,
+        questions: tuple[Question[A], Question[B], Question[C]],
+        *,
+        recent_actions: Sequence[object] | None = None,
+    ) -> tuple[A, B, C]: ...
+
+    @overload
+    async def decide[A, B, C, D](
+        self,
+        state: Mapping[str, object] | BaseModel,
+        questions: tuple[Question[A], Question[B], Question[C], Question[D]],
+        *,
+        recent_actions: Sequence[object] | None = None,
+    ) -> tuple[A, B, C, D]: ...
+
+    @overload
+    async def decide[A](
+        self,
+        state: Mapping[str, object] | BaseModel,
+        questions: Sequence[Question[A]],
+        *,
+        recent_actions: Sequence[object] | None = None,
+    ) -> tuple[A, ...]: ...
+
     async def decide(
         self,
         state: Mapping[str, object] | BaseModel,
-        questions: Mapping[str, DecisionQuestion],
+        questions: Question[object] | Sequence[Question[object]],
         *,
         recent_actions: Sequence[object] | None = None,
-    ) -> Answers:
-        inquiry = Inquiry.of(state, questions, recent_actions)
-        self._warn_about_paths(inquiry)
-        response = await inquiry.ask(self._model)
-        self._asked.append(inquiry)
-        await self._record(inquiry, response)
-        return Answers.sorted_by_kind(response.answers)
+    ) -> object:
+        if isinstance(questions, Sequence):
+            return await self._ask(state, tuple(questions), recent_actions)
+        (answer,) = await self._ask(state, (questions,), recent_actions)
+        return answer
 
     def recent(self, count: int) -> tuple[PastAction, ...]:
         if count < 1:
@@ -176,6 +212,25 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
         if call is None or event.request.tool_requirement.mode is ToolRequirementMode.NONE:
             return await next_()
         return nullcontext(DecidedStream(call))
+
+    async def _ask(
+        self,
+        state: Mapping[str, object] | BaseModel,
+        questions: tuple[Question[object], ...],
+        recent_actions: Sequence[object] | None,
+    ) -> tuple[object, ...]:
+        if not questions:
+            raise ConfigError("decide() needs at least one question")
+        requests = tuple(question.request() for question in questions)
+        inquiry = Inquiry.of(state, requests, recent_actions)
+        self._warn_about_paths(inquiry)
+        response = await inquiry.ask(self._model)
+        self._asked.append(inquiry)
+        await self._record(inquiry, response)
+        return tuple(
+            question.read(answer)
+            for question, answer in zip(questions, response.answers, strict=True)
+        )
 
     async def _decide_step(self, event: PrepareRequest) -> ToolCall | HandOff | Done | None:
         assignment = self._assignment.get()
@@ -245,17 +300,17 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
             await self._assignment.update(_ended)
         return request.append_message(report)
 
-    async def _record(self, inquiry: Inquiry, response: DecisionResponse) -> None:
+    async def _record(self, inquiry: Inquiry, response: Response) -> None:
+        usage = response.usage
         await self._session.emit(
             AutopilotDecisionEvent(
                 dict(inquiry.state),
-                questions_json(inquiry.questions),
-                answers_json(response.answers),
-                response.model_name,
-                response.usage.input_tokens,
+                inquiry.questions_json(),
+                response.answers_json(),
+                response.model,
+                usage.input_tokens,
             )
         )
-        usage = decision_usage(response)
         info = ModelInfo(self._model.model_name, provider=self._model.system)
         purpose = UsagePurpose.DECISION
         priced = await self.scope.dispatch(PriceUsage(usage, info, purpose), default=lambda: usage)
