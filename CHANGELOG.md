@@ -68,6 +68,11 @@ Other changes:
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.
+- **Breaking:** `BoundService` and `UnboundService` in
+  `harnessed.plugins.introspection` replace the boolean `bound` with
+  `type: "bound"` or `type: "unbound"`. This also changes the JSON of
+  `inspect_plugin` and `list_services`. Replace `service.bound` with
+  `service.type is ServiceKind.BOUND` or `isinstance(service, BoundService)`.
 - A failed tool names the new class in the text the model reads, such as
   `ConfigError` instead of `ValueError`.
 

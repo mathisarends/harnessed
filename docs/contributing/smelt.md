@@ -85,8 +85,7 @@ JSON document built as a literal, a `TypedDict`. JSON whose keys someone else
 decides is typed as `JSONMapping` or `Mapping[str, JSONValue]`.
 
 Pydantic unions discriminate on `type`. Messages keep `role`, which session logs
-store. The introspection results keep `bound` and `availability`, because those
-fields state a fact the model reads.
+store. `ToolReport` keeps `availability`, a documented public result field.
 
 Module names have at most two parts and share no prefix with their siblings.
 YAML files use `.yml`. `.github/workflows/tests.yaml` keeps its name because the
@@ -117,7 +116,7 @@ cover the decorator exported by the SDK, plugins that skip the base initializer,
 the invariant result type of kernel events, subscription buffer ownership, lock
 contention, cgroup enforcement, POSIX-only file walks and private worker
 transport tests. Reflection keeps untyped dictionaries where Python's object
-model decides the keys. Three discriminated unions keep their field name, as
+model decides the keys. Two discriminated unions keep their field name, as
 described under [source conventions](#source-conventions).
 
 Name one full `family/finding` rule on the reported statement and give the
