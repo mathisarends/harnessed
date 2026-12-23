@@ -45,12 +45,10 @@ class ToolContext:
     async def emit(self, event: RecordedEvent | TransientEvent) -> None:
         await self.log.emit(event)
 
-    async def call_tool(
-        self, name: str, arguments: Mapping[str, JSONValue] | None = None
-    ) -> ToolResult:
+    async def call_tool(self, name: str, arguments: Mapping[str, JSONValue] = {}) -> ToolResult:
         if self.caller is None:
             raise SessionStateError("Only a tool that the session runs can call other tools")
-        return await self.caller.call(name, arguments if arguments is not None else {})
+        return await self.caller.call(name, arguments)
 
     async def approve(
         self,

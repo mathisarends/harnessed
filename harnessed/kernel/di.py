@@ -80,13 +80,11 @@ class BindingPlan:
         self,
         scope: Scope | PluginScope,
         args: tuple[object, ...] = (),
-        kwargs: Mapping[str, object] | None = None,
+        kwargs: Mapping[str, object] = {},
         *,
-        extra: Mapping[ServiceKey[Any], object] | None = None,
+        extra: Mapping[ServiceKey[Any], object] = {},
     ) -> inspect.BoundArguments:
-        bound = self.signature.bind_partial(*args, **({} if kwargs is None else kwargs))
-        if extra is None:
-            extra = {}
+        bound = self.signature.bind_partial(*args, **kwargs)
         for name, dependency in self.dependencies.items():
             if name in bound.arguments:
                 raise TypeError(f"Injected parameter {name!r} cannot be supplied by the caller")
@@ -106,8 +104,8 @@ def bind_injected(
     scope: Scope | PluginScope,
     args: tuple[object, ...] = (),
     *,
-    kwargs: Mapping[str, Any] | None = None,
-    extra: Mapping[ServiceKey[Any], Any] | None = None,
+    kwargs: Mapping[str, Any] = {},
+    extra: Mapping[ServiceKey[Any], Any] = {},
 ) -> inspect.BoundArguments:
     return binding_plan(callback).bind(scope, args, kwargs, extra=extra)
 

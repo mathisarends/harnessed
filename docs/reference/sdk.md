@@ -35,11 +35,11 @@ filtering/redaction.
 fills the `tracer` slot with a session-owned batched OTLP/HTTP exporter. Each
 session closes its provider and waits for shutdown. Exporter and resource
 settings follow the precedence below.
-`OTLPExport(service_name=None, endpoint=None, resource_attributes=None)` carries
+`OTLPExport(service_name=None, endpoint=None, resource_attributes={})` carries
 the `otlp_provider()` settings of the same names. Span content and hook options
 match `OpenTelemetryTracer`.
 
-`harnessed.integrations.opentelemetry.otlp_provider(*, service_name=None, endpoint=None, resource_attributes=None)`
+`harnessed.integrations.opentelemetry.otlp_provider(*, service_name=None, endpoint=None, resource_attributes={})`
 is an async context manager yielding an SDK `TracerProvider` with batched
 OTLP/HTTP export. It requires `harnessed[otel]`. Open once around all agents and
 sessions using the provider; exiting shuts down only that provider outside the
@@ -342,7 +342,7 @@ lifecycle, security boundaries, runtime requirements and the extension protocol.
 `harnessed.integrations.openai_live` requires `harnessed[openai-live]`.
 `VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2, voice=Voice.MARIN,
 instructions=VoiceInstructions(), answer_instructions=..., announcements=Announcements(),
-provider_options=None, client=None)` connects users with an `Agent` through GPT-Live.
+provider_options={}, client=None)` connects users with an `Agent` through GPT-Live.
 `async with voice.stream(offer, *, session=None, buffer_size=256) as stream` yields a
 `VoiceStream`:
 

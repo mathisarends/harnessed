@@ -1,6 +1,6 @@
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -34,7 +34,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         backend: Callable[[], SandboxBackend],
         workspace: Workspace,
         network: NetworkAccess = NetworkAccess.NONE,
-        env: dict[str, str] | None = None,
+        env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,
         max_output_bytes: int = 1_048_576,
         startup_timeout_seconds: float = 60.0,
@@ -43,7 +43,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
             config=SandboxConfig(
                 workspace=workspace,
                 network=network,
-                env=dict(env if env is not None else {}),
+                env=dict(env),
                 limits=limits if limits is not None else SandboxLimits(),
                 max_output_bytes=max_output_bytes,
                 startup_timeout_seconds=startup_timeout_seconds,

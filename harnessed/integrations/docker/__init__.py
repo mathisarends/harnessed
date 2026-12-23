@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Literal
@@ -233,7 +234,7 @@ class DockerSandbox(Sandbox):
         image: str,
         workspace: Workspace,
         network: NetworkAccess = NetworkAccess.NONE,
-        env: dict[str, str] | None = None,
+        env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,
         max_output_bytes: int = 1_048_576,
         startup_timeout_seconds: float = 60.0,
