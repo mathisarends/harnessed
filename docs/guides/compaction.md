@@ -127,7 +127,7 @@ occupies the summarizer's system role. Tools are disabled. Text and captions
 are included; images receive an omission marker and are not reanalyzed. Custom
 summarizers receive original typed content, including image references.
 
-Use `llm=some_model` or `llm="provider:model"` to select a separate
+Use `model=some_model` or `model="provider:model"` to select a separate
 summarization model. Omission uses the current session model captured for the
 request. Wrap native PydanticAI models in `PydanticAIModel` explicitly. Owned
 model resources close with the plugin.
@@ -155,7 +155,7 @@ class MySummarizer:
 ```
 
 Pass an implementation with `summarizer=MySummarizer()`. This is mutually
-exclusive with explicit `llm` and `prompt`. `Summary(text, usage=...)` reports
+exclusive with explicit `model` and `prompt`. `Summary(text, usage=...)` reports
 incurred `ModelUsage`, including for rejected candidates. Add `model=ModelInfo(...)`
 to attribute that usage to a model and let the `Pricing` plugin price it;
 `SummaryError` accepts the same `model` argument. A plain string is not
@@ -200,7 +200,7 @@ re-executes completed tools and remains limited to one per turn.
 ## Measure context occupancy in a plugin
 
 A plugin that adapts to a filling context depends on `ContextMeter` from
-`harnessed.context`. `measure(request)` returns the same `ContextState` that
+`harnessed.context`. `await meter(request)` returns the same `ContextState` that
 compaction triggers receive: estimated input tokens, the reserved output
 tokens, the effective window and the turns since the last compaction. The
 effective window is the model window capped by `Context(max_tokens=...)`, or

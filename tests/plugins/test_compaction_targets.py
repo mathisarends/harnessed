@@ -351,7 +351,7 @@ async def test_truncated_model_output_gets_one_larger_generation_attempt_and_no_
         plugins=plugins,
         context=Context(
             compaction=Compaction(
-                trigger=lambda _: False, llm=llm, keep_last_steps=1, max_summary_tokens=ceiling
+                trigger=lambda _: False, model=llm, keep_last_steps=1, max_summary_tokens=ceiling
             )
         ),
     ).session() as session:
@@ -394,7 +394,8 @@ async def test_unknown_window_requires_finite_limit_but_absolute_target_works():
     [
         pytest.param({"summarizer": "model-name"}, id="text-summarizer"),
         pytest.param(
-            {"summarizer": RecordingSummary("a"), "llm": ScriptedModel([])}, id="summarizer-and-llm"
+            {"summarizer": RecordingSummary("a"), "model": ScriptedModel([])},
+            id="summarizer-and-model",
         ),
         pytest.param(
             {"summarizer": RecordingSummary("a"), "prompt": "custom"}, id="summarizer-and-prompt"
@@ -491,7 +492,7 @@ async def test_model_output_is_recounted_with_the_session_tokenizer():
         plugins=[Service(TokenCounter, Characters())],
         context=Context(
             compaction=Compaction(
-                trigger=lambda _: False, llm=llm, keep_last_steps=1, max_summary_tokens=4
+                trigger=lambda _: False, model=llm, keep_last_steps=1, max_summary_tokens=4
             )
         ),
     ).session() as session:

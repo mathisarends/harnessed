@@ -81,7 +81,7 @@ class Compaction:
         self,
         *,
         trigger: Callable[[ContextState], bool] = _DEFAULT_TRIGGER,
-        llm: Model | str | None = None,
+        model: Model | str | None = None,
         prompt: CompactionPrompt | None = None,
         summarizer: Summarizer | None = None,
         keep_last_steps: int = 2,
@@ -89,8 +89,8 @@ class Compaction:
         target_tokens: int | None = None,
         max_summary_tokens: int | None = None,
     ) -> None:
-        _check_summarizer(summarizer, llm=llm, prompt=prompt)
-        _check_llm(llm)
+        _check_summarizer(summarizer, model=model, prompt=prompt)
+        _check_model(model)
         _check_prompt(prompt)
         self.config = CompactionConfig(
             trigger=trigger,
@@ -100,21 +100,21 @@ class Compaction:
             max_summary_tokens=max_summary_tokens,
         )
         self.summarizer = summarizer
-        self.llm = llm
+        self.model = model
         self.prompt = prompt
 
-    def with_llm(self, llm: Model) -> Self:
-        if not isinstance(llm, Model):
-            raise ConfigError("llm must be a Harnessed Model; wrap native models first")
+    def with_model(self, model: Model) -> Self:
+        if not isinstance(model, Model):
+            raise ConfigError("model must be a Harnessed Model; wrap native models first")
         configured = copy(self)
-        configured.llm = llm
+        configured.model = model
         return configured
 
     async def install(self, scope: PluginScope) -> None:
-        backend = self.llm
+        backend = self.model
         if isinstance(backend, str):
             raise ConfigError(
-                f"Compaction(llm={backend!r}) names a model; Agent(context=...) resolves "
+                f"Compaction(model={backend!r}) names a model; Agent(context=...) resolves "
                 "names, a mounted Context needs a Model instance"
             )
         if isinstance(backend, AbstractAsyncContextManager):
@@ -128,20 +128,20 @@ class Compaction:
 
 
 def _check_summarizer(
-    summarizer: Summarizer | None, *, llm: Model | str | None, prompt: CompactionPrompt | None
+    summarizer: Summarizer | None, *, model: Model | str | None, prompt: CompactionPrompt | None
 ) -> None:
     if summarizer is None:
         return
     if not isinstance(summarizer, Summarizer):
-        raise ConfigError("summarizer must implement Summarizer; select models with llm=")
-    if llm is not None or prompt is not None:
-        raise ConfigError("summarizer is mutually exclusive with llm and prompt")
+        raise ConfigError("summarizer must implement Summarizer; select models with model=")
+    if model is not None or prompt is not None:
+        raise ConfigError("summarizer is mutually exclusive with model and prompt")
 
 
-def _check_llm(llm: Model | str | None) -> None:
-    if llm is not None and not isinstance(llm, str | Model):
+def _check_model(model: Model | str | None) -> None:
+    if model is not None and not isinstance(model, str | Model):
         raise ConfigError(
-            "llm must be a Harnessed Model or name; wrap native models with PydanticAIModel"
+            "model must be a Harnessed Model or name; wrap native models with PydanticAIModel"
         )
 
 
@@ -228,7 +228,7 @@ class Context(BudgetedContext[ContextConfig]):
         if summary is None:
             raise ConfigError("Selecting a summarization model requires a Compaction policy")
         configured = self._configured_copy()
-        resolved = summary.with_llm(model)
+        resolved = summary.with_model(model)
         if isinstance(self.compaction, ServerSideCompaction):
             configured.compaction = replace(self.compaction, fallback=resolved)
         else:

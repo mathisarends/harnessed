@@ -47,7 +47,7 @@ async def main() -> None:
             max_tokens=2000,
             compaction=Compaction(
                 trigger=at_ratio(0.3),
-                llm=ScriptedModel(["The initial task was completed."]),
+                model=ScriptedModel(["The initial task was completed."]),
                 keep_last_steps=1,
                 max_summary_tokens=32,
             ),
