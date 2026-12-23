@@ -63,7 +63,7 @@ class Tools(Plugin):
         return await next_()
 
 
-ToolSearch(direct=[Tools.switch, ShellAction.EXECUTE])
+ToolSearch(eager=[Tools.switch, ShellAction.EXECUTE])
 
 
 def inspect_hooks(policy: ToolPolicy, review: ReviewToolResult, step: PreStep) -> None:

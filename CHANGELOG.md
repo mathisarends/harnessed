@@ -65,12 +65,13 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Migration
 
-Agents with [`ToolSearch()`](docs/guides/tool-search.md#choosing-direct-tools) now
+Agents with [`ToolSearch()`](docs/guides/tool-search.md#choosing-eager-tools) now
 defer ordinary plugin tools, registry tools and MCP servers by default. Keep
-frequently used tools direct with `ToolSearch(direct=[Calendar.list_events])`
+frequently used tools eager with `ToolSearch(eager=[Calendar.list_events])`
 or declare `deferred=False` on a tool or server. Without `ToolSearch()`, all
-schemas stay direct and `session.tools` reports `deferred=False` even for
-explicit `deferred=True` declarations.
+schemas stay eager and `session.tools` reports `deferred=False` even for
+explicit `deferred=True` declarations. Use `CodeMode(direct=[...])` separately to
+keep a tool callable outside scripts.
 
 Prompt caching changes what Claude bills: a cache write costs 1.25 times the input
 price and a read a tenth of it. Set `provider_options={"cache": False}` in the model's

@@ -897,7 +897,7 @@ Each name has one import home:
 | Plugin.tool_search_description | Optional class attribute describing when to search this plugin's deferred tools. Used only in the [search directory](../guides/tool-search.md#before-the-first-search) |
 | @tool(description="...") | The model-facing description; the docstring is never sent, and omitting it leaves the description empty |
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
-| ToolSearch(direct=(), search=None, max_results=5) | Opt in to [tool search](../guides/tool-search.md) from `harnessed.plugins`. Tools matching a method or action in `direct` keep their full schemas. |
+| ToolSearch(eager=(), search=None, max_results=5) | Opt in to [tool search](../guides/tool-search.md) from `harnessed.plugins`. `eager` skips discovery for selected tools. |
 | CodeMode(direct=()) | Call tools from [scripts](../guides/code-mode.md); in `harnessed.plugins.code_mode` |
 | @tool(deferred=None) | Plugin tools are direct without `ToolSearch` and deferred with it. `False` keeps a tool direct; `True` defers it. |
 | Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |

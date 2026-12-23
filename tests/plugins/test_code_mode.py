@@ -32,6 +32,7 @@ from harnessed.models import (
 )
 from harnessed.plugins import LocalWorkspace, Shell, Subagents, ToolSearch
 from harnessed.testing import ScriptedModel, call
+from harnessed.tools import ToolInvocation
 from tests._crashes import WAIT_SECONDS, CrashingStore, finish
 from tests._skills import SKILL_TOOLS, own_tools
 
@@ -622,3 +623,29 @@ async def test_a_script_delegates_to_subagents():
     texts = [m.text for m in child.requests[0].messages]
     assert "go" in texts
     assert texts[-1] == "Check A"
+
+
+@pytest.mark.parametrize(("eager", "deferred"), [((), True), ((Archive.find_invoices,), False)])
+@pytest.mark.parametrize(
+    ("direct", "invocation"),
+    [
+        ((), ToolInvocation.SCRIPT),
+        ((Archive.find_invoices,), ToolInvocation.DIRECT),
+    ],
+)
+async def test_search_visibility_is_independent_of_invocation(eager, deferred, direct, invocation):
+    model = ScriptedModel(["done"])
+    agent = Agent(model=model, plugins=[Archive(), ToolSearch(eager=eager)])
+    async with agent.session() as session:
+        async with session.mount(CodeMode(direct=direct)):
+            explanation = session.tools.explain(Archive.find_invoices)
+            assert explanation.invocation is invocation
+            assert session.tools["find_invoices"].deferred is deferred
+            await session.run("go")
+        assert session.tools.explain("find_invoices").invocation is ToolInvocation.DIRECT
+
+    request = model.requests[0]
+    assert ("find_invoices" in _offered(request)) == (invocation is ToolInvocation.DIRECT)
+    assert ("async def find_invoices(" in _instructions(request)) == (
+        invocation is ToolInvocation.SCRIPT and not deferred
+    )

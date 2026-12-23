@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -6,6 +6,18 @@ from typing import Any
 
 from harnessed.kernel import ServiceKey
 from harnessed.models import ToolDefinition
+
+from .info import ToolInfo
+
+
+class ToolInvocation(StrEnum):
+    DIRECT = "direct"
+    SCRIPT = "script"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRouting:
+    direct: Callable[[ToolInfo], bool]
 
 
 class ToolAvailability(StrEnum):
@@ -38,3 +50,4 @@ class ToolExplanation:
     missing_services: tuple[ServiceKey[Any], ...] = ()
     mount_id: str | None = None
     disabled_reason: ToolDisabledReason | None = None
+    invocation: ToolInvocation | None = None

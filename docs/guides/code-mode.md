@@ -69,13 +69,21 @@ When a plugin is mounted later, only its group is added to the conversation, so 
 ## Keep tools direct
 
 Name the tools the model should call without a script, with the selectors that
-[`ToolSearch(direct=...)`](tool-search.md#choosing-direct-tools) accepts:
+[`ToolSearch(eager=...)`](tool-search.md#choosing-eager-tools) accepts:
 
 ```python
 from harnessed.plugins import Shell
 
 CodeMode(direct=[Shell.run_command])
 ```
+
+`ToolSearch(eager=[...])` controls when the model sees the schema or signature.
+`CodeMode(direct=[...])` controls how it calls the tool. A script function can be
+eager and a direct tool can require a search. For an available tool,
+`session.tools.explain(name).invocation` reports `ToolInvocation.DIRECT` or
+`ToolInvocation.SCRIPT` from `harnessed.tools`. Inspect
+`session.tools[name].deferred` separately. These are session defaults before
+request-specific overrides.
 
 Keep a tool direct if it returns images, because scripts only receive text and data.
 A direct tool is not available inside scripts.

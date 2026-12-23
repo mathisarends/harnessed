@@ -176,7 +176,7 @@ async def test_one_unannotated_tool_is_enough_for_search_unless_selected_as_dire
 
     model = ScriptedModel(["one", "two"])
     await Agent(model=model, plugins=[Lookup(), ToolSearch()]).run("First")
-    search = ToolSearch(direct=[Lookup.find_city])
+    search = ToolSearch(eager=[Lookup.find_city])
     await Agent(model=model, plugins=[Lookup(), search]).run("Second")
 
     first, second = model.requests
@@ -354,12 +354,12 @@ async def test_mounting_search_changes_existing_and_new_tools_for_one_session():
     assert "list_events" in during.tool_search.description
 
 
-async def test_direct_selectors_override_declarations_and_exclude_tools_from_search():
+async def test_eager_selectors_override_declarations_and_exclude_tools_from_search():
     model = ScriptedModel([call("search_tools", queries=["tide"]), "done"])
     weather = Weather()
-    direct = [weather.tide_table, Calendar.list_events]
-    search = ToolSearch(direct=direct)
-    direct.clear()
+    eager = [weather.tide_table, Calendar.list_events]
+    search = ToolSearch(eager=eager)
+    eager.clear()
     agent = Agent(model=model, plugins=[search, weather, Calendar()])
     async with agent.session() as session:
         assert not session.tools["tide_table"].deferred
@@ -374,14 +374,14 @@ async def test_direct_selectors_override_declarations_and_exclude_tools_from_sea
     assert tool_results(second)[-1].text == "No matching tools found."
 
 
-async def test_direct_selectors_require_typed_references():
-    agent = Agent(model=ScriptedModel([]), plugins=[ToolSearch(direct=["weather_forecast"])])
+async def test_eager_selectors_require_typed_references():
+    agent = Agent(model=ScriptedModel([]), plugins=[ToolSearch(eager=["weather_forecast"])])
     with pytest.raises(TypeError, match="Tool selectors"):
         async with agent.session():
             pytest.fail("Invalid selectors must fail before the session opens")
 
 
-async def test_core_workflows_stay_direct_and_diagnostics_are_searchable(tmp_path):
+async def test_core_workflows_stay_eager_and_diagnostics_are_searchable(tmp_path):
     model = ScriptedModel(["done"])
     agent = Agent(
         model=model,
