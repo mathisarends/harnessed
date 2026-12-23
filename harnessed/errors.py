@@ -37,7 +37,7 @@ class SandboxError(HarnessedError, RuntimeError):
     pass
 
 
-class CommandTimeout(TimeoutError):
+class CommandTimeout(HarnessedError, TimeoutError):
     def __init__(self, message: str, *, stdout: str = "", stderr: str = "") -> None:
         super().__init__(message)
         self.stdout = stdout
@@ -197,6 +197,7 @@ __all__ = [
     "HarnessedError",
     "InvalidRequest",
     "LifecycleError",
+    "NetworkUnavailable",
     "NotFoundError",
     "OutputTokenLimit",
     "OutputUnavailable",

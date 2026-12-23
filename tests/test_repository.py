@@ -78,3 +78,21 @@ def test_consumer_imports_use_public_entry_points() -> None:
                 errors.append(f"{location}: use from {homes[alias.name]} import {alias.name}")
     assert checked == {".py", ".md"}
     assert not errors, "\n".join(errors)
+
+
+def test_public_sdk_errors_share_a_base_and_preserve_builtin_handlers() -> None:
+    from harnessed import ToolError
+    from harnessed.context import SummaryError
+    from harnessed.errors import (
+        CommandTimeout,
+        HarnessedError,
+        NetworkUnavailable,
+        SandboxError,
+        SandboxTimeout,
+    )
+
+    assert issubclass(ToolError, HarnessedError)
+    assert issubclass(SummaryError, HarnessedError) and issubclass(SummaryError, ValueError)
+    assert issubclass(CommandTimeout, HarnessedError) and issubclass(CommandTimeout, TimeoutError)
+    assert issubclass(SandboxTimeout, CommandTimeout) and issubclass(SandboxTimeout, SandboxError)
+    assert issubclass(NetworkUnavailable, HarnessedError)

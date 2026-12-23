@@ -44,7 +44,9 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - SDK failures now derive from `HarnessedError`. New classes in `harnessed.errors`
   are `DeclarationError`, `RecordError`, `LifecycleError`, `NotFoundError`,
   `ExtraNotInstalled`, `ProcessStartError` and `SandboxTimeout`. Each one also
-  derives from the builtin it replaces, so existing `except` clauses keep working.
+  derives from the builtin it replaces. `CommandTimeout`, `ToolError` and
+  `SummaryError` also derive from `HarnessedError`. Import `NetworkUnavailable`
+  from `harnessed.errors` for rejected network launches.
 - `harnessed.context` exports the contracts for custom summarizers and token
   counters, and `harnessed.approvals` exports `Approver` and `CallbackApprover`.
 - A sandbox command that reaches its timeout is stopped on its own. The
