@@ -61,14 +61,14 @@ dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=1,<2",
     "ruff>=0.17.3,<1",
-    "smelt-cli==0.33.0",
+    "smelt-cli==0.34.0",
     "house-policy",
     "twine>=6.2,<8",
     "ty>=0.0.93,<1.6",
 ]
 
 [tool.uv.sources]
-house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.33.0", subdirectory = "policies" }
+house-policy = { git = "https://github.com/mathisarends/smelt", tag = "v0.34.0", subdirectory = "policies" }
 
 [tool.setuptools.packages.find]
 where = ["."]
