@@ -43,7 +43,7 @@ def test_smelt_skill_and_schema_match_the_cli_pin() -> None:
 def _consumer_sources() -> Iterator[tuple[Path, ast.Module]]:
     for path in (ROOT / "examples").rglob("*.py"):
         yield path, ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    for path in (ROOT / "docs").rglob("*.md"):
+    for path in (ROOT / "README.md", *(ROOT / "docs").rglob("*.md")):
         text = path.read_text(encoding="utf-8")
         for block in PYTHON_BLOCK.finditer(text):
             if "import" in block[1] and "harnessed" in block[1]:
