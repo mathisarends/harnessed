@@ -147,7 +147,7 @@ See [approvals](approvals.md).
 
 `parallel=False` is the default; enable parallel execution explicitly when the server supports it.
 With [`ToolSearch()`](tool-search.md), the model discovers each selected MCP
-tool on demand. Set `deferred=False` to keep the whole server direct, or pass
+tool on demand. Set `deferred=False` to make all its tools eager, or pass
 one of its configured action enum members to `ToolSearch(eager=[...])`.
 Pass `search_description="Find documents."`
 to summarize the server in the [search directory](tool-search.md#before-the-first-search).

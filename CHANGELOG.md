@@ -4,6 +4,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ## Unreleased
 
+- [OpenAI Responses](docs/guides/models.md#openai-responses-continuation)
+  supports WebSocket transport through
+  `OpenAIResponsesModelSettings(openai_transport="websocket")`.
+- Eligible [parallel read tools](docs/guides/tools.md#cancellation-and-parallel-work)
+  can start while the model is still streaming its answer.
 - [Voice agents](docs/guides/voice.md): `VoiceAgent(agent).stream(offer)` from
   `harnessed.integrations.openai_live` lets users speak with an agent through
   OpenAI's GPT-Live. The conversation streams like a turn and adds finished utterances
@@ -65,6 +70,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ### Migration
 
+Review tools that declare both `readonly=True` and `parallel=True`. Leading
+calls and their policy and execution hooks may run before the assistant message
+is recorded. A failed response can discard a read. Keep these hooks safe to
+repeat or remove `parallel=True` when execution must wait for the full answer.
+
 Agents with [`ToolSearch()`](docs/guides/tool-search.md#choosing-eager-tools) now
 defer ordinary plugin tools, registry tools and MCP servers by default. Keep
 frequently used tools eager with `ToolSearch(eager=[Calendar.list_events])`
@@ -97,10 +107,11 @@ Long constructor signatures now take grouped values:
 
 | Before | Now |
 | --- | --- |
-| `Approvals(allow=..., ask=..., human=..., deny=...)`, also on `Approvals.auto()` | `Approvals(rules=ApprovalRules(allow=..., ask=..., human=..., deny=...))` |
+| `Approvals(allow=..., ask=..., human=..., deny=...)` | `Approvals(rules=ApprovalRules(allow=..., ask=..., human=..., deny=...))` |
+| `Approvals.auto(model=m, allow=..., human=..., deny=...)` | `Approvals.auto(model=m, rules=ApprovalRules(allow=..., human=..., deny=...))` |
 | `Approvals(...).rules`, the resolved pairs | `Approvals(...).selectors` |
 | `Compaction(at=0.7, fallback_tokens=n)` | `Compaction(trigger=at_ratio(0.7, fallback_tokens=n))` |
-| `MCP(include_tools=, readonly_tools=, actions=, parallel=, deferred=, tool_search_description=)` | `MCP(tools=MCPTools(include=, readonly=, actions=, parallel=, deferred=, search_description=))` |
+| `MCP(include_tools=, readonly_tools=, actions=, parallel=, deferred=)` | `MCP(tools=MCPTools(include=, readonly=, actions=, parallel=, deferred=))` |
 | `MCP(startup_timeout_seconds=, call_timeout_seconds=, task_timeout_seconds=)` | `MCP(timeouts=MCPTimeouts(startup_seconds=, call_seconds=, task_seconds=))` |
 | `DockerSandbox(executable=, runtime=, python=)` | `DockerSandbox(commands=DockerCommands(...))` |
 | `BubblewrapSandbox(executable=, systemd_run=, systemctl=, python=)` | `BubblewrapSandbox(commands=BubblewrapCommands(...))` |
@@ -149,14 +160,14 @@ Other changes:
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.
-- **Breaking:** `SandboxConfig.env`, which a custom `SandboxBackend` receives in
+- `SandboxConfig.env`, which a custom `SandboxBackend` receives in
   `start()`, is a read-only copy. Changing it raises `TypeError`; build a new
   mapping with `{**config.env, "NAME": "value"}` or `dict(config.env)`.
-- **Breaking:** Messages use `type` instead of `role`. Replace `message.role` with
+- Messages use `type` instead of `role`. Replace `message.role` with
   `message.type`; the values stay `Role` members. Stored messages and exported
   session states with `role` still open and are written with `type`, which earlier
   versions cannot read.
-- **Breaking:** `BoundService` and `UnboundService` in
+- `BoundService` and `UnboundService` in
   `harnessed.plugins.introspection` replace the boolean `bound` with
   `type: "bound"` or `type: "unbound"`. This also changes the JSON of
   `inspect_plugin` and `list_services`. Replace `service.bound` with

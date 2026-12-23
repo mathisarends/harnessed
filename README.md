@@ -78,7 +78,7 @@ A coding agent is a list of plugins. Removing a line removes its tools, instruct
 and hooks:
 
 ```python
-from harnessed import Agent, Approvals
+from harnessed import Agent, ApprovalRules, Approvals
 from harnessed.plugins import (
     Filesystem,
     LocalWorkspace,
@@ -98,7 +98,7 @@ coder = Agent(
         Skills(".agents/skills"),  # SKILL.md folders, loaded on demand
         ToolOutputPreview(),  # store large tool output, show the model a preview
     ],
-    approvals=Approvals(ask=[ShellAction.EXECUTE]),
+    approvals=Approvals(rules=ApprovalRules(ask=[ShellAction.EXECUTE])),
 )
 ```
 
