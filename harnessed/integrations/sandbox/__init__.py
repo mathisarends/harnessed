@@ -1,5 +1,5 @@
 import asyncio
-import contextlib
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
@@ -23,6 +23,8 @@ from .types import (
     workspace_path,
 )
 from .workspace import export_file
+
+logger = logging.getLogger(__name__)
 
 
 class Sandbox(Plugin[SandboxConfig], slot="workspace"):
@@ -66,10 +68,12 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         try:
             async with asyncio.timeout(self.config.startup_timeout_seconds):
                 await asyncio.shield(startup)
-        except BaseException:
+        except BaseException as error:
             startup.cancel()
-            with contextlib.suppress(Exception, asyncio.CancelledError):
-                await finish(startup)
+            await finish(asyncio.wait((startup,)))
+            failure = None if startup.cancelled() else startup.exception()
+            if failure is not None and failure is not error:
+                logger.warning("The interrupted sandbox startup failed", exc_info=failure)
             raise
         self._running = backend
         scope.provide(ShellBackend, backend.shell)
