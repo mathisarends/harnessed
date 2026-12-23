@@ -67,7 +67,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   writes to `.harnessed/extensions` in its workspace, and `load_extension` copies what
   it loads to the host directory. A version that cannot be mounted brings the previous
   one back, and an extension that cannot be restored stays listed with its `failure`.
-- Development uses Smelt 0.33.0 with the shared House Policy. The configuration
+- Development uses Smelt 0.34.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
 ### Migration
@@ -159,6 +159,12 @@ Other changes:
   `dataclasses.replace()`.
 - `ToolExecutionProvider.review_execution(action, arguments)` also receives the arguments
   of the call. Add the parameter to plugins that implement it.
+- These parameters default to an empty mapping and no longer accept `None`. Omit the
+  argument instead: `env` of `Sandbox`, `DockerSandbox` and `BubblewrapSandbox`,
+  `resource_attributes` of `OTLPExport` and `otlp_provider()`, `provider_options` of
+  `VoiceAgent`, `arguments` of `ToolContext.call_tool()`, `kwargs` and `extra`
+  of `BindingPlan.bind()`, `files` of `InMemoryFS` and `responses` of `FakeShell`.
+  An `OTLPExport` without attributes holds an empty mapping.
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.

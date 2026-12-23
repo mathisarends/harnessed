@@ -1,4 +1,5 @@
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -217,7 +218,7 @@ class BubblewrapSandbox(Sandbox):
         rootfs: str | Path,
         workspace: Workspace,
         network: NetworkAccess = NetworkAccess.NONE,
-        env: dict[str, str] | None = None,
+        env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,
         max_output_bytes: int = 1_048_576,
         startup_timeout_seconds: float = 60.0,

@@ -33,10 +33,8 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
 
 
 class InMemoryFS:
-    def __init__(self, files: Mapping[str, str] | None = None) -> None:
-        self.files = {
-            _path(path): text for path, text in (files if files is not None else {}).items()
-        }
+    def __init__(self, files: Mapping[str, str] = {}) -> None:
+        self.files = {_path(path): text for path, text in files.items()}
 
     def _entries(self) -> dict[str, FileStat]:
         entries = {"": FileStat(".", 0, is_dir=True, modified=0)}
@@ -125,8 +123,8 @@ class CommandCall:
 
 
 class FakeShell(ShellBackend):
-    def __init__(self, responses: Mapping[str, str | ProcessResult] | None = None) -> None:
-        self.responses = dict(responses if responses is not None else {})
+    def __init__(self, responses: Mapping[str, str | ProcessResult] = {}) -> None:
+        self.responses = dict(responses)
         self.calls: list[CommandCall] = []
 
     async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
