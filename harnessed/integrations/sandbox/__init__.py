@@ -1,6 +1,6 @@
 import asyncio
-import contextlib
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -24,6 +24,8 @@ from .types import (
 )
 from .workspace import export_file
 
+logger = logging.getLogger(__name__)
+
 
 class Sandbox(Plugin[SandboxConfig], slot="workspace"):
     _running = PluginState[SandboxBackend | None](lambda: None)
@@ -34,7 +36,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         backend: Callable[[], SandboxBackend],
         workspace: Workspace,
         network: NetworkAccess = NetworkAccess.NONE,
-        env: dict[str, str] | None = None,
+        env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,
         max_output_bytes: int = 1_048_576,
         startup_timeout_seconds: float = 60.0,
@@ -43,7 +45,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
             config=SandboxConfig(
                 workspace=workspace,
                 network=network,
-                env=dict(env if env is not None else {}),
+                env=dict(env),
                 limits=limits if limits is not None else SandboxLimits(),
                 max_output_bytes=max_output_bytes,
                 startup_timeout_seconds=startup_timeout_seconds,
@@ -66,10 +68,12 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         try:
             async with asyncio.timeout(self.config.startup_timeout_seconds):
                 await asyncio.shield(startup)
-        except BaseException:
+        except BaseException as error:
             startup.cancel()
-            with contextlib.suppress(Exception, asyncio.CancelledError):
-                await finish(startup)
+            await finish(asyncio.wait((startup,)))
+            failure = None if startup.cancelled() else startup.exception()
+            if failure is not None and failure is not error:
+                logger.warning("The interrupted sandbox startup failed", exc_info=failure)
             raise
         self._running = backend
         scope.provide(ShellBackend, backend.shell)

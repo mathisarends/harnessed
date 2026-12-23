@@ -41,14 +41,13 @@ class VoiceAgent:
         instructions: VoiceInstructions | str = VoiceInstructions(),
         answer_instructions: str = ANSWER_INSTRUCTIONS,
         announcements: Announcements = Announcements(),
-        provider_options: Mapping[str, Any] | None = None,
+        provider_options: Mapping[str, Any] = {},
         client: AsyncOpenAI | None = None,
     ) -> None:
         require_openai()
-        options = provider_options if provider_options is not None else {}
         self._agent = agent
         self._client = client
-        self._config = LiveSessionConfig.create(options, model=model, voice=voice)
+        self._config = LiveSessionConfig.create(provider_options, model=model, voice=voice)
         if isinstance(instructions, str):
             instructions = VoiceInstructions(persona=instructions)
         self._instructions = instructions

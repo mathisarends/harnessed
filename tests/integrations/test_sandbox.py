@@ -194,7 +194,7 @@ async def test_each_session_runs_its_own_sandbox_and_a_recipe_runs_none(tmp_path
     assert all(backend.closed for backend in backends)
 
 
-async def test_failed_startup_cleans_partial_resources(tmp_path):
+async def test_failed_startup_cleans_partial_resources(tmp_path, caplog):
     backend = MemoryBackend()
     backend.fail = True
     sandbox = Sandbox(backend=lambda: backend, workspace=Workspace.copy_from(tmp_path))
@@ -202,6 +202,7 @@ async def test_failed_startup_cleans_partial_resources(tmp_path):
         async with app(sandbox).session():
             pytest.fail("session should not open")
     assert backend.closed
+    assert "interrupted sandbox startup" not in caplog.text
 
 
 async def test_cancelled_startup_drains_and_cleans_partial_resources(tmp_path):
@@ -226,7 +227,9 @@ async def test_cancelled_startup_drains_and_cleans_partial_resources(tmp_path):
 
 
 @pytest.mark.parametrize("cleanup_failure", [False, True])
-async def test_startup_timeout_preserves_timeout_error_and_drains_start(tmp_path, cleanup_failure):
+async def test_startup_timeout_preserves_timeout_error_and_drains_start(
+    tmp_path, caplog, cleanup_failure
+):
     drained = asyncio.Event()
 
     class StartingBackend(MemoryBackend):
@@ -249,6 +252,7 @@ async def test_startup_timeout_preserves_timeout_error_and_drains_start(tmp_path
             pytest.fail("Startup exceeded its deadline")
     assert drained.is_set()
     assert backend.closed
+    assert ("RuntimeError: startup cleanup failed" in caplog.text) is cleanup_failure
 
 
 async def test_a_cancelled_command_closes_the_sandbox(tmp_path):

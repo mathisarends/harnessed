@@ -159,6 +159,12 @@ Other changes:
   `dataclasses.replace()`.
 - `ToolExecutionProvider.review_execution(action, arguments)` also receives the arguments
   of the call. Add the parameter to plugins that implement it.
+- These parameters default to an empty mapping and no longer accept `None`. Omit the
+  argument instead: `env` of `Sandbox`, `DockerSandbox` and `BubblewrapSandbox`,
+  `resource_attributes` of `OTLPExport` and `otlp_provider()`, `provider_options` of
+  `VoiceAgent`, `arguments` of `ToolContext.call_tool()`, `kwargs` and `extra`
+  of `BindingPlan.bind()`, `files` of `InMemoryFS` and `responses` of `FakeShell`.
+  An `OTLPExport` without attributes holds an empty mapping.
 - `session.plugin()` raises `NotFoundError`, a `KeyError`, instead of a plain
   `LookupError`. Writing to a finished shell process raises `LifecycleError`, a
   `RuntimeError`, instead of `ValueError`.

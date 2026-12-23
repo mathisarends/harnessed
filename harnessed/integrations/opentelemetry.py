@@ -75,11 +75,11 @@ async def otlp_provider(
     *,
     service_name: str | None = None,
     endpoint: str | None = None,
-    resource_attributes: Mapping[str, AttributeValue] | None = None,
+    resource_attributes: Mapping[str, AttributeValue] = {},
     max_span_attributes: int | None = None,
 ) -> AsyncGenerator[TracerProvider]:
     _require_otel()
-    attributes = dict(resource_attributes) if resource_attributes is not None else {}
+    attributes = dict(resource_attributes)
     if service_name is not None:
         if not service_name.strip():
             raise ConfigError("service_name must not be empty")
@@ -331,12 +331,11 @@ def _checked_filter(content_filter: TraceContentFilter | None) -> TraceContentFi
 class OTLPExport:
     service_name: str | None = None
     endpoint: str | None = None
-    resource_attributes: Mapping[str, AttributeValue] | None = None
+    resource_attributes: Mapping[str, AttributeValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if self.resource_attributes is not None:
-            snapshot = MappingProxyType(dict(self.resource_attributes))
-            object.__setattr__(self, "resource_attributes", snapshot)
+        snapshot = MappingProxyType(dict(self.resource_attributes))
+        object.__setattr__(self, "resource_attributes", snapshot)
 
 
 class OTLPTracing(OpenTelemetryTracer):
