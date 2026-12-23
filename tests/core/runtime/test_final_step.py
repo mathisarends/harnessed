@@ -10,13 +10,13 @@ from harnessed.events import (
     OutputValidatedEvent,
     OutputValidationFailedEvent,
     ToolExecutionStartedEvent,
+    TurnOutcome,
 )
 from harnessed.hooks import PrepareRequest, PreStep, ToolPolicy, TurnStopping
 from harnessed.models import (
     ModelChunk,
     ModelInfo,
     ModelUsage,
-    StopReason,
     ToolCall,
     ToolDefinition,
     ToolRequirement,
@@ -76,7 +76,7 @@ async def test_final_step_reserves_one_step_and_blocks_calls_even_if_the_model_i
     assert executed == [True] and policies == ["work"]
     assert progress == [(1, 2, 2, False, False), (2, 2, 1, True, True)]
     assert result.text == "Some progress; more work remains."
-    assert result.stop_reason is StopReason.MAX_STEPS and not result.completed
+    assert result.outcome is TurnOutcome.MAX_STEPS and not result.completed
     assert len(model.requests) == 2
     first, final = model.requests
     assert first.tools and final.tools == first.tools
@@ -138,7 +138,7 @@ async def test_reserved_summary_is_not_reported_as_a_successful_output_correctio
     requests = [e for e in result.events if isinstance(e, ModelRequestedEvent)]
     assert len(requests) == 2 and requests[1].retry_kind is None
     assert result.text == "The requested value could not be established."
-    assert result.stop_reason is StopReason.MAX_STEPS
+    assert result.outcome is TurnOutcome.MAX_STEPS
     with pytest.raises(OutputUnavailable):
         _ = result.output
 
@@ -158,7 +158,7 @@ async def test_token_exhaustion_does_not_start_an_extra_summary_step():
         model=model,
         plugins=[Tools(), Limits(max_steps=3, final_step=FinalStepPolicy.SUMMARIZE)],
     ).run("go", token_budget=1_000)
-    assert len(model.requests) == 1 and result.stop_reason is StopReason.TOKEN_BUDGET
+    assert len(model.requests) == 1 and result.outcome is TurnOutcome.TOKEN_BUDGET
 
 
 async def test_default_policy_keeps_the_last_step_available_for_normal_completion():

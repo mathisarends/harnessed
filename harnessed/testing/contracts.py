@@ -14,7 +14,7 @@ from harnessed.events import (
     TurnStartedEvent,
 )
 from harnessed.hooks import Next, PreStep, StepDecision
-from harnessed.models import ModelChunk, ModelRequest, StopReason, ToolCall, ToolStatus
+from harnessed.models import ModelChunk, ModelRequest, ToolCall, ToolStatus
 from harnessed.output.result import RunResult
 from harnessed.plugin import Plugin
 from harnessed.runtime.handles import RunHandle
@@ -107,7 +107,7 @@ class LoopContract(ABC):
             await session.wait_until_idle()
 
         _assert_turn(cancelled, TurnOutcome.ABORTED)
-        assert cancelled.stop_reason is StopReason.ABORTED, "Expected an aborted run"
+        assert cancelled.outcome is TurnOutcome.ABORTED, "Expected an aborted run"
         steps = [e.reason for e in cancelled.events if isinstance(e, StepEndedEvent)]
         assert steps == [StepOutcome.ABORTED], f"Expected one aborted step, got {steps}"
         _assert_turn(following, TurnOutcome.COMPLETED)
@@ -164,7 +164,7 @@ async def _wait_for_request(run: RunHandle[None], started: asyncio.Event) -> Non
         await asyncio.wait((ready, finished), return_when=asyncio.FIRST_COMPLETED)
         if finished.done():
             result = finished.result()
-            raise AssertionError(f"Turn ended before the model request ({result.stop_reason})")
+            raise AssertionError(f"Turn ended before the model request ({result.outcome})")
     finally:
         ready.cancel()
         finished.cancel()

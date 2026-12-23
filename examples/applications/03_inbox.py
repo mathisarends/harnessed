@@ -44,7 +44,7 @@ async def main() -> None:
                     print(f"  {message.text}")
         print(f"\n{len(results)} turns, {len(model.requests)} steps, status: {session.status}")
         for number, result in enumerate(results, 1):
-            print(f"Turn {number}: {result.turn_id}, reason: {result.stop_reason}")
+            print(f"Turn {number}: {result.turn_id}, reason: {result.outcome}")
 
 
 if __name__ == "__main__":

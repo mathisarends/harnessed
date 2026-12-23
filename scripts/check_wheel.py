@@ -27,9 +27,9 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import PluginConflict
-from harnessed.models import ModelRequest, StopReason, UserMessage
-from harnessed.events import TextDeltaEvent
-from harnessed.events.stream import TurnResultEvent
+from harnessed.models import ModelRequest, UserMessage
+from harnessed.events import TextDeltaEvent, TurnOutcome
+from harnessed.events.stream import RunResultEvent
 from harnessed.plugins import Skills
 from harnessed.experimental import Extensions
 from harnessed.integrations.sandbox.transport import worker_source
@@ -220,7 +220,7 @@ async def main():
             assert isinstance(run, RunStream) and isinstance(run, RunHandle)
             notifications = [event async for event in run]
             result = await run.result()
-            assert isinstance(notifications[-1], TurnResultEvent)
+            assert isinstance(notifications[-1], RunResultEvent)
             assert notifications[-1].result is result
             assert result.require_output().value == 43
     async with Agent(model=ScriptedModel([reply('queued result')])).session() as session:
@@ -232,7 +232,7 @@ async def main():
         await session.pause()
         handle = await session.submit('Cancel queued work')
         await handle.cancel()
-        assert (await handle.result()).stop_reason is StopReason.DISCARDED
+        assert (await handle.result()).outcome is TurnOutcome.DISCARDED
     assert TextDeltaEvent('message', 'hello').type == 'text.delta'
     inline = Skill(name='notes', description='Write notes.', instructions='Keep notes concise.')
     skills = Skills(inline)

@@ -19,7 +19,7 @@ from harnessed.events import (
     stream,
 )
 from harnessed.events.registry import EventRegistry
-from harnessed.events.stream import StreamEvent, TurnResultEvent
+from harnessed.events.stream import RunResultEvent, StreamEvent
 from harnessed.models import ModelChunk, ToolCall, to_dict
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, roundtrip
@@ -45,8 +45,8 @@ def test_builtin_event_bases_match_log_membership(event_type: type) -> None:
 
 
 def test_each_builtin_event_is_exported_under_its_class_name() -> None:
-    assert stream.TurnResultEvent is TurnResultEvent
-    expected = set(builtin_event_types()) - {TurnResultEvent}
+    assert stream.RunResultEvent is RunResultEvent
+    expected = set(builtin_event_types()) - {RunResultEvent}
     exported = {
         kind
         for name in events.__all__

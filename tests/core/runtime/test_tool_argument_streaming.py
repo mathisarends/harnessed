@@ -8,12 +8,12 @@ from harnessed.events import (
     TextDeltaEvent,
     ToolArgumentsDeltaEvent,
     ToolCallRequestedEvent,
+    TurnOutcome,
 )
 from harnessed.events.deltas import coalesce_deltas
 from harnessed.events.stream import StreamEvent
 from harnessed.models import (
     ModelChunk,
-    StopReason,
     ToolArgumentsMode,
     ToolCall,
     ToolCallDelta,
@@ -114,7 +114,7 @@ async def test_abort_discards_argument_preview_and_closes_the_provider_without_e
         await session.abort()
         notifications = await asyncio.wait_for(task, 3)
         assert closed.is_set() and effects == []
-        assert notifications[-1].result.stop_reason == StopReason.ABORTED
+        assert notifications[-1].result.outcome == TurnOutcome.ABORTED
         assert not any(
             isinstance(e, AssistantMessageEvent | ToolCallRequestedEvent)
             for e in session_audit.events

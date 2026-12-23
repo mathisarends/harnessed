@@ -31,7 +31,7 @@ events. Live approval questions need an answer or a configured approver.
 | `ToolCallFinishedEvent` | `tool.call.finished` | Yes | Yes | Final reviewed result for `call.id`, including denial or interruption |
 | `ApprovalNeededEvent` | `approval.needed` | No | Yes | Live question identified by approval `request_id`; answer through `session.approvals` |
 | `SessionStatusChangedEvent` | `session.status.changed` | No | Yes | Session control status observed during this turn |
-| `TurnResultEvent[T]` | `turn.result` | No | Yes | Assembled `RunResult[T]`; terminal on normal stream exhaustion |
+| `RunResultEvent[T]` | `run.result` | No | Yes | Assembled `RunResult[T]`; terminal on normal stream exhaustion |
 | `ModelRequestedEvent` | `model.requested` | Yes | Yes | Final request and selected ModelInfo for `request_id`, with runtime retry metadata and the `prefix_change` since the previous request |
 | `ModelRequestFailedEvent` | `model.request.failed` | Yes | Yes | Close `request_id` without an assistant message |
 | `ModelAttemptStartedEvent` | `model.attempt.started` | No | Yes | Observed provider or runtime retry attempt starts, scoped by `retry_kind` |
@@ -105,7 +105,7 @@ turn are also included in its final `RunResult.events`.
 | `StepEndedEvent` | `step.ended` | Yes | No | Outcome of step `(turn_id, step)` |
 | `SessionControlChangedEvent` | `session.control.changed` | Yes | No | Committed control `state` and inbox retention policy |
 
-`TurnEndedEvent` records the turn outcome. `TurnResultEvent[T]` carries the
+`TurnEndedEvent` records the turn outcome. `RunResultEvent[T]` carries the
 assembled result to one UI stream. The latter can be absent when the stream
 raises or disconnects; neither event means that the session has no queued work.
 

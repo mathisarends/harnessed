@@ -17,7 +17,7 @@ async def main() -> None:
                     print(event.text, end="", flush=True)
         # The result remains available after live observation closes.
         result = await run.result()
-        print("\nFinished:", result.stop_reason)
+        print("\nFinished:", result.outcome)
 
 
 if __name__ == "__main__":

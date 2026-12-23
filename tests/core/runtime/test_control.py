@@ -6,8 +6,13 @@ import pytest
 
 from harnessed import Agent, Approvals, Inject, Plugin, RunResult, Session, ToolContext, tool
 from harnessed.errors import SessionClosed, SessionStateError
-from harnessed.events import ControlState, SessionControlChangedEvent, ToolCallFinishedEvent
-from harnessed.models import Decision, ModelChunk, StopReason, ToolCall
+from harnessed.events import (
+    ControlState,
+    SessionControlChangedEvent,
+    ToolCallFinishedEvent,
+    TurnOutcome,
+)
+from harnessed.models import Decision, ModelChunk, ToolCall
 from harnessed.sessions.control import SessionControl, SessionStatus
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
@@ -107,7 +112,7 @@ async def assert_queued_run_discarded_and_session_reusable(
     *,
     queued: asyncio.Task[RunResult[None]],
 ) -> None:
-    assert (await wait(queued)).stop_reason is StopReason.DISCARDED
+    assert (await wait(queued)).outcome is TurnOutcome.DISCARDED
     assert model.closed.is_set() and session.status is SessionStatus.IDLE
     assert not session.inbox.pending
     prefix = session_audit.events
@@ -131,7 +136,7 @@ async def test_stop_finishes_the_step_and_discards_waiting_runs():
         model.release.set()
         await wait(terminate)
         result = await wait(runs.running)
-        assert result.stop_reason is StopReason.STOPPED
+        assert result.outcome is TurnOutcome.STOPPED
         assert result.text == "a complete step"
         await assert_queued_run_discarded_and_session_reusable(
             session, session_audit, model, queued=runs.queued
@@ -147,7 +152,7 @@ async def test_abort_cancels_the_step_and_discards_waiting_runs():
         await asyncio.sleep(0)
         await wait(terminate)
         result = await wait(runs.running)
-        assert result.stop_reason is StopReason.ABORTED
+        assert result.outcome is TurnOutcome.ABORTED
         assert result.text == ""
         await assert_queued_run_discarded_and_session_reusable(
             session, session_audit, model, queued=runs.queued
@@ -165,7 +170,7 @@ async def test_abort_overtakes_a_graceful_stop_without_repeated_cancellation():
         assert not stopping.done()
         await wait(asyncio.gather(session.abort(), session.abort()))
         await wait(stopping)
-        assert (await wait(running)).stop_reason is StopReason.ABORTED
+        assert (await wait(running)).outcome is TurnOutcome.ABORTED
         assert session.status is SessionStatus.IDLE
 
 
@@ -202,7 +207,7 @@ async def test_abort_drains_tools_or_approvals_and_repairs_outstanding_calls(pha
         running = asyncio.create_task(session.run("task"))
         await wait(started.wait())
         await wait(session.abort())
-        assert (await wait(running)).stop_reason is StopReason.ABORTED
+        assert (await wait(running)).outcome is TurnOutcome.ABORTED
         assert closed.is_set() and all(c.signal.is_set() for c in contexts)
         assert not session.approvals.pending
         results = [e.result for e in session_audit.events if isinstance(e, ToolCallFinishedEvent)]
@@ -223,7 +228,7 @@ async def test_termination_can_preserve_waiting_runs_as_separate_turns(immediate
         await asyncio.sleep(0)
         model.release.set()
         await wait(stopping)
-        assert (await wait(first)).stop_reason in (StopReason.STOPPED, StopReason.ABORTED)
+        assert (await wait(first)).outcome in (TurnOutcome.STOPPED, TurnOutcome.ABORTED)
         await session.resume()
         assert (await wait(second)).text == "second"
         assert len(session_audit.turns) == 2 and all(t.closed for t in session_audit.turns)
@@ -294,7 +299,7 @@ async def test_cancelling_a_stop_caller_does_not_cancel_the_step():
             await asyncio.wait_for(stop, timeout=5)
         assert not model.closed.is_set()
         model.release.set()
-        assert (await wait(run)).stop_reason is StopReason.STOPPED
+        assert (await wait(run)).outcome is TurnOutcome.STOPPED
         await wait(session.wait_until_idle())
 
 

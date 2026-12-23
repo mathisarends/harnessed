@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 import pytest
 
+from harnessed.events import TurnOutcome
 from harnessed.models import (
     AssistantMessage,
     AssistantTextPart,
@@ -774,7 +775,7 @@ async def lose_connection(session, handle) -> None:
 async def abort_turn(session, handle) -> None:
     await session.abort()
     result = await handle.result()
-    assert result.stop_reason is StopReason.ABORTED
+    assert result.outcome is TurnOutcome.ABORTED
 
 
 async def finish_turn(session, handle) -> None:

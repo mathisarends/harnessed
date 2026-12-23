@@ -82,6 +82,17 @@ Look for them in the conversation, or read `await session.prompt.render()` for t
 instructions in force. A custom `ContextStrategy` that sends the whole history sets
 `keeps_history = True`; without it, loaded skills are repeated in its requests.
 
+Use `RunSubmitter` from `harnessed` in place of `Turns`. Replace
+`TurnResultEvent`, `EventKind.TURN_RESULT` and `turn.result` with
+`RunResultEvent`, `EventKind.RUN_RESULT` and `run.result`. Import the event
+from `harnessed.events.stream`.
+
+Check `result.outcome` against `TurnOutcome` from `harnessed.events` for
+`MAX_STEPS`, `TOKEN_BUDGET`, `TIMEOUT`, `STOPPED`, `ABORTED`, `DISCARDED`
+and `REJECTED`. Interrupted turns retain `INTERRUPTED`. `result.stop_reason`
+now describes the last answer and can be `None`. Use `result.completed`
+for overall success.
+
 Long constructor signatures now take grouped values:
 
 | Before | Now |

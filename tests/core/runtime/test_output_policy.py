@@ -13,6 +13,7 @@ from harnessed.events import (
     SessionControlChangedEvent,
     TextDeltaEvent,
     ToolCallFinishedEvent,
+    TurnOutcome,
     TurnStartedEvent,
 )
 from harnessed.hooks import Next, OutputDecision, PrepareOutput, TurnStopping
@@ -20,7 +21,6 @@ from harnessed.models import (
     ModelChunk,
     ModelInfo,
     ModelUsage,
-    StopReason,
     ToolRequirement,
     ToolStatus,
 )
@@ -98,7 +98,7 @@ async def test_deferred_progress_still_consumes_the_token_budget() -> None:
     result = await Agent(model=model, plugins=[Phased()]).run(
         "Count", output=Answer, token_budget=4
     )
-    assert result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.outcome is TurnOutcome.TOKEN_BUDGET
     assert len(model.requests) == 1
 
 

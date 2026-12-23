@@ -3,7 +3,8 @@
 import asyncio
 
 from harnessed import Agent, Plugin, SessionStatus, tool
-from harnessed.models import StopReason, UserMessage
+from harnessed.events import TurnOutcome
+from harnessed.models import UserMessage
 from harnessed.testing import ScriptedModel, call
 
 
@@ -57,10 +58,10 @@ async def end_a_turn(*, immediate: bool) -> None:
         else:
             await session.stop()  # Complete the current step.
         result = await running.result()
-        assert result.stop_reason is (StopReason.ABORTED if immediate else StopReason.STOPPED)
-        assert (await queued.result()).stop_reason is StopReason.DISCARDED
+        assert result.outcome is (TurnOutcome.ABORTED if immediate else TurnOutcome.STOPPED)
+        assert (await queued.result()).outcome is TurnOutcome.DISCARDED
         assert session.status is SessionStatus.IDLE
-        print("Turn ended:", result.stop_reason, "; completed work:", active.finished)
+        print("Turn ended:", result.outcome, "; completed work:", active.finished)
         print((await session.run("Start a fresh task.")).text)
 
 

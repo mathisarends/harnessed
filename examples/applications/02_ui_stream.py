@@ -16,7 +16,7 @@ from harnessed.events import (
     ToolCallRequestedEvent,
     ToolProgressEvent,
 )
-from harnessed.events.stream import TurnResultEvent
+from harnessed.events.stream import RunResultEvent
 from harnessed.models import ModelChunk, ToolCall, ToolCallDelta, ToolCallStart
 from harnessed.testing import ScriptedModel
 
@@ -77,9 +77,9 @@ async def main() -> None:
                     # A UI would present this choice; the demo explicitly approves.
                     print("Approving:", call.name)
                     await session.approvals.allow(request_id)
-                case TurnResultEvent(result=result):
+                case RunResultEvent(result=result):
                     print("Report:", result.output.summary)
-                    print("Stop reason:", result.stop_reason)
+                    print("Outcome:", result.outcome)
                 case SessionStatusChangedEvent(status=status):
                     print("Session:", status)
 

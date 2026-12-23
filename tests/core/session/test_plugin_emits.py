@@ -13,7 +13,7 @@ from harnessed.events import (
     SpillExpiredEvent,
     TransientEvent,
 )
-from harnessed.events.stream import TurnResultEvent
+from harnessed.events.stream import RunResultEvent
 from harnessed.plugins import LatestObservationOnly, Rules, ToolOutputPreview
 from harnessed.plugins.rules import RuleTriggeredEvent
 from harnessed.testing import ScriptedModel, call
@@ -57,7 +57,7 @@ async def test_patterns_and_hooks_distinguish_same_named_event_classes() -> None
                         output.append(("epoch", epoch))
                     case ProgressEvent(percent=percent):
                         output.append(("evaluate", percent))
-                    case TurnResultEvent(result=result):
+                    case RunResultEvent(result=result):
                         output.append(("result", result.text))
         assert session.log.registry.kind("evaluation.progress") is None
     assert observed == [TrainingProgressEvent(50.0)]

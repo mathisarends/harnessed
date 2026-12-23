@@ -46,7 +46,7 @@ class EventKind(StrEnum):
     TOOL_ARGUMENTS_DELTA = "tool.arguments.delta"
     APPROVAL_NEEDED = "approval.needed"
     SESSION_STATUS_CHANGED = "session.status.changed"
-    TURN_RESULT = "turn.result"
+    RUN_RESULT = "run.result"
     OUTPUT_UNAVAILABLE = "output.unavailable"
     SUBAGENT_LINKED = "subagent.linked"
     SUBAGENT_STARTED = "subagent.started"

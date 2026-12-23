@@ -250,7 +250,7 @@ for that case. A finished stream is not an approval responder for later work.
 Child `ToolProgressEvent` messages are forwarded as parent tool progress tagged
 with the specialist and child ID. Child text and reasoning deltas stay in the
 child session. Parent streams also expose recorded lifecycle and approval-link
-events; their `TurnResultEvent` still describes the parent turn.
+events; their `RunResultEvent` still describes the parent turn.
 
 ## Ownership, persistence and recovery
 

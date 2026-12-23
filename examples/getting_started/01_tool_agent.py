@@ -24,7 +24,7 @@ async def main() -> None:
     async with agent.session() as session:
         result = await session.run("What is 19 + 23?")
         print(result.text)
-        print("Turn:", result.turn_id, "Stop:", result.stop_reason)
+        print("Turn:", result.turn_id, "Stop:", result.outcome)
 
 
 if __name__ == "__main__":

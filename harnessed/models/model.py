@@ -42,13 +42,6 @@ class StopReason(StrEnum):
     MAX_TOKENS = "max_tokens"
     CONTENT_FILTER = "content_filter"
     ERROR = "error"
-    MAX_STEPS = "max_steps"
-    TOKEN_BUDGET = "token_budget"
-    TIMEOUT = "timeout"
-    STOPPED = "stopped"
-    ABORTED = "aborted"
-    DISCARDED = "discarded"
-    REJECTED = "rejected"
 
 
 class OutputMode(StrEnum):

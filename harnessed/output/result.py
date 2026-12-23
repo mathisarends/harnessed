@@ -90,7 +90,8 @@ class RunResult[T]:
     usage: Annotated[ModelUsage, PlainSerializer(to_dict, when_used="json")] = field(
         default_factory=lambda: ModelUsage(0)
     )
-    stop_reason: StopReason = StopReason.END
+    stop_reason: StopReason | None = None
+    outcome: TurnOutcome = field(default=TurnOutcome.COMPLETED, kw_only=True)
     turn_id: str | None = None
     messages: tuple[Message, ...] = ()
     state: SessionState = field(default_factory=SessionState, kw_only=True)
@@ -98,7 +99,7 @@ class RunResult[T]:
 
     @property
     def completed(self) -> bool:
-        return self.stop_reason is StopReason.END
+        return self.outcome is TurnOutcome.COMPLETED and self.stop_reason in (None, StopReason.END)
 
     @property
     def output(self) -> T:
@@ -108,8 +109,11 @@ class RunResult[T]:
 
     def require_output(self) -> T:
         if not self.completed or isinstance(self._output, _NoOutput):
+            reason = self.outcome
+            if reason is TurnOutcome.COMPLETED and self.stop_reason is not None:
+                raise OutputUnavailable(f"Model stopped with {self.stop_reason.value}")
             raise OutputUnavailable(
-                f"Turn ended with {self.stop_reason.value}; a completed output is unavailable"
+                f"Turn ended with {reason.value}; a completed output is unavailable"
             )
         return self._output
 
@@ -139,23 +143,16 @@ def _result_from_events(
 ) -> RunResult[Any]:
     final = next((e for e in reversed(events) if isinstance(e, AssistantMessageEvent)), None)
     turn = next((e for e in events if isinstance(e, TurnEndedEvent)), None)
-    if turn is None:
-        reason = StopReason.DISCARDED
-    elif turn.reason != TurnOutcome.COMPLETED:
-        reason = (
-            StopReason.ABORTED
-            if turn.reason == TurnOutcome.INTERRUPTED
-            else StopReason(turn.reason)
+    outcome = turn.reason if turn is not None else TurnOutcome.DISCARDED
+    reason = final.stop_reason if final is not None else None
+    if (
+        reason is StopReason.TOOL_CALLS
+        and final is not None
+        and any(
+            isinstance(e, OutputValidatedEvent) and e.message_id == final.message.id for e in events
         )
-    else:
-        reason = final.stop_reason if final and final.stop_reason else StopReason.END
-        if reason == StopReason.TOOL_CALLS and any(
-            isinstance(e, OutputValidatedEvent)
-            and final is not None
-            and e.message_id == final.message.id
-            for e in events
-        ):
-            reason = StopReason.END
+    ):
+        reason = StopReason.END
     return RunResult(
         final.message.answer_text if final else "",
         events,
@@ -165,6 +162,7 @@ def _result_from_events(
         derive_messages(
             tuple(event for event in events if not isinstance(event, CompactionAppliedEvent))
         ),
+        outcome=outcome,
         state=state if state is not None else SessionState(),
         _output=output,
     )

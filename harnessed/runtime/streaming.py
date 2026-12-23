@@ -42,7 +42,7 @@ from harnessed.events import (
 )
 from harnessed.events.deltas import coalesce_deltas
 from harnessed.events.live import LIVE_EVENT_TYPES
-from harnessed.events.stream import StreamItem, TurnResultEvent
+from harnessed.events.stream import RunResultEvent, StreamItem
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.output.result import RunResult
 from harnessed.sessions.buffering import EventBuffer
@@ -96,7 +96,7 @@ async def project_stream_events(
             if item is not None:
                 yield item
         result = await completion()
-        yield TurnResultEvent(result)
+        yield RunResultEvent(result)
     finally:
         await raw.aclose()
 

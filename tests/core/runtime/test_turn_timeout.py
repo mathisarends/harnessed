@@ -5,7 +5,7 @@ import pytest
 
 from harnessed import Agent, Limits, Plugin, tool
 from harnessed.events import TurnEndedEvent, TurnOutcome
-from harnessed.models import ModelChunk, ModelRequest, StopReason, ToolCall
+from harnessed.models import ModelChunk, ModelRequest, ToolCall
 from harnessed.testing import CallbackModel
 from tests._clock import AdvancingClock
 from tests._commits import CommitRecorder
@@ -160,4 +160,4 @@ async def test_a_turn_without_a_timeout_runs_as_long_as_it_needs(clock):
     async with agent.session() as session:
         async with asyncio.timeout(10_000 + _GUARD_SECONDS):
             result = await session.run("Take your time")
-    assert result.completed and result.stop_reason is not StopReason.TIMEOUT
+    assert result.completed and result.outcome is not TurnOutcome.TIMEOUT

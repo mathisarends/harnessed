@@ -541,14 +541,14 @@ agent itself mount plugins it writes.
 ## Submit a turn from a plugin
 
 A session plugin can submit a prompt from a timer callback, tool or hook. Declare
-`Turns` as a dependency to target the session that activated the plugin.
+`RunSubmitter` as a dependency to target the session that activated the plugin.
 
 ```python
-from harnessed import Plugin, Turns, needs
+from harnessed import Plugin, RunSubmitter, needs
 
 
 class Reminders(Plugin):
-    turns = needs(Turns)
+    turns = needs(RunSubmitter)
 
     async def reminder_due(self, prompt: str) -> None:
         await self.turns.submit(prompt)

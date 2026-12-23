@@ -70,7 +70,7 @@ from .turns import TurnRunner
 _driving: ContextVar[Session | None] = ContextVar("harnessed_driving", default=None)
 
 
-class Turns:
+class RunSubmitter:
     def __init__(self, session: Session) -> None:
         self._session = session
 
@@ -144,7 +144,7 @@ class Session:
         )
         scope.on(SessionAppended, self._session_event)
         scope.on(SessionPublished, self._stream_event)
-        scope.provide(Turns, Turns(self))
+        scope.provide(RunSubmitter, RunSubmitter(self))
 
     @property
     def plugin_context(self) -> SessionContext:

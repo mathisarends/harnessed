@@ -14,12 +14,11 @@ from harnessed import (
     tool,
 )
 from harnessed.context import every_turns
-from harnessed.events import TurnStartedEvent
+from harnessed.events import TurnOutcome, TurnStartedEvent
 from harnessed.models import (
     GenerationSettings,
     ModelChunk,
     ModelUsage,
-    StopReason,
     ToolCall,
     ToolRequirement,
     ToolStatus,
@@ -102,12 +101,12 @@ async def test_limits_are_ceilings_with_a_fresh_budget_for_each_turn():
     assert agent.limits is limits and limits in agent.plugins
     async with agent.session() as session:
         first = await session.run("First", max_steps=9, token_budget=20_000)
-        assert first.stop_reason is StopReason.MAX_STEPS
+        assert first.outcome is TurnOutcome.MAX_STEPS
         assert session.token_budget == TokenBudget(10_000, 500, 0)
         start = next(e for e in first.events if isinstance(e, TurnStartedEvent))
         assert start.limits.max_steps == 2 and start.limits.token_budget == 10_000
         second = await session.run("Second", max_steps=1, token_budget=3_000)
-        assert second.stop_reason is StopReason.MAX_STEPS
+        assert second.outcome is TurnOutcome.MAX_STEPS
         assert session.token_budget == TokenBudget(3_000, 0, 0)
         last = await session.run("Third")
         assert last.completed and last.text == "Complete"
@@ -158,7 +157,7 @@ async def test_budget_hints_warn_then_force_one_tool_free_summary():
     assert final.messages[: len(warning.messages) - 1] == warning.messages[:-1]
     assert final.output_schema is None
     assert 0 < final.settings.max_tokens < 500
-    assert result.text == "Partial findings" and result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.text == "Partial findings" and result.outcome is TurnOutcome.TOKEN_BUDGET
     assert result.tool_calls[-1][1].status is ToolStatus.SKIPPED
 
 
@@ -175,7 +174,7 @@ async def test_limits_without_hints_preserve_smaller_generation_caps_and_plain_p
 async def test_an_unaffordable_prompt_stops_before_transport():
     model = ScriptedModel([])
     result = await Agent(model=model, limits=Limits(token_budget=20)).run("large" * 100)
-    assert result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.outcome is TurnOutcome.TOKEN_BUDGET
     assert not model.requests
 
 
@@ -188,7 +187,7 @@ async def test_early_summary_when_the_next_work_request_would_use_the_reserve(ou
         plugins=[Research(), BudgetHints(warn_at=0.4, summarize_at=0.5)],
     )
     result = await agent.run("Work", output=output)
-    assert result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.outcome is TurnOutcome.TOKEN_BUDGET
     work, final = model.requests
     assert any(tool.name == "final_answer" for tool in work.tools) == (output is not None)
     assert final.tools == tuple(tool for tool in work.tools if tool.name != "final_answer")
@@ -220,7 +219,7 @@ async def test_compaction_skips_an_unaffordable_summary_without_losing_history()
         await session.run("x" * 4_000)
         await session.run("Retain")
         answer = await session.run("Answer", token_budget=100)
-        assert answer.stop_reason is StopReason.TOKEN_BUDGET
+        assert answer.outcome is TurnOutcome.TOKEN_BUDGET
         assert "First" in [m.text for m in session.messages]
     assert len(model.requests) == 2
 
@@ -248,7 +247,7 @@ async def test_nested_delegation_charges_the_root_once_and_preserves_its_summary
         assert session.tree_usage.total_tokens == 95_000
         assert session.token_budget == TokenBudget(100_000, 95_000, 0)
         assert session.usage.total_tokens == 20_000
-    assert result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.outcome is TurnOutcome.TOKEN_BUDGET
     assert result.text == "Partial findings"
     assert len(leaf_model.requests) == len(middle_model.requests) == 1
     assert root.requests[-1].tools == root.requests[0].tools
@@ -359,7 +358,7 @@ async def test_timeout_releases_reservations_and_allows_the_next_turn():
     agent = Agent(model=CallbackModel(respond), limits=limits)
     async with asyncio.timeout(_TEST_TIMEOUT_SECONDS), agent.session() as session:
         result = await session.run("Slow")
-        assert result.stop_reason is StopReason.TIMEOUT
+        assert result.outcome is TurnOutcome.TIMEOUT
         assert session.token_budget == TokenBudget(1_000, 0, 0)
         slow = False
         second = await session.run("Fast")

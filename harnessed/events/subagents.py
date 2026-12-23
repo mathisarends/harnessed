@@ -11,6 +11,7 @@ from harnessed.models import VALUE_CONFIG, ModelUsage, StopReason, UserMessage
 from .base import Identifier, RecordedEvent, StepNumber
 from .child_status import ChildRuntimeState
 from .kinds import EventKind
+from .turn import TurnOutcome
 
 
 class SubagentStatus(StrEnum):
@@ -82,7 +83,7 @@ class SubagentFinishedEvent(RecordedEvent):
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0))
 
     run_id: Identifier | None = field(default=None, kw_only=True)
-    stop_reason: StopReason | None = field(default=None, kw_only=True)
+    stop_reason: StopReason | TurnOutcome | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if self.status is SubagentStatus.RUNNING:

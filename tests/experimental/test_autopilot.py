@@ -26,7 +26,7 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ConfigError, DeclarationError
-from harnessed.events import ModelUsageRecordedEvent
+from harnessed.events import ModelUsageRecordedEvent, TurnOutcome
 from harnessed.experimental.autopilot import (
     Autopilot,
     AutopilotDecisionEvent,
@@ -41,7 +41,6 @@ from harnessed.experimental.autopilot import (
 from harnessed.models import (
     Message,
     ModelInfo,
-    StopReason,
     ToolCall,
     UsagePurpose,
     to_dict,
@@ -312,7 +311,7 @@ async def test_decisions_count_toward_the_token_budget():
 
     result = await mail_agent(planner(start()), pilot, Inbox(), limits=limits).run(SORT)
 
-    assert result.stop_reason is StopReason.TOKEN_BUDGET
+    assert result.outcome is TurnOutcome.TOKEN_BUDGET
     assert len(pilot.requests) == 2
 
 

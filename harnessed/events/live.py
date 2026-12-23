@@ -3,7 +3,7 @@ from typing import get_args, get_origin
 
 from .approvals import ApprovalNeededEvent
 from .compaction import CompactionFinishedEvent, CompactionStartedEvent
-from .completion import TurnResultEvent
+from .completion import RunResultEvent
 from .messages import ReasoningDeltaEvent, TextDeltaEvent
 from .model import ModelAttemptFinishedEvent, ModelAttemptStartedEvent, ModelRetryScheduledEvent
 from .session import SessionStatusChangedEvent
@@ -16,7 +16,7 @@ type LiveEvent[T] = (
     | ToolArgumentsDeltaEvent
     | ApprovalNeededEvent
     | SessionStatusChangedEvent
-    | TurnResultEvent[T]
+    | RunResultEvent[T]
     | CompactionStartedEvent
     | CompactionFinishedEvent
     | ModelAttemptStartedEvent

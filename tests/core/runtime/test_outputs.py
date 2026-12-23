@@ -68,7 +68,7 @@ async def test_require_output_returns_the_original_validated_value():
 
 async def test_require_output_reports_the_reason_for_an_incomplete_turn():
     result = await Agent(model=ScriptedModel(["partial"])).run("Triage", output=Triage, max_steps=1)
-    assert result.stop_reason is StopReason.MAX_STEPS
+    assert result.outcome is TurnOutcome.MAX_STEPS
     with pytest.raises(OutputUnavailable, match="max_steps"):
         result.require_output()
 

@@ -42,7 +42,7 @@ async def converse(offer: str, send_answer: Callable[[str], Awaitable[None]]) ->
 
 The stream carries the same events as [`session.stream()`](streaming.md), for every
 turn of the conversation, plus the speech events below. Instead of a
-`TurnResultEvent`, `SessionStatusChangedEvent` reports when the agent is running or idle.
+`RunResultEvent`, `SessionStatusChangedEvent` reports when the agent is running or idle.
 
 `instructions` describe how the voice speaks. The instructions of the `Agent` stay
 with the agent. `VoiceAgent` tells the voice which tools the agent has and when to

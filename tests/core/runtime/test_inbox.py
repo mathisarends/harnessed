@@ -11,6 +11,7 @@ from harnessed.events import (
     InboxMode,
     InboxRemovalReason,
     InboxRemovedEvent,
+    TurnOutcome,
     UserMessageEvent,
 )
 from harnessed.models import ModelChunk, system, user
@@ -130,7 +131,6 @@ async def test_steering_enters_the_running_turn_before_its_next_step():
 
 async def test_public_inbox_removal_discards_only_the_selected_queued_run():
     from harnessed import Agent
-    from harnessed.models import StopReason
     from harnessed.sessions.control import SessionStatus
     from harnessed.sessions.inbox import InboxKind
 
@@ -143,7 +143,7 @@ async def test_public_inbox_removal_discards_only_the_selected_queued_run():
         assert all(item.kind is InboxKind.RUN and item.created_at > 0 for item in snapshot)
         await session.inbox.remove(snapshot[0].id)
         discarded = await asyncio.wait_for(first.result(), timeout=5)
-        assert discarded.stop_reason is StopReason.DISCARDED and discarded.turn_id is None
+        assert discarded.outcome is TurnOutcome.DISCARDED and discarded.turn_id is None
         assert session.status is SessionStatus.PAUSED and len(session.inbox.pending) == 1
         assert len(snapshot) == 2
         with pytest.raises(KeyError):
