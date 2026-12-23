@@ -24,7 +24,7 @@ async def compare(name: str, trigger: Callable[[ContextState], bool]) -> None:
             max_tokens=2500,
             compaction=Compaction(
                 trigger=trigger,
-                llm=summaries,
+                model=summaries,
                 keep_last_steps=1,
                 max_summary_tokens=48,
             ),

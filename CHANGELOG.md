@@ -94,6 +94,10 @@ Long constructor signatures now take grouped values:
 | `BubblewrapSandbox(executable=, systemd_run=, systemctl=, python=)` | `BubblewrapSandbox(commands=BubblewrapCommands(...))` |
 | `OTLPTracing(service_name=, endpoint=, resource_attributes=)` | `OTLPTracing(export=OTLPExport(...))` |
 
+Use `Compaction(model=...)`, `.model` and `.with_model(...)` in place of
+`llm=`, `.llm` and `.with_llm(...)`. The same field on `CompactionPolicy` is
+now `model`. Omit `trigger=None` to select the default `at_ratio(0.8)`.
+
 The `MCP` rows also apply to `MCP.http()` and `MCP.stdio()`.
 
 Each public name has one import home:

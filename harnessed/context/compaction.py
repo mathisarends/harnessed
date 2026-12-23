@@ -311,7 +311,7 @@ class CompactionPolicy:
     settings: CompactionSettings
     trigger: Callable[[ContextState], bool]
     summarizer: Summarizer | None = None
-    llm: Model | None = None
+    model: Model | None = None
     prompt: CompactionPrompt | None = None
 
 
@@ -484,7 +484,7 @@ class CompactionManager:
         summary = SystemMessage("Conversation summary:\n", id=f"compaction:{compaction_id}")
         base = replace(request, messages=_merge_compacted(request, plan, summary))
         base_tokens = await count_request(counter, base)
-        selected = policy.llm if policy is not None and policy.llm is not None else model
+        selected = policy.model if policy is not None and policy.model is not None else model
         summarizer = policy.summarizer if policy is not None else None
         ledger = self._session_log.active_budget
         if summarizer is None:

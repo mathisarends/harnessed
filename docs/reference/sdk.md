@@ -1129,9 +1129,9 @@ session's `TokenCounter`.
 | Argument | Default | Contract |
 | --- | --- | --- |
 | `trigger` | `at_ratio(0.8)` | Synchronous `ContextState -> bool`. `at_ratio(at, fallback_tokens=None)` compares a ratio that includes reserved output and adds an optional absolute trigger for unknown windows; `every_turns(n)` counts turns. |
-| `llm` | `None` | Harnessed `Model` or model name; omission captures the current session model. |
+| `model` | `None` | Harnessed `Model` or model name; omission captures the current session model. |
 | `prompt` | `None` | Complete system prompt, or sync/async `CompactionContext -> str` factory; omission uses `DEFAULT_COMPACTION_PROMPT`. |
-| `summarizer` | `None` | Custom `Summarizer`; mutually exclusive with explicit `llm` and `prompt`. |
+| `summarizer` | `None` | Custom `Summarizer`; mutually exclusive with explicit `model` and `prompt`. |
 | `keep_last_steps` | `2` | Positive count of completed model/tool steps retained across turns. |
 | `target_ratio` | `None` | Finite fraction in `(0, 1]` for the whole input after compaction; requires a known window. |
 | `target_tokens` | `None` | Positive absolute whole-input target; mutually exclusive with `target_ratio`. |
@@ -1144,9 +1144,9 @@ returns a `ModelRequest` with provider settings and the effective replay window.
 The adapter owns opaque response
 state and its replay. The session keeps the original messages for recovery.
 
-`CompactionPrompt` and `DEFAULT_COMPACTION_PROMPT` are exported by `harnessed.context.compaction`.
-The same module exports frozen `CompactionContext`, `CompactionRequest`,
-`Summary` and the structural `Summarizer` protocol:
+Import `CompactionPrompt`, `DEFAULT_COMPACTION_PROMPT` and `CompactionContext`
+from `harnessed.context.compaction`. Import `CompactionRequest`, `Summary` and
+`Summarizer` from `harnessed.context`:
 
 ```python
 async def summarize(self, request: CompactionRequest) -> Summary: ...

@@ -69,7 +69,9 @@ _STREAM_TIMEOUT_SECONDS = 5
 
 
 async def test_agent_resolves_named_compaction_model_independently_of_turn_model():
-    context = Context(compaction=Compaction(llm="test", trigger=lambda _: False, keep_last_steps=1))
+    context = Context(
+        compaction=Compaction(model="test", trigger=lambda _: False, keep_last_steps=1)
+    )
     async with Agent(
         model=ScriptedModel(["first", "second"]), context=context
     ).session() as session:

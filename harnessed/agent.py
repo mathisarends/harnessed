@@ -194,7 +194,7 @@ def _with_resolved_models(context: ContextStrategy) -> ContextStrategy:
     if not isinstance(context, Context):
         return context
     compaction = context.summary_policy
-    if compaction is None or not isinstance(compaction.llm, str):
+    if compaction is None or not isinstance(compaction.model, str):
         return context
-    model = PydanticAIModel(compaction.llm)
+    model = PydanticAIModel(compaction.model)
     return context.with_compaction_model(model)

@@ -117,7 +117,7 @@ async def test_a_session_without_a_model_does_not_open():
 
 
 async def test_a_mounted_context_needs_a_summarization_model_instead_of_its_name():
-    named = Context(compaction=Compaction(llm="test"))
+    named = Context(compaction=Compaction(model="test"))
     async with Agent(model=_scripted()).session() as session:
         with pytest.raises(ConfigError, match="names a model"):
             await session.mount(named)
@@ -143,15 +143,15 @@ async def test_server_compaction_is_checked_when_a_plugin_supplies_the_model():
 async def test_agent_resolves_the_fallback_model_and_keeps_server_side_compaction():
     pytest.importorskip("pydantic_ai")
     policy = ServerSideCompaction(
-        threshold_tokens=8000, fallback=Compaction(llm="test", keep_last_steps=1)
+        threshold_tokens=8000, fallback=Compaction(model="test", keep_last_steps=1)
     )
     agent = Agent(model=_scripted("one", "two"), context=Context(compaction=policy))
     async with agent.session() as session:
         active = session.plugin(Context).compaction
         assert isinstance(active, ServerSideCompaction)
         assert active.threshold_tokens == 8000
-        assert isinstance(active.fallback.llm, Model)
-        assert policy.fallback.llm == "test"
+        assert isinstance(active.fallback.model, Model)
+        assert policy.fallback.model == "test"
         await session.run("old " * 500)
         await session.run("keep")
         applied = await session.compact()
@@ -166,12 +166,12 @@ async def test_an_agent_resolves_a_summarization_model_without_replacing_the_str
         def instructions(self) -> str:
             return "Use concise summaries."
 
-    named = CustomContext(max_tokens=4_000, compaction=Compaction(llm="test", keep_last_steps=1))
+    named = CustomContext(max_tokens=4_000, compaction=Compaction(model="test", keep_last_steps=1))
     agent = Agent(model=ScriptedModel(["done"]), context=named)
     placed = next(plugin for plugin in agent.plugins if isinstance(plugin, CustomContext))
     assert agent.context is named
-    assert isinstance(named.compaction.llm, str)
-    assert isinstance(placed.compaction.llm, Model)
+    assert isinstance(named.compaction.model, str)
+    assert isinstance(placed.compaction.model, Model)
     assert placed.max_tokens == 4_000
     assert placed.compaction.config == named.compaction.config
     async with agent.session() as session:
