@@ -13,7 +13,13 @@ from weakref import WeakKeyDictionary
 from pydantic import BaseModel, ConfigDict, Field, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
-from harnessed.errors import ApprovalUnavailable, ConfigError, DeclarationError, ToolNameConflict
+from harnessed.errors import (
+    ApprovalUnavailable,
+    ConfigError,
+    DeclarationError,
+    HarnessedError,
+    ToolNameConflict,
+)
 from harnessed.kernel import (
     BindingPlan,
     Disposer,
@@ -90,7 +96,7 @@ _TIMEOUT_ADAPTER = TypeAdapter(
 )
 
 
-class ToolError(Exception):
+class ToolError(HarnessedError):
     pass
 
 

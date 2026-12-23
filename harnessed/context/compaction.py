@@ -19,6 +19,7 @@ from harnessed.errors import (
     ContextBudgetExceeded,
     ContextLengthExceeded,
     DeclarationError,
+    HarnessedError,
     ProviderError,
     RecordError,
 )
@@ -104,7 +105,7 @@ class Summary:
     model: ModelInfo | None = field(default=None, kw_only=True)
 
 
-class SummaryError(ValueError):
+class SummaryError(HarnessedError, ValueError):
     def __init__(
         self,
         message: str,

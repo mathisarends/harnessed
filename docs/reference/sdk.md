@@ -737,11 +737,11 @@ corrupt stored records raise `SessionFormatError`, a session store write that
 exceeds `commit_timeout_seconds` raises `CommitTimeout`, and `on_max_tokens=FAIL`
 raises `OutputTokenLimit`.
 
-The other classes refine a builtin, so catching the builtin also works:
-`ConfigError` and `RecordError` (`ValueError`), `DeclarationError` (`TypeError`),
-`LifecycleError` (`RuntimeError`), `NotFoundError` (`KeyError`),
-`ProcessStartError` (`OSError`), `SandboxTimeout` (`TimeoutError`) and
-`ExtraNotInstalled` (`ImportError`).
+Catch `ConfigError`, `RecordError` and `SummaryError` as `ValueError`,
+`DeclarationError` as `TypeError`, `LifecycleError` and `NetworkUnavailable` as
+`RuntimeError`, `NotFoundError` as `KeyError`, `ProcessStartError` as `OSError`,
+`CommandTimeout` and `SandboxTimeout` as `TimeoutError`, and `ExtraNotInstalled`
+as `ImportError`.
 
 See [session boundaries and restart behavior](../guides/sessions.md).
 
