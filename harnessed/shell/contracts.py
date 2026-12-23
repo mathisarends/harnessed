@@ -15,7 +15,7 @@ type EnvironmentVariables = Annotated[
 
 
 @dataclass(frozen=True, slots=True)
-class ProcResult:
+class ProcessResult:
     returncode: int
     stdout: str
     stderr: str
@@ -29,7 +29,7 @@ class ShellBackend(Protocol):
     Configure environment and capture limits on the implementation itself.
     """
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         """Run argv within timeout seconds; drain owned cleanup before returning or raising."""
         ...
 
@@ -40,7 +40,7 @@ class NetworkShellBackend(ShellBackend, Protocol):
 
     async def run_with_network(
         self, argv: list[str], *, cwd: Path, timeout_seconds: float
-    ) -> ProcResult:
+    ) -> ProcessResult:
         """Run argv under the contract of run(), with network access for this command alone.
 
         No other process of the workspace may reach the network meanwhile, and access

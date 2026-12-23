@@ -60,7 +60,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
             query,
             "waiting",
             query,
-            call("explain_tool", name="start_command"),
+            call("explain_tool", name="read_command"),
             call("list_services"),
             "ready",
         ]

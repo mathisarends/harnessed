@@ -13,7 +13,7 @@ from harnessed.errors import NetworkUnavailable, SandboxError, SandboxTimeout
 from harnessed.integrations import docker
 from harnessed.integrations.sandbox import NetworkAccess, SandboxConfig, Workspace
 from harnessed.integrations.sandbox.transport import ProcessOutput
-from harnessed.shell import NetworkShellBackend, ProcResult
+from harnessed.shell import NetworkShellBackend, ProcessResult
 from harnessed.testing import ScriptedModel
 
 ENGINE = (
@@ -93,7 +93,7 @@ async def running_backend(
 
 async def with_network(
     backend: docker.DockerBackend, *argv: str, timeout_seconds: float = 5
-) -> ProcResult:
+) -> ProcessResult:
     shell = backend.shell
     assert isinstance(shell, NetworkShellBackend)
     return await shell.run_with_network(list(argv), cwd=Path(), timeout_seconds=timeout_seconds)

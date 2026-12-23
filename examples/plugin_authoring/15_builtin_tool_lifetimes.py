@@ -7,7 +7,7 @@ from typing import override
 from harnessed import Agent, PluginValidation
 from harnessed.models import ModelChunk, ToolCall
 from harnessed.plugins import CustomWorkspace, Shell
-from harnessed.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcessResult, ShellBackend
 from harnessed.testing import ScriptedModel
 
 
@@ -16,8 +16,8 @@ class DemoShell(ShellBackend):
         self.name = name
 
     @override
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
-        return ProcResult(0, f"{self.name}: {' '.join(argv)}", "")
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+        return ProcessResult(0, f"{self.name}: {' '.join(argv)}", "")
 
 
 async def main() -> None:

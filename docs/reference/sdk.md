@@ -296,7 +296,7 @@ A missing required backend fails default session startup validation.
 
 The backends are protocols. Import `FilesystemBackend`, `LocalFilesystem`, `FileStat`,
 `SearchResult` and `search_files` from `harnessed.filesystem`, and `ShellBackend`,
-`LocalShell` and `ProcResult` from `harnessed.shell`. A plugin reaches them with
+`LocalShell` and `ProcessResult` from `harnessed.shell`. A plugin reaches them with
 `files = needs(FilesystemBackend)` and `shell = needs(ShellBackend)`.
 
 ## Sandbox integrations
@@ -358,21 +358,20 @@ provider_options=None, client=None)` connects users with an `Agent` through GPT-
 
 ## Background shell commands
 
-`Shell(background=True)` adds tools for commands that keep running while the
+`Shell(background=BackgroundCommands())` adds tools for commands that keep running while the
 agent works. It requires a workspace whose shell is a `BackgroundShellBackend`,
 such as `LocalWorkspace`; any other workspace fails session startup with
 `ConfigError`. The full signature is
-`Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=False, background_wait_seconds=None, background_timeout_seconds=None, max_background_commands=None, network_on_request=False)`.
+`Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=None, network_on_request=False)`.
 
-A background command may run for `background_timeout_seconds`, by default
-`max_timeout_seconds`. One mount retains 32 commands unless
-`max_background_commands` says otherwise. Both options require
-`background=True`. It adds `start_command(argv, timeout_seconds=None)`,
-`read_command(command_id, wait_seconds=0.0)`,
-`write_command(command_id, text="", *, eof=False)`,
-`terminate_command(command_id)` and `list_commands()` beside `run_command`.
+Import `BackgroundCommands` from `harnessed.plugins`. It accepts `wait_seconds=10`,
+`timeout_seconds=None` (inherit the shell timeout) and `max_commands=32`.
+`run_command(argv, wait_seconds=0)` returns a mount-scoped ID immediately.
+With a positive wait the command returns its output if it finishes in time.
+Use `read_command`, `write_command`, `terminate_command` and `list_commands`
+to manage ongoing work.
 
-`start_command` returns a mount-scoped ID promptly. Completion, failure, timeout
+Completion, failure, timeout
 or cancellation queues one durable session-inbox notification and wakes an idle
 agent. Output stays behind the normal `read_command` tool pipeline. Process trees
 are cleaned up on termination, plugin disposal, backend replacement and session

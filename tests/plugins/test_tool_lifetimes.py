@@ -9,7 +9,7 @@ from harnessed.kernel import PluginScope, PluginStatus, Scope, as_plugin_spec
 from harnessed.models import ToolCall
 from harnessed.plugins import Filesystem, Shell
 from harnessed.runtime.services import RuntimeServices
-from harnessed.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcessResult, ShellBackend
 from harnessed.tools import ToolRegistry
 
 
@@ -28,8 +28,8 @@ class MemoryShell:
     def __init__(self, label):
         self.label = label
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
-        return ProcResult(0, self.label, "")
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+        return ProcessResult(0, self.label, "")
 
 
 FEATURES = [

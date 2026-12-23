@@ -12,7 +12,7 @@ from harnessed.filesystem import FilesystemBackend
 from harnessed.models import Decision, Model, ModelChunk, ToolCall
 from harnessed.plugins import Filesystem, Shell
 from harnessed.plugins.spill import SpillStore
-from harnessed.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcessResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools.hooks import ToolPolicy
 
@@ -112,7 +112,7 @@ class ForeignApprover:
 
 
 async def test_foreign_shell_and_approver_are_accepted_structurally(tmp_path):
-    shell = ForeignShell(ProcResult(7, "failed test", ""))
+    shell = ForeignShell(ProcessResult(7, "failed test", ""))
     approver = ForeignApprover(Decision.ALLOW)
     call = ToolCall("run_command", {"argv": ["python", "-m", "pytest"]})
     model = ForeignModel([[ModelChunk(tool_call=call)], [ModelChunk(text="reviewed")]])

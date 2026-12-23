@@ -8,7 +8,7 @@ from harnessed import Agent, Approvals, Decision
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, RiskLevel, ShellExecution
 from harnessed.plugins import CustomWorkspace, Shell
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 
 _APPROVAL_TIMEOUT_SECONDS = 90
@@ -28,9 +28,9 @@ class DemoShell:
     def shell_execution(self, cwd: Path) -> ShellExecution:
         return ShellExecution(environment="demo", working_directory=cwd.as_posix())
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         self.commands.append(list(argv))
-        return ProcResult(
+        return ProcessResult(
             0, f"Simulated in {cwd.as_posix()} with a {timeout_seconds:g}s budget", ""
         )
 

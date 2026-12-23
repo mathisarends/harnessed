@@ -11,8 +11,8 @@ from harnessed import Agent, Approvals, Decision
 from harnessed.errors import ConfigError
 from harnessed.events import InboxAddedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
-from harnessed.shell import LocalShell, ProcessState, ProcResult, ShellBackend, ShellProcess
+from harnessed.plugins import BackgroundCommands, CustomWorkspace, LocalWorkspace, Shell
+from harnessed.shell import LocalShell, ProcessResult, ProcessState, ShellBackend, ShellProcess
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
@@ -43,7 +43,7 @@ def agent(tmp_path, **options):
         model=ScriptedModel([]),
         plugins=[
             workspace,
-            Shell(background=True, **options),
+            Shell(background=options.pop("background", BackgroundCommands()), **options),
         ],
     )
 
@@ -51,7 +51,8 @@ def agent(tmp_path, **options):
 async def start(session, source, **options):
     result = await execute(
         session,
-        "start_command",
+        "run_command",
+        wait_seconds=0,
         argv=[sys.executable, "-u", "-c", source],
         **options,
     )
@@ -78,7 +79,7 @@ async def test_default_shell_only_offers_foreground_commands(tmp_path):
     async with app.session() as session:
         (command,) = own_tools(session.scope[ToolRegistry].definitions)
         assert command.name == "run_command"
-        assert "background" not in command.parameters["properties"]
+        assert "wait_seconds" not in command.parameters["properties"]
 
 
 async def test_background_option_adds_its_tools_and_instructions_to_the_same_plugin(tmp_path):
@@ -86,36 +87,28 @@ async def test_background_option_adds_its_tools_and_instructions_to_the_same_plu
     async with app.session() as session:
         assert {tool.name for tool in own_tools(session.scope[ToolRegistry].definitions)} == {
             "run_command",
-            "start_command",
             "read_command",
             "write_command",
             "terminate_command",
             "list_commands",
         }
     foreground = str(Shell().instructions())
-    assert "start_command" not in foreground
-    assert "start_command" in str(Shell(background=True).instructions())
+    assert "wait_seconds" not in foreground
+    assert "wait_seconds" in str(Shell(background=BackgroundCommands()).instructions())
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        pytest.param({"max_background_commands": 4}, id="command-limit-without-background"),
-        pytest.param({"background_timeout_seconds": 60}, id="timeout-without-background"),
-        pytest.param({"background_wait_seconds": 1}, id="wait-without-background"),
-        pytest.param(
-            {"background": True, "background_timeout_seconds": 60, "max_timeout_seconds": 30},
-            id="timeout-above-maximum",
-        ),
-        pytest.param({"background": True, "max_background_commands": 0}, id="zero-command-limit"),
-    ],
-)
-def test_background_options_without_effect_or_out_of_range_are_rejected(options):
+def test_background_timeout_cannot_exceed_shell_maximum():
     with pytest.raises(ValueError, match="background"):
-        Shell(**options)
+        Shell(background=BackgroundCommands(timeout_seconds=60), max_timeout_seconds=30)
 
 
-async def test_background_timeout_defaults_to_the_maximum_and_accepts_its_own_default(tmp_path):
+@pytest.mark.parametrize(("field", "value"), [("max_commands", 0), ("wait_seconds", -1)])
+def test_invalid_background_options_are_rejected(field, value):
+    with pytest.raises(ValueError, match=field):
+        BackgroundCommands(**{field: value})
+
+
+async def test_background_timeout_defaults_to_shell_timeout_and_accepts_its_own_default(tmp_path):
     seen = []
 
     class Recording(LocalShell):
@@ -123,12 +116,15 @@ async def test_background_timeout_defaults_to_the_maximum_and_accepts_its_own_de
             seen.append(timeout_seconds)
             return await super().start(argv, cwd=cwd, timeout_seconds=timeout_seconds)
 
-    for options in ({"max_timeout_seconds": 90}, {"background_timeout_seconds": 20}):
+    for options in (
+        {"max_timeout_seconds": 90},
+        {"background": BackgroundCommands(timeout_seconds=20)},
+    ):
         async with agent(tmp_path, backend=Recording(), **options).session() as session:
             await session.pause()
             await start(session, "print('done')")
             await start(session, "print('done')", timeout_seconds=15)
-    assert seen == [90, 15, 20, 15]
+    assert seen == [30, 15, 20, 15]
 
 
 async def test_background_returns_live_output_and_accepts_stdin(tmp_path):
@@ -181,7 +177,7 @@ async def test_completion_wakes_idle_agent_once_and_does_not_leak_raw_output(tmp
 
     app = Agent(
         model=CallbackModel(respond),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(background=True)],
+        plugins=[LocalWorkspace(root=tmp_path), Shell(background=BackgroundCommands())],
     )
     async with app.session() as session:
         session_audit = Audit(session)
@@ -209,8 +205,9 @@ async def test_completion_arrives_in_next_step_while_agent_keeps_working(tmp_pat
         if len(requests) == 1:
             yield ModelChunk(
                 tool_call=ToolCall(
-                    "start_command",
+                    "run_command",
                     {
+                        "wait_seconds": 0,
                         "argv": [sys.executable, "-c", "print('done')"],
                     },
                 )
@@ -230,7 +227,7 @@ async def test_completion_arrives_in_next_step_while_agent_keeps_working(tmp_pat
     app = Agent(
         model=CallbackModel(respond),
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(background=True)],
+        plugins=[LocalWorkspace(root=tmp_path), Shell(background=BackgroundCommands())],
     )
     async with app.session() as session:
         await asyncio.wait_for(session.run("Run a command and continue"), 10)
@@ -272,7 +269,9 @@ async def test_background_failure_and_timeout_retain_output(
 async def test_launch_failure_notifies_without_retry(tmp_path):
     async with agent(tmp_path).session() as session:
         await session.pause()
-        result = await execute(session, "start_command", argv=["missing-harnessed-command"])
+        result = await execute(
+            session, "run_command", wait_seconds=0, argv=["missing-harnessed-command"]
+        )
         command_id = json.loads(result.text)["command_id"]
         result = await execute(session, "read_command", command_id=command_id, wait_seconds=5)
         assert result.status == ToolStatus.ERROR
@@ -325,7 +324,7 @@ async def heartbeat_stopped(heartbeat) -> bool:
 def background_shell_agent(tmp_path) -> Agent:
     return Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(background=True)],
+        plugins=[LocalWorkspace(root=tmp_path), Shell(background=BackgroundCommands())],
     )
 
 
@@ -357,7 +356,7 @@ async def test_unmounting_the_shell_stops_a_background_process_tree(tmp_path):
     app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path)])
     async with app.session() as session:
         await session.pause()
-        handle = await session.mount(Shell(tmp_path, background=True))
+        handle = await session.mount(Shell(tmp_path, background=BackgroundCommands()))
         _, heartbeat = await start_heartbeat_tree(session, tmp_path)
         await handle.aclose()
         assert await heartbeat_stopped(heartbeat)
@@ -394,14 +393,14 @@ async def test_background_output_is_bounded_while_running(tmp_path):
 
 
 async def test_capacity_and_command_ids_are_scoped_to_each_mount(tmp_path):
-    app = agent(tmp_path, max_background_commands=1)
+    app = agent(tmp_path, background=BackgroundCommands(max_commands=1))
     async with app.session() as first, app.session() as second:
         await first.pause()
         await second.pause()
         command_id = await start(first, "import sys; sys.stdin.read()")
         other = await execute(second, "terminate_command", command_id=command_id)
         assert other.is_error and "Unknown command_id" in other.text
-        full = await execute(first, "start_command", argv=["must-not-launch"])
+        full = await execute(first, "run_command", wait_seconds=0, argv=["must-not-launch"])
         assert full.is_error and "limit reached" in full.text
         await execute(first, "terminate_command", command_id=command_id)
         await eventually(lambda: len(first.inbox.pending) == 1)
@@ -417,7 +416,7 @@ async def test_run_only_backend_rejects_background_at_startup(tmp_path):
     class RunOnly:
         async def run(self, argv, *, cwd, timeout_seconds):
             seen.append(argv)
-            return ProcResult(0, "foreground", "")
+            return ProcessResult(0, "foreground", "")
 
     with pytest.raises(ConfigError, match="supports background commands"):
         async with agent(tmp_path, backend=RunOnly()).session():
@@ -446,7 +445,7 @@ async def test_quick_run_does_not_keep_a_handle_or_notify(tmp_path):
 
 async def test_slow_run_hands_off_one_live_process_and_notifies_once(tmp_path):
     async with agent(
-        tmp_path, background_wait_seconds=3, max_background_commands=1
+        tmp_path, background=BackgroundCommands(wait_seconds=3, max_commands=1)
     ).session() as session:
         await session.pause()
         source = "print('half done'); print(input())"

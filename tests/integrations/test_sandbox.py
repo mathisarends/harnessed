@@ -25,7 +25,7 @@ from harnessed.integrations.sandbox.types import environment, workspace_path
 from harnessed.integrations.sandbox.workspace import seed_archive
 from harnessed.models import Decision, ToolCall
 from harnessed.plugins import Filesystem, Shell
-from harnessed.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcessResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._skills import own_tools
@@ -50,7 +50,7 @@ class MemoryServices:
             except asyncio.CancelledError:
                 await self.backend.aclose()
                 raise
-        return ProcResult(7, "ran", "diagnostic")
+        return ProcessResult(7, "ran", "diagnostic")
 
     async def read(self, path, *, offset=0, limit=None):
         text = self.backend.files[self.key(path)].decode()

@@ -16,7 +16,7 @@ from harnessed.integrations.sandbox.transport import (
     WorkerTransport,
     finish,
 )
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 
 _OFFLINE = "none"
 _ONLINE = "bridge"
@@ -162,7 +162,7 @@ class DockerClient(WorkerClient):
 
     async def run_with_network(
         self, argv: list[str], *, cwd: Path, timeout_seconds: float
-    ) -> ProcResult:
+    ) -> ProcessResult:
         return await self._connected.run(argv, cwd=cwd, timeout_seconds=timeout_seconds)
 
 

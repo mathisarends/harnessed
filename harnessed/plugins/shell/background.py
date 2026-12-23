@@ -7,7 +7,7 @@ from uuid import uuid4
 from harnessed.errors import SessionClosed
 from harnessed.models import ToolResult, ToolStatus, result_content, to_dict
 from harnessed.sessions.inbox import SessionInbox
-from harnessed.shell import BackgroundShellBackend, ProcessState, ProcResult, ShellProcess
+from harnessed.shell import BackgroundShellBackend, ProcessResult, ProcessState, ShellProcess
 from harnessed.tools import ToolError
 
 logger = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ class _Command:
         )
 
 
-class BackgroundCommands:
+class CommandPool:
     def __init__(self, backend: BackgroundShellBackend, capacity: int) -> None:
         self._backend = backend
         self.capacity = capacity
@@ -79,7 +79,7 @@ class BackgroundCommands:
         timeout_seconds: float,
         inbox: SessionInbox,
         wait_seconds: float = 0,
-    ) -> CommandResult | ProcResult:
+    ) -> CommandResult | ProcessResult:
         notify = asyncio.get_running_loop().create_future()
         async with self._starting:
             if self._closing:
@@ -114,7 +114,7 @@ class BackgroundCommands:
                 notify.set_result(False)
                 if snapshot.state is ProcessState.EXITED and snapshot.returncode is not None:
                     self._commands.pop(command.id, None)
-                    return ProcResult(snapshot.returncode, snapshot.stdout, snapshot.stderr)
+                    return ProcessResult(snapshot.returncode, snapshot.stdout, snapshot.stderr)
                 return command.result()
         notify.set_result(True)
         return command.result()

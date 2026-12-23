@@ -10,7 +10,7 @@ from harnessed.plugins.rules import RuleAction, Rules, RuleTriggeredEvent, when
 from harnessed.prompts import SystemPromptStore
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit, AuditProjection, roundtrip
 
@@ -230,17 +230,17 @@ async def test_size_predicate_and_missing_exit_code_and_tool_filters():
 
 
 async def test_process_return_values_are_normalized_with_exit_codes():
-    from harnessed.plugins.shell import proc_result
+    from harnessed.plugins.shell import process_result
     from harnessed.tools import ToolRegistry
 
     class Converters(Plugin, needs=[ToolRegistry]):
         async def setup(self, scope: PluginScope) -> None:
-            scope[ToolRegistry].result_converter(ProcResult, proc_result)
+            scope[ToolRegistry].result_converter(ProcessResult, process_result)
 
     class ToolsPlugin(Plugin):
         @tool
-        async def run_command(self, argv: list[str]) -> ProcResult:
-            return ProcResult(7, "out", "err")
+        async def run_command(self, argv: list[str]) -> ProcessResult:
+            return ProcessResult(7, "out", "err")
 
     tools = ToolsPlugin(name="process")
 

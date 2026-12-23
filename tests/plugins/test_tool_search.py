@@ -17,6 +17,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.plugins import (
+    BackgroundCommands,
     Filesystem,
     Introspection,
     LocalWorkspace,
@@ -388,7 +389,7 @@ async def test_core_workflows_stay_eager_and_diagnostics_are_searchable(tmp_path
         plugins=[
             LocalWorkspace(root=tmp_path),
             Filesystem(),
-            Shell(background=True),
+            Shell(background=BackgroundCommands()),
             Subagents({"research": Agent(model=ScriptedModel([]))}),
             ToolOutputPreview(),
             Introspection(),
@@ -408,7 +409,6 @@ async def test_core_workflows_stay_eager_and_diagnostics_are_searchable(tmp_path
         "read_file",
         "edit",
         "run_command",
-        "start_command",
         "terminate_command",
         "spawn",
         "wait",

@@ -11,7 +11,7 @@ from harnessed import Agent, ReActLoop
 from harnessed.errors import CommandTimeout
 from harnessed.models import ToolCall
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
-from harnessed.shell import LocalShell, ProcResult, ShellBackend
+from harnessed.shell import LocalShell, ProcessResult, ShellBackend
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 
@@ -67,7 +67,7 @@ async def test_capture_is_bounded_before_results_are_created(tmp_path):
 @asynccontextmanager
 async def command_tree(
     root: Path, *, parent_waits: bool, timeout_seconds: float
-) -> AsyncIterator[asyncio.Task[ProcResult]]:
+) -> AsyncIterator[asyncio.Task[ProcessResult]]:
     (root / "child.py").write_text(
         "import time\n"
         "with open('heartbeat', 'a') as stream:\n"
@@ -97,7 +97,7 @@ async def command_tree(
         await asyncio.gather(task, return_exceptions=True)
 
 
-async def command_outcome(task: asyncio.Task[ProcResult]) -> object:
+async def command_outcome(task: asyncio.Task[ProcessResult]) -> object:
     try:
         result = await asyncio.wait_for(task, 4)
     except (asyncio.CancelledError, TimeoutError) as error:
@@ -155,7 +155,7 @@ async def test_shell_command_deadline_overrides_the_generic_tool_timeout(tmp_pat
         async def run(self, argv, *, cwd, timeout_seconds):
             seen.append(timeout_seconds)
             await asyncio.sleep(0.03)
-            return ProcResult(0, "finished", "")
+            return ProcessResult(0, "finished", "")
 
     workspace = CustomWorkspace(shell=Backend())
     shell = Shell(tmp_path, timeout_seconds=0.1, max_timeout_seconds=0.2)
@@ -183,7 +183,7 @@ async def test_shell_command_deadline_overrides_the_generic_tool_timeout(tmp_pat
 async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_path, maximum):
     class Backend:
         async def run(self, argv, *, cwd, timeout_seconds):
-            return ProcResult(0, str(timeout_seconds), "")
+            return ProcessResult(0, str(timeout_seconds), "")
 
     workspace = CustomWorkspace(shell=Backend())
     shell = Shell(tmp_path, timeout_seconds=min(30, maximum), max_timeout_seconds=maximum)

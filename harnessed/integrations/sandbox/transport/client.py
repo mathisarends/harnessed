@@ -11,7 +11,7 @@ from harnessed.errors import ConfigError, SandboxError, SandboxTimeout
 from harnessed.filesystem import FileStat, SearchResult
 from harnessed.integrations.sandbox.types import SandboxConfig, workspace_path
 from harnessed.models import FilesystemExecution, ShellExecution
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 
 from .process import ProcessOutput, QueueTimeout, finish
 from .worker import Operation, Request
@@ -87,7 +87,7 @@ class WorkerClient:
         )
         await self.request(request, TypeAdapter(type(None)))
 
-    async def run(self, argv: Sequence[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: Sequence[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         if not argv or not 0 < timeout_seconds <= 600:
             raise ConfigError("Commands require argv and a timeout in (0, 600]")
         request = Request(
@@ -107,7 +107,7 @@ class WorkerClient:
                 stdout=result.stdout,
                 stderr=result.stderr,
             )
-        return ProcResult(result.returncode, result.stdout, result.stderr)
+        return ProcessResult(result.returncode, result.stdout, result.stderr)
 
     async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         request = self._file_request(Operation.READ, path, offset=offset, limit=limit)

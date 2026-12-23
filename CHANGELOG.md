@@ -122,6 +122,20 @@ Each public name has one import home:
 - `harnessed.context.tool_output_limit` is now `harnessed.context.output_limit`;
   import `ToolOutputLimit` from `harnessed.context`.
 
+Shell commands:
+
+- Replace `Shell(background=True, background_timeout_seconds=300, max_background_commands=8)`
+  with `Shell(background=BackgroundCommands(timeout_seconds=300, max_commands=8))`.
+  Import `BackgroundCommands` from `harnessed.plugins`. A missing background timeout
+  inherits the shell timeout. Set it explicitly to the previous maximum for long jobs.
+- Replace `start_command(argv)` with `run_command(argv, wait_seconds=0)`.
+  Move rules for `Shell.start_command` and `ShellAction.START` to `Shell.run_command`
+  and `ShellAction.EXECUTE`. Reconcile any conflicting policies before upgrading.
+  With background enabled, the default initial wait is ten seconds. Check for
+  `command_id` before reading an exit code. Use `Shell()` for foreground-only work.
+- Import `ProcessResult` in place of `ProcResult` from `harnessed.shell` and rename
+  `proc_result` to `process_result` in `harnessed.plugins.shell`.
+
 Other changes:
 
 - Call a `ContextMeter` directly, `await meter(request)`, instead of

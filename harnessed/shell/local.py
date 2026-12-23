@@ -16,9 +16,9 @@ from harnessed.plugin import PluginConfig
 
 from .contracts import (
     EnvironmentVariables,
+    ProcessResult,
     ProcessSnapshot,
     ProcessState,
-    ProcResult,
     ShellProcess,
 )
 
@@ -59,7 +59,7 @@ class LocalShell:
             environment="local", working_directory=str((self.root / cwd).resolve())
         )
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         process = await self._start(
             argv, cwd=cwd, timeout_seconds=timeout_seconds, interactive=False
         )
@@ -75,7 +75,7 @@ class LocalShell:
         if process.failure is not None:
             raise process.failure
         assert result.returncode is not None
-        return ProcResult(result.returncode, result.stdout, result.stderr)
+        return ProcessResult(result.returncode, result.stdout, result.stderr)
 
     async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ShellProcess:
         return await self._start(argv, cwd=cwd, timeout_seconds=timeout_seconds, interactive=True)
@@ -96,7 +96,7 @@ class LocalShell:
             raise
         return process
 
-    async def _execute(self, owned: _LocalProcess) -> ProcResult:
+    async def _execute(self, owned: _LocalProcess) -> ProcessResult:
         command = owned.command
         job = WindowsJob() if os.name == "nt" else None
         process: asyncio.SubprocessTransport | None = None
@@ -142,7 +142,7 @@ class LocalShell:
                 await protocol.closed.wait()
             returncode = process.get_returncode()
             assert returncode is not None
-            return ProcResult(returncode, protocol.stdout.text(), protocol.stderr.text())
+            return ProcessResult(returncode, protocol.stdout.text(), protocol.stderr.text())
         finally:
 
             async def cleanup() -> None:
