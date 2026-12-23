@@ -17,7 +17,7 @@ from harnessed.filesystem import LocalFilesystem
 from harnessed.integrations.sandbox import Sandbox, Workspace
 from harnessed.models import ModelRequest, Role
 from harnessed.plugins import CustomWorkspace, LocalWorkspace
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 
 TUBE = """from harnessed import Executable, Plugin, tool
@@ -46,18 +46,18 @@ class Machine:
         assert argv[:2] == ["sh", "-c"] and cwd == Path()
         script, *arguments = argv[2:]
         if arguments:
-            return ProcResult(0 if arguments[1] in self.commands else 1, "", "")
+            return ProcessResult(0 if arguments[1] in self.commands else 1, "", "")
         self.lines.append(script)
         match script.split():
             case ["install", package]:
                 self.commands.add(package.partition("==")[0])
-                return ProcResult(0, "", "")
+                return ProcessResult(0, "", "")
             case ["hang", *_]:
                 raise TimeoutError
             case ["quiet", *_]:
-                return ProcResult(0, "", "")
+                return ProcessResult(0, "", "")
             case _:
-                return ProcResult(2, "resolving", "no such package")
+                return ProcessResult(2, "resolving", "no such package")
 
     async def aclose(self):
         pass

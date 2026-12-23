@@ -8,7 +8,7 @@ from harnessed.errors import CommandTimeout, ConfigError, NetworkUnavailable
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.models import ApprovalResponse, ShellExecution, ToolResult, ToolStatus
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell, ShellAction
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
 
@@ -22,17 +22,17 @@ class OfflineShell:
     def shell_execution(self, cwd: Path) -> ShellExecution:
         return ShellExecution(environment="test", working_directory=cwd.as_posix(), network="none")
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         self.offline.append(argv)
-        return ProcResult(0, "offline", "")
+        return ProcessResult(0, "offline", "")
 
     async def run_with_network(
         self, argv: list[str], *, cwd: Path, timeout_seconds: float
-    ) -> ProcResult:
+    ) -> ProcessResult:
         if self.failure is not None:
             raise self.failure
         self.online.append(argv)
-        return ProcResult(0, "online", "")
+        return ProcessResult(0, "online", "")
 
 
 def network_call(*argv: str, reason: str = "Install the dependencies"):

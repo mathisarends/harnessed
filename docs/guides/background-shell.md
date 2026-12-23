@@ -1,6 +1,6 @@
 # Background shell commands
 
-`Shell(background=True)` lets commands keep running while the agent works on
+`Shell(background=BackgroundCommands())` lets commands keep running while the agent works on
 something else. Alongside `run_command` it adds live output
 inspection, piped stdin, completion notifications and process-tree termination.
 `Shell()` alone offers `run_command` only.
@@ -11,14 +11,14 @@ inspection, piped stdin, completion notifications and process-tree termination.
 from pathlib import Path
 
 from harnessed import Agent
-from harnessed.plugins import LocalWorkspace, Shell
+from harnessed.plugins import BackgroundCommands, LocalWorkspace, Shell
 
 workspace = Path("my-project").resolve()
 agent = Agent(
     model="openai:gpt-4.1",
     plugins=[
         LocalWorkspace(root=workspace, max_output_bytes=1_048_576),
-        Shell(background=True, background_timeout_seconds=300, max_background_commands=8),
+        Shell(background=BackgroundCommands(timeout_seconds=300, max_commands=8)),
     ],
 )
 
@@ -37,14 +37,14 @@ async with agent.session() as session:
 root by default; set `cwd=` on `Shell` to use a subdirectory.
 The normal [approval policy](approvals.md) applies: starting, writing and
 terminating commands are mutating tools; reading and listing are readonly. A policy
-may name `Shell.start_command` whether or not background commands are on.
+can name `Shell.run_command` or `ShellAction.EXECUTE` for every launch.
 
 The option is part of the plugin's configuration and holds for its whole mount. To
 switch background commands on in an open session, mount the shell there instead of
 listing it in `plugins=`:
 
 ```python
-handle = await session.mount(Shell(background=True))
+handle = await session.mount(Shell(background=BackgroundCommands()))
 # Later: terminate all jobs owned by this mount and remove its tools.
 await handle.aclose()
 ```
@@ -54,21 +54,21 @@ A session has one shell at a time: mounting a second `Shell` raises
 
 ## What the agent can do
 
-With background support, `run_command` waits up to `background_wait_seconds`
+With background support, `run_command` waits up to `BackgroundCommands.wait_seconds`
 (default 10). Quick commands return their exit code and output without a
 notification. A longer command returns its current output and a `command_id`.
 Use `read_command` to follow the same process. Approval happens once before
 launch. A command needs a free background slot even during its initial wait.
 
 The optional tool argument `timeout_seconds` always limits the entire process.
-For `run_command`, the default is the configured `background_timeout_seconds`
+For `run_command`, the default is the configured `BackgroundCommands.timeout_seconds`
 if set, otherwise the shell's `timeout_seconds`. Without background support
 the command runs until exit or timeout. A timeout includes bounded stdout and
 stderr when the backend supplies them.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `start_command` | `argv`, optional `timeout_seconds` | Returns a `command_id` promptly, without waiting for exit |
+| `run_command` | `argv`, optional `timeout_seconds`, `wait_seconds` | Returns a `command_id` immediately with `wait_seconds=0`, or after the initial wait if still running |
 | `read_command` | `command_id`, optional `wait_seconds=0` | Repeatable snapshot of state, exit code, stdout, stderr and any launch/timeout error; waits at most 30 seconds when requested |
 | `write_command` | `command_id`, `text=""`, `eof=False` | Sends UTF-8 stdin; `eof=True` closes stdin after the supplied text |
 | `terminate_command` | `command_id` | Kills the command and descendants, then waits for cleanup; repeated termination is safe |
@@ -76,14 +76,14 @@ stderr when the backend supplies them.
 
 
 ```text
-start_command(argv=["python", "-m", "pytest"], timeout_seconds=300)
+run_command(wait_seconds=0, argv=["python", "-m", "pytest"], timeout_seconds=300)
   -> {"command_id": "...", "state": "running", ...}
   ...the agent continues other work...
 read_command(command_id="...")
   -> {"state": "running", "stdout": "...", "stderr": "...", ...}
 terminate_command(command_id="...")
   -> {"state": "cancelled", ...}
-start_command(argv=["python", "-m", "pytest", "tests/test_target.py"], timeout_seconds=120)
+run_command(wait_seconds=0, argv=["python", "-m", "pytest", "tests/test_target.py"], timeout_seconds=120)
   -> a new command_id
 ```
 
@@ -114,10 +114,9 @@ the owned process tree. Keep the session context open for background work;
 `agent.run(...)` closes its temporary session when that run returns.
 `wait_until_idle()` waits for the agent and its inbox, not for running shell jobs.
 
-`start_command` uses `background_timeout_seconds`, by default
-`max_timeout_seconds`. Both are at most 600 seconds. `max_background_commands`,
-by default 32, bounds retained commands per mount. `Shell` rejects
-background options without `background=True`. At capacity, a new start evicts
+`BackgroundCommands(max_commands=32)` bounds retained commands per mount.
+Both the wait and command timeout are capped at 600 seconds. A network request
+runs to completion and cannot set `wait_seconds`. At capacity, a new start evicts
 the oldest completed command whose notification has been queued.
 
 If none can be evicted, the start fails without launching anything. An evicted
@@ -142,7 +141,7 @@ cancelling `wait()` must not cancel the process. Terminal snapshots become visib
 after cleanup has drained.
 
 Run-only backends, including the current Docker/Bubblewrap worker transports,
-support `Shell()`. With `Shell(background=True)` they fail session startup with
+support `Shell()`. With `Shell(background=BackgroundCommands())` they fail session startup with
 `ConfigError`; there is no fallback to an unsandboxed local process.
 
 Run `uv run python -m examples.applications.06_background_shell` for an offline example showing

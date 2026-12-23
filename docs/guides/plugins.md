@@ -766,7 +766,7 @@ caller owns those objects and their lifetime. A provider by itself publishes
 services only. With default validation, requesting tools whose backend is
 missing raises `PluginDependencyError` at session startup. At runtime, the tools
 suspend when their provider disappears and reactivate when it returns. There is
-no implicit host fallback. `Shell(background=True)` adds tools for
+no implicit host fallback. `Shell(background=BackgroundCommands())` adds tools for
 [background commands](background-shell.md).
 
 ## Typed configuration without duplicate declarations

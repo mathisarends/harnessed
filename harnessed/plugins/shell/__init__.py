@@ -26,17 +26,16 @@ from harnessed.sessions.inbox import SessionInbox
 from harnessed.shell import (
     BackgroundShellBackend,
     NetworkShellBackend,
-    ProcResult,
+    ProcessResult,
     ShellBackend,
 )
-from harnessed.tools import ToolContext, ToolError, ToolParameter, ToolRegistry, tool
+from harnessed.tools import ToolError, ToolParameter, ToolRegistry, tool
 
-from .background import BackgroundCommands, CommandInfo, CommandResult, command_result
+from .background import CommandInfo, CommandPool, CommandResult, command_result
 
 
 class ShellAction(StrEnum):
     EXECUTE = "execute"
-    START = "start"
     READ_OUTPUT = "read_output"
     WRITE_INPUT = "write_input"
     TERMINATE = "terminate"
@@ -47,7 +46,7 @@ _Argv = Annotated[list[str], Field(min_length=1)]
 _CommandSeconds = Annotated[float, Field(gt=0, le=600)]
 
 
-def proc_result(value: ProcResult) -> ToolResult:
+def process_result(value: ProcessResult) -> ToolResult:
     return ToolResult(
         result_content(to_dict(value)),
         ToolStatus.OK if value.returncode == 0 else ToolStatus.ERROR,
@@ -61,7 +60,7 @@ _COMMAND_INSTRUCTIONS = Instructions(
 _BACKGROUND_INSTRUCTIONS = Instructions(
     text=(
         "run_command returns a command_id and live output if work continues. "
-        "Use start_command to skip the initial wait. "
+        "Set wait_seconds=0 to skip the initial wait. "
         "Completion arrives through the session inbox, including while idle. "
         "read_command inspects live output; write_command sends stdin or EOF; "
         "terminate_command kills a dead end before retrying. list_commands finds retained IDs."
@@ -75,33 +74,29 @@ _NETWORK_INSTRUCTIONS = Instructions(
 )
 _NETWORK_ENABLED = "enabled"
 _REASON_REQUIRED = "network=True needs a reason for whoever decides about it"
-_MAX_BACKGROUND_COMMANDS = 32
-_INITIAL_WAIT_SECONDS = 10.0
+
+
+class BackgroundCommands(PluginConfig):
+    wait_seconds: Annotated[float, Field(ge=0, le=600)] = 10.0
+    timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
+    max_commands: Annotated[int, Field(ge=1)] = 32
 
 
 class ShellConfig(PluginConfig):
     cwd: Path = Path()
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
     max_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
-    background: bool = False
-    background_wait_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
-    background_timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None
-    max_background_commands: Annotated[int, Field(ge=1)] | None = None
+    background: BackgroundCommands | None = None
     network_on_request: bool = False
 
     @model_validator(mode="after")
     def validate_options(self) -> Self:
         if self.timeout_seconds > self.max_timeout_seconds:
             raise ValueError("timeout_seconds must not exceed max_timeout_seconds")
-        lifetime = self.background_timeout_seconds
-        if not self.background and (
-            lifetime is not None
-            or self.max_background_commands is not None
-            or self.background_wait_seconds is not None
-        ):
-            raise ValueError("Background options require background=True")
-        if lifetime is not None and lifetime > self.max_timeout_seconds:
-            raise ValueError("background_timeout_seconds must not exceed max_timeout_seconds")
+        if self.background is not None:
+            lifetime = self.background.timeout_seconds
+            if lifetime is not None and lifetime > self.max_timeout_seconds:
+                raise ValueError("background timeout_seconds must not exceed max_timeout_seconds")
         return self
 
 
@@ -114,10 +109,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         *,
         timeout_seconds: float = 30.0,
         max_timeout_seconds: float = 600.0,
-        background: bool = False,
-        background_wait_seconds: float | None = None,
-        background_timeout_seconds: float | None = None,
-        max_background_commands: int | None = None,
+        background: BackgroundCommands | None = None,
         network_on_request: bool = False,
     ) -> None:
         super().__init__(
@@ -126,9 +118,6 @@ class Shell(Plugin[ShellConfig], slot="shell"):
                 timeout_seconds=timeout_seconds,
                 max_timeout_seconds=max_timeout_seconds,
                 background=background,
-                background_wait_seconds=background_wait_seconds,
-                background_timeout_seconds=background_timeout_seconds,
-                max_background_commands=max_background_commands,
                 network_on_request=network_on_request,
             )
         )
@@ -138,16 +127,16 @@ class Shell(Plugin[ShellConfig], slot="shell"):
     ) -> ShellExecution | None:
         if not isinstance(self.backend, ShellExecutionProvider):
             return None
-        if action not in (ShellAction.EXECUTE, ShellAction.START):
+        if action is not ShellAction.EXECUTE:
             return None
         execution = self.backend.shell_execution(self.cwd)
-        if action is ShellAction.EXECUTE and self._requests_network(arguments):
+        if self._requests_network(arguments):
             return replace(execution, network=_NETWORK_ENABLED)
         return execution
 
     def instructions(self) -> tuple[Instructions, ...]:
         instructions = [_COMMAND_INSTRUCTIONS]
-        if self.config.background:
+        if self.config.background is not None:
             instructions.append(_BACKGROUND_INSTRUCTIONS)
         if self.config.network_on_request:
             instructions.append(_NETWORK_INSTRUCTIONS)
@@ -156,7 +145,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
     async def setup(self, scope: PluginScope) -> None:
         self.cwd = self.config.cwd
         registry = scope[ToolRegistry]
-        registry.result_converter(ProcResult, proc_result, structured=True, owner=scope)
+        registry.result_converter(ProcessResult, process_result, structured=True, owner=scope)
         if self.config.network_on_request:
             if not isinstance(self.backend, NetworkShellBackend):
                 raise ConfigError(
@@ -164,17 +153,14 @@ class Shell(Plugin[ShellConfig], slot="shell"):
                     "command network access, such as DockerSandbox"
                 )
             self._network = self.backend
-        if not self.config.background:
+        if self.config.background is None:
             return
         if not isinstance(self.backend, BackgroundShellBackend):
             raise ConfigError(
-                "Shell(background=True) requires a workspace that supports background commands; "
+                "Shell requires a workspace that supports background commands; "
                 "the mounted one only runs commands to completion"
             )
-        limit = self.config.max_background_commands
-        self._commands = BackgroundCommands(
-            self.backend, limit if limit is not None else _MAX_BACKGROUND_COMMANDS
-        )
+        self._commands = CommandPool(self.backend, self.config.background.max_commands)
         scope.effect(self._commands.close)
         scope.on(SessionClosing, self._close_commands)
         registry.result_converter(CommandResult, command_result, structured=True, owner=scope)
@@ -183,7 +169,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         await self._commands.close()
 
     def _runs_in_background(self) -> bool:
-        return self.config.background
+        return self.config.background is not None
 
     def _offers_network(self) -> bool:
         return self.config.network_on_request
@@ -228,6 +214,15 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         argv: _Argv,
         timeout_seconds: _CommandSeconds | None = None,
         *,
+        wait_seconds: Annotated[
+            float | None,
+            Field(
+                ge=0,
+                le=600,
+                description="Seconds before returning a command ID. Zero returns immediately.",
+            ),
+            ToolParameter(when=_runs_in_background),
+        ] = None,
         network: Annotated[
             bool,
             Field(description="Ask to run this one command with network access."),
@@ -242,18 +237,20 @@ class Shell(Plugin[ShellConfig], slot="shell"):
             ToolParameter(when=_offers_network),
         ] = None,
         inbox: Inject[SessionInbox | None] = None,
-    ) -> ProcResult | CommandResult | ToolResult:
+    ) -> ProcessResult | CommandResult | ToolResult:
         if network:
+            if wait_seconds is not None:
+                raise ToolError("Network commands run to completion. Omit wait_seconds.")
             if not reason:
                 raise ToolError(_REASON_REQUIRED)
             return await self._run_with_network(
                 argv, self._limit(timeout_seconds, self.config.timeout_seconds)
             )
-        if self.config.background:
+        if self.config.background is not None:
             if inbox is None:
                 raise ToolError("Background commands require a session inbox")
-            wait = self.config.background_wait_seconds
-            lifetime = self.config.background_timeout_seconds
+            background = self.config.background
+            lifetime = background.timeout_seconds
             return await self._commands.start(
                 argv,
                 cwd=self.cwd,
@@ -261,54 +258,20 @@ class Shell(Plugin[ShellConfig], slot="shell"):
                     timeout_seconds, self.config.timeout_seconds if lifetime is None else lifetime
                 ),
                 inbox=inbox,
-                wait_seconds=wait if wait is not None else _INITIAL_WAIT_SECONDS,
+                wait_seconds=background.wait_seconds if wait_seconds is None else wait_seconds,
             )
         limit = self._limit(timeout_seconds, self.config.timeout_seconds)
         return await _completed(self.backend.run(argv, cwd=self.cwd, timeout_seconds=limit))
 
     async def _run_with_network(
         self, argv: list[str], timeout_seconds: float
-    ) -> ProcResult | ToolResult:
+    ) -> ProcessResult | ToolResult:
         try:
             return await _completed(
                 self._network.run_with_network(argv, cwd=self.cwd, timeout_seconds=timeout_seconds)
             )
         except NetworkUnavailable as error:
             raise ToolError(str(error)) from error
-
-    def _lifetime(self, timeout_seconds: float | None) -> float:
-        lifetime = self.config.background_timeout_seconds
-        return self._limit(
-            timeout_seconds, lifetime if lifetime is not None else self.config.max_timeout_seconds
-        )
-
-    @tool(
-        deferred=False,
-        action=ShellAction.START,
-        timeout_seconds=600,
-        parameter_fields=_command_fields,
-        when=_runs_in_background,
-        description=(
-            "Start argv without shell expansion and return a command_id without "
-            "waiting for exit.\n\n"
-            "Completion notifies the agent. Use read_command for live output, "
-            "write_command for stdin and terminate_command to stop a dead end. The "
-            "timeout bounds the command's entire lifetime, independently of this tool "
-            "call."
-        ),
-    )
-    async def start_command(
-        self,
-        argv: _Argv,
-        timeout_seconds: _CommandSeconds | None = None,
-        *,
-        context: Inject[ToolContext],
-    ) -> CommandResult:
-        result = await self._commands.start(
-            argv, cwd=self.cwd, timeout_seconds=self._lifetime(timeout_seconds), inbox=context.inbox
-        )
-        assert isinstance(result, CommandResult)
-        return result
 
     @tool(
         deferred=False,
@@ -365,7 +328,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         description=(
             "Kill a background command and its descendants, draining cleanup before "
             "returning.\n\n"
-            "Safe to repeat on a completed command. Use a fresh start_command to "
+            "Safe to repeat on a completed command. Use a fresh run_command to "
             "retry."
         ),
     )
@@ -387,16 +350,17 @@ class Shell(Plugin[ShellConfig], slot="shell"):
 
 
 __all__ = [
+    "BackgroundCommands",
     "CommandInfo",
     "CommandResult",
     "Shell",
     "ShellAction",
     "ShellConfig",
-    "proc_result",
+    "process_result",
 ]
 
 
-async def _completed(command: Awaitable[ProcResult]) -> ProcResult | ToolResult:
+async def _completed(command: Awaitable[ProcessResult]) -> ProcessResult | ToolResult:
     try:
         return await command
     except CommandTimeout as error:

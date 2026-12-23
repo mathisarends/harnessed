@@ -5,7 +5,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from harnessed.errors import ConfigError
 from harnessed.filesystem import FileStat, SearchResult, search_files
-from harnessed.shell import ProcResult, ShellBackend
+from harnessed.shell import ProcessResult, ShellBackend
 from harnessed.tools import ToolError
 
 
@@ -125,14 +125,14 @@ class CommandCall:
 
 
 class FakeShell(ShellBackend):
-    def __init__(self, responses: Mapping[str, str | ProcResult] | None = None) -> None:
+    def __init__(self, responses: Mapping[str, str | ProcessResult] | None = None) -> None:
         self.responses = dict(responses if responses is not None else {})
         self.calls: list[CommandCall] = []
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         self.calls.append(CommandCall(tuple(argv), cwd, timeout_seconds))
         key = " ".join(argv)
         if key not in self.responses:
             raise ToolError(f"No fake command configured: {key}")
         value = self.responses[key]
-        return ProcResult(0, value, "") if isinstance(value, str) else value
+        return ProcessResult(0, value, "") if isinstance(value, str) else value

@@ -27,7 +27,7 @@ from harnessed.models import (
     UserAuthorization,
 )
 from harnessed.plugins import CustomWorkspace, Shell, ShellAction
-from harnessed.shell import ProcResult
+from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 from tests._audit import roundtrip
 from tests._commits import CommitRecorder
@@ -49,9 +49,9 @@ class RecordingBackend:
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcResult:
+    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
         self.commands.append(argv)
-        return ProcResult(0, "ok", "")
+        return ProcessResult(0, "ok", "")
 
 
 async def test_remembered_shell_permission_covers_only_the_same_arguments():

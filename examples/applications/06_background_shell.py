@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Approvals
 from harnessed.models import Decision, ModelChunk, ModelRequest, ToolCall, ToolMessage
-from harnessed.plugins import LocalWorkspace, Shell
+from harnessed.plugins import BackgroundCommands, LocalWorkspace, Shell
 from harnessed.testing import CallbackModel
 
 
@@ -30,15 +30,16 @@ async def main() -> None:
         if step == 1:
             yield ModelChunk(
                 tool_call=ToolCall(
-                    "start_command",
+                    "run_command",
                     {
+                        "wait_seconds": 0,
                         "argv": [
                             sys.executable,
                             "-u",
                             "-c",
                             "import sys; print('ready'); print(sys.stdin.readline().strip()); "
                             "sys.stdin.read()",
-                        ]
+                        ],
                     },
                 )
             )
@@ -57,8 +58,11 @@ async def main() -> None:
         elif step == 5:
             yield ModelChunk(
                 tool_call=ToolCall(
-                    "start_command",
-                    {"argv": [sys.executable, "-u", "-c", "print('retry succeeded')"]},
+                    "run_command",
+                    {
+                        "wait_seconds": 0,
+                        "argv": [sys.executable, "-u", "-c", "print('retry succeeded')"],
+                    },
                 )
             )
         elif step == 6:
@@ -75,7 +79,7 @@ async def main() -> None:
             approvals=Approvals(default=Decision.ASK, approver=lambda _: Decision.ALLOW),
             plugins=[
                 LocalWorkspace(root=workspace),
-                Shell(background=True, background_timeout_seconds=10),
+                Shell(background=BackgroundCommands(timeout_seconds=10)),
             ],
         )
         async with agent.session() as session:

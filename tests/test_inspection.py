@@ -166,7 +166,7 @@ async def test_registry_owner_beats_declarations_including_overrides_and_dynamic
         workspace = await session.mount(LocalWorkspace(tmp_path))
         inspect = session.inspection
         assert inspect.explain_tool("run_command").mount_id == shell.mount_id
-        disabled = inspect.explain_tool("start_command")
+        disabled = inspect.explain_tool("read_command")
         assert disabled.disabled_reason is ToolDisabledReason.CONDITION
         assert disabled.mount_id == shell.mount_id
         state = inspect.snapshot()
