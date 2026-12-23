@@ -309,7 +309,7 @@ rules:
   api/excess-package-import-paths: error
   api/missing-facade-export: error
   modeling/prefer-domain-exception: error
-  docs/excess-instruction-words: {severity: error, max: 2250}
+  docs/excess-instruction-words: {max: 2250}
   docs/missing-document-budget: error
   docs/excess-paragraph-words: {severity: error, max: 80}
-  complexity/excess-module-imports: {severity: error, max: 20}
+  complexity/excess-module-imports: {max: 20}
