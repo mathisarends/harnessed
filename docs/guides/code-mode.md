@@ -146,6 +146,10 @@ class Reports(Plugin):
 ```
 
 The called tool passes its approvals, hooks and [scheduling](tools.md#cancellation-and-parallel-work)
-rules. `call_tool` returns its reviewed result, also when the call failed or was denied.
+rules. Direct and nested calls share the step?s parallelism limit and resource keys.
+
+While waiting for children, a caller lends its slot and releases its resource keys.
+`call_tool` returns the complete reviewed result, including failures and denials.
+Execution and completion events retain bounded copies under the called tool?s output limit.
 The time it takes does not count towards the timeout of the calling tool, and calls
 that are still running when the calling tool ends are cancelled.

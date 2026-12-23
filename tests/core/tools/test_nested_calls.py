@@ -127,12 +127,13 @@ async def test_a_nested_call_returns_to_its_caller_and_not_to_the_model():
     assert [m.tool_call_id for m in messages if isinstance(m, ToolMessage)] == ["dispatch"]
     requested = {e.call.id: e.parent_call_id for e in events if type(e) is ToolCallRequestedEvent}
     finished = {e.call_id: e.parent_call_id for e in events if type(e) is ToolCallFinishedEvent}
-    assert requested == {"dispatch": None, "dispatch:1": "dispatch", "dispatch:2": "dispatch"}
+    first, second = [key for key, parent in requested.items() if parent == "dispatch"]
+    assert requested == {"dispatch": None, first: "dispatch", second: "dispatch"}
     assert finished == requested
     started = [e.call_id for e in events if isinstance(e, ToolExecutionStartedEvent)]
     receipts = [e.call_id for e in events if isinstance(e, ToolExecutionFinishedEvent)]
-    assert started == ["dispatch", "dispatch:1", "dispatch:2"]
-    assert receipts == ["dispatch:1", "dispatch:2", "dispatch"]
+    assert started == ["dispatch", first, second]
+    assert receipts == [first, second, "dispatch"]
 
 
 async def test_nested_calls_pass_the_same_hooks_as_direct_calls():
@@ -269,8 +270,8 @@ async def test_unfinished_nested_calls_end_with_their_caller():
 
     assert result.tool_calls[0][1].text == "left early"
     finished = [e for e in events if isinstance(e, ToolCallFinishedEvent)]
-    assert [(e.call_id, e.result.status) for e in finished] == [
-        ("dispatch:1", ToolStatus.CANCELLED),
+    assert [(e.call.name, e.result.status) for e in finished] == [
+        ("refund", ToolStatus.CANCELLED),
         ("dispatch", ToolStatus.OK),
     ]
     with pytest.raises(SessionStateError, match="finished tool"):
@@ -333,7 +334,8 @@ async def test_cancelling_the_turn_stops_the_nested_calls():
     assert "- refund(order_id=1): ok\n- refund(order_id=7): cancelled" in message.text
     requested = {e.call.id for e in audit.events if isinstance(e, ToolCallRequestedEvent)}
     finished = {e.call_id for e in audit.events if isinstance(e, ToolCallFinishedEvent)}
-    assert requested == finished == {"dispatch", "dispatch:1", "dispatch:2"}
+    assert requested == finished
+    assert "dispatch" in requested and len(requested) == 3
 
 
 async def _crash(store: CrashingStore, agent: Agent, reached: asyncio.Event) -> None:
@@ -460,3 +462,56 @@ async def test_only_a_running_tool_can_call_other_tools():
         context = session.scope[ToolContexts].create(ToolCall("look_up", {}))
         with pytest.raises(SessionStateError, match="session runs"):
             await context.call_tool("look_up")
+
+
+@pytest.mark.parametrize(("keys", "expected"), [(("same",), 1), ((), 2)])
+async def test_two_parents_share_step_capacity_and_resources(keys, expected):
+    work_seconds = 0.05
+    active = peak = 0
+
+    class Workers(Plugin):
+        @tool(parallel=True)
+        async def parent(self, context: Inject[ToolContext]) -> str:
+            children = (context.call_tool("work") for _ in range(2))
+            results = await asyncio.gather(*children)
+            return " ".join(result.text for result in results)
+
+        @tool(parallel=True, resources=keys)
+        async def work(self) -> str:
+            nonlocal active, peak
+            active += 1
+            peak = max(active, peak)
+            await asyncio.sleep(work_seconds)
+            active -= 1
+            return "done"
+
+    calls = [ModelChunk(tool_call=ToolCall("parent", id=key)) for key in ("a", "a:1")]
+    model = ScriptedModel([calls, "done"])
+    agent = Agent(model=model, plugins=[Workers()], loop=ReActLoop(max_parallel_tools=2))
+    result, events, _ = await _run(agent)
+    assert [r.text for _, r in result.tool_calls] == ["done done", "done done"]
+    ids = {e.call.id for e in events if isinstance(e, ToolCallRequestedEvent)}
+    assert len(ids) == 6
+    assert peak == expected
+
+
+async def test_nested_receipts_are_bounded_while_the_caller_reads_the_complete_value():
+    class Data(Plugin):
+        @tool(output_limit=256)
+        def large(self) -> str:
+            return "x" * 5000
+
+    async def script(context: ToolContext) -> int:
+        result = await context.call_tool("large")
+        return len(result.text)
+
+    result, events, _ = await _run(_agent(Orders(), script, extra=(Data(),)))
+    assert result.tool_calls[0][1].text == "5000"
+    copies = [
+        e.result
+        for e in events
+        if isinstance(e, ToolExecutionFinishedEvent | ToolCallFinishedEvent)
+        and e.call_id != "dispatch"
+    ]
+    assert len(copies) == 2
+    assert all(len(copy.text) == 256 and copy.truncation is not None for copy in copies)

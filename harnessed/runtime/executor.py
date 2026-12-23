@@ -39,7 +39,7 @@ from harnessed.tools.freshness import review_scope, validate_reviews
 from harnessed.tracing import span
 
 from .early import ExecutionEvent, PendingRead
-from .nested import NestedCalls
+from .nested import ExecutionSlot, NestedCalls
 from .options import StepSettings
 
 _CHAIN_BROKEN = "Skipped because an earlier tool ended this action chain"
@@ -79,6 +79,7 @@ class ToolExecutor:
         self._accepting = False
         self._batch = ToolBatch()
         self._scheduler = ToolScheduler(options.max_parallel_tools)
+        self._resources: dict[str, asyncio.Lock] = {}
 
     @asynccontextmanager
     async def streaming(self, *, enabled: bool) -> AsyncGenerator[None, None]:
@@ -101,7 +102,7 @@ class ToolExecutor:
 
         async def attempt() -> tuple[ToolResult, bool]:
             with review_scope():
-                return await self._attempt(plan, self._batch, self._scheduler.slots)
+                return await self._attempt(plan, self._batch)
 
         read = PendingRead(plan, previous, attempt)
         self._pending[call.id] = read
@@ -142,7 +143,9 @@ class ToolExecutor:
     async def skip(self, call: ToolCall, reason: str) -> None:
         await self.log.append(ToolCallFinishedEvent(call, ToolResult(reason, ToolStatus.SKIPPED)))
 
-    async def invoke(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
+    async def invoke(
+        self, plan: PreparedToolCall, batch: ToolBatch, slot: ExecutionSlot
+    ) -> tuple[ToolResult, bool]:
         with span(
             "harnessed.tool",
             scope=self.scope,
@@ -151,14 +154,16 @@ class ToolExecutor:
             call_id=plan.call.id,
         ) as current:
             current.set_attribute("input", plan.call)
-            result, reviewable = await self.execute(plan, batch)
+            result, reviewable = await self.execute(plan, batch, slot)
             current.set_attribute("output", result)
             return result, reviewable
 
-    async def execute(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
+    async def execute(
+        self, plan: PreparedToolCall, batch: ToolBatch, slot: ExecutionSlot
+    ) -> tuple[ToolResult, bool]:
         call = plan.call
         inner = ToolBatch()
-        nested = self._nested_calls(call, inner)
+        nested = self._nested_calls(call, inner, slot)
         created = self.scope[ToolContexts].create(call)
         execution = replace(
             created, approval_identity=plan.grant_key, execution=plan.execution, caller=nested
@@ -225,9 +230,7 @@ class ToolExecutor:
             keys.isdisjoint(read.plan.scheduling.resources) for read in self._pending.values()
         )
 
-    async def _attempt(
-        self, plan: PreparedToolCall, batch: ToolBatch, slots: asyncio.Semaphore
-    ) -> tuple[ToolResult, bool]:
+    async def _attempt(self, plan: PreparedToolCall, batch: ToolBatch) -> tuple[ToolResult, bool]:
         earlier = batch.earlier.get(plan.call.id)
         if earlier is not None:
             return earlier
@@ -236,10 +239,13 @@ class ToolExecutor:
         result = await self._authorize(plan)
         if result is not None:
             return result, False
-        async with slots:
+        keys = sorted(plan.scheduling.resources)
+        locks = [self._resources.setdefault(key, asyncio.Lock()) for key in keys]
+        slot = ExecutionSlot(self._scheduler.slots, locks)
+        async with slot.active():
             if batch.broken:
                 return ToolResult(_CHAIN_BROKEN, ToolStatus.SKIPPED), False
-            return await self.invoke(plan, batch)
+            return await self.invoke(plan, batch, slot)
 
     async def _authorize(self, plan: PreparedToolCall) -> ToolResult | None:
         call = plan.call
@@ -304,20 +310,22 @@ class ToolExecutor:
             reason if reason is not None else "Denied by policy", source=DenialSource.POLICY
         )
 
-    def _nested_calls(self, parent: ToolCall, batch: ToolBatch) -> NestedCalls:
-        slots = asyncio.Semaphore(self.options.max_parallel_tools)
+    def _nested_calls(self, parent: ToolCall, batch: ToolBatch, slot: ExecutionSlot) -> NestedCalls:
 
         async def run(plan: PreparedToolCall) -> ToolResult:
-            with review_scope():
-                result, reviewable = await self._attempt(plan, batch, slots)
-            if reviewable:
-                result = await self._reviewed(plan, result, batch)
-            return result
+            async with slot.waiting():
+                with review_scope():
+                    result, reviewable = await self._attempt(plan, batch)
+                if reviewable:
+                    result = await self._reviewed(replace(plan, output_limit=None), result, batch)
+                return result
 
-        return NestedCalls(self.log, parent.id, plan=self._plan_nested, run=run)
+        return NestedCalls(
+            self.log, parent.id, plan=self._plan_nested, run=run, receipt=self._receipt
+        )
 
     def _plan_nested(self, call: ToolCall) -> PreparedToolCall:
-        return replace(self._plan(call, None), output_limit=None)
+        return self._plan(call, None)
 
     def _account_for_nested(self, call: ToolCall, result: ToolResult) -> ToolResult:
         report = self.log.nested_call_report(call.id) if result.is_error else None
@@ -326,9 +334,12 @@ class ToolExecutor:
     async def _record_receipt(self, plan: PreparedToolCall, result: ToolResult) -> None:
         call_id = plan.call.id
         if call_id in self._pending or self.log.execution_pending(call_id):
-            limit = self._output_limit(plan)
-            receipt = limit(result) if limit is not None else result
+            receipt = self._receipt(plan, result)
             await self._record(ToolExecutionFinishedEvent(call_id, receipt))
+
+    def _receipt(self, plan: PreparedToolCall, result: ToolResult) -> ToolResult:
+        limit = self._output_limit(plan)
+        return limit(result) if limit is not None else result
 
     async def _record(self, event: ExecutionEvent) -> None:
         read = self._pending.get(event.call_id)
@@ -371,7 +382,7 @@ class ToolExecutor:
                 pending = self._pending.get(plan.call.id)
                 if pending is None:
                     with review_scope():
-                        result, reviewable = await self._attempt(plan, batch, scheduler.slots)
+                        result, reviewable = await self._attempt(plan, batch)
                 else:
                     result, reviewable = await pending.accept(self.log)
                 if index:
