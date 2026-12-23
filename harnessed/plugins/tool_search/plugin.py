@@ -44,16 +44,16 @@ class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
     def __init__(
         self,
         *,
-        direct: Sequence[ToolSelector] = (),
+        eager: Sequence[ToolSelector] = (),
         search: ToolSearchFunction | None = None,
         max_results: int = 5,
     ) -> None:
         super().__init__(config=ToolSearchConfig(max_results=max_results))
         self.search = search if search is not None else rank_tools
-        self.direct = tuple(direct)
+        self.eager = tuple(eager)
 
     async def setup(self, scope: PluginScope) -> None:
-        self.registry.enable_search(direct=self.recipe.direct, owner=scope)
+        self.registry.enable_search(eager=self.recipe.eager, owner=scope)
 
     @declare_tool(
         ToolSpec(

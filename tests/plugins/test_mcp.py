@@ -273,7 +273,7 @@ async def test_search_defers_mcp_by_default_with_server_and_action_exceptions():
                 "docs", transport=transport, tools=MCPTools(actions={"search": RemoteAction.SEARCH})
             ),
             MCP("calendar", transport=MemoryTransport(), tools=MCPTools(deferred=False)),
-            ToolSearch(direct=[RemoteAction.SEARCH]),
+            ToolSearch(eager=[RemoteAction.SEARCH]),
         ],
     )
     await agent.run("Docs?")

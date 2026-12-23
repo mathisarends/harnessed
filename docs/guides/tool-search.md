@@ -72,30 +72,30 @@ to names or a tool count, with a final count for any remaining sources.
 This limit only affects the listing. Every eligible tool stays searchable,
 and revealing a tool leaves the directory unchanged.
 
-## Choosing direct tools
+## Choosing eager tools
 
 Each search costs a model step. Keep tools used in most conversations
-direct. For example, a weather assistant can call the forecast immediately
+eager. For example, a weather assistant can call the forecast immediately
 while discovering calendar tools on demand.
 
 ```python
 agent = Agent(
     model=model,
-    plugins=[Weather(), Calendar(), ToolSearch(direct=[Weather.weather_forecast])],
+    plugins=[Weather(), Calendar(), ToolSearch(eager=[Weather.weather_forecast])],
 )
 ```
 
-`direct` accepts the same [typed selectors](tools.md#select-tools-without-repeating-names)
+`eager` accepts the same [typed selectors](tools.md#select-tools-without-repeating-names)
 as approvals. Use a method on a class for all its instances, a bound method
 for one plugin recipe or an action enum member for tools sharing that action.
-An application can keep a tool direct even if its author sets `deferred=True`.
+An application can keep a tool eager even if its author sets `deferred=True`.
 
 | Declaration | Without `ToolSearch()` | With `ToolSearch()` |
 | --- | --- | --- |
-| `@tool`, `ToolSpec()` or `MCP(...)` | Direct | Deferred |
-| `deferred=False` | Direct | Direct |
-| `deferred=True` | Direct | Deferred |
-| Selected by `direct` | Direct | Direct |
+| `@tool`, `ToolSpec()` or `MCP(...)` | Eager | Deferred |
+| `deferred=False` | Eager | Eager |
+| `deferred=True` | Eager | Deferred |
+| Selected by `eager` | Eager | Eager |
 
 Filesystem, shell, skill loading, subagent control, child status replies and
 reading stored tool output declare `deferred=False`. Diagnostic tools from

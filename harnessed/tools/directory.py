@@ -19,13 +19,13 @@ _HEADER = (
 
 
 class ToolSearchPolicy:
-    def __init__(self, direct: Sequence[ToolSelector]) -> None:
-        self._direct = tuple(tool_selector(selector) for selector in direct)
+    def __init__(self, eager: Sequence[ToolSelector]) -> None:
+        self._eager = tuple(tool_selector(selector) for selector in eager)
 
     def defers(self, tool: ToolInfo) -> bool:
         if tool.definition.kind is ToolKind.TOOL_SEARCH:
             return False
-        return not any(tool.matches(selector) for selector in self._direct)
+        return not any(tool.matches(selector) for selector in self._eager)
 
     @staticmethod
     def prepare(request: ModelRequest) -> ModelRequest:
@@ -33,8 +33,8 @@ class ToolSearchPolicy:
         if required.name is not None:
             for index, tool in enumerate(request.tools):
                 if tool.name == required.name and tool.deferred:
-                    direct = replace(tool, deferred=False)
-                    tools = (*request.tools[:index], direct, *request.tools[index + 1 :])
+                    eager = replace(tool, deferred=False)
+                    tools = (*request.tools[:index], eager, *request.tools[index + 1 :])
                     request = replace(request, tools=tools)
                     break
         if request.tool_search is not None:

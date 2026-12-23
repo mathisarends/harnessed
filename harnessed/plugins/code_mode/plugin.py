@@ -16,6 +16,7 @@ from harnessed.tools import (
     ToolInfo,
     ToolReference,
     ToolRegistry,
+    ToolRouting,
     ToolSelector,
     ToolSpec,
     tool_selector,
@@ -80,6 +81,7 @@ class CodeMode(Plugin[CodeModeConfig], slot="code_mode"):
         for selector in self.recipe.direct:
             if isinstance(selector, ToolReference):
                 self.registry.reference(selector, owner=scope)
+        scope.provide(ToolRouting, ToolRouting(self._is_direct))
         self._offered: tuple[OfferedTool, ...] = ()
         self._catalog = self._build_catalog(())
         self._run_script = ScriptRunner(

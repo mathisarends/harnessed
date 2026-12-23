@@ -40,7 +40,14 @@ from harnessed.models import (
 )
 
 from .arguments import ToolArguments, tool_result_content
-from .availability import ToolAvailability, ToolDisabledReason, ToolExplanation, ToolOwnership
+from .availability import (
+    ToolAvailability,
+    ToolDisabledReason,
+    ToolExplanation,
+    ToolInvocation,
+    ToolOwnership,
+    ToolRouting,
+)
 from .conditions import ToolCondition, evaluate_condition, validate_condition
 from .context import ToolContext, ToolContexts
 from .directory import ToolSearchPolicy, ToolSearchSource, tool_directory
@@ -324,11 +331,11 @@ class ToolRegistry:
     def enable_search(
         self,
         *,
-        direct: Sequence[ToolSelector] = (),
+        eager: Sequence[ToolSelector] = (),
         owner: Scope | PluginScope | None = None,
     ) -> Disposer:
         owner = owner if owner is not None else Scope.current() or self._ctx
-        return owner.provide(ToolSearchPolicy, ToolSearchPolicy(direct))
+        return owner.provide(ToolSearchPolicy, ToolSearchPolicy(eager))
 
     def result_converter[T](
         self,
@@ -774,8 +781,18 @@ class ToolRegistry:
         elif not tool.serves():
             reason = ToolDisabledReason.UNREACHABLE
         else:
+            routing = scope.get(ToolRouting)
+            invocation = ToolInvocation.DIRECT
+            if routing is not None:
+                info = _tool_info(tool.spec, self._layout(tool), callback=tool.callback)
+                if not routing.direct(info):
+                    invocation = ToolInvocation.SCRIPT
             return ToolExplanation(
-                definition.name, ToolAvailability.AVAILABLE, definition, mount_id=mount_id
+                definition.name,
+                ToolAvailability.AVAILABLE,
+                definition,
+                mount_id=mount_id,
+                invocation=invocation,
             )
         return ToolExplanation(
             definition.name,
