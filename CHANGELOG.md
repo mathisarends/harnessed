@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## Unreleased
+## 0.39.0 (Unreleased)
 
 - [OpenAI Responses](docs/guides/models.md#openai-responses-continuation)
   supports WebSocket transport through
@@ -67,7 +67,7 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   writes to `.harnessed/extensions` in its workspace, and `load_extension` copies what
   it loads to the host directory. A version that cannot be mounted brings the previous
   one back, and an extension that cannot be restored stays listed with its `failure`.
-- Development uses Smelt 0.33.0 with the shared House Policy. The configuration
+- Development uses Smelt 0.34.0 with the shared House Policy. The configuration
   file is now `smelt.yml`.
 
 ### Migration
@@ -544,7 +544,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#stored-documents
   and any PydanticAI `DecisionModel` answer a step by picking a tool with
   closed arguments or the turn's output type. The model receives the system
   prompt as instructions. Install the new `harnessed[typesafe]` extra for
-  TypeSafe models. See [decision models](docs/guides/models.md#decision-models).
+  TypeSafe models. See [decision models](https://github.com/mathisarends/harnessed/blob/v0.35.0/docs/guides/models.md#decision-models).
 - `HandOffError` reports a step that a decision model left to another model,
   with the picked `route` and its `probability`.
 - `ToolParameter(choices=...)` closes a `str` tool parameter to a set of values.
@@ -552,7 +552,7 @@ envelope **12**. See [document formats](docs/guides/sessions.md#stored-documents
   or a plugin method that returns either from the current state. Each model
   request carries the current set, and a call with another value is refused
   before the approval policy and before the tool runs. A decision model can fill
-  such a parameter. See [parameter choices](docs/guides/tools.md#parameter-choices).
+  such a parameter. See [parameter choices](https://github.com/mathisarends/harnessed/blob/v0.35.0/docs/guides/tools.md#parameter-choices).
 - `Pricing` from `harnessed.integrations.pricing` sets the cost of model usage
   that has none, such as from a custom `Model`, using genai-prices.
   `live_prices()` refreshes the price data hourly in the background while it is
@@ -1905,7 +1905,7 @@ agent = Agent(
   Docker/Bubblewrap receive the complete worker as an isolated in-memory source
   bundle. The three packages also enforce constructor and comprehension limits.
   Document the decision for every new rule in the
-  [Smelt policy](docs/contributing/smelt.md#review-advisory-findings).
+  [Smelt policy](https://github.com/mathisarends/harnessed/blob/v0.38.0/docs/contributing/smelt.md#review-advisory-findings).
 - The `eof` flag of the background shell's `write_command` tool is keyword-only.
   The model-facing tool schema is unchanged.
 - Contributor lint policy: Ruff now bounds function complexity and enforces
