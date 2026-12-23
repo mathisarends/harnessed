@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## 0.39.0 (Unreleased)
+## 0.39.0 (2026-12-23)
 
 - [OpenAI Responses](docs/guides/models.md#openai-responses-continuation)
   supports WebSocket transport through
