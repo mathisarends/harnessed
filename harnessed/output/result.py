@@ -126,11 +126,12 @@ class RunResult[T]:
             if isinstance(event, ToolCallRequestedEvent) and event.parent_call_id is None
         ]
         calls = {call.id: call for call in requested if call.id not in control_calls}
-        return tuple(
-            (calls[event.call_id], event.result)
+        finished = (
+            event
             for event in self.events
-            if isinstance(event, ToolCallFinishedEvent) and event.call_id in calls
+            if isinstance(event, ToolCallFinishedEvent) and event.parent_call_id is None
         )
+        return tuple((calls[e.call_id], e.result) for e in finished if e.call_id in calls)
 
 
 def _result_from_events(
