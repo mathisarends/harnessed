@@ -25,13 +25,13 @@ from harnessed.events import (
     ToolCallRequestedEvent,
     ToolExecutionStartedEvent,
     ToolProgressEvent,
+    TurnOutcome,
 )
-from harnessed.events.stream import StreamItem, TurnResultEvent
+from harnessed.events.stream import RunResultEvent, StreamItem
 from harnessed.models import (
     AssistantTextPart,
     ModelChunk,
     ModelRequest,
-    StopReason,
     TextPartRef,
     TextPurpose,
     ToolCall,
@@ -78,7 +78,7 @@ async def test_model_failure_raises_without_a_terminal_ui_event(
                 async for event in stream:
                     received.append(event)
 
-        assert not any(isinstance(event, TurnResultEvent) for event in received)
+        assert not any(isinstance(event, RunResultEvent) for event in received)
         deltas = [event.text for event in received if isinstance(event, TextDeltaEvent)]
         assert "".join(deltas) == streamed
         requested = session.last(ModelRequestedEvent)
@@ -113,7 +113,7 @@ async def test_run_stream_is_a_run_handle_with_one_event_iteration() -> None:
                 received = [event async for event in stream]
             result = await stream.result()
             assert result.text == "done" and stream.done()
-            assert isinstance(received[-1], TurnResultEvent)
+            assert isinstance(received[-1], RunResultEvent)
             assert received[-1].result is result
             assert [event async for event in stream] == []
         assert await stream.result() is result
@@ -129,8 +129,8 @@ async def test_cancelling_a_queued_stream_preserves_the_pause_and_other_runs() -
             async with asyncio.timeout(3):
                 received = [event async for event in stream]
             result = await stream.result()
-            assert result.stop_reason is StopReason.DISCARDED
-            assert isinstance(received[-1], TurnResultEvent)
+            assert result.outcome is TurnOutcome.DISCARDED
+            assert isinstance(received[-1], RunResultEvent)
             assert received[-1].result is result
             assert session.status is SessionStatus.PAUSED
             assert [item.id for item in session.inbox.pending] == [second.id]
@@ -155,8 +155,8 @@ async def test_stream_handle_cancels_its_own_turn_and_keeps_the_next_run():
             await asyncio.wait_for(run.cancel(), timeout=3)
             result = await run.result()
             terminal = [event async for event in run]
-            assert result.stop_reason is StopReason.ABORTED
-            assert isinstance(terminal[-1], TurnResultEvent)
+            assert result.outcome is TurnOutcome.ABORTED
+            assert isinstance(terminal[-1], RunResultEvent)
             assert terminal[-1].result is result
         assert (await asyncio.wait_for(next_run.result(), timeout=3)).text == "second"
 
@@ -293,11 +293,11 @@ async def test_stream_has_model_lifecycle_a_durable_approval_and_one_terminal_re
             ToolCallFinishedEvent,
             ApprovalNeededEvent,
             SessionStatusChangedEvent,
-            TurnResultEvent,
+            RunResultEvent,
         }
-        assert isinstance(events[-1], TurnResultEvent)
+        assert isinstance(events[-1], RunResultEvent)
         assert events[-1].result.text == "Finished" and events[-1].result.output is None
-        assert sum(isinstance(e, TurnResultEvent) for e in events) == 1
+        assert sum(isinstance(e, RunResultEvent) for e in events) == 1
         lifecycle = [
             type(event)
             for event in events
@@ -419,7 +419,7 @@ async def test_answer_waits_for_admission_and_caller_cancellation_does_not_revok
             events = [event async for event in stream]
             await session.approvals.allow(question.request_id)
             assert effects == ["published"]
-            assert isinstance(events[-1], TurnResultEvent)
+            assert isinstance(events[-1], RunResultEvent)
             assert session.last(ApprovalResolvedEvent).decision is Decision.ALLOW
 
 
@@ -474,7 +474,7 @@ async def test_expired_ui_approval_cannot_be_answered_and_still_finishes_the_tur
         with pytest.raises(ApprovalUnavailable):
             await session.approvals.allow(question.request_id)
         rest = [event async for event in stream]
-        assert isinstance(rest[-1], TurnResultEvent) and effects == []
+        assert isinstance(rest[-1], RunResultEvent) and effects == []
         assert (
             next(e.result.status for e in rest if isinstance(e, ToolCallFinishedEvent))
             == "unavailable"
@@ -504,8 +504,8 @@ async def test_abort_during_ui_approval_returns_an_aborted_terminal_result():
         await asyncio.wait_for(ready.wait(), 3)
         await session.abort()
         events = await asyncio.wait_for(streaming, 3)
-        assert isinstance(events[-1], TurnResultEvent)
-        assert events[-1].result.stop_reason is StopReason.ABORTED
+        assert isinstance(events[-1], RunResultEvent)
+        assert events[-1].result.outcome is TurnOutcome.ABORTED
         assert effects == [] and not session.approvals.pending
         with pytest.raises(ApprovalUnavailable):
             await session.approvals.allow(questions[0].request_id)
@@ -519,7 +519,7 @@ async def test_structured_stream_preserves_the_output_type_without_control_tool_
     async with Agent(model=model).session() as session:
         async with session.stream("Report", output=Report) as run_stream:
             events = [e async for e in run_stream]
-        assert isinstance(events[-1], TurnResultEvent)
+        assert isinstance(events[-1], RunResultEvent)
         assert isinstance(events[-1].result.output, Report)
         assert events[-1].result.output.text == "ready"
         assert not any(
@@ -551,8 +551,8 @@ async def test_discarded_structured_stream_has_a_terminal_result_without_an_outp
         await asyncio.wait_for(ready.wait(), 3)
         await session.inbox.remove(session.inbox.pending[0].id)
         events = await asyncio.wait_for(streaming, 3)
-        assert isinstance(events[-1], TurnResultEvent)
-        assert events[-1].result.stop_reason is StopReason.DISCARDED
+        assert isinstance(events[-1], RunResultEvent)
+        assert events[-1].result.outcome is TurnOutcome.DISCARDED
         with pytest.raises(OutputUnavailable):
             _ = events[-1].result.output
 
@@ -591,7 +591,7 @@ async def test_slow_stream_consumers_do_not_repeat_validators_after_many_complet
             await session.wait_until_idle()
         assert len(validated) == 130
         rest = [event async for event in streams[0]]
-        assert isinstance(rest[-1], TurnResultEvent)
+        assert isinstance(rest[-1], RunResultEvent)
         assert rest[-1].result.output.value == 1 and len(validated) == 130
 
 

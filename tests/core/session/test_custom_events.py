@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 
 from harnessed import Agent, Inject, Plugin, RunResult, ToolContext, events, tool
 from harnessed.events.registry import EventRegistry
-from harnessed.events.stream import StreamEvent, TurnResultEvent
+from harnessed.events.stream import RunResultEvent, StreamEvent
 from harnessed.runtime.mounts import SessionMounts
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
@@ -136,13 +136,13 @@ def test_full_builtin_and_application_unions_support_schemas_and_terminal_result
     }
     assert adapter.validate_json(adapter.dump_json(ProjectIndexed(3))) == ProjectIndexed(3)
     registry = EventRegistry([ProjectIndexed])
-    value = TurnResultEvent(RunResult("done", (ProjectIndexed(3),), _output=None))
+    value = RunResultEvent(RunResult("done", (ProjectIndexed(3),), _output=None))
     restored = adapter.validate_json(adapter.dump_json(value), context={"events": registry})
     assert restored.result.events == (ProjectIndexed(3),)
 
     stream = TypeAdapter(StreamEvent[str])
     assert stream.json_schema()["discriminator"]["propertyName"] == "type"
-    result = TurnResultEvent(RunResult("done", (), _output="typed output"))
+    result = RunResultEvent(RunResult("done", (), _output="typed output"))
     assert stream.validate_json(stream.dump_json(result)).result.output == "typed output"
 
 

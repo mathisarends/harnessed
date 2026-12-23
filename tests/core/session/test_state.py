@@ -11,7 +11,7 @@ from harnessed import Agent, Compaction, Context, Plugin, tool
 from harnessed.context import every_turns
 from harnessed.errors import SessionClosed, SessionFormatError
 from harnessed.events import TurnEndedEvent, TurnStartedEvent
-from harnessed.events.stream import TurnResultEvent
+from harnessed.events.stream import RunResultEvent
 from harnessed.kernel import PluginScope, Scope, needs
 from harnessed.models import ImageReference, UserMessage
 from harnessed.plugins import LatestObservationOnly, ToolOutputPreview
@@ -187,7 +187,7 @@ async def test_queued_stream_results_have_their_own_turn_boundary_state():
     async with Agent(model=ScriptedModel(["streamed"])).session(state=one.state) as session:
         async with session.stream("Next.") as run_stream:
             events = [event async for event in run_stream]
-        assert isinstance(events[-1], TurnResultEvent)
+        assert isinstance(events[-1], RunResultEvent)
         assert events[-1].result.state.history[-1].message.text == "streamed"
 
 

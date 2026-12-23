@@ -15,7 +15,7 @@ async def show(session: Session) -> None:
             if isinstance(event, TextDeltaEvent):
                 print(event.text, end="", flush=True)
     result = await run.result()
-    print("\nFinished:", result.stop_reason)
+    print("\nFinished:", result.outcome)
 ```
 
 Unmatched cases are ignored; `case _: pass` is optional. Informational events do
@@ -79,11 +79,11 @@ observation closes. Repeated `result()` waits return the same result.
 imply an idle session: another queued turn may have started. Compaction, spill and
 [declared custom events](events.md) also pass through the UI stream.
 
-Tags are namespaced, for example `text.delta`, `reasoning.delta` and `turn.result`.
-Import `StreamEvent`, `StreamItem` and `TurnResultEvent` from `harnessed.events.stream`.
+Tags are namespaced, for example `text.delta`, `reasoning.delta` and `run.result`.
+Import `StreamEvent`, `StreamItem` and `RunResultEvent` from `harnessed.events.stream`.
 `StreamEvent[T]` is a Pydantic-compatible discriminated union of the built-in UI
 variants. The open `StreamItem[T]` adds custom-event bases. With structured
-output, a class pattern or `isinstance(event, TurnResultEvent)` preserves
+output, a class pattern or `isinstance(event, RunResultEvent)` preserves
 `RunResult[T]`, including its typed output. Define an explicit application union
 when you want exhaustive static knowledge of your custom variants.
 
@@ -290,9 +290,9 @@ manual compaction and cancellation.
 
 ## Completion and delivery
 
-A normally exhausted stream yields exactly one `TurnResultEvent[T]` as its
+A normally exhausted stream yields exactly one `RunResultEvent[T]` as its
 last event. Its result may represent a completed, stopped, aborted or discarded
-turn; check `result.stop_reason` or `result.completed` before using the output.
+turn; check `result.outcome` or `result.completed` before using the output.
 An abort requested with `session.abort()` can finish the stream with an aborted
 result. A runtime error, `StreamOverflow`, or consumer cancellation can instead
 raise without a terminal notification.
@@ -358,3 +358,14 @@ isolated session from its own agent, so a parent plugin does not see child
 events: mount the plugin on the child agent too, or follow the parent's
 `Subagent*Event` records. Integrations that need a raw kernel listener use
 `session.scope.on(Event, callback)`; there is no separate `session.on`.
+
+## Runs and turns
+
+An `Agent` defines reusable configuration. Its `Session` owns conversation and
+resources. A submitted run can be discarded before its turn starts. A turn
+executes input in steps. Each step can request several tool calls.
+
+`result.outcome` reports execution (`harnessed.events.TurnOutcome`).
+`result.stop_reason` describes the final answer (`harnessed.models.StopReason`
+or `None`). `result.completed` checks both. A completed turn may have a
+truncated answer. Validated answer tools count as normal ends.

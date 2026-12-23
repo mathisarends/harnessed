@@ -4,7 +4,16 @@ from pydantic import BaseModel
 
 from examples.plugin_authoring.training.events import ProgressEvent
 from harnessed import Agent as AppAgent
-from harnessed import Limits, Plugin, PluginValidation, RunResult, Session, ToolContext, Turns, tool
+from harnessed import (
+    Limits,
+    Plugin,
+    PluginValidation,
+    RunResult,
+    RunSubmitter,
+    Session,
+    ToolContext,
+    tool,
+)
 from harnessed.errors import PluginDependencyError
 from harnessed.events import (
     AssistantMessageEvent,
@@ -27,7 +36,7 @@ from harnessed.events import (
     TurnEndedEvent,
     TurnOutcome,
 )
-from harnessed.events.stream import StreamItem, TurnResultEvent
+from harnessed.events.stream import RunResultEvent, StreamItem
 from harnessed.kernel import (
     Inject,
     MountInfo,
@@ -162,7 +171,7 @@ class Triage(BaseModel):
 
 
 class TriagePlugin(Plugin):
-    turns = needs(Turns)
+    turns = needs(RunSubmitter)
 
     async def queue_triage(self) -> None:
         assert_type(await self.turns.submit("Review"), RunHandle[None])
@@ -244,8 +253,8 @@ async def typed_stream(session: Session) -> None:
         assert_type(await run_stream.result(), RunResult[Triage])
         async for event in run_stream:
             assert_type(event, StreamItem[Triage])
-            if isinstance(event, TurnResultEvent):
-                assert_type(event, TurnResultEvent[Triage])
+            if isinstance(event, RunResultEvent):
+                assert_type(event, RunResultEvent[Triage])
                 assert_type(event.result, RunResult[Triage])
                 assert_type(event.result.output.severity, int)
             elif isinstance(event, ToolCallGenerationStartedEvent):

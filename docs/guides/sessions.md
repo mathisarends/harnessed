@@ -323,7 +323,7 @@ declare `idempotent`.
 Each commit also stores the active time the open turn has spent. Time between
 the last commit and the crash is not counted, so a resumed turn can run slightly
 longer than its `timeout_seconds`. A turn whose stored time already reaches the
-timeout ends with `StopReason.TIMEOUT` on `resume()`, before another model call
+timeout ends with `TurnOutcome.TIMEOUT` on `resume()`, before another model call
 or tool.
 
 `run()` raises `SessionStateError` on a paused session, because its result could
@@ -612,7 +612,7 @@ The 100,000 tokens cover input and output for the coordinator and all its
 [delegated sessions](subagents.md#limits-and-concurrency), including nested work
 and automatic context compaction. The 50 steps and 600 seconds apply to the
 coordinator's turn. The timeout includes time spent waiting for tools or
-delegations and returns `StopReason.TIMEOUT` after interruption cleanup. It
+delegations and returns `TurnOutcome.TIMEOUT` after interruption cleanup. It
 counts active time only: a paused turn spends none of it, and a turn reopened
 after a restart continues with what is left, however long the session was
 closed.
@@ -631,7 +631,7 @@ final request. Descendants cannot spend that reserve.
 If an ordinary request no longer fits, the coordinator can switch to the final
 request early. It asks for findings, unfinished work and uncertainties in plain
 text. The runtime blocks tool execution and skips structured output validation.
-The result carries `StopReason.TOKEN_BUDGET` and `completed=False`. Read
+The result carries `TurnOutcome.TOKEN_BUDGET` and `completed=False`. Read
 `result.text` for the partial answer. The reminders appear only on model
 requests and stay out of conversation history.
 
@@ -680,7 +680,7 @@ class StepBudgetHints(Plugin):
 ```
 
 `Limits` accepts `final_step=FinalStepPolicy.SUMMARIZE`.
-This reserves the last step for a text summary with `StopReason.MAX_STEPS`
+This reserves the last step for a text summary with `TurnOutcome.MAX_STEPS`
 and `completed=False`. The token allowance still applies. See the
 [SDK reference](../reference/sdk.md#turn-limits).
 

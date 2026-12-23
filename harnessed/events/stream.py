@@ -4,7 +4,7 @@ from pydantic import Field
 
 from .base import RecordedEvent, TransientEvent
 from .compaction import CompactionAppliedEvent
-from .completion import TurnResultEvent as TurnResultEvent
+from .completion import RunResultEvent as RunResultEvent
 from .live import LiveEvent
 from .model import ModelRequestedEvent, ModelRequestFailedEvent
 from .observations import SpillCreatedEvent, SpillExpiredEvent

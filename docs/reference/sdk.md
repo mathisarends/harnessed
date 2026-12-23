@@ -675,7 +675,7 @@ after completion it raises `SessionStateError` instead of starting a new turn.
 | run(content, output=None, attachments=(), settings=None, max_steps=None, token_budget=None) | Queue and await this turn's RunResult[T]; content is text or a UserMessage, as on Agent.run() |
 | token_budget | Current or latest turn's `TokenBudget` from `harnessed.sessions` with limit, spent, reserved and remaining tokens, or `None` when unbounded |
 | submit(content, output=None, ...) | Acknowledge queued input and return RunHandle[T] |
-| stream(content, output=None, ...) | Async context manager yielding RunStream[T]; iterate it for UI and custom events, ending with TurnResultEvent |
+| stream(content, output=None, ...) | Async context manager yielding RunStream[T]; iterate it for UI and custom events, ending with RunResultEvent |
 | steer(content, attachments=()) | Send a next-step correction and return its InboxItem |
 | observe(message: UserMessage, source=..., refs=()) | Buffer the latest text/image snapshot per source for the next step; recorded snapshots stay unchanged until compaction or an explicit retention policy |
 | append_message(message: UserMessage) | Append a user message for subsequent model requests without starting a turn or invoking the model; commit before returning when a store is configured |
@@ -803,9 +803,9 @@ step](../guides/tools.md#require-a-tool-for-the-next-step). There is no
 `context=` run option, `ContextValue` helper, or public `DynamicContext`
 service.
 
-## Turns
+## RunSubmitter
 
-Import `Turns` from `harnessed`. A session plugin declares `turns = needs(Turns)`.
+Import `RunSubmitter` from `harnessed`. A session plugin declares `turns = needs(RunSubmitter)`.
 `await self.turns.submit(content, **options)` admits a separate turn on that
 session, with the same options and typed `RunHandle[T]` as `session.submit()`.
 See [submitting from a plugin](../guides/plugins.md#submit-a-turn-from-a-plugin).
@@ -824,7 +824,7 @@ execution; the handle provides its identity, result and targeted cancellation.
 | done() | Whether this run has completed, independently of observation |
 | result() | Await the same `RunResult[T]` repeatedly; cancelling a waiter leaves execution intact |
 | cancel() | Discard this queued run or abort its active turn, preserving other queued runs; completed runs are unaffected |
-| async iteration (`RunStream` only) | Consume `StreamItem[T]` values once; the final event on normal exhaustion is `TurnResultEvent[T]` |
+| async iteration (`RunStream` only) | Consume `StreamItem[T]` values once; the final event on normal exhaustion is `RunResultEvent[T]` |
 | aclose() (`RunStream` only) | Close event observation without cancelling the run |
 
 `RunHandle` has no async iteration or `aclose()` method. A `RunStream` can be
@@ -843,11 +843,9 @@ contain text and image parts. Role names describe provider messages, not which
 person or plugin authored them. `ToolResult` is a tool's return value; a
 `ToolMessage` is its corresponding message in model history.
 
-A result belongs to one turn. It provides `text`, `events`, `messages`, `usage`,
-`turn_id`, typed `stop_reason` and `(ToolCall, ToolResult)` pairs in
-`tool_calls`. `completed` is true only for `StopReason.END`; check it before
-trusting `text`, because limits, stops and discards return a result instead of
-raising. Passing `output=T` adds a validated `output` of type `T`; an
+A run provides `text`, `events`, `messages`, `usage`, optional `turn_id` and
+`(ToolCall, ToolResult)` pairs in `tool_calls`. Check `completed` before using
+`text`. Inspect `outcome` for execution and `stop_reason` for the final model answer. Passing `output=T` adds a validated `output` of type `T`; an
 unstructured result's output is None.
 
 See [structured answers](../guides/structured-output.md) for retry limits,
@@ -866,8 +864,7 @@ for incomplete work. For completed unstructured runs it returns None.
 The `output` property remains available to inspect a validated value without
 asserting completion. The [UI stream](../guides/streaming.md) carries
 text/reasoning deltas, tool lifecycle, approval requests, status and one
-terminal result; raw log subscriptions are separate. StopReason includes END,
-MAX_TOKENS, MAX_STEPS, TOKEN_BUDGET, TIMEOUT, STOPPED, ABORTED and DISCARDED.
+terminal result; raw log subscriptions are separate. See [run and turn outcomes](../guides/streaming.md#runs-and-turns).
 
 `ModelUsage` keeps input/output, cache-read/write, optional reasoning tokens and
 optional cost separate. `input_tokens` includes the cache counters, and
@@ -1034,7 +1031,7 @@ Import event classes from `harnessed.events`, such as
 Use them directly in annotations, hooks and patterns, for example
 `@hook(CompactionAppliedEvent)` and `case TextDeltaEvent(text=text)`.
 `TurnEndedEvent` records the turn outcome.
-`TurnResultEvent[T]` from `harnessed.events.stream` carries the assembled result at the end of a UI stream.
+`RunResultEvent[T]` from `harnessed.events.stream` carries the assembled result at the end of a UI stream.
 Every event has an explicit namespaced `type` discriminator.
 See [events and schemas](../guides/events.md).
 The [event reference](events.md) lists every built-in event, its discriminator

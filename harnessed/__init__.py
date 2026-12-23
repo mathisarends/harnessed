@@ -25,7 +25,7 @@ from .runtime.limits import Limits
 from .runtime.loop import ActiveTurn, Loop
 from .runtime.options import StepSettings
 from .runtime.react_loop import ReActLoop
-from .runtime.session import Session, Turns
+from .runtime.session import RunSubmitter, Session
 from .sessions.attachments import File, Image
 from .skills import Skill, SkillSource
 from .skills.tools import SkillTools
@@ -62,6 +62,7 @@ __all__ = [
     "PluginValidation",
     "ReActLoop",
     "RunResult",
+    "RunSubmitter",
     "ServerSideCompaction",
     "Service",
     "Session",
@@ -74,7 +75,6 @@ __all__ = [
     "TokenEstimates",
     "ToolContext",
     "ToolError",
-    "Turns",
     "event",
     "events",
     "hook",

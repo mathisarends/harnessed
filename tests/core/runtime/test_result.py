@@ -5,8 +5,8 @@ import pytest
 from harnessed import Agent as Application
 from harnessed import Approvals, Decision, Limits, Plugin, ReActLoop, tool
 from harnessed.errors import OutputTokenLimit
-from harnessed.events import InboxAddedEvent, InboxMode, TextDeltaEvent
-from harnessed.events.stream import TurnResultEvent
+from harnessed.events import InboxAddedEvent, InboxMode, TextDeltaEvent, TurnOutcome
+from harnessed.events.stream import RunResultEvent
 from harnessed.events.turn import TurnLimits
 from harnessed.models import (
     AssistantMessage,
@@ -91,7 +91,7 @@ async def test_stream_ends_with_its_turn_and_does_not_emit_the_following_turn():
                 "".join(event.text for event in events if isinstance(event, TextDeltaEvent))
                 == "reply 1"
             )
-            assert isinstance(events[-1], TurnResultEvent)
+            assert isinstance(events[-1], RunResultEvent)
             assert events[-1].result.text == "reply 1"
         await asyncio.wait_for(session.control.join(), timeout=_TURN_TIMEOUT_SECONDS)
 
@@ -109,6 +109,7 @@ async def test_max_token_policy_accepts_partial_output_or_continues(
     partial = ModelResponse(AssistantMessage("partial"), stop_reason=StopReason.MAX_TOKENS)
     model = ScriptedModel([partial, "complete"])
     result = await Application(model=model, loop=ReActLoop(on_max_tokens=policy)).run("task")
+    assert result.outcome is TurnOutcome.COMPLETED
     assert result.stop_reason is reason
     assert result.completed is (reason is StopReason.END)
     assert result.text == text
@@ -134,7 +135,7 @@ async def test_step_limit_takes_precedence_over_the_last_model_finish_reason():
         plugins=[Limits(max_steps=1)],
         loop=ReActLoop(on_max_tokens=TokenLimitBehavior.CONTINUE),
     ).run("task")
-    assert result.stop_reason is StopReason.MAX_STEPS
+    assert result.outcome is TurnOutcome.MAX_STEPS
     assert not result.completed
 
 
@@ -153,7 +154,7 @@ async def test_per_run_step_limit_overrides_the_agent_default_for_one_turn():
     model = ScriptedModel([*_tool_steps(2), *_tool_steps(32), "done"])
     async with Application(model=model, plugins=[Looping()]).session() as session:
         limited = await session.run("task", max_steps=2)
-        assert limited.stop_reason is StopReason.MAX_STEPS
+        assert limited.outcome is TurnOutcome.MAX_STEPS
         assert not limited.completed
         assert len(model.requests) == 2
         unlimited = await session.run("again")
@@ -166,7 +167,7 @@ async def test_token_budget_stops_before_the_step_that_would_exceed_it():
     async with Application(model=model, plugins=[Looping()]).session() as session:
         session_audit = Audit(session)
         result = await session.run("task", token_budget=20)
-        assert result.stop_reason is StopReason.TOKEN_BUDGET
+        assert result.outcome is TurnOutcome.TOKEN_BUDGET
         assert not result.completed
         assert len(model.requests) == 2
         start = session_audit.turns[-1].start

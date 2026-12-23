@@ -40,8 +40,8 @@ Scalar and list outputs use an object envelope (`{"output": ...}`) on the wire.
 An unstructured run has `result.output is None`. Stopping, aborting, discarding or
 reaching a limit can leave a structured run without a validated answer; reading
 its `output` then raises `OutputUnavailable`. `require_output()` also rejects any
-incomplete turn, naming its `stop_reason` in the exception. Inspect `result.text`
-and `stop_reason` when the caller permits partial work. Completed unstructured
+incomplete turn, naming the reason in the exception. Inspect `result.text`
+and `outcome` when the caller permits partial work. Completed unstructured
 runs return None from both output accessors.
 
 ## Output types and conversation state

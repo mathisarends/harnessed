@@ -35,6 +35,7 @@ from harnessed.events import (
     ToolExecutionStartedEvent,
     ToolProgressEvent,
     TurnEndedEvent,
+    TurnOutcome,
     TurnStartedEvent,
 )
 from harnessed.models import (
@@ -181,7 +182,7 @@ class ChildExecution:
         self._running = False
         self._ready = False
         self._run_id: str | None = None
-        self._stop_reason: StopReason | None = None
+        self._stop_reason: StopReason | TurnOutcome | None = None
         self._accepting = True
         self._cancelled = False
         self._notify = started.background
@@ -199,7 +200,7 @@ class ChildExecution:
             text = "Delegation cancelled"
         except TimeoutError:
             status = SubagentStatus.TIMED_OUT
-            self._stop_reason = StopReason.TIMEOUT
+            self._stop_reason = TurnOutcome.TIMEOUT
             text = "Delegation timed out"
         except Exception as exc:
             logger.exception("Subagent %s failed", self.started.agent)
@@ -373,8 +374,10 @@ class ChildExecution:
         self._ready = True
         await self._deliver_queued()
         result = await handle.result()
-        self._stop_reason = result.stop_reason
-        if result.stop_reason is StopReason.TIMEOUT:
+        self._stop_reason = (
+            result.stop_reason if result.outcome is TurnOutcome.COMPLETED else result.outcome
+        )
+        if result.outcome is TurnOutcome.TIMEOUT:
             return SubagentStatus.TIMED_OUT, result.text
         status = SubagentStatus.COMPLETED if result.completed else SubagentStatus.LIMITED
         return status, result.text

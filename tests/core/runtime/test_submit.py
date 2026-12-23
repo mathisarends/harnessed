@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel, field_validator
 
-from harnessed import Agent, Plugin, PluginState, Turns, hook, needs, tool
+from harnessed import Agent, Plugin, PluginState, RunSubmitter, hook, needs, tool
 from harnessed.errors import SessionClosed
 from harnessed.events import (
     ControlState,
@@ -12,9 +12,10 @@ from harnessed.events import (
     InboxRemovedEvent,
     SessionControlChangedEvent,
     TurnEndedEvent,
+    TurnOutcome,
 )
 from harnessed.hooks import PreStep, StepDecision
-from harnessed.models import ModelChunk, StopReason, UserMessage
+from harnessed.models import ModelChunk, UserMessage
 from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.sessions import SessionCommit
 from harnessed.sessions.control import SessionStatus
@@ -27,7 +28,7 @@ _TURN_TIMEOUT_SECONDS = 5
 
 
 class Reminders(Plugin):
-    turns = needs(Turns)
+    turns = needs(RunSubmitter)
     queued = PluginState(list[RunHandle[None]])
 
     @tool
@@ -178,7 +179,8 @@ async def test_rejected_append_of_the_same_message_keeps_queued_cancellation_ava
             await session.append_message(message)
         await asyncio.wait_for(handle.cancel(), timeout=3)
         result = await asyncio.wait_for(handle.result(), timeout=3)
-        assert result.stop_reason is StopReason.DISCARDED
+        assert result.outcome is TurnOutcome.DISCARDED
+        assert result.stop_reason is None
         assert handle.done() and session.inbox.pending == ()
         assert session.messages == () and model.requests == []
 
@@ -191,7 +193,7 @@ async def test_cancelling_one_queued_run_preserves_the_pause_and_other_inputs():
         second = await session.submit("two")
         await first.cancel()
         await first.cancel()
-        assert (await first.result()).stop_reason is StopReason.DISCARDED
+        assert (await first.result()).outcome is TurnOutcome.DISCARDED
         assert session.status is SessionStatus.PAUSED
         assert [item.id for item in session.inbox.pending] == [second.id]
         assert model.requests == []
@@ -218,7 +220,7 @@ async def test_cancelling_an_active_run_preserves_a_reused_input_queued_behind_i
         second = await session.submit(message)
         assert first.id == second.id
         await asyncio.wait_for(first.cancel(), timeout=3)
-        assert (await first.result()).stop_reason is StopReason.ABORTED
+        assert (await first.result()).outcome is TurnOutcome.ABORTED
         assert (await asyncio.wait_for(second.result(), timeout=3)).text == "second"
         await first.cancel()
         assert requests == 2 and second.done()
@@ -250,7 +252,7 @@ async def test_cancelling_the_cancel_waiter_still_finishes_cleanup_and_starts_th
             waiter.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(waiter, timeout=3)
-        assert (await asyncio.wait_for(first.result(), timeout=3)).stop_reason is StopReason.ABORTED
+        assert (await asyncio.wait_for(first.result(), timeout=3)).outcome is TurnOutcome.ABORTED
         assert (await asyncio.wait_for(second.result(), timeout=3)).text == "second"
 
 
@@ -300,7 +302,7 @@ async def test_cancellation_racing_with_completion_does_not_abort_the_next_turn(
 
 @pytest.mark.parametrize(
     "discard_second,expected_reason,expected_text",
-    [(False, StopReason.END, "second"), (True, StopReason.DISCARDED, "")],
+    [(False, TurnOutcome.COMPLETED, "second"), (True, TurnOutcome.DISCARDED, "")],
 )
 async def test_reusing_a_consumed_message_does_not_overwrite_a_running_submission(
     discard_second, expected_reason, expected_text
@@ -327,7 +329,7 @@ async def test_reusing_a_consumed_message_does_not_overwrite_a_running_submissio
         async with asyncio.timeout(2):
             assert (await first.result()).text == "first"
             result = await second.result()
-        assert result.stop_reason is expected_reason
+        assert result.outcome is expected_reason
         assert result.text == expected_text
         assert first.done() and second.done()
 
@@ -341,7 +343,7 @@ async def test_removing_input_in_an_observer_before_submit_returns_still_complet
 
         handle = await session.submit("discarded immediately")
         assert handle.done()
-        assert (await handle.result()).stop_reason is StopReason.DISCARDED
+        assert (await handle.result()).outcome is TurnOutcome.DISCARDED
 
 
 @pytest.mark.parametrize("immediate", [False, True])
@@ -364,10 +366,10 @@ async def test_stop_and_abort_complete_handles_and_discard_queued_runs(immediate
         else:
             asyncio.get_running_loop().call_soon(release.set)
             await session.stop()
-        assert (await running.result()).stop_reason is (
-            StopReason.ABORTED if immediate else StopReason.STOPPED
+        assert (await running.result()).outcome is (
+            TurnOutcome.ABORTED if immediate else TurnOutcome.STOPPED
         )
-        assert (await queued.result()).stop_reason is StopReason.DISCARDED
+        assert (await queued.result()).outcome is TurnOutcome.DISCARDED
         assert session.status is SessionStatus.IDLE
 
 
@@ -460,7 +462,7 @@ async def test_rejecting_queued_runs_completes_every_handle_without_another_wake
         await session.resume()
         async with asyncio.timeout(2):
             results = [await handle.result() for handle in handles]
-        assert all(result.stop_reason is StopReason.REJECTED for result in results)
+        assert all(result.outcome is TurnOutcome.REJECTED for result in results)
         assert not session.inbox.pending and len(session_audit.turns) == 3
 
 

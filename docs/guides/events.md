@@ -3,7 +3,7 @@
 Import the event classes you observe from `harnessed.events`. Each name starts
 with its domain, such as `Tool` or `Compaction`, and ends in `Event`. Use the
 classes in patterns, annotations, `isinstance` and hooks. The terminal
-`TurnResultEvent` and typed stream unions live in `harnessed.events.stream`.
+`RunResultEvent` and typed stream unions live in `harnessed.events.stream`.
 
 ```python
 from harnessed.events import (
@@ -89,7 +89,7 @@ permission. Denied calls finish without an execution-start notification.
 
 | Activity | Identity | Completion |
 | --- | --- | --- |
-| Turn | `turn_id` | `TurnEndedEvent` in the execution stream; `TurnResultEvent.result.turn_id` on normal UI stream exhaustion |
+| Turn | `turn_id` | `TurnEndedEvent` in the execution stream; `RunResultEvent.result.turn_id` on normal UI stream exhaustion |
 | Model request | `request_id` | `AssistantMessageEvent` or `ModelRequestFailedEvent` |
 | Observed provider attempt | `(retry_kind, retry_group_id, attempt)` with `retry_kind=PROVIDER` | `ModelAttemptFinishedEvent`; unknown provider counts remain `None` |
 | Runtime recovery or correction | `(retry_kind, retry_group_id)` | Attempt notifications correlate distinct model `request_id` values within that group |
@@ -106,7 +106,7 @@ message and must not be used alone as session-wide tool identities.
 
 Completion events describe runtime state. A UI consumer may disconnect,
 overflow or fail before receiving them, and a failed stream need not emit
-`TurnResultEvent`. Applications own their local activity state and cleanup;
+`RunResultEvent`. Applications own their local activity state and cleanup;
 see [completion and delivery](streaming.md#completion-and-delivery).
 
 ## Observe events in plugins
@@ -129,7 +129,7 @@ class Telemetry(Plugin):
 ```
 
 `TurnEndedEvent` records the turn ID and outcome when the turn ends.
-`TurnResultEvent[T]` is the terminal UI stream notification carrying the
+`RunResultEvent[T]` is the terminal UI stream notification carrying the
 assembled `RunResult[T]`. Likewise, `ToolExecutionFinishedEvent` records execution
 before result review, while `ToolCallFinishedEvent` commits the final result to
 history and the UI stream. These remain separate events.
@@ -358,7 +358,7 @@ schema = adapter.json_schema()
 `StreamEvent[T]` is the concrete discriminated union of built-in UI
 notifications, including compaction and spill. `LogEvent` contains the built-in
 recorded events. The open return type `StreamItem[T]` includes application
-extension bases; class patterns preserve the structured `TurnResultEvent[T]`
+extension bases; class patterns preserve the structured `RunResultEvent[T]`
 result type. An explicit application union gives the type checker knowledge of
 its custom variants.
 

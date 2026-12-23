@@ -24,7 +24,7 @@ from harnessed.events import (
     ModelRequestOutcome,
     ModelRetryScheduledEvent,
 )
-from harnessed.events.stream import StreamEvent, TurnResultEvent
+from harnessed.events.stream import RunResultEvent, StreamEvent
 from harnessed.models import (
     ModelAttemptFinished,
     ModelAttemptOutcome,
@@ -108,7 +108,7 @@ async def test_observed_sdk_attempts_reach_ui_before_success_or_final_failure(ex
         assert {e.retry_group_id for e in starts + scheduled + finished} == {record.request_id}
         assert not any(isinstance(e, ModelAttemptStartedEvent) for e in session_audit.events)
         terminal = notifications[-1]
-        assert isinstance(terminal, ModelRequestFailedEvent if exhausted else TurnResultEvent)
+        assert isinstance(terminal, ModelRequestFailedEvent if exhausted else RunResultEvent)
         if isinstance(terminal, ModelRequestFailedEvent):
             assert terminal.outcome is ModelRequestOutcome.FAILED
             assert terminal.request_id == record.request_id

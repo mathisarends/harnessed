@@ -35,7 +35,6 @@ from harnessed.models import (
     ModelChunk,
     ModelInfo,
     Role,
-    StopReason,
     ToolCall,
     ToolStatus,
 )
@@ -312,7 +311,7 @@ async def test_pre_step_rejection_consumes_input_permanently():
             return StepDecision.reject() if reject else await next_()
 
         result = await agent.run("first")
-        assert result.stop_reason == StopReason.REJECTED
+        assert result.outcome == TurnOutcome.REJECTED
         assert not model.requests and not agent.inbox.pending
         reject = False
         await agent.submit("second")
