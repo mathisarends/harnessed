@@ -3,8 +3,11 @@ from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 
 from harnessed.errors import DeclarationError, RunUnavailable, SessionClosed, SessionStateError
-from harnessed.events import ControlState, SessionControlChangedEvent
-from harnessed.events import SessionStatus as SessionStatus
+from harnessed.events import (
+    ControlState,
+    SessionControlChangedEvent,
+    SessionStatus as SessionStatus,
+)
 
 from .hooks import SessionAborting
 from .log import SessionLog
@@ -317,12 +320,8 @@ class SessionControl:
         except RunUnavailable:
             return False
         finally:
-            if (
-                immediate
-                and task is not None
-                and self.log.control.state == ControlState.ABORTING
-                and not task.cancelling()
-            ):
+            aborting = immediate and self.log.control.state == ControlState.ABORTING
+            if aborting and task is not None and not task.cancelling():
                 task.cancel()
         return True
 

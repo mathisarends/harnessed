@@ -3,8 +3,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Decision
+from harnessed import Agent as Application, Approvals, Decision
 from harnessed.errors import SessionStateError
 from harnessed.events import (
     InboxAddedEvent,

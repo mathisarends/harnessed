@@ -63,15 +63,11 @@ class RequestRetries:
         await self.log.publish(
             ModelRetryScheduledEvent(
                 request.id,
-                request.retry_group_id
-                if request.retry_kind == kind and request.retry_group_id
-                else request.id,
+                _group_id(request, kind),
                 retry_kind=kind,
                 attempt=request.attempt if request.retry_kind == kind else 1,
                 max_retries=self._limit(request, kind),
-                reason=RetryReason.CONTEXT_LIMIT
-                if kind == RetryKind.CONTEXT_RECOVERY
-                else RetryReason.OUTPUT_VALIDATION,
+                reason=_reason(kind),
             )
         )
 
@@ -96,15 +92,23 @@ class RequestRetries:
         await self.log.publish(
             ModelAttemptFinishedEvent(
                 request.id,
-                request.retry_group_id
-                if request.retry_kind == kind and request.retry_group_id
-                else request.id,
+                _group_id(request, kind),
                 retry_kind=kind,
                 attempt=request.attempt if request.retry_kind == kind else 1,
                 max_retries=self._limit(request, kind),
                 outcome=outcome,
-                reason=RetryReason.CONTEXT_LIMIT
-                if kind == RetryKind.CONTEXT_RECOVERY
-                else RetryReason.OUTPUT_VALIDATION,
+                reason=_reason(kind),
             )
         )
+
+
+def _group_id(request: RequestCheckpoint, kind: RetryKind) -> str:
+    if request.retry_kind == kind and request.retry_group_id:
+        return request.retry_group_id
+    return request.id
+
+
+def _reason(kind: RetryKind) -> RetryReason:
+    if kind == RetryKind.CONTEXT_RECOVERY:
+        return RetryReason.CONTEXT_LIMIT
+    return RetryReason.OUTPUT_VALIDATION

@@ -60,9 +60,11 @@ from .budgets import TokenLedger
 from .checkpoint import SessionCheckpoint, StepSpan, TurnSpan
 from .commit import CommitCapture, CommitDelivery
 from .files import MemoryFiles
-from .history import WorkingHistory
-from .history import derive_messages as derive_messages
-from .history import derive_requests as derive_requests
+from .history import (
+    WorkingHistory,
+    derive_messages as derive_messages,
+    derive_requests as derive_requests,
+)
 from .hooks import SessionAppended, SessionPublished
 from .images import SessionImages
 from .observers import LogObservers
@@ -831,10 +833,9 @@ class SessionLog:
                 raise RecordError("A run precondition requires steering input")
             turn = self.open_turn
             pending = self._inbox.get(during_run)
-            if not (
-                (turn is not None and turn.start.input_id == during_run)
-                or (pending is not None and pending.mode is InboxMode.FOLLOWUP)
-            ):
+            running = turn is not None and turn.start.input_id == during_run
+            queued = pending is not None and pending.mode is InboxMode.FOLLOWUP
+            if not (running or queued):
                 raise SessionStateError("The target run has already finished")
 
     def _validate_compaction(self, event: CompactionAppliedEvent) -> None:

@@ -38,6 +38,7 @@ from harnessed.models import (
 )
 from harnessed.testing import CallbackModel, ExtractiveSummarizer, ScriptedModel
 from tests._audit import Audit, roundtrip
+from tests._events import record_events
 
 
 class InstrumentedModel(ScriptedModel):
@@ -80,8 +81,7 @@ class InstrumentedModel(ScriptedModel):
 
 async def collect(session: Session, target: list, **kwargs) -> None:
     async with session.stream("work", **kwargs) as run_stream:
-        async for event in run_stream:
-            target.append(event)
+        await record_events(run_stream, target)
 
 
 @pytest.mark.parametrize("exhausted", [False, True])

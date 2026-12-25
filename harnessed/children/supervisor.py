@@ -219,11 +219,9 @@ class ChildSessionSupervisor:
             for run in child.runs:
                 if run.call_id != started.call_id:
                     continue
-                if (
-                    not _same_delegation(run, started)
-                    or (run is not child) != started.followup
-                    or (started.followup and run.id != started.child_session_id)
-                ):
+                same_mode = (run is not child) == started.followup
+                same_child = not started.followup or run.id == started.child_session_id
+                if not (_same_delegation(run, started) and same_mode and same_child):
                     raise ToolError(
                         "Delegation call ID was already used with a different agent or task, "
                         "run mode or token budget"
@@ -270,13 +268,10 @@ class ChildSessionSupervisor:
 
 
 def _same_delegation(run: ChildRun, started: SubagentStartedEvent) -> bool:
-    return (
-        run.agent == started.agent
-        and run.task == started.task
-        and run.fork == started.fork
-        and run.requested_token_budget == started.requested_token_budget
-        and run.background == started.background
-    )
+    same_work = run.agent == started.agent and run.task == started.task
+    same_mode = run.fork == started.fork and run.background == started.background
+    same_budget = run.requested_token_budget == started.requested_token_budget
+    return same_work and same_mode and same_budget
 
 
 def _validate_timeout(timeout_seconds: float) -> None:

@@ -6,9 +6,7 @@ Python versions use managed interpreters and isolated runs instead of permanent
 
 ```bash
 uv sync --locked --all-extras
-uv run smelt check --fail-on warning
-uv run ruff check .
-uv run ruff format --check .
+uv run smelt verify
 uv run pylint harnessed examples scripts
 uv run ty check --error-on-warning
 uv run pytest
@@ -21,19 +19,22 @@ uv run twine check --strict dist/*
 If `dist/` contains older builds, pass the wheel path explicitly to
 `scripts/check_wheel.py`; its default requires exactly one wheel in that directory.
 
-`uv.lock` pins development tools, including Smelt CLI 0.34.0, and optional
+`uv.lock` pins development tools, including Smelt CLI 0.36.0, and optional
 provider dependencies. Install the commit hooks with `uv run prek install`.
 Existing pre-commit users should run `uv run prek install --force` once to
 replace the installed Git hooks. The hook definitions stay in
 `.pre-commit-config.yml`, which prek reads directly; Dependabot continues to
 update the pinned hook revisions through its `pre-commit` ecosystem.
 
+`smelt verify` checks the shared settings in `.smelt/`, then runs Ruff, the
+formatter and Smelt. Ruff extends `.smelt/ruff.toml`; `pyproject.toml` holds this
+project's additions and exceptions.
+
 Ruff requires parameter and return annotations in the SDK, examples, scripts,
 test support and typing contracts. Pytest modules (`test_*.py`) may infer
 signatures. The check for explicit `Any` (`ANN401`) applies throughout.
 
-Ruff enforces modern syntax and rejects parent-relative imports. It
-also bounds function complexity (McCabe 12, at most 12 branches, 6 returns and
+Ruff enforces modern syntax. It also bounds function complexity (McCabe 12, at most 12 branches, 6 returns and
 50 statements), simplifies expressions (`SIM`, `C4`, `RUF`, `PTH`) and guards
 interfaces against unused parameters, positional boolean flags and access to
 another object's private members (`ARG`, `FBT`, `SLF001`).
@@ -75,8 +76,8 @@ runtime, prompt, session and tools), `tests/plugins/`, `tests/models/` and
 checks stay at the test root; consumer typing contracts live in `tests/typing/`.
 The `repository-contracts` hook runs the architecture and repository tests locally
 and in CI. They check the known runtime cycle, plugin independence, public exports,
-optional imports, SDK imports in examples and Python snippets, and the Smelt
-version in the bundled skill and schema URL.
+optional imports, SDK imports in examples and Python snippets, and the version
+of the bundled Smelt skill.
 
 Smelt checks strict architecture coverage, direct and transitive dependencies,
 the owners of provider SDKs and YAML, startup without optional extras, kernel

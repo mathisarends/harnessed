@@ -6,8 +6,7 @@ from typing import Annotated, Literal, get_args, get_type_hints
 import pytest
 from pydantic import Field, TypeAdapter, ValidationError
 
-from harnessed import Agent, Approvals, Decision, Plugin, events, hook, tool
-from harnessed import event as declare_event
+from harnessed import Agent, Approvals, Decision, Plugin, event as declare_event, events, hook, tool
 from harnessed.events import (
     AssistantMessageEvent,
     LogEvent,

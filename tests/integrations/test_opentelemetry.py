@@ -60,8 +60,7 @@ from harnessed.models import (
 )
 from harnessed.sessions.hooks import SessionAppended, SessionClosing
 from harnessed.testing import CallbackModel, ScriptedModel, reply
-from harnessed.tracing import Tracer, record, traced
-from harnessed.tracing import span as library_span
+from harnessed.tracing import Tracer, record, span as library_span, traced
 from tests._images import inline
 
 type Collector = tuple[str, list[tuple[str, HTTPMessage, bytes]]]
@@ -1244,7 +1243,6 @@ async def test_dropped_or_failed_filters_omit_content_and_preserve_original_fail
         seen.append(content.kind)
         if fail_filter:
             raise ValueError("filter secret")
-        return None
 
     async def fail(request):
         yield ModelChunk(text="partial secret")

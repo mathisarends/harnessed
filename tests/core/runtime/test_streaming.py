@@ -43,7 +43,7 @@ from harnessed.sessions.control import SessionStatus
 from harnessed.testing import CallbackModel, ScriptedModel
 from tests._audit import Audit
 from tests._coordination import release_on_exit
-from tests._events import describe_completion
+from tests._events import describe_completion, record_events
 
 
 class Work(Plugin):
@@ -75,8 +75,7 @@ async def test_model_failure_raises_without_a_terminal_ui_event(
         received: list[StreamItem[None]] = []
         with pytest.raises(ValueError, match="model failed"):
             async with session.stream("Review") as stream:
-                async for event in stream:
-                    received.append(event)
+                await record_events(stream, received)
 
         assert not any(isinstance(event, RunResultEvent) for event in received)
         deltas = [event.text for event in received if isinstance(event, TextDeltaEvent)]

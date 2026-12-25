@@ -265,18 +265,16 @@ async def test_raw_subscription_includes_dependent_teardown_before_it_finishes()
             await self.state.set(None)
 
     app = Agent(model=ScriptedModel(["done"]), plugins=[Temporary()])
-    seen = []
     async with app.session() as session:
 
         async def observe():
-            async for event in session.subscribe():
-                seen.append(event)
+            return [event async for event in session.subscribe()]
 
         observing = asyncio.create_task(observe())
         await asyncio.sleep(0)
         await session.scope[PluginValues].commit("tests.temporary", "present")
         await session.run("Go")
         assert not observing.done()
-    await asyncio.wait_for(observing, 2)
+    seen = await asyncio.wait_for(observing, 2)
     changes = [event for event in seen if isinstance(event, PluginValueChangedEvent)]
     assert [event.value for event in changes] == ["present", None]

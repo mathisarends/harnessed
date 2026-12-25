@@ -34,12 +34,9 @@ class Approval:
 
     @property
     def is_grant(self) -> bool:
-        return (
-            not self.revoked
-            and self.resolution is not None
-            and self.resolution.remember
-            and self.request.grant_id is None
-        )
+        if self.revoked or self.resolution is None:
+            return False
+        return self.resolution.remember and self.request.grant_id is None
 
 
 @dataclass(frozen=True, init=False, slots=True)
@@ -160,12 +157,9 @@ class ApprovalProjection:
         self._state = None
 
     def _index_grant(self, record: Approval) -> None:
-        key = _GrantKey(
-            record.request.scope,
-            record.request.identity
-            if record.request.identity is not None
-            else record.request.call.name,
-        )
+        request = record.request
+        tool = request.identity if request.identity is not None else request.call.name
+        key = _GrantKey(request.scope, tool)
         if record.is_grant:
             self._grants[key] = record
         elif (grant := self._grants.get(key)) is not None and grant.request_id == record.request_id:

@@ -4,8 +4,7 @@ import sys
 from contextlib import AsyncExitStack, nullcontext
 from importlib.resources import files
 from pathlib import Path
-from zipfile import Path as ZipPath
-from zipfile import ZipFile
+from zipfile import Path as ZipPath, ZipFile
 
 import pytest
 

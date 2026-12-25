@@ -5,8 +5,8 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from harnessed import Agent as Application
 from harnessed import (
+    Agent as Application,
     Approvals,
     Compaction,
     Context,

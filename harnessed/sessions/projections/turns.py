@@ -251,15 +251,10 @@ class TurnProjection:
         self, event: OutputValidatedEvent | OutputValidationFailedEvent
     ) -> None:
         turn = self.open_turn
-        start = turn.start if turn is not None else None
+        expected = turn.start.output_type if turn is not None else None
         answer = turn.steps[-1].response if turn is not None and self._step is not None else None
-        if (
-            start is None
-            or start.output_type is None
-            or event.turn_id != self._turn
-            or event.schema_id != start.output_type
-            or not _matches_answer(event, answer)
-        ):
+        addressed = event.turn_id == self._turn and event.schema_id == expected
+        if expected is None or not addressed or not _matches_answer(event, answer):
             raise RecordError("An output verdict must match the current structured answer")
 
     def apply(self, event: RecordedEvent) -> None:

@@ -44,6 +44,7 @@ class ExternalExecution:
     tool: str
 
 
+# smelt: ignore-next[modeling/discriminator-name-convention] -- Stored approvals tag it as kind.
 type ExecutionContext = ShellExecution | FilesystemExecution | ExternalExecution
 
 

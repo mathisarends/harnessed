@@ -38,12 +38,15 @@ from .conversion import (
 from .tool_choice import tool_choice, without_requirement
 
 if TYPE_CHECKING:
-    from pydantic_ai import ModelMessage as NativeMessage
-    from pydantic_ai import ModelResponse as NativeResponse
-    from pydantic_ai import ModelSettings as NativeSettings
-    from pydantic_ai import PartDeltaEvent, PartStartEvent, ToolCallPartDelta
-    from pydantic_ai.models import Model as NativeModel
-    from pydantic_ai.models import ModelRequestParameters, StreamedResponse
+    from pydantic_ai import (
+        ModelMessage as NativeMessage,
+        ModelResponse as NativeResponse,
+        ModelSettings as NativeSettings,
+        PartDeltaEvent,
+        PartStartEvent,
+        ToolCallPartDelta,
+    )
+    from pydantic_ai.models import Model as NativeModel, ModelRequestParameters, StreamedResponse
     from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.native_tools import AbstractNativeTool
 

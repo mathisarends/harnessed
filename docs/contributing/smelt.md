@@ -1,13 +1,11 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [House Policy](https://github.com/mathisarends/smelt/tree/v0.34.0/policies),
-the shared rule set of the maintainer's Python projects. The base supplies the
-source style and reports every rule as an error. `smelt.yml` holds what only
-this project knows: its layers, package APIs, exception base, document budgets
-and reasoned exceptions.
-
-`smelt-cli` and `house-policy` are pinned to the same release. Run Smelt with
-`uv run`, because the base is read from the project environment.
+Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.36.0/docs/policy.md),
+the shared settings of the maintainer's Python projects. `.smelt/base.yml` and
+`.smelt/ruff.toml` are managed copies: `smelt policy sync` writes them, and
+nobody edits them by hand. `smelt.yml` and the Ruff settings in `pyproject.toml`
+hold what only this project knows: its layers, package APIs, exception base,
+document budgets and reasoned exceptions.
 
 ## Architecture policy
 
@@ -52,7 +50,9 @@ internal names from the canonical modules.
 | Setting | Project convention |
 | --- | --- |
 | `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, importers and facade thresholds bound the coupling. The session, its step runner and its log compose more services and are listed under `ignore`. |
-| `docs/excess-instruction-words`, limit 2250 instead of 250 | `AGENTS.md` carries the layer map and the design rules of the SDK. It may not grow; a new rule replaces prose that a check now enforces. |
+| Ruff `line-length`, 100 instead of 88 | The code base was written for 100 columns. |
+| Ruff `max-complexity`, 12 instead of 10 | About twenty functions lie between the two limits. |
+| Ruff `ANN`, `SLF001` and `TID253` in addition | Public signatures are typed, private members stay private, and PydanticAI and YAML load only inside functions. |
 
 `harnessed.kernel` and the sandbox worker raise builtin exceptions, because both
 run without the rest of the SDK. The kernel's cooperating classes share private
@@ -135,26 +135,28 @@ An entry with the reason "Smelt bug, fix pending" is temporary.
 ## Working loop
 
 ```bash
-uv run smelt context harnessed.runtime.session --guide
-uv run smelt check --changed --base origin/main --format json
+uv run smelt check --changed --base origin/main
 uv run smelt check --diff
-uv run smelt check --fail-on warning
+uv run smelt verify
 uv run prek run --all-files
 ```
 
-`context --guide` lists the active rules for a module or planned path.
+`context <module-or-path> --verbose` shows the settings that apply to a file.
 `check --diff` previews safe fixes and `--fix` applies them. Review
 `--unsafe-fixes` and `--suggestions` by hand: they can change evaluation order or
 every call site. The Git hook and CI check the whole project with the locked
 tool.
 
-To upgrade, raise the `smelt-cli` pin, the `house-policy` tag and the schema URL
-in `smelt.yml` together, then refresh the bundled skill.
+To upgrade, raise the `smelt-cli` pin, then refresh the managed copies, the
+schema line of `smelt.yml` and the bundled skill. Review the diff and delete
+settings that `policy show` marks as redundant.
 
 ```bash
 uv lock
 uv sync --all-extras
+uv run smelt policy sync
 uv run smelt config migrate
 uv run smelt skill install --force
-uv run smelt rules --unconfigured --counts
+uv run smelt policy show
+uv run smelt verify
 ```

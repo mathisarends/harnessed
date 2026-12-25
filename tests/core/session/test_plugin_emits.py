@@ -4,8 +4,10 @@ from typing import Literal
 import pytest
 
 from examples.plugin_authoring.training import Training
-from examples.plugin_authoring.training.events import EpochCompletedEvent
-from examples.plugin_authoring.training.events import ProgressEvent as TrainingProgressEvent
+from examples.plugin_authoring.training.events import (
+    EpochCompletedEvent,
+    ProgressEvent as TrainingProgressEvent,
+)
 from harnessed import Agent, Inject, Plugin, ToolContext, hook, tool
 from harnessed.events import (
     ObservationPolicyAppliedEvent,

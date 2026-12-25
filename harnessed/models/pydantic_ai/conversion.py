@@ -46,16 +46,17 @@ from harnessed.models.values import to_dict
 from .caching import CacheLayout
 
 if TYPE_CHECKING:
-    from pydantic_ai import ImageUrl as NativeImageUrl
-    from pydantic_ai import ModelMessage as NativeMessage
-    from pydantic_ai import ModelRequest as NativeRequest
-    from pydantic_ai import ModelResponse as NativeResponse
-    from pydantic_ai import RequestUsage as NativeUsage
-    from pydantic_ai import ToolCallPart as NativeToolCall
-    from pydantic_ai import ToolDefinition as NativeToolDefinition
+    from pydantic_ai import (
+        ImageUrl as NativeImageUrl,
+        ModelMessage as NativeMessage,
+        ModelRequest as NativeRequest,
+        ModelResponse as NativeResponse,
+        RequestUsage as NativeUsage,
+        ToolCallPart as NativeToolCall,
+        ToolDefinition as NativeToolDefinition,
+    )
     from pydantic_ai.messages import ToolSearchReturnPart as NativeSearchReturn
-    from pydantic_ai.models import Model as NativeModel
-    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.models import Model as NativeModel, ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
 
 
@@ -134,12 +135,10 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
             continue
         response = _restored_response(message, state, info, responses_api=True)
         for part in response.parts:
-            if (
-                isinstance(part, native.CompactionPart)
-                and part.provider_details
-                and part.provider_details.get("encrypted_content")
-                and model.accepts_stateless_artifacts(response, part)
-            ):
+            if not isinstance(part, native.CompactionPart) or not part.provider_details:
+                continue
+            encrypted = part.provider_details.get("encrypted_content")
+            if encrypted and model.accepts_stateless_artifacts(response, part):
                 instructions = tuple(
                     earlier for earlier in request.messages[:index] if earlier.type == Role.SYSTEM
                 )
@@ -394,12 +393,8 @@ def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
 
 
 def _replayable(state: ProviderState, info: ModelInfo) -> bool:
-    return (
-        state.format == "pydantic-ai.response"
-        and state.version in (1, 2)
-        and state.provider == info.provider
-        and state.model == info.name
-    )
+    known_format = state.format == "pydantic-ai.response" and state.version in (1, 2)
+    return known_format and state.provider == info.provider and state.model == info.name
 
 
 def _restored_response(

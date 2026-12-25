@@ -34,7 +34,8 @@ async def open_session(
     _check_options(state, id, store=store, commit_timeout_seconds=commit_timeout_seconds)
     child = scope.get(ChildSessionRequest)
     stored: StoredConversation | None = None
-    if store is not None and id is not None and (child is None or child.resume):
+    reopening = child is None or child.resume
+    if store is not None and id is not None and reopening:
         stored = await _read_stored(store, id, state)
     if child is not None and child.resume:
         previous = stored.checkpoint if stored is not None else state

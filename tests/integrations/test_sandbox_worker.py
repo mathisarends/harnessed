@@ -21,8 +21,10 @@ from harnessed.integrations.sandbox.transport import (
     encode,
     worker,
 )
-from harnessed.integrations.sandbox.transport.worker import filesystem as worker_filesystem
-from harnessed.integrations.sandbox.transport.worker import runtime as worker_runtime
+from harnessed.integrations.sandbox.transport.worker import (
+    filesystem as worker_filesystem,
+    runtime as worker_runtime,
+)
 from harnessed.plugins import CustomWorkspace, Filesystem
 from harnessed.testing import mount_plugin
 

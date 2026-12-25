@@ -205,12 +205,12 @@ class LiveResponder:
         record = event.event
         request = self.pending.pop(record.request_id, None)
         if request is not None:
-            self._live.close(
-                request.request_id,
+            failure = (
                 None
                 if record.status == ApprovalStatus.ANSWERED
-                else ApprovalUnavailable(record.reason or "The approval was interrupted"),
+                else ApprovalUnavailable(record.reason or "The approval was interrupted")
             )
+            self._live.close(request.request_id, failure)
 
 
 class _Route:
@@ -383,14 +383,12 @@ class SessionApprovals:
             self._live.close(request.request_id, failure)
             record = self.log.approval(request.request_id)
             if record is not None and record.pending:
+                unavailable = isinstance(exc, ApprovalUnavailable)
+                status = ApprovalStatus.UNAVAILABLE if unavailable else ApprovalStatus.INTERRUPTED
+                cause = str(exc) if unavailable else None
                 await self.log.append(
                     ApprovalResolvedEvent(
-                        request.request_id,
-                        review=route.review,
-                        status=ApprovalStatus.UNAVAILABLE
-                        if isinstance(exc, ApprovalUnavailable)
-                        else ApprovalStatus.INTERRUPTED,
-                        reason=str(exc) if isinstance(exc, ApprovalUnavailable) else None,
+                        request.request_id, review=route.review, status=status, reason=cause
                     )
                 )
             raise

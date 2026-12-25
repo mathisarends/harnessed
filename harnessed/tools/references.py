@@ -24,11 +24,9 @@ class ToolReference:
     def matches_binding(self, declaration: Callable, owner: object | None) -> bool:
         if declaration is not self.declaration:
             return False
-        return (
-            self.owner is None
-            or self.owner is owner
-            or (isinstance(owner, PluginBase) and owner.recipe is self.owner)
-        )
+        if self.owner is None or self.owner is owner:
+            return True
+        return isinstance(owner, PluginBase) and owner.recipe is self.owner
 
 
 type ToolSelector = StrEnum | Callable[..., Any] | ToolReference

@@ -52,7 +52,8 @@ class RestoredTurn:
 
     def _validate_latest(self, pending: dict[str, ToolCall]) -> None:
         latest = self.checkpoint.latest
-        if pending and (latest is None or latest.outcome is not None or latest.reply is None):
+        replied = latest is not None and latest.outcome is None and latest.reply is not None
+        if pending and not replied:
             raise SessionFormatError("Pending tool calls require an open step with a reply")
         if latest is None:
             return

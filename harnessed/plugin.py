@@ -27,13 +27,13 @@ from .errors import DeclarationError
 from .events import RecordedEvent, TransientEvent
 from .kernel import (
     Key,
+    PluginBase as KernelPlugin,
     PluginScope,
     PluginSpec,
     Scope,
     as_plugin_spec,
     binding_plan,
 )
-from .kernel import PluginBase as KernelPlugin
 from .models import VALUE_CONFIG, Model, NonEmptyText
 from .prompts.values import InstructionContent, PromptContribution
 from .skills import SkillContribution, SkillRegistry, SkillSource

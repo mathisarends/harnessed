@@ -2,8 +2,7 @@ import asyncio
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Decision, Limits, Plugin, ReActLoop, tool
+from harnessed import Agent as Application, Approvals, Decision, Limits, Plugin, ReActLoop, tool
 from harnessed.errors import OutputTokenLimit
 from harnessed.events import InboxAddedEvent, InboxMode, TextDeltaEvent, TurnOutcome
 from harnessed.events.stream import RunResultEvent

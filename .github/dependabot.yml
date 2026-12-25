@@ -8,8 +8,8 @@ updates:
       development-tools:
         dependency-type: development
     ignore:
-      # Its Git tag must match the pinned smelt-cli version, so both move by hand.
-      - dependency-name: house-policy
+      # An upgrade also refreshes .smelt/ and the bundled skill, so it moves by hand.
+      - dependency-name: smelt-cli
   - package-ecosystem: github-actions
     directory: /
     schedule:

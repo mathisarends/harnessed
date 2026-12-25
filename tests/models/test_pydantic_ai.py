@@ -23,12 +23,11 @@ from harnessed.models import (
 )
 from tests._audit import Audit, AuditProjection, roundtrip
 from tests._coordination import release_on_exit
-from tests._events import read_through_first_preview
+from tests._events import read_through_first_preview, record_events
 
 pytest.importorskip("pydantic_ai")
 
-from pydantic_ai import RequestUsage, direct
-from pydantic_ai import messages as native
+from pydantic_ai import RequestUsage, direct, messages as native
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
 from harnessed import (
@@ -950,8 +949,7 @@ async def stream_through_rate_limits(*, instrumented, exhausted, raises) -> Retr
 
             async def consume():
                 async with session.stream("work") as run_stream:
-                    async for event in run_stream:
-                        notifications.append(event)
+                    await record_events(run_stream, notifications)
 
             with raises():
                 await consume()
@@ -1506,16 +1504,16 @@ def _responses_frames(response):
             }
         )
         text = item["content"][0]["text"]
-        for fragment in (text[:2], text[2:]):
-            frames.append(
-                {
-                    "type": "response.output_text.delta",
-                    "output_index": index,
-                    "content_index": 0,
-                    "item_id": item["id"],
-                    "delta": fragment,
-                }
-            )
+        frames.extend(
+            {
+                "type": "response.output_text.delta",
+                "output_index": index,
+                "content_index": 0,
+                "item_id": item["id"],
+                "delta": fragment,
+            }
+            for fragment in (text[:2], text[2:])
+        )
         frames.append({"type": "response.output_item.done", "output_index": index, "item": item})
     frames.append({"type": "response.completed", "response": response})
     return [json.dumps({**frame, "sequence_number": i}) for i, frame in enumerate(frames)]

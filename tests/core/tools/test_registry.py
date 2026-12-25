@@ -8,8 +8,7 @@ from harnessed import Agent, Plugin
 from harnessed.kernel import Bundle, Inject, InjectMarker, PluginStatus, Scope
 from harnessed.models import ModelChunk, ToolCall, ToolResult, UserMessage
 from harnessed.sessions import SessionContext
-from harnessed.testing import ScriptedModel
-from harnessed.testing import call as scripted_call
+from harnessed.testing import ScriptedModel, call as scripted_call
 from harnessed.tools import ToolContext, ToolRegistry, tool
 
 

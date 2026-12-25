@@ -8,10 +8,10 @@
 
 ## Workflow
 
-1. Before editing Python, run `uv run smelt context <path> --guide`.
-2. After editing, run `uv run smelt check --changed --base origin/main --fail-on warning`.
-3. Run `uv run prek run --all-files`, `uv run ruff format --check .` and relevant
+1. Write Python in the style of its neighbors.
+2. After editing, run `uv run smelt check --changed --base origin/main` and fix the findings.
+3. Run `uv run prek run --all-files`, which includes `smelt verify`, and relevant
    `uv run pytest` tests. Review any automatic edits.
 
 See [development and CI](docs/contributing/development.md) for setup and releases,
-and [Smelt](docs/contributing/smelt.md) for hints, exceptions and upgrades.
+and [Smelt](docs/contributing/smelt.md) for exceptions and upgrades.

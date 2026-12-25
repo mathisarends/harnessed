@@ -10,7 +10,7 @@ from typing import Annotated, Any, NamedTuple, overload
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
 from harnessed.errors import (
@@ -65,6 +65,7 @@ from .envelope import (
     InvalidEnvelope,
     envelope_models,
     envelope_selector,
+    is_object_model,
 )
 from .execution import ToolExecutionBudget
 from .freshness import validate_reviews
@@ -154,12 +155,7 @@ class ToolSpec:
     def _require_params(self) -> None:
         if self.params is None:
             return
-        if (
-            not isinstance(self.params, type)
-            or not issubclass(self.params, BaseModel)
-            or self.params is BaseModel
-            or issubclass(self.params, RootModel)
-        ):
+        if not is_object_model(self.params):
             raise DeclarationError("params must be a Pydantic BaseModel subclass, not RootModel")
         if self.parameter_fields is not None:
             raise ConfigError("params cannot be combined with parameter_fields; use model fields")
@@ -412,12 +408,11 @@ class ToolRegistry:
         layout: EnvelopeLayout | None,
         default_timeout_seconds: float | None,
     ) -> ToolResult:
+        timeout_seconds = (
+            tool.timeout_seconds if tool.timeout_seconds is not None else default_timeout_seconds
+        )
         with tool.registration.activate():
-            async with ToolExecutionBudget(
-                tool.timeout_seconds
-                if tool.timeout_seconds is not None
-                else default_timeout_seconds
-            ):
+            async with ToolExecutionBudget(timeout_seconds):
                 validate_reviews()
                 if layout is None:
                     layout = self._layout(tool)

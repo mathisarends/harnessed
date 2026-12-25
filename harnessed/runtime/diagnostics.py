@@ -105,13 +105,13 @@ class RequestDiagnostics:
                 reason = RetryReason.CONTEXT_LIMIT
             case _:
                 reason = RetryReason.UNKNOWN
-        await self.finish(
+        outcome = (
             ModelAttemptOutcome.CANCELLED
             if isinstance(error, asyncio.CancelledError)
-            else ModelAttemptOutcome.FAILED,
-            reason=reason,
-            status_code=error.status_code if isinstance(error, ProviderError) else None,
+            else ModelAttemptOutcome.FAILED
         )
+        status_code = error.status_code if isinstance(error, ProviderError) else None
+        await self.finish(outcome, reason=reason, status_code=status_code)
 
     async def finish(
         self,

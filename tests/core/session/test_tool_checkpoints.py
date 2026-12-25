@@ -62,7 +62,8 @@ async def test_mixed_concurrent_checkpoints_publish_in_durable_log_order():
             async for event in stream:
                 received.append(event)
                 if len(received) == len(events):
-                    return tuple(received)
+                    break
+        return tuple(received)
 
     collecting = asyncio.create_task(collect())
     await asyncio.sleep(0)

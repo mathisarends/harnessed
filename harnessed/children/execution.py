@@ -487,13 +487,10 @@ class ChildExecution:
         return state
 
     async def _notify_parent(self, kind: str, payload: dict[str, object]) -> None:
+        if self._cancelled or self.parent.log.control.stopped:
+            return
         control = self.parent.control
-        if (
-            self._cancelled
-            or control.closing
-            or control.error is not None
-            or self.parent.log.control.stopped
-        ):
+        if control.closing or control.error is not None:
             return
         payload = dict(payload)
         text = payload.get("text")

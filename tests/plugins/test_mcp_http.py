@@ -38,8 +38,7 @@ from harnessed.models import ModelChunk, ToolCall, ToolStatus
 from harnessed.plugins.mcp import MCP, MCPInputHandlers, MCPTimeouts, MCPTools
 from harnessed.skills import SkillCatalog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel, call
-from harnessed.tools import ToolAnnotations as LocalToolAnnotations
-from harnessed.tools import ToolRegistry
+from harnessed.tools import ToolAnnotations as LocalToolAnnotations, ToolRegistry
 from tests._coordination import release_on_exit
 from tests._skills import own_tools
 

@@ -2,8 +2,17 @@ from pathlib import Path
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Decision, File, Image, Inject, Plugin, hook, tool
+from harnessed import (
+    Agent as Application,
+    Approvals,
+    Decision,
+    File,
+    Image,
+    Inject,
+    Plugin,
+    hook,
+    tool,
+)
 from harnessed.errors import SessionClosed
 from harnessed.events import ModelRequestedEvent, ObservationRecordedEvent
 from harnessed.filesystem import FilesystemBackend

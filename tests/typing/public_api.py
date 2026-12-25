@@ -3,8 +3,8 @@ from typing import assert_type
 from pydantic import BaseModel
 
 from examples.plugin_authoring.training.events import ProgressEvent
-from harnessed import Agent as AppAgent
 from harnessed import (
+    Agent as AppAgent,
     Limits,
     Plugin,
     PluginValidation,

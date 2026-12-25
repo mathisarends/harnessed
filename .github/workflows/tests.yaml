@@ -36,8 +36,6 @@ jobs:
         run: uv sync --locked --all-extras
       - name: Run repository checks
         run: uv run --locked --no-sync prek run --all-files --show-diff-on-failure
-      - name: Check Python and Markdown formatting
-        run: uv run --locked --no-sync ruff format --check .
       # ty reads platform and version APIs from its bundled stubs, so one host
       # checks every supported target in addition to the portable baseline in prek.
       - name: Type check every supported Python and platform

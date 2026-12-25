@@ -2,10 +2,8 @@ from itertools import permutations
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Plugin
-from harnessed.kernel import Bundle as KernelBundle
-from harnessed.kernel import Emit, Scope, Waterfall, hook
+from harnessed import Agent as Application, Plugin
+from harnessed.kernel import Bundle as KernelBundle, Emit, Scope, Waterfall, hook
 from harnessed.testing import ScriptedModel
 
 

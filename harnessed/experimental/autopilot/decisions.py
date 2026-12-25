@@ -12,8 +12,7 @@ from harnessed.models import ModelUsage
 
 try:
     from pydantic_ai import ModelAPIError, UnexpectedModelBehavior, UserError
-    from pydantic_ai.models import decision as native
-    from pydantic_ai.models import infer_model
+    from pydantic_ai.models import decision as native, infer_model
 except ModuleNotFoundError as missing:
     raise ExtraNotInstalled(
         "Install the typesafe extra with: uv add 'harnessed[typesafe]'"

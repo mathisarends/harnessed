@@ -3,8 +3,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Decision, Plugin, tool
+from harnessed import Agent as Application, Approvals, Decision, Plugin, tool
 from harnessed.events import (
     ModelRequestedEvent,
     StepEndedEvent,

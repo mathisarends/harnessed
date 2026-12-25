@@ -228,11 +228,10 @@ class OpenTelemetryTracer(Plugin[OpenTelemetryConfig], slot="tracer"):
         max_span_attributes: int | None = None,
     ) -> None:
         _require_otel()
+        captures = True if isinstance(capture_content, ContentCapture) else capture_content
         super().__init__(
             config=OpenTelemetryConfig(
-                capture_content=True
-                if isinstance(capture_content, ContentCapture)
-                else capture_content,
+                capture_content=captures,
                 max_content_length=max_content_length,
                 max_image_bytes=max_image_bytes,
                 full_input_messages=full_input_messages,

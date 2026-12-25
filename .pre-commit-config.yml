@@ -46,12 +46,13 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: smelt
-        name: Smelt architecture and conventions
-        entry: uv run --locked --no-sync smelt check --fail-on warning --format concise
+      - id: smelt-verify
+        name: Smelt Policy, Ruff, formatting and architecture
+        entry: uv run --locked --no-sync smelt verify
         language: system
         pass_filenames: false
         always_run: true
+        require_serial: true
       - id: repository-contracts
         name: SDK architecture, consumer imports and Smelt version
         entry: uv run --locked --no-sync pytest -q tests/test_architecture.py tests/test_repository.py

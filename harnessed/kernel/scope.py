@@ -15,8 +15,7 @@ from .effects import Disposer, effect
 from .events import Event, EventBus
 from .hooks import HookFactory, ListenerFactory
 from .inspection import ScopeSnapshot, inspect_scope
-from .keys import Key as Key
-from .keys import MissingService, ServiceKey
+from .keys import Key as Key, MissingService, ServiceKey
 from .plugin import PluginHandle, PluginLike, PluginRuntime, PluginStatus, as_plugin_spec
 from .spec import PluginDependencyIssue, PluginSpec, awaits_provider
 
@@ -163,11 +162,11 @@ class Scope:
             raise ScopeClosed("This scope has been disposed")
 
     def _registrations_active(self) -> bool:
-        return not self._closed and (
-            self._handle is None
-            or self._handle.status == PluginStatus.ACTIVE
-            or Scope.current() is self
-        )
+        if self._closed:
+            return False
+        if self._handle is None or self._handle.status == PluginStatus.ACTIVE:
+            return True
+        return Scope.current() is self
 
     def _binding[T](
         self, key: ServiceKey[T], *, exclude: PluginHandle | None = None

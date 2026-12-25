@@ -312,10 +312,9 @@ class StepRunner:
         last: bool,
     ) -> None:
         current = self.log.current_turn()
-        strategy = self.scope.get(ContextStrategy)
+        strategy = None if last else self.scope.get(ContextStrategy)
         if (
             strategy is None
-            or last
             or any(item.reason == StepOutcome.CONTEXT_LIMIT for item in current.steps)
             or current.steps[-1].response is not None
         ):
