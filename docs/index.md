@@ -29,6 +29,7 @@ a feature or inspect a running session.
 | Continue conversations and control live work | [Sessions](guides/sessions.md) |
 | Approve side effects without a UI | [Approvals](guides/approvals.md) |
 | Run tools in an isolated workspace | [Sandboxes](guides/sandboxes.md) |
+| Give a sandbox files from plugins | [Workspace files](guides/workspace-files.md) |
 | Approve network access for one command | [Network requests](guides/network-requests.md) |
 | Talk to an agent by voice | [Voice agents](guides/voice.md) |
 | Test without network calls | [Testing](guides/testing.md) |

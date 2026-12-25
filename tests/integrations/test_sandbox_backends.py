@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import pytest
 
-from harnessed import Agent
+from harnessed import Agent, Plugin
 from harnessed.errors import SandboxTimeout
 from harnessed.integrations import bubblewrap, docker
 from harnessed.integrations.sandbox import (
@@ -19,6 +19,7 @@ from harnessed.integrations.sandbox import (
 from harnessed.integrations.sandbox.transport import ProcessOutput
 from harnessed.plugins import Filesystem, Shell
 from harnessed.testing import ScriptedModel
+from harnessed.workspace import Blob, Directory, JsonLines, Mount, Scratch
 
 ENGINE = json.dumps(
     {
@@ -390,6 +391,43 @@ async def test_bubblewrap_fails_closed_on_unsupported_platform(tmp_path):
     with pytest.raises(SandboxError, match="requires Linux"):
         async with Agent(model=ScriptedModel([]), plugins=[sandbox]).session():
             pytest.fail("Should fail closed")
+
+
+@pytest.mark.skipif(
+    os.environ.get("HARNESSED_TEST_DOCKER") != "1",
+    reason="Set HARNESSED_TEST_DOCKER=1 with a running Docker daemon and pre-pulled image",
+)
+async def test_live_docker_plugin_workspace_is_shared_by_the_shell_and_filesystem(tmp_path):
+    class Inputs(Plugin):
+        def workspace(self):
+            return Directory(
+                Mount("research", Directory(Mount("rows.jsonl", JsonLines([{"count": 2}])))),
+                Mount("image.png", Blob(b"\x00\xff")),
+                Mount("scratch", Scratch()),
+            )
+
+    sandbox = docker.DockerSandbox(
+        image=os.environ.get("HARNESSED_SANDBOX_IMAGE", "python:3.12-slim")
+    )
+    agent = Agent(model=ScriptedModel([]), plugins=[Inputs(), sandbox, Filesystem(), Shell()])
+    async with agent.session() as session:
+        box = session.plugin(sandbox)
+        result = await box.shell.run(
+            [
+                "python3",
+                "-c",
+                "import json, pathlib\n"
+                "count = json.loads(pathlib.Path('research/rows.jsonl').read_text())['count']\n"
+                "data = pathlib.Path('image.png').read_bytes()\n"
+                "pathlib.Path('scratch/result.bin').write_bytes(data * count)",
+            ],
+            cwd=Path(),
+            timeout_seconds=5,
+        )
+        assert result.returncode == 0, result.stderr
+        assert await box.filesystem.read_bytes(Path("scratch/result.bin")) == b"\x00\xff" * 2
+        await box.export(source="scratch/result.bin", destination=tmp_path / "result.bin")
+    assert (tmp_path / "result.bin").read_bytes() == b"\x00\xff" * 2
 
 
 @pytest.mark.skipif(

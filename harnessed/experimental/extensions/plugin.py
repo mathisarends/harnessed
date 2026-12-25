@@ -72,7 +72,7 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     mounts = needs(SessionMounts)
     context = needs(SessionContext)
     prompt = needs(SystemPromptStore)
-    workspace = observes(FilesystemBackend)
+    filesystem = observes(FilesystemBackend)
     installer = observes(ExecutableInstaller)
     manifest = SessionValue(list[ExtensionRecord], key="harnessed.extensions", default=[])
     loaded = PluginState[dict[str, LoadedExtension]](dict)
@@ -167,7 +167,7 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
         return statuses
 
     def _files(self) -> ExtensionFiles:
-        return ExtensionFiles(self.config.directory, self.workspace)
+        return ExtensionFiles(self.config.directory, self.filesystem)
 
     async def _load(self, name: str, *, stored: bool = False) -> str:
         files = self._files()

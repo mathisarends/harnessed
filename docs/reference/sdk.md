@@ -305,6 +305,9 @@ Import `DockerSandbox` from `harnessed.integrations.docker`, or
 `BubblewrapSandbox` from `harnessed.integrations.bubblewrap`. Both own shared
 shell/filesystem backends; compose them with `Shell()` and `Filesystem()`.
 Docker requires an explicit `image`; Bubblewrap requires a dedicated `rootfs`.
+
+Omit `workspace` for a fresh writable copy of the
+[plugin contributions](../guides/workspace-files.md), empty by default.
 Both accept `workspace=Workspace.copy_from(path)` or
 `Workspace.mount(path, readonly=True)`, `network=NetworkAccess.NONE`, explicit
 `env`, `SandboxLimits`, `max_output_bytes` and `startup_timeout_seconds`. No
@@ -910,6 +913,7 @@ Each name has one import home:
 | Plugin.instructions() | Synchronous provider of text, `Instructions`, or a tuple of sections derived from configuration. An empty tuple contributes no block |
 | Plugin.skills() | Synchronous provider of `SkillSource` values, derived from configuration. `Skill.scan(files(__package__) / "skills")` selects the skill folders a package ships; filesystem paths must be absolute. See [skills a plugin brings](../guides/skills.md#skills-a-plugin-brings) |
 | Plugin.executables() | Synchronous provider of `Executable(name, install=None)` values, the [commands](../guides/executables.md) the workspace must have before setup |
+| Plugin.workspace() | Returns a [`Directory(*mounts)`](../guides/workspace-files.md) after setup. Import `Directory`, `Mount` and file sources from `harnessed.workspace` |
 | Plugin.mcp_servers() | Synchronous provider of MCP recipes. Each activation owns its connections and remote tools. See the [MCP guide](../guides/mcp.md#bring-servers-with-a-plugin) |
 | Plugin.setup(scope: PluginScope) / teardown(scope: PluginScope) | Async activation lifecycle; dependencies bind first and cleanup remains framework-owned |
 | Plugin.scope | The activation's PluginScope for tools and hooks; raises on a recipe or finished activation |

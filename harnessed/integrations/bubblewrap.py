@@ -216,7 +216,7 @@ class BubblewrapSandbox(Sandbox):
         self,
         *,
         rootfs: str | Path,
-        workspace: Workspace,
+        workspace: Workspace | None = None,
         network: NetworkAccess = NetworkAccess.NONE,
         env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,
