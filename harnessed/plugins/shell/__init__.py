@@ -42,10 +42,6 @@ class ShellAction(StrEnum):
     LIST = "list"
 
 
-_Argv = Annotated[list[str], Field(min_length=1)]
-_CommandSeconds = Annotated[float, Field(gt=0, le=600)]
-
-
 def process_result(value: ProcessResult) -> ToolResult:
     return ToolResult(
         result_content(to_dict(value)),
@@ -211,8 +207,8 @@ class Shell(Plugin[ShellConfig], slot="shell"):
     )
     async def run_command(
         self,
-        argv: _Argv,
-        timeout_seconds: _CommandSeconds | None = None,
+        argv: Annotated[list[str], Field(min_length=1)],
+        timeout_seconds: Annotated[float, Field(gt=0, le=600)] | None = None,
         *,
         wait_seconds: Annotated[
             float | None,
