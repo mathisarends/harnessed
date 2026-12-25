@@ -36,6 +36,7 @@ architecture:
         - harnessed.sessions
         - harnessed.skills
         - harnessed.tools
+        - harnessed.workspace
         - harnessed.events.completion
         - harnessed.events.live
         - harnessed.events.registry
@@ -256,6 +257,7 @@ docs:
     docs/guides/tools.md: 6400
     docs/guides/tracing.md: 3700
     docs/guides/voice.md: 1500
+    docs/guides/workspace-files.md: 500
     docs/reference/events.md: 1900
     docs/reference/sdk.md: 9200
 

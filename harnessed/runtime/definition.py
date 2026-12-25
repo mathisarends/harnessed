@@ -21,6 +21,7 @@ from .composition import PluginValidation, compose_plugins
 from .opener import open_session
 from .services import RuntimeServices
 from .session import Session
+from .workspaces import workspace_specs
 
 type PluginEntry = Plugin | Sequence[PluginEntry]
 
@@ -73,7 +74,7 @@ class AgentDefinition:
         scope.provide(SkillRegistry, skills)
         scope.provide(SkillCatalog, skills)
         await scope.install(self._fixed, settle=True)
-        pending = await scope.install_available(self.plugins)
+        pending = await scope.install_available(workspace_specs(self.plugins, scope))
         return await open_session(
             scope,
             opening.state,

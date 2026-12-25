@@ -8,8 +8,8 @@ These integrations use the standard library and the existing Pydantic dependency
 Native executables, kernel features and container images remain
 application-managed requirements.
 
-Plugins can [bring command-line programs](executables.md)
-that a sandbox installs when they are missing.
+Plugins can supply [workspace files](workspace-files.md) and
+[command-line programs](executables.md) to a sandbox.
 
 ## Docker
 
