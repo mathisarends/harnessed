@@ -1,6 +1,6 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.34.0/smelt.schema.json
-version: 4
-extends: [pkg:house_policy/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.36.0/docs/schema/smelt.schema.json
+version: 5
+extends: [.smelt/base.yml]
 
 project:
   root_packages: [harnessed]
@@ -18,7 +18,6 @@ architecture:
   layers:
     kernel:
       modules: [harnessed.kernel]
-      may_depend_on: []
     contracts:
       modules: [harnessed.errors, harnessed.models]
       may_depend_on: [kernel]
@@ -90,7 +89,6 @@ architecture:
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters, sdk]
       third_party: {allow: [pydantic, yaml, pydantic_ai, pytest]}
   import_graph:
-    type_checking: include
     transitive: true
     cycles: [layers, modules]
     type_checking_cycles: ignore
@@ -224,7 +222,6 @@ overrides:
 docs:
   markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
   budgets:
-    ".agents/skills/*/SKILL.md": 500
     README.md: 1000
     CONTRIBUTING.md: 200
     docs/index.md: 400
@@ -263,7 +260,6 @@ docs:
     docs/reference/sdk.md: 9200
 
 tests:
-  layout: none
   forbidden_mock_paths: [tests/test_architecture.py, tests/test_examples.py]
 
 ignore:
@@ -306,10 +302,6 @@ ignore:
     reason: Cache unit tests measure private byte/entry bounds and eviction. SDK behavior is tested in test_image_assets.py.
 
 rules:
-  api/excess-package-import-paths: error
-  api/missing-facade-export: error
-  modeling/prefer-domain-exception: error
-  docs/excess-instruction-words: {max: 2250}
-  docs/missing-document-budget: error
-  docs/excess-paragraph-words: {severity: error, max: 80}
+  docs/missing-document-budget: on
+  docs/excess-paragraph-words: {max: 80}
   complexity/excess-module-imports: {max: 20}

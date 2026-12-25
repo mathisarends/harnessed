@@ -12,9 +12,13 @@ Browse library checks with `smelt rules --integrations` and the complete catalog
 Use `smelt explain <family>` to find the rule for a code smell.
 Try `smelt check --select <rule>` before enabling it.
 
-Run `smelt context <path>...` before writing or moving code. Add `--guide`
-for all rules or `--verbose` for architecture and findings.
-Run `smelt check --changed` after edits, `smelt check --staged` before
-committing and a full `smelt check` after policy changes.
+Write code in the style of its neighbors, then run `smelt check --changed`
+and fix the findings. Run `smelt check --staged` before committing and a full
+`smelt check` after policy changes. If it is unclear which policy applies to
+a file, run `smelt context <path> --verbose`.
+
+When the project also uses Ruff, run `smelt verify` for the full check.
+Use `smelt policy show` to inspect shared settings and `smelt policy check`
+to check copies. Run `smelt policy sync` when adopting or updating them.
 
 Never weaken checks or accept debt just to pass.

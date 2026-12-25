@@ -69,7 +69,7 @@ requirements = {
     for requirement in installed.requires or ()
 }
 assert not requirements & {
-    'house-policy', 'prek', 'pytest', 'pytest-asyncio', 'ruff', 'smelt-cli', 'twine', 'ty',
+    'prek', 'pytest', 'pytest-asyncio', 'ruff', 'smelt-cli', 'twine', 'ty',
 }
 assert not any(str(file).startswith(('docs/', 'build/')) for file in installed.files or ())
 package_files = {str(file) for file in installed.files or ()}

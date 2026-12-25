@@ -13,8 +13,8 @@ uv run pytest
 ## Design boundaries
 
 Keep the standalone kernel standard-library-only and imports pointed at their
-owning layer. Follow [Smelt policy](docs/contributing/smelt.md); inspect a module
-with `uv run smelt context <module-or-path> --guide` before editing it.
+owning layer. Follow the [Smelt policy](docs/contributing/smelt.md) and run
+`uv run smelt check --changed` after an edit.
 
 Validate external configuration and payloads with Pydantic. Keep constructors
 repeatable, mutable activation state in `PluginState`, and resource cleanup in

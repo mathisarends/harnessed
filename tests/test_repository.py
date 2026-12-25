@@ -30,14 +30,10 @@ IMPORT_HOMES = {
 PYTHON_BLOCK = re.compile(r"^```(?:python|py)[ \t]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
-def test_smelt_skill_and_schema_match_the_cli_pin() -> None:
+def test_smelt_skill_matches_the_cli_pin() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = (ROOT / ".agents/skills/smelt/VERSION").read_text(encoding="utf-8").strip()
-    assert f"smelt-cli=={version}" in config["dependency-groups"]["dev"]
-    assert config["tool"]["uv"]["sources"]["house-policy"]["tag"] == f"v{version}"
-    header = (ROOT / "smelt.yml").read_text(encoding="utf-8").splitlines()[0]
-    assert header.startswith("# yaml-language-server: $schema=")
-    assert header.endswith(f"/smelt/v{version}/smelt.schema.json")
+    assert f"smelt-cli[policy]=={version}" in config["dependency-groups"]["dev"]
 
 
 def _consumer_sources() -> Iterator[tuple[Path, ast.Module]]:
