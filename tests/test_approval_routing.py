@@ -323,7 +323,6 @@ async def test_in_flight_review_keeps_the_approver_from_its_own_policy():
         async def review(self, request):
             started.set()
             await release.wait()
-            return None
 
     original = Approvals(reviewer=DeferredReview(), approver=lambda req: req.deny())
     replacement = Approvals(approver=lambda req: req.allow())

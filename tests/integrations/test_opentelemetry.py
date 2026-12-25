@@ -1244,7 +1244,6 @@ async def test_dropped_or_failed_filters_omit_content_and_preserve_original_fail
         seen.append(content.kind)
         if fail_filter:
             raise ValueError("filter secret")
-        return None
 
     async def fail(request):
         yield ModelChunk(text="partial secret")

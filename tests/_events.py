@@ -1,5 +1,5 @@
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import fields
 from typing import TypeAliasType, get_args, get_origin
 
@@ -21,6 +21,11 @@ async def read_through_first_preview(
         if isinstance(event, ToolArgumentsDeltaEvent):
             return received
     raise AssertionError("The stream ended before the first argument preview")
+
+
+async def record_events[T](stream: AsyncIterable[T], into: list[T]) -> None:
+    async for event in stream:
+        into.append(event)  # noqa: PERF401 -- A failing stream keeps the events before the error.
 
 
 def describe_completion(event: AssistantMessageEvent | ModelRequestFailedEvent) -> str:

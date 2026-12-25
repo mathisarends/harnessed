@@ -116,10 +116,12 @@ async def measure(count: int, chars: int, *, one_shots: bool) -> dict[str, int |
 async def main(args: argparse.Namespace) -> None:
     rows = []
     for _ in range(args.repeat):
-        for count in args.turns:
-            rows.append(await measure(count, args.message_chars, one_shots=False))
-        for count in args.one_shots:
-            rows.append(await measure(count, args.message_chars, one_shots=True))
+        rows.extend(
+            [await measure(count, args.message_chars, one_shots=False) for count in args.turns]
+        )
+        rows.extend(
+            [await measure(count, args.message_chars, one_shots=True) for count in args.one_shots]
+        )
     payload = json.dumps(rows, indent=2)
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)

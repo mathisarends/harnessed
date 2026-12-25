@@ -34,10 +34,11 @@ class WorkspaceExecutables:
         async with self._lock:
             self._check_conflicts(executables, replacing)
             deadline = asyncio.get_running_loop().time() + _INSTALL_SECONDS
-            installed: list[str] = []
-            for executable in executables:
-                if await self._ensure(executable, deadline):
-                    installed.append(executable.name)
+            installed = [
+                executable.name
+                for executable in executables
+                if await self._ensure(executable, deadline)
+            ]
             return tuple(installed)
 
     def claim(self, executables: Sequence[Executable], *, owner: PluginScope) -> None:
