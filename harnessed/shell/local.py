@@ -208,17 +208,10 @@ class _LocalProcess:
 
     def snapshot(self) -> ProcessSnapshot:
         output = self.protocol.output()
-        return ProcessSnapshot(
-            self.state,
-            self.returncode,
-            output.stdout,
-            output.stderr,
-            (
-                f"{type(self.failure).__name__}: {self.failure}"
-                if self.failure is not None
-                else None
-            ),
+        failure = (
+            f"{type(self.failure).__name__}: {self.failure}" if self.failure is not None else None
         )
+        return ProcessSnapshot(self.state, self.returncode, output.stdout, output.stderr, failure)
 
     async def write(self, text: str, *, eof: bool = False) -> None:
         async with self._writes:

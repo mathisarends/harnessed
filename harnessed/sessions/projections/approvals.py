@@ -157,12 +157,9 @@ class ApprovalProjection:
         self._state = None
 
     def _index_grant(self, record: Approval) -> None:
-        key = _GrantKey(
-            record.request.scope,
-            record.request.identity
-            if record.request.identity is not None
-            else record.request.call.name,
-        )
+        request = record.request
+        tool = request.identity if request.identity is not None else request.call.name
+        key = _GrantKey(request.scope, tool)
         if record.is_grant:
             self._grants[key] = record
         elif (grant := self._grants.get(key)) is not None and grant.request_id == record.request_id:

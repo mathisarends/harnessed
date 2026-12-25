@@ -301,6 +301,16 @@ def _presentation(tool: Tool) -> ToolPresentation:
     meta = tool.meta if tool.meta is not None else {}
     fastmcp_meta = meta.get("fastmcp")
     tags = fastmcp_meta.get("tags", ()) if isinstance(fastmcp_meta, Mapping) else ()
+    annotations = (
+        None
+        if tool.annotations is None
+        else ToolAnnotations(
+            read_only_hint=tool.annotations.read_only_hint,
+            destructive_hint=tool.annotations.destructive_hint,
+            idempotent_hint=tool.annotations.idempotent_hint,
+            open_world_hint=tool.annotations.open_world_hint,
+        )
+    )
     return ToolPresentation(
         title=tool.title,
         tags=tags,
@@ -312,14 +322,7 @@ def _presentation(tool: Tool) -> ToolPresentation:
             )
             for icon in (tool.icons if tool.icons is not None else ())
         ),
-        annotations=None
-        if tool.annotations is None
-        else ToolAnnotations(
-            read_only_hint=tool.annotations.read_only_hint,
-            destructive_hint=tool.annotations.destructive_hint,
-            idempotent_hint=tool.annotations.idempotent_hint,
-            open_world_hint=tool.annotations.open_world_hint,
-        ),
+        annotations=annotations,
         meta=meta,
     )
 

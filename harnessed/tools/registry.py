@@ -408,12 +408,11 @@ class ToolRegistry:
         layout: EnvelopeLayout | None,
         default_timeout_seconds: float | None,
     ) -> ToolResult:
+        timeout_seconds = (
+            tool.timeout_seconds if tool.timeout_seconds is not None else default_timeout_seconds
+        )
         with tool.registration.activate():
-            async with ToolExecutionBudget(
-                tool.timeout_seconds
-                if tool.timeout_seconds is not None
-                else default_timeout_seconds
-            ):
+            async with ToolExecutionBudget(timeout_seconds):
                 validate_reviews()
                 if layout is None:
                     layout = self._layout(tool)
