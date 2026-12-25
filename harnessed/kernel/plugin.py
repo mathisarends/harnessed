@@ -91,8 +91,12 @@ class PluginHandle:
             self.status = PluginStatus.DISPOSED
             self._runtime.changed()
 
+    @property
+    def _retired(self) -> bool:
+        return self._disposed or self._mount._closed
+
     async def _activate(self) -> None:
-        if self._disposed or self._mount._closed or self.status == PluginStatus.ACTIVE:
+        if self._retired or self.status == PluginStatus.ACTIVE:
             return
         if self._start_task is None or self._start_task.done():
             self._starting_signature = self._signature()
@@ -109,22 +113,16 @@ class PluginHandle:
                 with suppress(asyncio.CancelledError):
                     await self._start_task
                 raise
-            if not (
-                self._disposed
-                or self._mount._closed
-                or self._signature() != self._starting_signature
-            ):
+            if not (self._disposed or self._start_is_stale()):
                 raise
+
+    def _start_is_stale(self) -> bool:
+        return self._mount._closed or self._signature() != self._starting_signature
 
     async def _activate_worker(self) -> None:
         async with self._transition:
             signature = self._signature()
-            if (
-                self._disposed
-                or self._mount._closed
-                or signature is None
-                or self.status == PluginStatus.ACTIVE
-            ):
+            if self._retired or signature is None or self.status == PluginStatus.ACTIVE:
                 self.status = PluginStatus.WAITING
                 return
             self.status = PluginStatus.STARTING
@@ -305,7 +303,7 @@ class PluginRuntime:
             if (
                 handle.status == PluginStatus.STARTING
                 and handle._start_task is not None
-                and (handle._mount._closed or handle._signature() != handle._starting_signature)
+                and handle._start_is_stale()
             ):
                 handle._start_task.cancel()
         if not self._handles or (self.task is not None and not self.task.done()):
@@ -322,11 +320,8 @@ class PluginRuntime:
             self.dirty = False
             deferred: PluginHandle | None = None
             for handle in tuple(self._handles):
-                if handle in blocked or (
-                    handle._disposed
-                    or handle._mount._closed
-                    or handle.status in (PluginStatus.STARTING, PluginStatus.STOPPING)
-                ):
+                changing = handle.status in (PluginStatus.STARTING, PluginStatus.STOPPING)
+                if handle in blocked or handle._retired or changing:
                     continue
                 try:
                     if await self._reconcile_handle(handle, blocked) and deferred is None:

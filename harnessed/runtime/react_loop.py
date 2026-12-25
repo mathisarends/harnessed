@@ -69,13 +69,10 @@ class ReActLoop(Loop[ReActLoopConfig]):
                 raise OutputTokenLimit("The model reached its output token limit")
             if self.config.on_max_tokens == TokenLimitBehavior.CONTINUE:
                 return True
+        if step.reason == StepOutcome.INTERRUPTED or response is None:
+            return True
         output_calls = {item.call_id for item in step.accepted}
-        if (
-            step.reason == StepOutcome.INTERRUPTED
-            or response is None
-            or step.rejected
-            or any(call.id not in output_calls for call in response.tool_calls)
-        ):
+        if step.rejected or any(call.id not in output_calls for call in response.tool_calls):
             return True
         stops = await turn.may_stop()
         return not stops

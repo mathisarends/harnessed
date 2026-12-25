@@ -89,9 +89,9 @@ def _require_section_text(text: object, description: object) -> None:
 
 
 def _require_section_title(title: object) -> None:
-    if title is not None and (
-        not isinstance(title, str) or not title.strip() or len(title.splitlines()) != 1
-    ):
+    if title is None:
+        return
+    if not isinstance(title, str) or not title.strip() or len(title.splitlines()) != 1:
         raise ConfigError("System section titles must be non-empty single-line strings")
 
 

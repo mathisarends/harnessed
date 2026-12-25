@@ -163,11 +163,11 @@ class Scope:
             raise ScopeClosed("This scope has been disposed")
 
     def _registrations_active(self) -> bool:
-        return not self._closed and (
-            self._handle is None
-            or self._handle.status == PluginStatus.ACTIVE
-            or Scope.current() is self
-        )
+        if self._closed:
+            return False
+        if self._handle is None or self._handle.status == PluginStatus.ACTIVE:
+            return True
+        return Scope.current() is self
 
     def _binding[T](
         self, key: ServiceKey[T], *, exclude: PluginHandle | None = None

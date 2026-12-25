@@ -57,13 +57,12 @@ class ChildSession(ChildRun):
 
     def _check_followups(self) -> None:
         for previous, current in zip(self.runs, self.followups, strict=False):
-            if (
-                previous.status is SubagentStatus.RUNNING
-                or current.id != self.id
-                or current.agent != self.agent
-                or current.depth != self.depth
-                or current.fork
-            ):
+            same_child = (
+                current.id == self.id
+                and current.agent == self.agent
+                and current.depth == self.depth
+            )
+            if previous.status is SubagentStatus.RUNNING or not same_child or current.fork:
                 raise RecordError("A followup must continue a finished run of the same child")
 
 
@@ -180,9 +179,6 @@ def _check_parent(parent: ParentLink | None) -> None:
 
 
 def _can_follow_up(child: ChildSession, event: SubagentStartedEvent) -> bool:
-    return (
-        child.latest.status is not SubagentStatus.RUNNING
-        and child.agent == event.agent
-        and child.depth == event.depth
-        and not event.fork
-    )
+    if child.latest.status is SubagentStatus.RUNNING or event.fork:
+        return False
+    return child.agent == event.agent and child.depth == event.depth

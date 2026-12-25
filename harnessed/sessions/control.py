@@ -317,12 +317,8 @@ class SessionControl:
         except RunUnavailable:
             return False
         finally:
-            if (
-                immediate
-                and task is not None
-                and self.log.control.state == ControlState.ABORTING
-                and not task.cancelling()
-            ):
+            aborting = immediate and self.log.control.state == ControlState.ABORTING
+            if aborting and task is not None and not task.cancelling():
                 task.cancel()
         return True
 

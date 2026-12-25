@@ -226,12 +226,8 @@ class ApprovalGrant:
         request: ApprovalRequestedEvent,
         resolution: ApprovalResolvedEvent | None,
     ) -> Self:
-        if (
-            resolution is None
-            or resolution.request_id != request.request_id
-            or not resolution.remember
-            or request.grant_id is not None
-        ):
+        reused = request.grant_id is not None
+        if resolution is None or reused or not _remembers(resolution, request):
             raise RecordError("Only a remembered approval is a grant")
         return cls(
             request.request_id,
@@ -263,3 +259,7 @@ class ApprovalGrant:
             source=self.source,
             review=self.review,
         )
+
+
+def _remembers(resolution: ApprovalResolvedEvent, request: ApprovalRequestedEvent) -> bool:
+    return resolution.remember and resolution.request_id == request.request_id

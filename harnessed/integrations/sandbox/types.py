@@ -110,7 +110,8 @@ def environment(values: Mapping[str, str]) -> dict[str, str]:
         "CARGO_INSTALL_ROOT": tools,
     }
     for key, value in values.items():
-        if not key or "=" in key or "\0" in key or "\0" in value:
+        invalid_name = not key or "=" in key
+        if invalid_name or "\0" in key or "\0" in value:
             raise ConfigError("Invalid sandbox environment variable")
         result[key] = value
     return result
@@ -118,6 +119,7 @@ def environment(values: Mapping[str, str]) -> dict[str, str]:
 
 def workspace_path(path: str) -> PurePosixPath:
     value = PurePosixPath(path)
-    if "\0" in path or "\\" in path or ":" in path or value.is_absolute() or ".." in value.parts:
+    forbidden_character = any(character in path for character in "\0\\:")
+    if forbidden_character or value.is_absolute() or ".." in value.parts:
         raise ConfigError(f"Expected a workspace-relative path: {path}")
     return PurePosixPath("/workspace") / value

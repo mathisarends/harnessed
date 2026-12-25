@@ -831,10 +831,9 @@ class SessionLog:
                 raise RecordError("A run precondition requires steering input")
             turn = self.open_turn
             pending = self._inbox.get(during_run)
-            if not (
-                (turn is not None and turn.start.input_id == during_run)
-                or (pending is not None and pending.mode is InboxMode.FOLLOWUP)
-            ):
+            running = turn is not None and turn.start.input_id == during_run
+            queued = pending is not None and pending.mode is InboxMode.FOLLOWUP
+            if not (running or queued):
                 raise SessionStateError("The target run has already finished")
 
     def _validate_compaction(self, event: CompactionAppliedEvent) -> None:

@@ -103,13 +103,8 @@ class ModelResponder:
                 async for chunk in stream:
                     if chunk.diagnostic is not None:
                         await diagnostics.receive(chunk.diagnostic)
-                    if (
-                        chunk.text
-                        or chunk.reasoning
-                        or chunk.tool_call
-                        or chunk.tool_call_start
-                        or chunk.tool_call_delta
-                    ):
+                    tool_output = chunk.tool_call or chunk.tool_call_start or chunk.tool_call_delta
+                    if chunk.text or chunk.reasoning or tool_output:
                         diagnostics.partial = True
                     text.append(chunk.text, chunk.text_part)
                     if chunk.reasoning:

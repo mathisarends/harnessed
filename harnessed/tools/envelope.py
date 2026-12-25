@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cache
 from types import MappingProxyType
-from typing import Any, NamedTuple, Self
+from typing import Any, NamedTuple, Self, TypeGuard
 
 from pydantic import BaseModel, RootModel
 
@@ -65,13 +65,14 @@ def envelope_models(models: Iterable[type[BaseModel]]) -> tuple[type[BaseModel],
     return resolved
 
 
+def is_object_model(value: object) -> TypeGuard[type[BaseModel]]:
+    if not isinstance(value, type) or not issubclass(value, BaseModel):
+        return False
+    return value is not BaseModel and not issubclass(value, RootModel)
+
+
 def _validate_envelope_model(model: object) -> None:
-    if (
-        not isinstance(model, type)
-        or not issubclass(model, BaseModel)
-        or model is BaseModel
-        or issubclass(model, RootModel)
-    ):
+    if not is_object_model(model):
         raise DeclarationError(
             "Tool envelopes must be Pydantic BaseModel subclasses, not RootModel"
         )

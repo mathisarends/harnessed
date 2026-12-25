@@ -134,12 +134,10 @@ def server_window(request: ModelRequest, info: ModelInfo, model: NativeModel) ->
             continue
         response = _restored_response(message, state, info, responses_api=True)
         for part in response.parts:
-            if (
-                isinstance(part, native.CompactionPart)
-                and part.provider_details
-                and part.provider_details.get("encrypted_content")
-                and model.accepts_stateless_artifacts(response, part)
-            ):
+            if not isinstance(part, native.CompactionPart) or not part.provider_details:
+                continue
+            encrypted = part.provider_details.get("encrypted_content")
+            if encrypted and model.accepts_stateless_artifacts(response, part):
                 instructions = tuple(
                     earlier for earlier in request.messages[:index] if earlier.type == Role.SYSTEM
                 )
@@ -394,12 +392,8 @@ def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
 
 
 def _replayable(state: ProviderState, info: ModelInfo) -> bool:
-    return (
-        state.format == "pydantic-ai.response"
-        and state.version in (1, 2)
-        and state.provider == info.provider
-        and state.model == info.name
-    )
+    known_format = state.format == "pydantic-ai.response" and state.version in (1, 2)
+    return known_format and state.provider == info.provider and state.model == info.name
 
 
 def _restored_response(

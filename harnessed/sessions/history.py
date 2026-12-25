@@ -186,12 +186,9 @@ class WorkingHistory:
     def imported_boundary(self) -> int:
         for position in range(len(self._items)):
             entry = self._items.get(position)
-            if (
-                entry is None
-                or entry.turn_id is not None
-                or entry.is_input
-                or entry.observation is not None
-            ):
+            if entry is None or entry.turn_id is not None:
+                return position
+            if entry.is_input or entry.observation is not None:
                 return position
             if isinstance(entry.message, SystemMessage) and not entry.summary:
                 return position

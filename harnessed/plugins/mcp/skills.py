@@ -95,10 +95,7 @@ def _manifest(uri: str, resources: list[SkillResource]) -> dict[str, SkillResour
 
 
 def _check_path(path: str) -> None:
-    if (
-        PureWindowsPath(path).drive
-        or "\\" in path
-        or any(part in {"", ".", ".."} for part in path.split("/"))
-        or any(ord(char) < 32 for char in path)
-    ):
+    invalid_part = any(part in {"", ".", ".."} for part in path.split("/"))
+    invalid_character = any(char == "\\" or ord(char) < 32 for char in path)
+    if invalid_part or invalid_character or PureWindowsPath(path).drive:
         raise ToolError("MCP skill file paths must stay inside the skill directory")

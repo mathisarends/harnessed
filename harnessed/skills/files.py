@@ -152,7 +152,8 @@ def _resource(root: Traversable, relative: str) -> Traversable:
 def _relative_parts(relative: str) -> tuple[str, ...]:
     windows = PureWindowsPath(relative)
     parts = tuple(part for part in relative.replace("\\", "/").split("/") if part not in {"", "."})
-    if not parts or ".." in parts or Path(relative).is_absolute() or windows.drive or windows.root:
+    rooted = Path(relative).is_absolute() or windows.anchor != ""
+    if not parts or ".." in parts or rooted:
         raise ConfigError("Skill file paths must stay inside their skill directory")
     return parts
 

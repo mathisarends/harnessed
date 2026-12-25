@@ -547,11 +547,8 @@ class CompactionManager:
                 valid = settings.max_summary_tokens is None or size <= settings.max_summary_tokens
                 if plan.includes_imported_history and state.context_window is not None:
                     valid = valid and after + state.reserve_tokens <= state.context_window
-                if (
-                    valid
-                    and after < state.input_tokens
-                    and (best is None or after < best[0].after_tokens)
-                ):
+                improves = best is None or after < best[0].after_tokens
+                if valid and after < state.input_tokens and improves:
                     best = applied, candidate
                 missed_target = budget.feasible_target and target is not None and after > target
                 if valid and size <= ceiling and not missed_target:
@@ -629,14 +626,13 @@ class CompactionManager:
     def _backing_off(self, plan: _CompactionPlan) -> bool:
         if self._session_log.closed_turn_count >= self._retry_after_turns:
             return False
+        if self._retry_after_step is None or plan.through <= self._retry_through:
+            return True
+        turn_id, closed_steps = self._retry_after_step
         current = self._session_log.open_turn
-        return (
-            self._retry_after_step is None
-            or current is None
-            or current.id != self._retry_after_step[0]
-            or sum(step.closed for step in current.steps) < self._retry_after_step[1]
-            or plan.through <= self._retry_through
-        )
+        if current is None or current.id != turn_id:
+            return True
+        return sum(step.closed for step in current.steps) < closed_steps
 
     def _backoff(self, plan: _CompactionPlan) -> None:
         current = self._session_log.open_turn
@@ -714,11 +710,9 @@ def _is_protected_input(entry: HistoryEntry, protected_turns: set[str]) -> bool:
     message = entry.message
     if isinstance(message, SystemMessage) and not entry.summary:
         return True
-    return (
-        entry.turn_id in protected_turns
-        and (entry.is_input or isinstance(message, UserMessage))
-        and entry.observation is None
-    )
+    if entry.observation is not None or entry.turn_id not in protected_turns:
+        return False
+    return entry.is_input or isinstance(message, UserMessage)
 
 
 def _target(settings: CompactionSettings, state: ContextState) -> int | None:

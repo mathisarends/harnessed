@@ -34,12 +34,9 @@ class Approval:
 
     @property
     def is_grant(self) -> bool:
-        return (
-            not self.revoked
-            and self.resolution is not None
-            and self.resolution.remember
-            and self.request.grant_id is None
-        )
+        if self.revoked or self.resolution is None:
+            return False
+        return self.resolution.remember and self.request.grant_id is None
 
 
 @dataclass(frozen=True, init=False, slots=True)

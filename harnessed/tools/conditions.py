@@ -54,12 +54,8 @@ def _bound_predicate(
     condition: Callable[..., object], callback: Callable[..., object]
 ) -> Callable[..., object]:
     parameters = tuple(inspect.signature(condition).parameters.values())
-    if (
-        inspect.isfunction(condition)
-        and parameters
-        and parameters[0].name == "self"
-        and isinstance(callback, MethodType)
-    ):
+    takes_self = bool(parameters) and parameters[0].name == "self"
+    if inspect.isfunction(condition) and takes_self and isinstance(callback, MethodType):
         return MethodType(condition, callback.__self__)
     if not inspect.isroutine(condition):
         return condition.__call__

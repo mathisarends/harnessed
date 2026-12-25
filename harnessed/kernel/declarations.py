@@ -329,9 +329,12 @@ def _reject_class_injections(cls: type) -> None:
     except NameError:
         annotations = {}
     for annotation in annotations.values():
-        if (isinstance(annotation, str) and "Inject[" in annotation) or (
-            not isinstance(annotation, str) and annotation_dependency(annotation) is not None
-        ):
+        injects = (
+            "Inject[" in annotation
+            if isinstance(annotation, str)
+            else annotation_dependency(annotation) is not None
+        )
+        if injects:
             raise TypeError(
                 "Class-level Inject fields were removed; use needs(key) or observes(key)"
             )
