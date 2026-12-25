@@ -46,16 +46,17 @@ from harnessed.models.values import to_dict
 from .caching import CacheLayout
 
 if TYPE_CHECKING:
-    from pydantic_ai import ImageUrl as NativeImageUrl
-    from pydantic_ai import ModelMessage as NativeMessage
-    from pydantic_ai import ModelRequest as NativeRequest
-    from pydantic_ai import ModelResponse as NativeResponse
-    from pydantic_ai import RequestUsage as NativeUsage
-    from pydantic_ai import ToolCallPart as NativeToolCall
-    from pydantic_ai import ToolDefinition as NativeToolDefinition
+    from pydantic_ai import (
+        ImageUrl as NativeImageUrl,
+        ModelMessage as NativeMessage,
+        ModelRequest as NativeRequest,
+        ModelResponse as NativeResponse,
+        RequestUsage as NativeUsage,
+        ToolCallPart as NativeToolCall,
+        ToolDefinition as NativeToolDefinition,
+    )
     from pydantic_ai.messages import ToolSearchReturnPart as NativeSearchReturn
-    from pydantic_ai.models import Model as NativeModel
-    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.models import Model as NativeModel, ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
 
 

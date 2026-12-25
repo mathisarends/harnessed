@@ -15,8 +15,7 @@ from .effects import Disposer, effect
 from .events import Event, EventBus
 from .hooks import HookFactory, ListenerFactory
 from .inspection import ScopeSnapshot, inspect_scope
-from .keys import Key as Key
-from .keys import MissingService, ServiceKey
+from .keys import Key as Key, MissingService, ServiceKey
 from .plugin import PluginHandle, PluginLike, PluginRuntime, PluginStatus, as_plugin_spec
 from .spec import PluginDependencyIssue, PluginSpec, awaits_provider
 

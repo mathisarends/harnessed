@@ -20,8 +20,7 @@ from mcp.types import (
     TextContent,
     Tool,
 )
-from pydantic import Field
-from pydantic import ValidationError as ModelValidationError
+from pydantic import Field, ValidationError as ModelValidationError
 from referencing import Registry
 from referencing.exceptions import NoSuchResource
 

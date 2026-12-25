@@ -3,8 +3,11 @@ from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
 
 from harnessed.errors import DeclarationError, RunUnavailable, SessionClosed, SessionStateError
-from harnessed.events import ControlState, SessionControlChangedEvent
-from harnessed.events import SessionStatus as SessionStatus
+from harnessed.events import (
+    ControlState,
+    SessionControlChangedEvent,
+    SessionStatus as SessionStatus,
+)
 
 from .hooks import SessionAborting
 from .log import SessionLog

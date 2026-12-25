@@ -5,8 +5,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 
-from harnessed import Agent as Application
 from harnessed import (
+    Agent as Application,
     ApprovalRules,
     Approvals,
     Inject,

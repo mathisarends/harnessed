@@ -2,8 +2,16 @@ import asyncio
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Compaction, Context, Decision, Plugin, ToolError, tool
+from harnessed import (
+    Agent as Application,
+    Approvals,
+    Compaction,
+    Context,
+    Decision,
+    Plugin,
+    ToolError,
+    tool,
+)
 from harnessed.context import (
     ApproximateTokenCounter,
     ContextMeter,

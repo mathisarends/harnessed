@@ -1,7 +1,6 @@
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Context, Decision, Plugin, tool
+from harnessed import Agent as Application, Approvals, Context, Decision, Plugin, tool
 from harnessed.events import InboxAddedEvent, PluginValueChangedEvent, ToolCallFinishedEvent
 from harnessed.kernel import PluginScope, PluginStatus
 from harnessed.models import ModelChunk, Role, ToolCall, ToolResult, ToolStatus

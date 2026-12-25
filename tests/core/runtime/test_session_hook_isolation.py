@@ -1,7 +1,15 @@
 import asyncio
 
-from harnessed import Agent, Approvals, Decision, Plugin, hook, needs, tool
-from harnessed import Decision as ToolDecision
+from harnessed import (
+    Agent,
+    Approvals,
+    Decision,
+    Decision as ToolDecision,
+    Plugin,
+    hook,
+    needs,
+    tool,
+)
 from harnessed.hooks import (
     ExecuteTool,
     Next,

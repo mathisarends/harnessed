@@ -5,8 +5,7 @@ from typing import Protocol, Self
 
 from pydantic import Field, model_validator
 
-from harnessed.errors import ConfigError
-from harnessed.errors import SandboxError as SandboxError
+from harnessed.errors import ConfigError, SandboxError as SandboxError
 from harnessed.filesystem import FilesystemBackend
 from harnessed.plugin import PluginConfig
 from harnessed.shell import ShellBackend

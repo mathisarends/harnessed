@@ -3,8 +3,7 @@ from typing import Protocol
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Plugin, PluginScope
+from harnessed import Agent as Application, Approvals, Plugin, PluginScope
 from harnessed.approvals import Approver
 from harnessed.context import Summarizer, TokenCounter
 from harnessed.events import ToolCallFinishedEvent

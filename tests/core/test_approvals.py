@@ -2,8 +2,7 @@ import asyncio
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import ApprovalRules, Approvals, Plugin, Service, hook, tool
+from harnessed import Agent as Application, ApprovalRules, Approvals, Plugin, Service, hook, tool
 from harnessed.approvals import Approver, CallbackApprover
 from harnessed.events import (
     ApprovalRequestedEvent,

@@ -4,8 +4,7 @@ from typing import ClassVar
 import pytest
 from pydantic import ValidationError
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Decision, Plugin, hook, tool
+from harnessed import Agent as Application, Approvals, Decision, Plugin, hook, tool
 from harnessed.events import ModelRequestedEvent, RecordedEvent, SystemMessageEvent, TurnEndedEvent
 from harnessed.events.unions import SESSION_EVENT_TYPES
 from harnessed.hooks import PrepareRequest

@@ -353,8 +353,7 @@ async def test_typed_keys_have_identity_and_work_with_temporal_needs():
 
 
 async def test_kernel_registration_recipes_extend_lifetimes_without_agent_imports():
-    from harnessed.kernel import PluginBase as Plugin
-    from harnessed.kernel import Scope
+    from harnessed.kernel import PluginBase as Plugin, Scope
 
     class Sink:
         def __init__(self):

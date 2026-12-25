@@ -15,8 +15,8 @@ from .events import (
     Priority,
     Waterfall,
     on,
+    on as hook,
 )
-from .events import on as hook
 from .hooks import HookFactory, ListenerFactory, Next
 from .inspection import MountInfo, ScopeSnapshot, ServiceBinding, ServiceDependency
 from .keys import ServiceKey

@@ -27,8 +27,7 @@ from tests._events import read_through_first_preview, record_events
 
 pytest.importorskip("pydantic_ai")
 
-from pydantic_ai import RequestUsage, direct
-from pydantic_ai import messages as native
+from pydantic_ai import RequestUsage, direct, messages as native
 from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
 from harnessed import (

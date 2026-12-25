@@ -3,8 +3,7 @@ import sys
 
 import pytest
 
-from harnessed import Agent as Application
-from harnessed import Approvals, Context, Decision, Plugin, hook, tool
+from harnessed import Agent as Application, Approvals, Context, Decision, Plugin, hook, tool
 from harnessed.context import ToolOutputLimit
 from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus, to_dict

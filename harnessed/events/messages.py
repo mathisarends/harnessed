@@ -9,11 +9,11 @@ from harnessed.models import (
     VALUE_CONFIG,
     AssistantMessage,
     JSONValue,
+    Message as ModelMessage,
     StopReason,
     TextPartRef,
     UserMessage,
 )
-from harnessed.models import Message as ModelMessage
 
 from .base import Identifier, RecordedEvent, TransientEvent
 from .kinds import EventKind
