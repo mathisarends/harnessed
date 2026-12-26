@@ -340,22 +340,29 @@ requirements](../guides/sandboxes.md).
 
 ## Voice agents
 
-`harnessed.integrations.openai_live` requires `harnessed[openai-live]`.
-`VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2, voice=Voice.MARIN,
-instructions=VoiceInstructions(), answer_instructions=..., announcements=Announcements(),
-provider_options={}, client=None)` connects users with an `Agent` through GPT-Live.
-`async with voice.stream(offer, *, session=None, buffer_size=256) as stream` yields a
-`VoiceStream`:
+[`harnessed.integrations.openai_live`](../guides/voice.md) requires `harnessed[openai-live]`.
+`VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2,
+voice=Voice.MARIN, instructions=VoiceInstructions(), answer_instructions=...,
+announcements=Announcements(), provider_options=None, client=None)` accepts
+`VoiceOptions` or a mapping.
 
-- `stream.sdp_answer` is the WebRTC answer for the browser and `stream.session` the `Session`.
-- Iterating `stream` yields the events of `session.stream()` for every turn, plus
-  `SpeechDeltaEvent`, `SpeechEvent` and `DelegationEvent`.
-- `stream.transcript` holds the utterances so far.
-- `await stream.result()` returns a `VoiceResult` or raises the `ProviderError` that ended
-  the conversation.
+| Async context manager | Stream | Media |
+| --- | --- | --- |
+| `voice.stream(offer)` | `VoiceStream` | WebRTC `sdp_answer` |
+| `voice.websocket(on_audio=..., audio_format=None)` | `SocketVoiceStream` | `started`, `live.input_audio.append(bytes)` |
+| `voice.attach(session_id)` | `VoiceConversation[LiveControl]` | Detach on exit |
 
-`Transcript` assembles `SpeechFragment` values. See
-[voice agents](../guides/voice.md).
+All accept `session=None`, `buffer_size=256`, `on_event=None` and `on_raw=None`.
+Iterate for agent events, `SpeechDeltaEvent`, `SpeechEvent` and `DelegationEvent`.
+`Transcript` assembles `SpeechFragment` values.
+
+`stream.live` provides `LiveControl` or `SocketControl`. `LiveReceipt.wait(timeout_seconds=...)`
+returns confirmation or raises `LiveCommandError` on rejection. `LiveEvent`
+includes `DelegationVideoDeltaEvent` and `UnknownLiveEvent`.
+
+`await stream.result()` returns
+`VoiceResult(reason, duration_seconds, transcript, *, usage=None, closed=None)` or raises
+the terminal failure.
 
 ## Background shell commands
 

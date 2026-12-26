@@ -13,6 +13,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   the workspace root and 30 seconds. File operations accept strings and `PurePath` values.
 - When a turn fails during `session.stop()` and the session store fails too, the
   caller receives an `ExceptionGroup` with both errors instead of only the store's.
+- [Voice agents](docs/guides/voice.md) support primary WebSockets, attachment to
+  existing Live sessions and delegated camera frames alongside WebRTC.
+  `stream.live` exposes typed commands, optional confirmations and cumulative
+  usage. The integration routes explicit tool progress to silent context and
+  keeps the provider's final close event on `VoiceResult`.
 
 ### Migration
 
