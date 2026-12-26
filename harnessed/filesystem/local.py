@@ -20,7 +20,7 @@ class LocalFilesystem:
     def filesystem_execution(self) -> FilesystemExecution:
         return FilesystemExecution(environment="local", workspace_root=str(self.root))
 
-    async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
+    async def read(self, path: str | PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         if offset < 0 or (limit is not None and limit < 0):
             raise ConfigError("File ranges must be non-negative")
 
@@ -36,7 +36,7 @@ class LocalFilesystem:
 
         return await run_sync(read)
 
-    async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
+    async def read_bytes(self, path: str | PurePath, *, limit: int | None = None) -> bytes:
         if limit is not None and limit < 0:
             raise ConfigError("File ranges must be non-negative")
 
@@ -46,13 +46,13 @@ class LocalFilesystem:
 
         return await run_sync(read)
 
-    async def write(self, path: PurePath, text: str) -> None:
+    async def write(self, path: str | PurePath, text: str) -> None:
         await run_sync(partial(self._write, path, text))
 
-    async def stat(self, path: PurePath) -> FileStat:
+    async def stat(self, path: str | PurePath) -> FileStat:
         return await run_sync(lambda: self._stat(self._path(path)))
 
-    def _write(self, path: PurePath, text: str) -> None:
+    def _write(self, path: str | PurePath, text: str) -> None:
         resolved = self._path(path)
         resolved.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
@@ -69,7 +69,7 @@ class LocalFilesystem:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    def _path(self, path: PurePath) -> Path:
+    def _path(self, path: str | PurePath) -> Path:
         resolved = (self.root / path).resolve()
         if not resolved.is_relative_to(self.root):
             raise ConfigError(f"Path is outside the workspace: {path}")
@@ -81,7 +81,7 @@ class LocalFilesystem:
             path.relative_to(self.root).as_posix(), info.st_size, path.is_dir(), info.st_mtime
         )
 
-    async def list(self, path: PurePath = Path()) -> tuple[FileStat, ...]:
+    async def list(self, path: str | PurePath = Path()) -> tuple[FileStat, ...]:
         def entries() -> tuple[FileStat, ...]:
             return tuple(
                 self._stat(self._path(item)) for item in sorted(self._path(path).iterdir())
@@ -104,13 +104,13 @@ class LocalFilesystem:
     async def grep(self, query: str, *, pattern: str = "**/*", limit: int = 100) -> SearchResult:
         return await search_files(self, query, pattern=pattern, limit=limit)
 
-    async def exists(self, path: PurePath) -> bool:
+    async def exists(self, path: str | PurePath) -> bool:
         return await run_sync(lambda: self._path(path).exists())
 
-    async def delete(self, path: PurePath) -> None:
+    async def delete(self, path: str | PurePath) -> None:
         await run_sync(lambda: self._path(path).unlink())
 
-    async def replace(self, path: PurePath, old: str, new: str) -> None:
+    async def replace(self, path: str | PurePath, old: str, new: str) -> None:
         if not old:
             raise ToolError("The text to replace must not be empty.")
 

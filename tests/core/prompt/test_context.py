@@ -15,7 +15,7 @@ from harnessed import (
 )
 from harnessed.errors import SessionClosed
 from harnessed.events import ModelRequestedEvent, ObservationRecordedEvent
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.models import (
     ImageDetail,
@@ -168,9 +168,9 @@ async def test_explicit_class_needs_and_injected_dynamic_project_context(tmp_pat
     instructions = tmp_path / "AGENTS.md"
     instructions.write_text("first rules", encoding="utf-8")
 
-    class Project(Plugin, needs=(FilesystemBackend,)):
+    class Project(Plugin, needs=(Filesystem,)):
         @hook(PrepareRequest)
-        async def refresh(self, event, next_, fs: Inject[FilesystemBackend]):
+        async def refresh(self, event, next_, fs: Inject[Filesystem]):
             request = await next_()
             return request.append_message(UserMessage(await fs.read(Path("AGENTS.md"))))
 

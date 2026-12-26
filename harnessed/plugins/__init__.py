@@ -1,10 +1,10 @@
 from .budget_hints import BudgetHints
 from .envelopes import CallEnvelope
-from .filesystem import Filesystem, FilesystemAction
+from .filesystem import FileAction, FileTools
 from .introspection import Introspection
 from .observations import LatestObservationOnly
 from .rules import Rules, when
-from .shell import BackgroundCommands, Shell, ShellAction
+from .shell import BackgroundCommands, ShellAction, ShellTools
 from .skills import Skills
 from .spill import ToolOutputPreview
 from .subagents import SubagentAction, Subagents
@@ -16,14 +16,14 @@ __all__ = [
     "BudgetHints",
     "CallEnvelope",
     "CustomWorkspace",
-    "Filesystem",
-    "FilesystemAction",
+    "FileAction",
+    "FileTools",
     "Introspection",
     "LatestObservationOnly",
     "LocalWorkspace",
     "Rules",
-    "Shell",
     "ShellAction",
+    "ShellTools",
     "Skills",
     "SubagentAction",
     "Subagents",

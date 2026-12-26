@@ -18,7 +18,7 @@ from harnessed import (
 )
 from harnessed.hooks import SessionClosing
 from harnessed.models import ToolDefinition, ToolResult, ToolStatus
-from harnessed.plugins import Introspection, Shell
+from harnessed.plugins import Introspection, ShellTools
 from harnessed.plugins.introspection import (
     AvailableTool,
     BoundService,
@@ -34,7 +34,7 @@ from harnessed.plugins.introspection import (
     UnknownMount,
     UnregisteredTool,
 )
-from harnessed.shell import ShellBackend
+from harnessed.shell import Shell
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolContext, ToolRegistry
 
@@ -45,7 +45,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
     starts = []
     calls = []
 
-    class Backend(Plugin, provides=ShellBackend):
+    class Backend(Plugin, provides=Shell):
         async def setup(self, scope: PluginScope) -> None:
             starts.append("provider")
             self.token = "sentinel secret"
@@ -67,7 +67,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
     )
     agent = Agent(model=model, plugins=[Introspection()])
     async with agent.session() as session:
-        shell = await session.mount(Shell())
+        shell = await session.mount(ShellTools())
         definitions = {name: session.tools[name] for name in _TOOLS}
         registry = session.scope[ToolRegistry]
         assert all(registry.is_readonly(name) for name in _TOOLS)
@@ -79,7 +79,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
         assert isinstance(reports.validate_json(first.tool_calls[0][1].text), UnregisteredTool)
         (candidate,) = waiting["candidates"]
         assert candidate["mount_id"] == shell.mount_id
-        assert candidate["missing"] == ["ShellBackend"]
+        assert candidate["missing"] == ["Shell"]
         assert candidate["status"] == "waiting"
         assert starts == []
 
@@ -96,7 +96,7 @@ async def test_scripted_diagnostics_follow_runtime_backend_without_running_comma
         assert disabled["availability"] == "disabled"
         assert disabled["cause"] == "condition"
         assert any(
-            item["key"] == "ShellBackend" and item["mount_id"] == backend.mount_id
+            item["key"] == "Shell" and item["mount_id"] == backend.mount_id
             for item in services["services"]
         )
         assert definitions == {name: session.tools[name] for name in _TOOLS}
@@ -132,13 +132,13 @@ async def test_duplicate_names_stale_mounts_and_unknown_causes():
 
 
 async def test_failed_setup_exposes_only_candidate_status_and_service_metadata():
-    class Broken(Plugin, needs=(int,), provides=ShellBackend):
+    class Broken(Plugin, needs=(int,), provides=Shell):
         async def setup(self, scope: PluginScope) -> None:
             raise RuntimeError("sentinel secret")
 
     model = ScriptedModel([])
     async with Agent(model=model, plugins=[Introspection()]).session() as session:
-        shell = await session.mount(Shell())
+        shell = await session.mount(ShellTools())
         provider = await session.mount(Broken())
         session.scope.provide(int, 1)
         with pytest.raises(ExceptionGroup, match="Plugin composition failed"):
@@ -152,12 +152,12 @@ async def test_failed_setup_exposes_only_candidate_status_and_service_metadata()
         )
         result = await session.run("Find the failed service")
         consumer, failed = [json.loads(item.text) for _, item in result.tool_calls]
-        backend = next(item for item in consumer["needs"] if item["key"] == "ShellBackend")
+        backend = next(item for item in consumer["needs"] if item["key"] == "Shell")
         assert backend["candidates"] == [provider.mount_id]
         assert "run_command" in consumer["declared_tools"]
         assert consumer["registered_tools"] == []
         assert failed["status"] == "failed"
-        assert failed["provides"] == ["ShellBackend"] and failed["published"] == []
+        assert failed["provides"] == ["Shell"] and failed["published"] == []
         assert "sentinel secret" not in repr(model.requests)
 
 
@@ -239,10 +239,10 @@ async def test_call_dependencies_and_availability_reader_failures_are_distinct()
 async def test_typed_details_separate_unbound_services_and_reject_unexpected_fields():
     async with Agent(model=ScriptedModel([]), plugins=[Introspection()]).session() as session:
         inspector = session.plugin(Introspection)
-        shell = await session.mount(Shell())
+        shell = await session.mount(ShellTools())
         waiting = await inspector.inspect_plugin(shell.mount_id)
         assert isinstance(waiting, PluginDetails)
-        backend = next(item for item in waiting.needs if item.key == "ShellBackend")
+        backend = next(item for item in waiting.needs if item.key == "Shell")
         assert isinstance(backend, UnboundService)
         assert "provider" not in backend.model_dump()
         with pytest.raises(ValidationError, match="extra_forbidden"):

@@ -45,13 +45,13 @@ yours. Each session owns its registrations and resources.
 
 ```python
 from harnessed import Agent, ApprovalRules, Approvals, Context, Limits, ReActLoop
-from harnessed.plugins import Filesystem, FilesystemAction, LocalWorkspace
+from harnessed.plugins import FileAction, FileTools, LocalWorkspace
 
 agent = Agent(
     model=model,
-    plugins=[LocalWorkspace(root="."), Filesystem()],
+    plugins=[LocalWorkspace(root="."), FileTools()],
     limits=Limits(max_steps=50),
-    approvals=Approvals(rules=ApprovalRules(ask=[FilesystemAction.DELETE])),
+    approvals=Approvals(rules=ApprovalRules(ask=[FileAction.DELETE])),
     context=Context(max_tool_output_chars=16_000),
     loop=ReActLoop(max_parallel_tools=4),
 )
@@ -63,13 +63,13 @@ agent = Agent(
 from pathlib import Path
 
 from harnessed import Plugin
-from harnessed.plugins import Filesystem, LocalWorkspace, Shell
+from harnessed.plugins import FileTools, LocalWorkspace, ShellTools
 
 
 def workspace(root: Path, *, shell: bool = False) -> list[Plugin]:
-    plugins: list[Plugin] = [LocalWorkspace(root=root), Filesystem()]
+    plugins: list[Plugin] = [LocalWorkspace(root=root), FileTools()]
     if shell:
-        plugins.append(Shell())
+        plugins.append(ShellTools())
     return plugins
 ```
 
@@ -637,12 +637,12 @@ for a workspace that the application supplies later.
 
 ```python
 from harnessed import Agent
-from harnessed.plugins import LocalWorkspace, Shell
+from harnessed.plugins import LocalWorkspace, ShellTools
 from harnessed.testing import ScriptedModel
 
 agent = Agent(model=ScriptedModel([]))
 async with agent.session() as session:
-    shell = await session.mount(Shell())
+    shell = await session.mount(ShellTools())
     inspection = session.inspection
     before = inspection.snapshot()
     diagnostic = inspection.explain_tool("run_command")
@@ -750,25 +750,25 @@ Choose a provider for the execution environment and add the tools the agent may
 use. The tool configuration is the same for local, sandbox and custom backends.
 
 ```python
-from harnessed.plugins import CustomWorkspace, Filesystem, LocalWorkspace, Shell
+from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace, ShellTools
 
-local = [LocalWorkspace(root=project), Filesystem(), Shell()]
-isolated = [sandbox, Filesystem(), Shell()]
-custom = [CustomWorkspace(filesystem=storage), Filesystem()]
+local = [LocalWorkspace(root=project), FileTools(), ShellTools()]
+isolated = [sandbox, FileTools(), ShellTools()]
+custom = [CustomWorkspace(filesystem=storage), FileTools()]
 ```
 
 `LocalWorkspace` supplies a filesystem and a shell rooted at the same directory.
-`Shell(cwd="nested")` runs commands in a subdirectory. Local commands run as the
+`ShellTools(cwd="nested")` runs commands in a subdirectory. Local commands run as the
 host user. Use a [sandbox](sandboxes.md) for isolation. Configure local process
 environment and output capture on `LocalWorkspace(env=..., max_output_bytes=...)`.
-`Shell(timeout_seconds=..., max_timeout_seconds=...)` controls the tool's timeout schema.
+`ShellTools(timeout_seconds=..., max_timeout_seconds=...)` controls the tool's timeout schema.
 
 `CustomWorkspace` accepts an existing `filesystem=`, `shell=`, or both. The
 caller owns those objects and their lifetime. A provider by itself publishes
 services only. With default validation, requesting tools whose backend is
 missing raises `PluginDependencyError` at session startup. At runtime, the tools
 suspend when their provider disappears and reactivate when it returns. There is
-no implicit host fallback. `Shell(background=BackgroundCommands())` adds tools for
+no implicit host fallback. `ShellTools(background=BackgroundCommands())` adds tools for
 [background commands](background-shell.md).
 
 ## Typed configuration without duplicate declarations
@@ -827,7 +827,7 @@ class FailureNudge(Plugin[FailureNudgeConfig]):
 ```
 
 Built-in features retain their typed constructors, such as
-`Compaction(keep_last_steps=4)` and `Shell(timeout_seconds=30)`, and use this pattern internally.
+`Compaction(keep_last_steps=4)` and `ShellTools(timeout_seconds=30)`, and use this pattern internally.
 Callers of a custom constructor follow that class's explicit signature.
 Allocate mutable per-mount state with `PluginState` or in setup; constructors
 describe reusable recipes and acquire no resources.

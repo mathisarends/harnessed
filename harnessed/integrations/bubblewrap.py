@@ -61,7 +61,7 @@ def _verify_limits(
         raise SandboxError("Required CPU quota was not enforced")
 
 
-class BubblewrapBackend(WorkerRuntime):
+class BubblewrapRuntime(WorkerRuntime):
     def __init__(
         self,
         *,
@@ -225,7 +225,7 @@ class BubblewrapSandbox(Sandbox):
         commands: BubblewrapCommands = BubblewrapCommands(),
     ) -> None:
         super().__init__(
-            backend=partial(BubblewrapBackend, rootfs=rootfs, commands=commands),
+            backend=partial(BubblewrapRuntime, rootfs=rootfs, commands=commands),
             workspace=workspace,
             network=network,
             env=env,

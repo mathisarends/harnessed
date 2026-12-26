@@ -24,10 +24,10 @@ from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.sessions.inbox import SessionInbox
 from harnessed.shell import (
-    BackgroundShellBackend,
-    NetworkShellBackend,
     ProcessResult,
-    ShellBackend,
+    Shell,
+    SupportsBackgroundCommands,
+    SupportsNetworkCommands,
 )
 from harnessed.tools import ToolError, ToolParameter, ToolRegistry, tool
 
@@ -78,7 +78,7 @@ class BackgroundCommands(PluginConfig):
     max_commands: Annotated[int, Field(ge=1)] = 32
 
 
-class ShellConfig(PluginConfig):
+class ShellToolsConfig(PluginConfig):
     cwd: Path = Path()
     timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 30.0
     max_timeout_seconds: Annotated[float, Field(gt=0, le=600)] = 600.0
@@ -96,8 +96,8 @@ class ShellConfig(PluginConfig):
         return self
 
 
-class Shell(Plugin[ShellConfig], slot="shell"):
-    backend = needs(ShellBackend)
+class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
+    backend = needs(Shell)
 
     def __init__(
         self,
@@ -109,7 +109,7 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         network_on_request: bool = False,
     ) -> None:
         super().__init__(
-            config=ShellConfig(
+            config=ShellToolsConfig(
                 cwd=Path(cwd),
                 timeout_seconds=timeout_seconds,
                 max_timeout_seconds=max_timeout_seconds,
@@ -143,17 +143,17 @@ class Shell(Plugin[ShellConfig], slot="shell"):
         registry = scope[ToolRegistry]
         registry.result_converter(ProcessResult, process_result, structured=True, owner=scope)
         if self.config.network_on_request:
-            if not isinstance(self.backend, NetworkShellBackend):
+            if not isinstance(self.backend, SupportsNetworkCommands):
                 raise ConfigError(
-                    "Shell(network_on_request=True) requires a workspace that can give a single "
-                    "command network access, such as DockerSandbox"
+                    "ShellTools(network_on_request=True) requires a workspace that can give a "
+                    "single command network access, such as DockerSandbox"
                 )
             self._network = self.backend
         if self.config.background is None:
             return
-        if not isinstance(self.backend, BackgroundShellBackend):
+        if not isinstance(self.backend, SupportsBackgroundCommands):
             raise ConfigError(
-                "Shell requires a workspace that supports background commands; "
+                "ShellTools requires a workspace that supports background commands; "
                 "the mounted one only runs commands to completion"
             )
         self._commands = CommandPool(self.backend, self.config.background.max_commands)
@@ -349,9 +349,9 @@ __all__ = [
     "BackgroundCommands",
     "CommandInfo",
     "CommandResult",
-    "Shell",
     "ShellAction",
-    "ShellConfig",
+    "ShellTools",
+    "ShellToolsConfig",
     "process_result",
 ]
 

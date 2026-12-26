@@ -6,7 +6,7 @@ from harnessed import Agent, Plugin, hook, tool
 from harnessed.events import ToolCallFinishedEvent
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ModelChunk, ToolCall, ToolResult, ToolStatus, UserMessage, user
-from harnessed.plugins import Filesystem
+from harnessed.plugins import FileTools
 from harnessed.plugins.rules import Rules, when
 from harnessed.testing import ScriptedModel
 
@@ -98,7 +98,7 @@ async def main() -> None:
                     exit_code=lambda code: code != 0,
                     repeated=5,
                 ).steer("Stop editing. Summarize what you tried."),
-                when(tool=Filesystem.read_file, result_tokens_over=20000).note(
+                when(tool=FileTools.read_file, result_tokens_over=20000).note(
                     "File is large. Use a line range next time."
                 ),
             ],

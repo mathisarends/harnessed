@@ -7,10 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harnessed.errors import LifecycleError
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.kernel import PluginScope, PluginSpec, PluginState, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin
-from harnessed.shell import ShellBackend, WorkspaceExecutables
+from harnessed.shell import Shell, WorkspaceExecutables
 from harnessed.workspace import Directory
 from harnessed.workspace.contribution import WorkspaceInputs
 
@@ -18,11 +18,11 @@ from .snapshot import materialize
 from .transport import finish
 from .types import (
     NetworkAccess,
-    SandboxBackend,
     SandboxConfig,
     SandboxError,
     SandboxLimits,
     SandboxOptions,
+    SandboxRuntime,
     Workspace,
     WorkspaceMode,
     workspace_path,
@@ -33,12 +33,12 @@ logger = logging.getLogger(__name__)
 
 
 class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
-    _running = PluginState[SandboxBackend | None](lambda: None)
+    _running = PluginState[SandboxRuntime | None](lambda: None)
 
     def __init__(
         self,
         *,
-        backend: Callable[[], SandboxBackend],
+        backend: Callable[[], SandboxRuntime],
         workspace: Workspace | None = None,
         network: NetworkAccess = NetworkAccess.NONE,
         env: Mapping[str, str] = {},
@@ -59,11 +59,11 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
         self.backend_factory = backend
 
     @property
-    def shell(self) -> ShellBackend:
+    def shell(self) -> Shell:
         return self._backend().shell
 
     @property
-    def filesystem(self) -> FilesystemBackend:
+    def filesystem(self) -> Filesystem:
         return self._backend().filesystem
 
     async def setup(self, scope: PluginScope) -> None:
@@ -82,12 +82,12 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
                 logger.warning("The interrupted sandbox startup failed", exc_info=failure)
             raise
         self._running = backend
-        scope.provide(ShellBackend, backend.shell)
+        scope.provide(Shell, backend.shell)
         executables = WorkspaceExecutables(backend.shell, installs=True)
         scope.provide(ExecutableInstaller, executables)
-        scope.provide(FilesystemBackend, backend.filesystem)
+        scope.provide(Filesystem, backend.filesystem)
 
-    async def _start(self, backend: SandboxBackend, root: Directory | None) -> None:
+    async def _start(self, backend: SandboxRuntime, root: Directory | None) -> None:
         if root is None:
             assert self.config.workspace is not None
             await backend.start(self._config_for(self.config.workspace))
@@ -120,7 +120,7 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
             raise SandboxError("Export exceeds max_transfer_bytes")
         await run_sync(partial(export_file, Path(destination), data))
 
-    def _backend(self) -> SandboxBackend:
+    def _backend(self) -> SandboxRuntime:
         if self.recipe is self:
             raise LifecycleError("Use session.plugin(sandbox) to reach a running sandbox")
         if self._running is None:
@@ -133,17 +133,17 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
         return replace(
             spec,
             needs=needs,
-            provides=(ExecutableInstaller, FilesystemBackend, ShellBackend),
+            provides=(ExecutableInstaller, Filesystem, Shell),
         )
 
 
 __all__ = [
     "NetworkAccess",
     "Sandbox",
-    "SandboxBackend",
     "SandboxConfig",
     "SandboxError",
     "SandboxLimits",
+    "SandboxRuntime",
     "Workspace",
     "WorkspaceMode",
 ]

@@ -33,7 +33,7 @@ class FakeDocuments:
         return f"Contents of {name}"
 
 
-class FileToolsConfig(PluginConfig):
+class DocumentToolsConfig(PluginConfig):
     max_read_chars: int = 100_000
 
 
@@ -50,7 +50,7 @@ class DocumentReadEvent(RecordedEvent):
 FILE_EVENTS = (DocumentReadEvent,)
 
 
-class FileTools(Plugin[FileToolsConfig]):
+class DocumentTools(Plugin[DocumentToolsConfig]):
     emits = FILE_EVENTS
     documents = needs(Documents)
     workspace_name = observes(str)
@@ -77,13 +77,13 @@ class ReadObserver(Plugin):
         print(f"Event: read {event.name} ({event.characters} characters)")
 
 
-def workspace(backend: Documents, files: FileTools) -> list[Plugin]:
+def workspace(backend: Documents, files: DocumentTools) -> list[Plugin]:
     """Share a recipe as a plain list; callers see and change every entry."""
     return [Service(Documents, backend), files]
 
 
 async def main() -> None:
-    files = FileTools(config=FileToolsConfig(max_read_chars=200))
+    files = DocumentTools(config=DocumentToolsConfig(max_read_chars=200))
     backend = FakeDocuments()
     agent = Agent(
         model=ScriptedModel([call(files.read_document, name="README.md"), "Read the document."]),

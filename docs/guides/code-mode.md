@@ -72,9 +72,9 @@ Name the tools the model should call without a script, with the selectors that
 [`ToolSearch(eager=...)`](tool-search.md#choosing-eager-tools) accepts:
 
 ```python
-from harnessed.plugins import Shell
+from harnessed.plugins import ShellTools
 
-CodeMode(direct=[Shell.run_command])
+CodeMode(direct=[ShellTools.run_command])
 ```
 
 `ToolSearch(eager=[...])` controls when the model sees the schema or signature.

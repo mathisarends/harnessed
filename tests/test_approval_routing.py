@@ -26,7 +26,7 @@ from harnessed.models import (
     ToolStatus,
     UserAuthorization,
 )
-from harnessed.plugins import CustomWorkspace, Shell, ShellAction
+from harnessed.plugins import CustomWorkspace, ShellAction, ShellTools
 from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 from tests._audit import roundtrip
@@ -49,7 +49,9 @@ class RecordingBackend:
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         self.commands.append(argv)
         return ProcessResult(0, "ok", "")
 
@@ -58,9 +60,9 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
     backend = RecordingBackend()
     model = ScriptedModel(
         [
-            call(Shell.run_command, argv=["git", "status"]),
-            call(Shell.run_command, argv=["git", "status"]),
-            call(Shell.run_command, argv=["git", "fetch"]),
+            call(ShellTools.run_command, argv=["git", "status"]),
+            call(ShellTools.run_command, argv=["git", "status"]),
+            call(ShellTools.run_command, argv=["git", "fetch"]),
             "done",
         ]
     )
@@ -72,7 +74,7 @@ async def test_remembered_shell_permission_covers_only_the_same_arguments():
     )
     agent = Agent(
         model=model,
-        plugins=[CustomWorkspace(shell=backend), Shell()],
+        plugins=[CustomWorkspace(shell=backend), ShellTools()],
         approvals=Approvals(
             rules=ApprovalRules(ask=[ShellAction.EXECUTE]),
             reviewer=AutoReview(model=reviews, instructions="Keep it local"),
@@ -303,13 +305,13 @@ async def test_shell_grant_without_backend_metadata_stays_with_its_activation():
         return request.allow(remember=True)
 
     agent = Agent(
-        model=ScriptedModel([call(Shell.run_command, argv=["pwd"]), "ok"] * 2),
+        model=ScriptedModel([call(ShellTools.run_command, argv=["pwd"]), "ok"] * 2),
         plugins=[CustomWorkspace(shell=backend)],
         approvals=Approvals(default=Decision.ASK, approver=answer),
     )
     async with agent.session() as session:
         for directory in ("first", "second"):
-            async with session.mount(Shell(cwd=directory)):
+            async with session.mount(ShellTools(cwd=directory)):
                 await session.run("Check working directory")
     assert len(questions) == 2
     assert backend.commands == [["pwd"], ["pwd"]]

@@ -401,5 +401,5 @@ without one and receive events from multiple producers. Producers declare event
 classes, while hooks belong to individual activations. Disposal removes listeners.
 
 Run `uv run python -m examples.plugin_authoring.13_plugin_recipes` for one complete example of
-`Plugin[FileToolsConfig]`, explicit `config=FileToolsConfig(...)`, `FILE_EVENTS`,
+`Plugin[DocumentToolsConfig]`, explicit `config=DocumentToolsConfig(...)`, `FILE_EVENTS`,
 `ToolContext.emit(...)`, an independent observer and a composition factory.

@@ -9,7 +9,7 @@ from harnessed.errors import DeclarationError, ExecutableError, PluginConflict
 from harnessed.kernel import PluginScope, RegistrationState, run_sync
 from harnessed.plugin import Executable
 
-from .contracts import ShellBackend
+from .contracts import Shell
 from .local import LocalShell
 
 _INSTALL_SECONDS = 540.0
@@ -18,7 +18,7 @@ _MAX_OUTPUT_CHARS = 2000
 
 
 class WorkspaceExecutables:
-    def __init__(self, shell: ShellBackend, *, installs: bool = False) -> None:
+    def __init__(self, shell: Shell, *, installs: bool = False) -> None:
         self._shell = shell
         self._installs = installs
         self._claims: dict[RegistrationState, tuple[Executable, ...]] = {}

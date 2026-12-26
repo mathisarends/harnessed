@@ -10,31 +10,35 @@ from harnessed.integrations.bubblewrap import BubblewrapSandbox
 from harnessed.integrations.docker import DockerSandbox
 from harnessed.integrations.sandbox import Sandbox, Workspace
 from harnessed.models import Decision
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 from harnessed.testing import ScriptedModel, call, reply
 
 
 async def exercise(sandbox: Sandbox, directory: Path) -> None:
     model = ScriptedModel(
         [
-            call(Filesystem.write_file, path="result.txt", text="Created inside the sandbox."),
-            call(Shell.run_command, argv=["python3", "-c", "print(open('result.txt').read())"]),
+            call(FileTools.write_file, path="result.txt", text="Created inside the sandbox."),
+            call(
+                ShellTools.run_command, argv=["python3", "-c", "print(open('result.txt').read())"]
+            ),
             reply("The sandbox file is ready."),
         ]
     )
     agent = Agent(
         model=model,
         approvals=Approvals(default=Decision.ASK, approver=lambda _: Decision.ALLOW),
-        plugins=[sandbox, Filesystem(), Shell()],
+        plugins=[sandbox, FileTools(), ShellTools()],
     )
     async with agent.session() as session:
         result = await session.run("Create a file and read it through the shell.")
         box = session.plugin(sandbox)
         await box.export(source="result.txt", destination=directory / "exported.txt")
-        version = await box.shell.run(["python3", "--version"], cwd=Path(), timeout_seconds=5)
+        version = await box.shell.run(["python3", "--version"], timeout_seconds=5)
         print(version.stdout.strip())
-        print(await box.filesystem.read(Path("result.txt")))
-        print(await box.filesystem.grep("Created", pattern="*.txt"))
+        text = await box.filesystem.read("result.txt")
+        print(text)
+        matches = await box.filesystem.grep("Created", pattern="*.txt")
+        print(matches)
         print(result.text)
         print((directory / "exported.txt").read_text(encoding="utf-8"))
 

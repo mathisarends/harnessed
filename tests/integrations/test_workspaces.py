@@ -9,7 +9,7 @@ from harnessed import Agent, Plugin, needs
 from harnessed.errors import ConfigError, DeclarationError, SandboxError, WorkspaceConflict
 from harnessed.integrations.sandbox import Sandbox, SandboxLimits, Workspace
 from harnessed.sessions import SessionValue
-from harnessed.testing import FakeShell, InMemoryFS, ScriptedModel
+from harnessed.testing import FakeShell, InMemoryFilesystem, ScriptedModel
 from harnessed.workspace import (
     Blob,
     Directory,
@@ -25,7 +25,7 @@ from harnessed.workspace import (
 class CopyBackend:
     def __init__(self):
         self.shell = FakeShell()
-        self.filesystem = InMemoryFS()
+        self.filesystem = InMemoryFilesystem()
         self.files = {}
         self.directories = set()
         self.source = None

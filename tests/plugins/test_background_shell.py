@@ -11,8 +11,8 @@ from harnessed import Agent, Approvals, Decision
 from harnessed.errors import ConfigError
 from harnessed.events import InboxAddedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import BackgroundCommands, CustomWorkspace, LocalWorkspace, Shell
-from harnessed.shell import LocalShell, ProcessResult, ProcessState, ShellBackend, ShellProcess
+from harnessed.plugins import BackgroundCommands, CustomWorkspace, LocalWorkspace, ShellTools
+from harnessed.shell import LocalShell, ProcessResult, ProcessState, RunningProcess, Shell
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
@@ -22,7 +22,9 @@ _PROCESS_TIMEOUT_SECONDS = 10
 
 
 @asynccontextmanager
-async def running_python(shell: LocalShell, cwd: Path, source: str) -> AsyncIterator[ShellProcess]:
+async def running_python(
+    shell: LocalShell, cwd: Path, source: str
+) -> AsyncIterator[RunningProcess]:
     process = await shell.start(
         [sys.executable, "-u", "-c", source], cwd=cwd, timeout_seconds=_PROCESS_TIMEOUT_SECONDS
     )
@@ -43,7 +45,7 @@ def agent(tmp_path, **options):
         model=ScriptedModel([]),
         plugins=[
             workspace,
-            Shell(background=options.pop("background", BackgroundCommands()), **options),
+            ShellTools(background=options.pop("background", BackgroundCommands()), **options),
         ],
     )
 
@@ -75,7 +77,7 @@ async def test_agent_has_no_shell_tools_by_default():
 
 
 async def test_default_shell_only_offers_foreground_commands(tmp_path):
-    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), Shell()])
+    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), ShellTools()])
     async with app.session() as session:
         (command,) = own_tools(session.scope[ToolRegistry].definitions)
         assert command.name == "run_command"
@@ -92,14 +94,14 @@ async def test_background_option_adds_its_tools_and_instructions_to_the_same_plu
             "terminate_command",
             "list_commands",
         }
-    foreground = str(Shell().instructions())
+    foreground = str(ShellTools().instructions())
     assert "wait_seconds" not in foreground
-    assert "wait_seconds" in str(Shell(background=BackgroundCommands()).instructions())
+    assert "wait_seconds" in str(ShellTools(background=BackgroundCommands()).instructions())
 
 
 def test_background_timeout_cannot_exceed_shell_maximum():
     with pytest.raises(ValueError, match="background"):
-        Shell(background=BackgroundCommands(timeout_seconds=60), max_timeout_seconds=30)
+        ShellTools(background=BackgroundCommands(timeout_seconds=60), max_timeout_seconds=30)
 
 
 @pytest.mark.parametrize(("field", "value"), [("max_commands", 0), ("wait_seconds", -1)])
@@ -177,7 +179,7 @@ async def test_completion_wakes_idle_agent_once_and_does_not_leak_raw_output(tmp
 
     app = Agent(
         model=CallbackModel(respond),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(background=BackgroundCommands())],
+        plugins=[LocalWorkspace(root=tmp_path), ShellTools(background=BackgroundCommands())],
     )
     async with app.session() as session:
         session_audit = Audit(session)
@@ -227,7 +229,7 @@ async def test_completion_arrives_in_next_step_while_agent_keeps_working(tmp_pat
     app = Agent(
         model=CallbackModel(respond),
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(background=BackgroundCommands())],
+        plugins=[LocalWorkspace(root=tmp_path), ShellTools(background=BackgroundCommands())],
     )
     async with app.session() as session:
         await asyncio.wait_for(session.run("Run a command and continue"), 10)
@@ -324,7 +326,7 @@ async def heartbeat_stopped(heartbeat) -> bool:
 def background_shell_agent(tmp_path) -> Agent:
     return Agent(
         model=ScriptedModel([]),
-        plugins=[LocalWorkspace(root=tmp_path), Shell(background=BackgroundCommands())],
+        plugins=[LocalWorkspace(root=tmp_path), ShellTools(background=BackgroundCommands())],
     )
 
 
@@ -356,7 +358,7 @@ async def test_unmounting_the_shell_stops_a_background_process_tree(tmp_path):
     app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path)])
     async with app.session() as session:
         await session.pause()
-        handle = await session.mount(Shell(tmp_path, background=BackgroundCommands()))
+        handle = await session.mount(ShellTools(tmp_path, background=BackgroundCommands()))
         _, heartbeat = await start_heartbeat_tree(session, tmp_path)
         await handle.aclose()
         assert await heartbeat_stopped(heartbeat)
@@ -366,7 +368,7 @@ async def test_replacing_the_backend_stops_a_background_process_tree_and_forgets
     async with background_shell_agent(tmp_path).session() as session:
         await session.pause()
         command_id, heartbeat = await start_heartbeat_tree(session, tmp_path)
-        session.scope.provide(ShellBackend, LocalShell())
+        session.scope.provide(Shell, LocalShell())
         await session.scope.settle()
         stale = await execute(session, "read_command", command_id=command_id)
         assert stale.is_error and "Unknown command_id" in stale.text
@@ -422,7 +424,7 @@ async def test_run_only_backend_rejects_background_at_startup(tmp_path):
         async with agent(tmp_path, backend=RunOnly()).session():
             pytest.fail("Background commands need a capable backend")
     app = Agent(
-        model=ScriptedModel([]), plugins=[CustomWorkspace(shell=RunOnly()), Shell(tmp_path)]
+        model=ScriptedModel([]), plugins=[CustomWorkspace(shell=RunOnly()), ShellTools(tmp_path)]
     )
     async with app.session() as session:
         result = await execute(session, "run_command", argv=["test"])
@@ -468,7 +470,7 @@ async def test_slow_run_hands_off_one_live_process_and_notifies_once(tmp_path):
 
 
 async def test_foreground_timeout_keeps_stdout_and_stderr(tmp_path):
-    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), Shell()])
+    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), ShellTools()])
     async with app.session() as session:
         source = "import time,sys; print('half'); print('err',file=sys.stderr); time.sleep(20)"
         result = await execute(

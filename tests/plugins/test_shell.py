@@ -10,8 +10,8 @@ from pydantic import ValidationError
 from harnessed import Agent, ReActLoop
 from harnessed.errors import CommandTimeout
 from harnessed.models import ToolCall
-from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell
-from harnessed.shell import LocalShell, ProcessResult, ShellBackend
+from harnessed.plugins import CustomWorkspace, LocalWorkspace, ShellTools
+from harnessed.shell import LocalShell, ProcessResult, Shell
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 
@@ -25,22 +25,30 @@ from harnessed.tools import ToolRegistry
 )
 def test_shell_tools_reject_backend_configuration(options):
     with pytest.raises(TypeError, match="unexpected keyword argument"):
-        Shell(**options)
+        ShellTools(**options)
 
 
 async def test_owned_shell_configures_its_local_backend(tmp_path):
     workspace = LocalWorkspace(root=tmp_path, env={"EXPLICIT": "yes"}, max_output_bytes=256)
-    shell = Shell()
+    shell = ShellTools()
     async with Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
     ).session() as session:
-        backend = session.scope[ShellBackend]
+        backend = session.scope[Shell]
         assert isinstance(backend, LocalShell)
         assert backend.options.env == {"EXPLICIT": "yes"}
         assert backend.options.max_output_bytes == 256
         with pytest.raises(TypeError):
             backend.options.env["LATER"] = "yes"
+
+
+async def test_direct_shell_run_defaults_to_the_workspace_root(tmp_path):
+    (tmp_path / "message.txt").write_text("ready", encoding="utf-8")
+    shell = LocalShell(root=tmp_path)
+    result = await shell.run([sys.executable, "-c", "print(open('message.txt').read())"])
+    assert result.returncode == 0
+    assert result.stdout.strip() == "ready"
 
 
 async def test_command_line_must_be_split_into_arguments(tmp_path):
@@ -134,7 +142,7 @@ async def test_shell_limits_are_schema_visible_and_configured_backends_are_used(
     with pytest.raises(ValidationError):
         await LocalShell().run([sys.executable], cwd=tmp_path, timeout_seconds=601)
     workspace = LocalWorkspace(root=tmp_path)
-    shell = Shell()
+    shell = ShellTools()
     async with Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
@@ -158,7 +166,7 @@ async def test_shell_command_deadline_overrides_the_generic_tool_timeout(tmp_pat
             return ProcessResult(0, "finished", "")
 
     workspace = CustomWorkspace(shell=Backend())
-    shell = Shell(tmp_path, timeout_seconds=0.1, max_timeout_seconds=0.2)
+    shell = ShellTools(tmp_path, timeout_seconds=0.1, max_timeout_seconds=0.2)
     async with Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
@@ -186,7 +194,7 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
             return ProcessResult(0, str(timeout_seconds), "")
 
     workspace = CustomWorkspace(shell=Backend())
-    shell = Shell(tmp_path, timeout_seconds=min(30, maximum), max_timeout_seconds=maximum)
+    shell = ShellTools(tmp_path, timeout_seconds=min(30, maximum), max_timeout_seconds=maximum)
     app = Agent(
         model=ScriptedModel([]),
         plugins=[workspace, shell],
@@ -207,7 +215,7 @@ async def test_shell_schema_and_validation_use_each_mounts_timeout_limit(tmp_pat
         )
         assert rejected.is_error and "ValidationError" in rejected.text
 
-    shell_3 = Shell()
+    shell_3 = ShellTools()
     async with Agent(
         model=ScriptedModel([]),
         plugins=[LocalWorkspace(root=tmp_path), shell_3],

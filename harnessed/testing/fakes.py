@@ -5,7 +5,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from harnessed.errors import ConfigError
 from harnessed.filesystem import FileStat, SearchResult, search_files
-from harnessed.shell import ProcessResult, ShellBackend
+from harnessed.shell import ProcessResult, Shell
 from harnessed.tools import ToolError
 
 
@@ -32,7 +32,7 @@ def _matches(path: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
     return bool(path and fnmatchcase(path[0], pattern[0]) and _matches(path[1:], pattern[1:]))
 
 
-class InMemoryFS:
+class InMemoryFilesystem:
     def __init__(self, files: Mapping[str, str] = {}) -> None:
         self.files = {_path(path): text for path, text in files.items()}
 
@@ -45,19 +45,19 @@ class InMemoryFS:
                 entries[key] = FileStat(key, 0, is_dir=True, modified=0)
         return entries
 
-    async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
+    async def read_bytes(self, path: str | PurePath, *, limit: int | None = None) -> bytes:
         if limit is not None and limit < 0:
             raise ConfigError("File ranges must be non-negative")
         text = await self.read(path)
         return text.encode("utf-8")[:limit]
 
-    async def replace(self, path: PurePath, old: str, new: str) -> None:
+    async def replace(self, path: str | PurePath, old: str, new: str) -> None:
         text = await self.read(path)
         if not old or text.count(old) != 1:
             raise ToolError("An edit must match exactly one non-empty text fragment")
         await self.write(path, text.replace(old, new, 1))
 
-    async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
+    async def read(self, path: str | PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         if offset < 0 or (limit is not None and limit < 0):
             raise ConfigError("File ranges must be non-negative")
         key = _path(path)
@@ -65,7 +65,7 @@ class InMemoryFS:
             raise FileNotFoundError(key)
         return self.files[key][offset : None if limit is None else offset + limit]
 
-    async def write(self, path: PurePath, text: str) -> None:
+    async def write(self, path: str | PurePath, text: str) -> None:
         key = _path(path)
         if not key or (key in self._entries() and self._entries()[key].is_dir):
             raise IsADirectoryError(key)
@@ -74,7 +74,7 @@ class InMemoryFS:
                 raise NotADirectoryError(str(parent))
         self.files[key] = text
 
-    async def list(self, path: PurePath) -> tuple[FileStat, ...]:
+    async def list(self, path: str | PurePath) -> tuple[FileStat, ...]:
         key = _path(path)
         if not (await self.stat(path)).is_dir:
             raise NotADirectoryError(key)
@@ -97,16 +97,16 @@ class InMemoryFS:
     async def grep(self, query: str, *, pattern: str = "**/*", limit: int = 100) -> SearchResult:
         return await search_files(self, query, pattern=pattern, limit=limit)
 
-    async def stat(self, path: PurePath) -> FileStat:
+    async def stat(self, path: str | PurePath) -> FileStat:
         key = _path(path)
         if key not in (entries := self._entries()):
             raise FileNotFoundError(key)
         return entries[key]
 
-    async def exists(self, path: PurePath) -> bool:
+    async def exists(self, path: str | PurePath) -> bool:
         return _path(path) in self._entries()
 
-    async def delete(self, path: PurePath) -> None:
+    async def delete(self, path: str | PurePath) -> None:
         key = _path(path)
         if key not in self.files:
             if key in self._entries():
@@ -122,12 +122,14 @@ class CommandCall:
     timeout_seconds: float
 
 
-class FakeShell(ShellBackend):
+class FakeShell(Shell):
     def __init__(self, responses: Mapping[str, str | ProcessResult] = {}) -> None:
         self.responses = dict(responses)
         self.calls: list[CommandCall] = []
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         self.calls.append(CommandCall(tuple(argv), cwd, timeout_seconds))
         key = " ".join(argv)
         if key not in self.responses:

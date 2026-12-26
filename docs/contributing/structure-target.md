@@ -17,8 +17,8 @@
 | `approvals` | Approval policy, responders, session decisions and stream waits |
 | `children` | Child session contracts, execution, supervision and reports |
 | `context` | Context budgets, token measurement, compaction and tool output limits |
-| `filesystem` | `FilesystemBackend` service protocol, its local implementation and the search fallback |
-| `shell` | `ShellBackend` and `BackgroundShellBackend` service protocols, process handles and their local implementation |
+| `filesystem` | `Filesystem` service protocol, its local implementation and the search fallback |
+| `shell` | `Shell` and `SupportsBackgroundCommands` service protocols, process handles and their local implementation |
 | `hooks` | The agent loop's hook points and the public catalog of every domain's hook points |
 | `runtime.composition` | Ordered plugin lists, slot conflict detection and static descriptions |
 | `agent.py` | Resolve composition before collecting contributions and creating sessions |

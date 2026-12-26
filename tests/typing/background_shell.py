@@ -1,23 +1,23 @@
 from pathlib import Path
 from typing import assert_type
 
-from harnessed.plugins import BackgroundCommands, Shell
+from harnessed.plugins import BackgroundCommands, ShellTools
 from harnessed.plugins.shell import CommandResult
 from harnessed.shell import (
-    BackgroundShellBackend,
     LocalShell,
     ProcessSnapshot,
     ProcessState,
-    ShellProcess,
+    RunningProcess,
+    SupportsBackgroundCommands,
 )
 
-backend: BackgroundShellBackend = LocalShell()
-Shell(background=BackgroundCommands(timeout_seconds=60, max_commands=4))
+backend: SupportsBackgroundCommands = LocalShell()
+ShellTools(background=BackgroundCommands(timeout_seconds=60, max_commands=4))
 
 
 async def inspect_backend() -> None:
     process = await backend.start(["example"], cwd=Path(), timeout_seconds=10)
-    assert_type(process, ShellProcess)
+    assert_type(process, RunningProcess)
     assert_type(process.snapshot(), ProcessSnapshot)
     assert_type(process.snapshot().state, ProcessState)
     await process.write("input", eof=True)

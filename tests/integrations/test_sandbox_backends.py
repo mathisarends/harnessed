@@ -17,7 +17,7 @@ from harnessed.integrations.sandbox import (
     Workspace,
 )
 from harnessed.integrations.sandbox.transport import ProcessOutput
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 from harnessed.testing import ScriptedModel
 from harnessed.workspace import Blob, Directory, JsonLines, Mount, Scratch
 
@@ -67,7 +67,7 @@ async def test_docker_configuration_and_partial_startup_cleanup(
         if readonly is None
         else Workspace.mount(tmp_path, readonly=readonly)
     )
-    backend = docker.DockerBackend(
+    backend = docker.DockerRuntime(
         image="python:3.12-slim", commands=docker.DockerCommands(runtime="runsc")
     )
     with pytest.raises(SandboxError, match="not ready"):
@@ -168,7 +168,7 @@ async def test_docker_transport_cancellation_destroys_container(tmp_path, monkey
         return ProcessOutput(0, b"", b"")
 
     monkeypatch.setattr(docker, "run_process", run)
-    backend = docker.DockerBackend(image="python:3.12-slim")
+    backend = docker.DockerRuntime(image="python:3.12-slim")
     task = asyncio.create_task(
         backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     )
@@ -203,7 +203,7 @@ async def test_docker_typed_services_handle_connection_loss_without_replaying(
         return ProcessOutput(0, b"", b"")
 
     monkeypatch.setattr(docker, "run_process", run)
-    backend = docker.DockerBackend(image="test")
+    backend = docker.DockerRuntime(image="test")
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     shell = backend.shell
     filesystem = backend.filesystem
@@ -219,7 +219,7 @@ async def test_docker_typed_services_handle_connection_loss_without_replaying(
 
 
 class StartingDocker(NamedTuple):
-    backend: docker.DockerBackend
+    backend: docker.DockerRuntime
     starting: asyncio.Task[None]
     ready: asyncio.Event
 
@@ -240,7 +240,7 @@ async def start_docker_until_worker(tmp_path, monkeypatch) -> StartingDocker:
         return ProcessOutput(0, b"", b"")
 
     monkeypatch.setattr(docker, "run_process", run)
-    backend = docker.DockerBackend(image="test")
+    backend = docker.DockerRuntime(image="test")
     starting = asyncio.create_task(
         backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     )
@@ -313,7 +313,7 @@ def assert_bubblewrap_killed_and_disconnected(host: BubblewrapHost) -> None:
 async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls(
     tmp_path, bubblewrap_host
 ):
-    backend = bubblewrap.BubblewrapBackend(rootfs=tmp_path)
+    backend = bubblewrap.BubblewrapRuntime(rootfs=tmp_path)
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     argv = bubblewrap_host.calls[0]
     for option in [
@@ -341,7 +341,7 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Bubblewrap command composition requires Linux")
 async def test_bubblewrap_lost_worker_closes_the_filesystem(tmp_path, bubblewrap_host):
-    backend = bubblewrap.BubblewrapBackend(rootfs=tmp_path)
+    backend = bubblewrap.BubblewrapRuntime(rootfs=tmp_path)
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     assert bubblewrap_host.verified == ["/user.slice/test.scope"]
     filesystem = backend.filesystem
@@ -409,7 +409,7 @@ async def test_live_docker_plugin_workspace_is_shared_by_the_shell_and_filesyste
     sandbox = docker.DockerSandbox(
         image=os.environ.get("HARNESSED_SANDBOX_IMAGE", "python:3.12-slim")
     )
-    agent = Agent(model=ScriptedModel([]), plugins=[Inputs(), sandbox, Filesystem(), Shell()])
+    agent = Agent(model=ScriptedModel([]), plugins=[Inputs(), sandbox, FileTools(), ShellTools()])
     async with agent.session() as session:
         box = session.plugin(sandbox)
         result = await box.shell.run(
@@ -512,7 +512,7 @@ async def exercise_live_sandbox(sandbox, tmp_path):
     (tmp_path / "input.txt").write_text("source", encoding="utf-8")
     agent = Agent(
         model=ScriptedModel([]),
-        plugins=[sandbox, Filesystem(), Shell()],
+        plugins=[sandbox, FileTools(), ShellTools()],
     )
     async with agent.session() as session:
         box = session.plugin(sandbox)

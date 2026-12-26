@@ -80,10 +80,10 @@ and hooks:
 ```python
 from harnessed import Agent, ApprovalRules, Approvals
 from harnessed.plugins import (
-    Filesystem,
+    FileTools,
     LocalWorkspace,
-    Shell,
     ShellAction,
+    ShellTools,
     Skills,
     ToolOutputPreview,
 )
@@ -93,8 +93,8 @@ coder = Agent(
     instructions="You are a careful coding agent.",
     plugins=[
         LocalWorkspace(root="."),  # where files and commands live
-        Filesystem(),  # read_file, write_file, edit, grep, ...
-        Shell(),  # run_command
+        FileTools(),  # read_file, write_file, edit, grep, ...
+        ShellTools(),  # run_command
         Skills(".agents/skills"),  # SKILL.md folders, loaded on demand
         ToolOutputPreview(),  # store large tool output, show the model a preview
     ],
@@ -116,21 +116,20 @@ without exposing it to the model, and a hook wraps every tool result like
 middleware:
 
 ```python
-from pathlib import Path
-
 from harnessed import Inject, Plugin, ToolContext, hook, needs, tool
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ToolResult
 
 
 class LineCounter(Plugin):
-    files = needs(FilesystemBackend)  # LocalWorkspace or a sandbox provides it
+    files = needs(Filesystem)  # LocalWorkspace or a sandbox provides it
 
     @tool(description="Count the lines in a workspace file.", readonly=True)
     async def count_lines(self, path: str, call: Inject[ToolContext]) -> int:
         await call.progress(f"Reading {path}")
-        return len((await self.files.read(Path(path))).splitlines())
+        text = await self.files.read(path)
+        return len(text.splitlines())
 
     @hook(ReviewToolResult)
     async def explain_errors(self, event: ReviewToolResult, next_: Next[ToolResult]) -> ToolResult:
@@ -188,7 +187,7 @@ from harnessed import Agent
 from harnessed.experimental import Extensions
 from harnessed.integrations.docker import DockerSandbox
 from harnessed.integrations.sandbox import NetworkAccess, Workspace
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 
 agent = Agent(
     model="deepseek:deepseek-chat",
@@ -198,8 +197,8 @@ agent = Agent(
             workspace=Workspace.copy_from("."),
             network=NetworkAccess.ENABLED,
         ),
-        Shell(),
-        Filesystem(),
+        ShellTools(),
+        FileTools(),
         Extensions(".harnessed/extensions"),
     ],
 )

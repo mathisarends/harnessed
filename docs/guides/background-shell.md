@@ -1,9 +1,9 @@
 # Background shell commands
 
-`Shell(background=BackgroundCommands())` lets commands keep running while the agent works on
+`ShellTools(background=BackgroundCommands())` lets commands keep running while the agent works on
 something else. Alongside `run_command` it adds live output
 inspection, piped stdin, completion notifications and process-tree termination.
-`Shell()` alone offers `run_command` only.
+`ShellTools()` alone offers `run_command` only.
 
 ## Turn it on
 
@@ -11,14 +11,14 @@ inspection, piped stdin, completion notifications and process-tree termination.
 from pathlib import Path
 
 from harnessed import Agent
-from harnessed.plugins import BackgroundCommands, LocalWorkspace, Shell
+from harnessed.plugins import BackgroundCommands, LocalWorkspace, ShellTools
 
 workspace = Path("my-project").resolve()
 agent = Agent(
     model="openai:gpt-4.1",
     plugins=[
         LocalWorkspace(root=workspace, max_output_bytes=1_048_576),
-        Shell(background=BackgroundCommands(timeout_seconds=300, max_commands=8)),
+        ShellTools(background=BackgroundCommands(timeout_seconds=300, max_commands=8)),
     ],
 )
 
@@ -34,22 +34,22 @@ async with agent.session() as session:
 ```
 
 `LocalWorkspace` supplies the shell backend. All commands run in the workspace
-root by default; set `cwd=` on `Shell` to use a subdirectory.
+root by default; set `cwd=` on `ShellTools` to use a subdirectory.
 The normal [approval policy](approvals.md) applies: starting, writing and
 terminating commands are mutating tools; reading and listing are readonly. A policy
-can name `Shell.run_command` or `ShellAction.EXECUTE` for every launch.
+can name `ShellTools.run_command` or `ShellAction.EXECUTE` for every launch.
 
 The option is part of the plugin's configuration and holds for its whole mount. To
 switch background commands on in an open session, mount the shell there instead of
 listing it in `plugins=`:
 
 ```python
-handle = await session.mount(Shell(background=BackgroundCommands()))
+handle = await session.mount(ShellTools(background=BackgroundCommands()))
 # Later: terminate all jobs owned by this mount and remove its tools.
 await handle.aclose()
 ```
 
-A session has one shell at a time: mounting a second `Shell` raises
+Mounting a second `ShellTools` in the same session raises
 `ToolNameConflict`.
 
 ## What the agent can do
@@ -132,17 +132,17 @@ are rejected.
 
 ## Backend extension
 
-`LocalShell` implements the optional `BackgroundShellBackend` protocol from
+`LocalShell` implements the optional `SupportsBackgroundCommands` protocol from
 `harnessed.shell`. Additional backends implement `start(argv, *, cwd,
-timeout_seconds) -> ShellProcess` as well as the existing `run` contract. The returned
+timeout_seconds) -> RunningProcess` as well as the existing `run` contract. The returned
 handle supplies `snapshot()`, `wait()`, `write(text, *, eof=False)` and
 `terminate()`. It owns bounded capture, its deadline and descendant cleanup;
 cancelling `wait()` must not cancel the process. Terminal snapshots become visible
 after cleanup has drained.
 
-Run-only backends, including the current Docker/Bubblewrap worker transports,
-support `Shell()`. With `Shell(background=BackgroundCommands())` they fail session startup with
-`ConfigError`; there is no fallback to an unsandboxed local process.
+The Docker and Bubblewrap workers support `ShellTools()`. Enabling background
+commands with either worker raises `ConfigError` at session startup. Commands
+never fall back to a local process.
 
 Run `uv run python -m examples.applications.06_background_shell` for an offline example showing
 registration, stdin, inspection, termination, retry and completion notifications.

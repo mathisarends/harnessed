@@ -116,7 +116,7 @@ async def test_catalog_reads_only_frontmatter_once_per_session_and_loads_body_fr
 
 async def test_earlier_sources_win_and_catalog_metadata_and_shadows_are_inspectable(tmp_path):
     root = folder(
-        tmp_path, extra="license: MIT\nmetadata:\n  author: example\nallowed-tools: Shell\n"
+        tmp_path, extra="license: MIT\nmetadata:\n  author: example\nallowed-tools: ShellTools\n"
     )
     inline = Skill(
         name="pdf-forms", description="Inline winner.", instructions="Inline instructions."
@@ -144,7 +144,7 @@ async def test_earlier_sources_win_and_catalog_metadata_and_shadows_are_inspecta
         (entry,) = session.scope[SkillCatalog].entries
         assert entry.info.metadata["license"] == "MIT"
         assert entry.info.metadata["metadata"]["author"] == "example"
-        assert entry.info.metadata["allowed-tools"] == "Shell"
+        assert entry.info.metadata["allowed-tools"] == "ShellTools"
         assert json.loads(entry.info.model_dump_json())["metadata"]["license"] == "MIT"
         with pytest.raises(TypeError):
             entry.info.metadata["license"] = "modified"

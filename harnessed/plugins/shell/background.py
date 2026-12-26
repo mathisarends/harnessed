@@ -7,7 +7,7 @@ from uuid import uuid4
 from harnessed.errors import SessionClosed
 from harnessed.models import ToolResult, ToolStatus, result_content, to_dict
 from harnessed.sessions.inbox import SessionInbox
-from harnessed.shell import BackgroundShellBackend, ProcessResult, ProcessState, ShellProcess
+from harnessed.shell import ProcessResult, ProcessState, RunningProcess, SupportsBackgroundCommands
 from harnessed.tools import ToolError
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ def command_result(value: CommandResult) -> ToolResult:
 class _Command:
     id: str
     argv: tuple[str, ...]
-    process: ShellProcess
+    process: RunningProcess
     notification: asyncio.Task[None]
 
     def result(self) -> CommandResult:
@@ -64,7 +64,7 @@ class _Command:
 
 
 class CommandPool:
-    def __init__(self, backend: BackgroundShellBackend, capacity: int) -> None:
+    def __init__(self, backend: SupportsBackgroundCommands, capacity: int) -> None:
         self._backend = backend
         self.capacity = capacity
         self._commands: dict[str, _Command] = {}
@@ -147,7 +147,7 @@ class CommandPool:
     async def _notify(
         self,
         command_id: str,
-        process: ShellProcess,
+        process: RunningProcess,
         inbox: SessionInbox,
         *,
         notify: asyncio.Future[bool],

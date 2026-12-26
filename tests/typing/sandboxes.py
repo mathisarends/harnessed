@@ -3,11 +3,11 @@ from pathlib import Path
 from typing import assert_type, override
 
 from harnessed import Plugin, Session
-from harnessed.filesystem import FilesystemBackend, SearchResult
+from harnessed.filesystem import Filesystem, SearchResult
 from harnessed.integrations.bubblewrap import BubblewrapSandbox
 from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import Sandbox, SandboxBackend, Workspace
-from harnessed.shell import ShellBackend
+from harnessed.integrations.sandbox import Sandbox, SandboxRuntime, Workspace
+from harnessed.shell import ProcessResult, Shell
 from harnessed.workspace import Blob, Directory, Json, JsonLines, Mount, Scratch, Text
 
 
@@ -23,7 +23,7 @@ class AnalysisFiles(Plugin):
         )
 
 
-def configure(backend: Callable[[], SandboxBackend]) -> list[Sandbox]:
+def configure(backend: Callable[[], SandboxRuntime]) -> list[Sandbox]:
     workspace = Workspace.copy_from("./project")
     assert_type(Workspace.mount("./project"), Workspace)
     docker = DockerSandbox(image="python:3.12-slim", workspace=workspace)
@@ -39,9 +39,9 @@ async def use_services(sandbox: Sandbox, session: Session) -> None:
     assert_type(box, Sandbox)
     shell = box.shell
     filesystem = box.filesystem
-    assert_type(shell, ShellBackend)
-    assert_type(filesystem, FilesystemBackend)
-    await shell.run(["python3", "--version"], cwd=Path(), timeout_seconds=30)
-    assert_type(await filesystem.read(Path("file.txt")), str)
+    assert_type(shell, Shell)
+    assert_type(filesystem, Filesystem)
+    assert_type(await shell.run(["python3", "--version"]), ProcessResult)
+    assert_type(await filesystem.read("file.txt"), str)
     assert_type(await filesystem.read_bytes(Path("result.bin"), limit=1024), bytes)
     assert_type(await filesystem.grep("TODO", pattern="**/*.py", limit=20), SearchResult)

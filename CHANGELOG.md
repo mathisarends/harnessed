@@ -2,6 +2,30 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+- [Shell and file services](docs/reference/sdk.md#workspace-providers-and-tools)
+  accept shorter direct calls. `await shell.run(["git", "status"])` defaults to
+  the workspace root and 30 seconds. File operations accept strings and `PurePath` values.
+
+### Migration
+
+1. Import `FileTools`, `ShellTools` and `FileAction` from `harnessed.plugins` in
+   place of `Filesystem`, `Shell` and `FilesystemAction`. Update method references
+   in policies and tests. Tool names, action values and `ShellAction` stay the same.
+   The configuration in `harnessed.plugins.shell` is now `ShellToolsConfig`.
+2. Use `harnessed.filesystem.Filesystem` and `harnessed.shell.Shell` in annotations
+   and `needs()` in place of `FilesystemBackend` and `ShellBackend`. Custom shells
+   must accept `run(argv, *, cwd=Path(), timeout_seconds=30.0)`. Custom filesystems
+   must accept `str | PurePath` for file and directory paths.
+3. In `harnessed.shell`, replace `BackgroundShellBackend`, `NetworkShellBackend`
+   and `ShellProcess` with `SupportsBackgroundCommands`, `SupportsNetworkCommands`
+   and `RunningProcess`. In `harnessed.testing`, use `InMemoryFilesystem` in place
+   of `InMemoryFS`.
+4. Implement `SandboxRuntime` in place of `SandboxBackend`. The built-in
+   implementations are now `DockerRuntime` and `BubblewrapRuntime`. Keep using
+   `DockerSandbox` and `BubblewrapSandbox` in plugin lists.
+
 ## 0.39.0 (2026-12-23)
 
 - [OpenAI Responses](docs/guides/models.md#openai-responses-continuation)

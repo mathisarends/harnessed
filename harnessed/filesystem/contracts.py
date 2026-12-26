@@ -19,7 +19,7 @@ class SearchResult:
     notes: tuple[str, ...] = ()
 
 
-class FilesystemBackend(Protocol):
+class Filesystem(Protocol):
     """Workspace operations with character-based text ranges and byte-based binary limits.
 
     Invalid UTF-8 raises UnicodeError. A read returns the requested range up to
@@ -27,19 +27,19 @@ class FilesystemBackend(Protocol):
     it must never silently shorten the requested character or byte limit.
     """
 
-    async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
+    async def read(self, path: str | PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         """Read UTF-8 text using character offsets and limits; never truncate for a byte budget."""
         ...
 
-    async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
+    async def read_bytes(self, path: str | PurePath, *, limit: int | None = None) -> bytes:
         """Read up to limit bytes, or the complete file when limit is None."""
         ...
 
-    async def write(self, path: PurePath, text: str) -> None:
+    async def write(self, path: str | PurePath, text: str) -> None:
         """Create or replace a UTF-8 text file in the workspace."""
         ...
 
-    async def list(self, path: PurePath) -> Sequence[FileStat]:
+    async def list(self, path: str | PurePath) -> Sequence[FileStat]:
         """List the immediate children of a workspace directory with their metadata."""
         ...
 
@@ -56,18 +56,18 @@ class FilesystemBackend(Protocol):
         """
         ...
 
-    async def stat(self, path: PurePath) -> FileStat:
+    async def stat(self, path: str | PurePath) -> FileStat:
         """Return metadata for a workspace path, failing when it does not exist."""
         ...
 
-    async def exists(self, path: PurePath) -> bool:
+    async def exists(self, path: str | PurePath) -> bool:
         """Report whether a workspace path exists."""
         ...
 
-    async def delete(self, path: PurePath) -> None:
+    async def delete(self, path: str | PurePath) -> None:
         """Delete the addressed workspace file."""
         ...
 
-    async def replace(self, path: PurePath, old: str, new: str) -> None:
+    async def replace(self, path: str | PurePath, old: str, new: str) -> None:
         """Replace exactly one literal match in a UTF-8 file; fail on zero or multiple matches."""
         ...

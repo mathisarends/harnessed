@@ -10,18 +10,19 @@ from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Inject, Plugin, ToolContext, needs, tool
 from harnessed.events import ToolCallFinishedEvent, ToolProgressEvent
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.plugins import LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
 
 class WorkspaceTools(Plugin):
-    filesystem = needs(FilesystemBackend)
+    filesystem = needs(Filesystem)
 
     @tool(readonly=True, timeout_seconds=5, description="Count the lines in a workspace file.")
     async def count_lines(self, path: str, call: Inject[ToolContext]) -> int:
         await call.progress(f"Reading {path}")
-        return len((await self.filesystem.read(Path(path))).splitlines())
+        text = await self.filesystem.read(path)
+        return len(text.splitlines())
 
 
 async def main() -> None:
