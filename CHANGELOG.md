@@ -18,6 +18,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   `stream.live` exposes typed commands, optional confirmations and cumulative
   usage. The integration routes explicit tool progress to silent context and
   keeps the provider's final close event on `VoiceResult`.
+  Reattaching with the same `VoiceAgent` skips recently submitted delegations
+  and their replayed transcript fragments.
 
 ### Migration
 

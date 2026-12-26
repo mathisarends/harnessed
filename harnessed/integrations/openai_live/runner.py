@@ -13,7 +13,7 @@ from .events import DelegationEvent
 from .outbox import VoiceOutbox
 from .plugins import SpokenRequests, Transcription
 from .stream import EventFeed
-from .transcript import SpeechFragment
+from .transcript import ReceivedSpeech
 from .video import DelegationVideoDeltaEvent
 
 if TYPE_CHECKING:
@@ -72,7 +72,7 @@ class VoiceRunner:
                 leaving,
                 tasks.create_task(self._connection.deliver(self._outbox)),
                 tasks.create_task(self._transcription.run()),
-                tasks.create_task(self._requests.run()),
+                tasks.create_task(self._requests.run(self._connection.submitted)),
             ]
             await asyncio.wait((listening, leaving), return_when=asyncio.FIRST_COMPLETED)
             for task in running:
@@ -83,8 +83,9 @@ class VoiceRunner:
         async with aclosing(self._connection.events()) as events:
             async for event in events:
                 match event:
-                    case SpeechFragment():
-                        await self._transcription.hear(event)
+                    case ReceivedSpeech():
+                        self._requests.hear(event)
+                        await self._transcription.hear(event.fragment)
                     case DelegationEvent():
                         await self._session.emit(event)
                     case DelegationVideoDeltaEvent():

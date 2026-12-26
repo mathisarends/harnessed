@@ -261,6 +261,11 @@ Its history and running work survive voice disconnects. Otherwise the voice
 context owns the agent session and aborts unfinished work at exit. Only one
 voice conversation can use a session at once. Unsubmitted speech becomes context.
 
+Reuse the same `VoiceAgent` when reattaching. It remembers the last 256 submitted
+delegations and 1,024 consumed transcript IDs per call for 128 detached calls.
+Only one attachment per call can run at once. Across workers or restarts, make
+tools idempotent.
+
 ## Ends and errors
 
 Exiting an owned stream requests closure. `await stream.live.close()` waits for

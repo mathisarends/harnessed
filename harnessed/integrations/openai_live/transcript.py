@@ -15,6 +15,11 @@ class SpeechFragment(NamedTuple):
     end_ms: int
 
 
+class ReceivedSpeech(NamedTuple):
+    event_id: str
+    fragment: SpeechFragment
+
+
 class Transcript:
     def __init__(self) -> None:
         self._open: dict[Speaker, _Utterance] = {}

@@ -17,6 +17,7 @@ from .outbox import VoiceOutbox
 from .plugins import EventRelay, SpokenReplies, SpokenRequests, Transcription
 from .primary import Primary
 from .prompt import ANSWER_INSTRUCTIONS, Announcements, VoiceInstructions
+from .replay import ReplayHistory
 from .runner import VoiceRunner
 from .stream import EventFeed, SocketVoiceStream, VoiceConversation, VoiceStream
 from .transcript import Transcript
@@ -61,6 +62,7 @@ class VoiceAgent:
         self._instructions = instructions
         self._answer_instructions = answer_instructions
         self._announcements = announcements
+        self._history = ReplayHistory()
 
     @asynccontextmanager
     async def stream(
@@ -159,7 +161,7 @@ class VoiceAgent:
                 active.mount(SpokenReplies(outbox, delegations, self._announcements)),
                 active.approvals.responder(),
             ):
-                yield _Mounted(active, client, feed, outbox)
+                yield _Mounted(active, client, feed, outbox, self._history)
 
 
 class _Mounted(NamedTuple):
@@ -167,6 +169,7 @@ class _Mounted(NamedTuple):
     client: AsyncOpenAI
     feed: EventFeed
     outbox: VoiceOutbox
+    history: ReplayHistory
 
     def configure(
         self, config: LiveSessionConfig, instructions: VoiceInstructions
@@ -174,12 +177,15 @@ class _Mounted(NamedTuple):
         prompt = instructions.render(_offered_tools(self.session))
         return config.with_instructions(prompt)
 
-    def serve(
+    @asynccontextmanager
+    async def serve(
         self, transport: Sideband | Primary, reader: LiveReader
-    ) -> AbstractAsyncContextManager[None]:
-        connection = LiveConnection(transport, reader)
-        runner = VoiceRunner(self.session, connection, outbox=self.outbox)
-        return runner.serve(self.feed)
+    ) -> AsyncGenerator[None]:
+        with self.history.open(transport.sender.session_id, owned=transport.owned) as submitted:
+            connection = LiveConnection(transport, reader, submitted=submitted)
+            runner = VoiceRunner(self.session, connection, outbox=self.outbox)
+            async with runner.serve(self.feed):
+                yield
 
 
 def _offered_tools(session: Session) -> tuple[ToolDefinition, ...]:
