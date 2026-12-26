@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## Unreleased
+## 0.40.0 (Unreleased)
 
 - [Plugins can supply files](docs/guides/workspace-files.md) when a sandbox opens.
   Return a `Directory` from `Plugin.workspace()` and omit `workspace=` on the
