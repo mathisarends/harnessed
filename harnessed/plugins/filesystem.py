@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from harnessed.filesystem import FileStat, FilesystemBackend, SearchResult
+from harnessed.filesystem import FileStat, Filesystem, SearchResult
 from harnessed.kernel import needs
 from harnessed.models import FilesystemExecution, FilesystemExecutionProvider
 from harnessed.plugin import Plugin, PluginConfig
@@ -14,7 +14,7 @@ from harnessed.prompts import Instructions
 from harnessed.tools import tool
 
 
-class FilesystemAction(StrEnum):
+class FileAction(StrEnum):
     READ = "read"
     WRITE = "write"
     LIST = "list"
@@ -37,17 +37,15 @@ _INSTRUCTIONS = Instructions(
 )
 
 
-class Filesystem(Plugin[PluginConfig], slot="filesystem"):
-    files = needs(FilesystemBackend)
+class FileTools(Plugin[PluginConfig], slot="filesystem"):
+    files = needs(Filesystem)
 
     def review_execution(
         self,
         action: StrEnum | None,
         arguments: Mapping[str, object],  # noqa: ARG002 -- part of the contract; the target is fixed
     ) -> FilesystemExecution | None:
-        if isinstance(action, FilesystemAction) and isinstance(
-            self.files, FilesystemExecutionProvider
-        ):
+        if isinstance(action, FileAction) and isinstance(self.files, FilesystemExecutionProvider):
             return self.files.filesystem_execution()
         return None
 
@@ -56,7 +54,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     @tool(
         deferred=False,
-        action=FilesystemAction.READ,
+        action=FileAction.READ,
         readonly=True,
         parallel=True,
         description="Read a UTF-8 character range; use offset/limit for large files.",
@@ -79,7 +77,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     @tool(
         deferred=False,
-        action=FilesystemAction.WRITE,
+        action=FileAction.WRITE,
         description="Atomically replace a UTF-8 file, creating parent directories if needed.",
     )
     async def write_file(self, path: str, text: str) -> str:
@@ -88,7 +86,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     @tool(
         deferred=False,
-        action=FilesystemAction.LIST,
+        action=FileAction.LIST,
         readonly=True,
         parallel=True,
         description="List direct children with file sizes and kinds.",
@@ -98,7 +96,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     @tool(
         deferred=False,
-        action=FilesystemAction.SEARCH,
+        action=FileAction.SEARCH,
         readonly=True,
         parallel=True,
         description="Find workspace paths using a glob pattern; results are bounded by limit.",
@@ -113,7 +111,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     @tool(
         deferred=False,
-        action=FilesystemAction.SEARCH,
+        action=FileAction.SEARCH,
         readonly=True,
         parallel=True,
         description=(
@@ -130,7 +128,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
 
     @tool(
         deferred=False,
-        action=FilesystemAction.EDIT,
+        action=FileAction.EDIT,
         description="Replace exactly one matching text fragment; ambiguous edits fail.",
     )
     async def edit(
@@ -142,7 +140,7 @@ class Filesystem(Plugin[PluginConfig], slot="filesystem"):
         await self.files.replace(Path(path), old, new)
         return f"Edited {path}"
 
-    @tool(deferred=False, action=FilesystemAction.DELETE, description="Delete one workspace file.")
+    @tool(deferred=False, action=FileAction.DELETE, description="Delete one workspace file.")
     async def delete_file(self, path: str) -> str:
         await self.files.delete(Path(path))
         return f"Deleted {path}"

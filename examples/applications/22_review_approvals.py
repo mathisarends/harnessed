@@ -7,7 +7,7 @@ from pathlib import Path
 from harnessed import Agent, Approvals, Decision
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, RiskLevel, ShellExecution
-from harnessed.plugins import CustomWorkspace, Shell
+from harnessed.plugins import CustomWorkspace, ShellTools
 from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 
@@ -28,7 +28,9 @@ class DemoShell:
     def shell_execution(self, cwd: Path) -> ShellExecution:
         return ShellExecution(environment="demo", working_directory=cwd.as_posix())
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         self.commands.append(list(argv))
         return ProcessResult(
             0, f"Simulated in {cwd.as_posix()} with a {timeout_seconds:g}s budget", ""
@@ -63,9 +65,9 @@ async def main(model_name: str | None) -> None:
     agent = Agent(
         model=ScriptedModel(
             [
-                call(Shell.run_command, argv=["git", "status"]),
-                call(Shell.run_command, argv=["git", "push"]),
-                call(Shell.run_command, argv=["git", "fetch"]),
+                call(ShellTools.run_command, argv=["git", "status"]),
+                call(ShellTools.run_command, argv=["git", "push"]),
+                call(ShellTools.run_command, argv=["git", "fetch"]),
                 "Done.",
             ]
         ),
@@ -74,7 +76,7 @@ async def main(model_name: str | None) -> None:
             max_risk=RiskLevel.LOW,
             timeout_seconds=_APPROVAL_TIMEOUT_SECONDS,
         ),
-        plugins=[CustomWorkspace(shell=demo), Shell(cwd=_WORKSPACE)],
+        plugins=[CustomWorkspace(shell=demo), ShellTools(cwd=_WORKSPACE)],
     )
 
     async with agent.session() as session, session.stream(_TASK) as stream:

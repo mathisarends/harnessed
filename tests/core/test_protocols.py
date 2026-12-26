@@ -7,11 +7,11 @@ from harnessed import Agent as Application, Approvals, Plugin, PluginScope
 from harnessed.approvals import Approver
 from harnessed.context import Summarizer, TokenCounter
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.models import Decision, Model, ModelChunk, ToolCall
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 from harnessed.plugins.spill import SpillStore
-from harnessed.shell import ProcessResult, ShellBackend
+from harnessed.shell import ProcessResult, Shell
 from harnessed.testing import ScriptedModel
 from harnessed.tools.hooks import ToolPolicy
 
@@ -19,9 +19,9 @@ from harnessed.tools.hooks import ToolPolicy
 @pytest.mark.parametrize(
     "contract",
     [
-        FilesystemBackend,
+        Filesystem,
         Model,
-        ShellBackend,
+        Shell,
         Approver,
         TokenCounter,
         Summarizer,
@@ -69,14 +69,14 @@ async def test_foreign_fs_and_model_work_through_di_without_framework_inheritanc
 
     class FilesProvider(Plugin):
         async def setup(self, scope: PluginScope) -> None:
-            scope.provide(FilesystemBackend, files)
+            scope.provide(Filesystem, files)
 
     assert ForeignFiles.__bases__ == (object,)
     assert ForeignModel.__bases__ == (object,)
     async with Application(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[FilesProvider(), Filesystem()],
+        plugins=[FilesProvider(), FileTools()],
     ).session() as agent:
         result = await agent.run("Write and read the note.")
         assert result.text == "done"
@@ -118,7 +118,7 @@ async def test_foreign_shell_and_approver_are_accepted_structurally(tmp_path):
 
     class ForeignServices(Plugin):
         async def setup(self, scope: PluginScope) -> None:
-            scope.provide(ShellBackend, shell)
+            scope.provide(Shell, shell)
             scope.provide(Approver, approver)
 
     class Policy(Plugin, needs=[Approver]):
@@ -132,7 +132,7 @@ async def test_foreign_shell_and_approver_are_accepted_structurally(tmp_path):
     harness = Application(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[ForeignServices(), Shell(tmp_path), Policy()],
+        plugins=[ForeignServices(), ShellTools(tmp_path), Policy()],
     )
     async with harness.session() as agent:
         result = await agent.run("Run the tests.")

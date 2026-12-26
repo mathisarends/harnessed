@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 
 from harnessed import Plugin
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.kernel import PluginScope, PluginStatus, Scope, as_plugin_spec
 from harnessed.models import ToolCall
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 from harnessed.runtime.services import RuntimeServices
-from harnessed.shell import ProcessResult, ShellBackend
+from harnessed.shell import ProcessResult, Shell
 from harnessed.tools import ToolRegistry
 
 
@@ -28,23 +28,25 @@ class MemoryShell:
     def __init__(self, label):
         self.label = label
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         return ProcessResult(0, self.label, "")
 
 
 FEATURES = [
     (
+        FileTools,
         Filesystem,
-        FilesystemBackend,
         MemoryFS,
         {"read_file", "write_file", "list_dir", "glob", "grep", "edit", "delete_file"},
     ),
-    (Shell, ShellBackend, MemoryShell, {"run_command"}),
+    (ShellTools, Shell, MemoryShell, {"run_command"}),
 ]
 
 
 async def invoke(registry, key):
-    if key is FilesystemBackend:
+    if key is Filesystem:
         return (await registry.execute(ToolCall("read_file", {"path": "example.txt"}))).content
     result = await registry.execute(ToolCall("run_command", {"argv": ["example"]}))
     assert not result.is_error

@@ -10,7 +10,7 @@ from typing import Annotated, override
 from pydantic import BaseModel, ConfigDict, Field
 
 from harnessed.errors import ExecutableError, HarnessedError
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginScope, PluginState, hook, needs, observes, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin, PluginConfig
@@ -72,7 +72,7 @@ class Extensions(Plugin[ExtensionsConfig], slot="extensions"):
     mounts = needs(SessionMounts)
     context = needs(SessionContext)
     prompt = needs(SystemPromptStore)
-    filesystem = observes(FilesystemBackend)
+    filesystem = observes(Filesystem)
     installer = observes(ExecutableInstaller)
     manifest = SessionValue(list[ExtensionRecord], key="harnessed.extensions", default=[])
     loaded = PluginState[dict[str, LoadedExtension]](dict)

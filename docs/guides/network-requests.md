@@ -1,6 +1,6 @@
 # Network access for one command
 
-`Shell(network_on_request=True)` keeps a [sandbox](sandboxes.md) offline and lets the
+`ShellTools(network_on_request=True)` keeps a [sandbox](sandboxes.md) offline and lets the
 model ask for the network for a single command, for example to install a package:
 
 ```python
@@ -8,7 +8,7 @@ from harnessed import Agent, Approvals
 from harnessed.integrations.docker import DockerSandbox
 from harnessed.integrations.sandbox import Workspace
 from harnessed.models import ApprovalResponse
-from harnessed.plugins import Shell
+from harnessed.plugins import ShellTools
 
 
 def confirm(request) -> ApprovalResponse:
@@ -21,7 +21,7 @@ agent = Agent(
     model=model,
     plugins=[
         DockerSandbox(image="python:3.12-slim", workspace=Workspace.copy_from("./project")),
-        Shell(network_on_request=True),
+        ShellTools(network_on_request=True),
     ],
     approvals=Approvals(approver=confirm),
 )
@@ -56,5 +56,5 @@ offline; the tool instructions tell the model that commands have no
 network.
 
 A [custom sandbox](sandboxes.md#implement-another-backend) supports requests when its
-shell implements `run_with_network()` of `NetworkShellBackend` from `harnessed.shell`.
+shell implements `run_with_network()` of `SupportsNetworkCommands` from `harnessed.shell`.
 It raises `NetworkUnavailable` from `harnessed.errors` when it did not start the command.

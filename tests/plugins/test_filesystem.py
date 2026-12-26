@@ -7,7 +7,7 @@ import pytest
 from harnessed import Agent, Approvals, Decision
 from harnessed.filesystem import LocalFilesystem
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
-from harnessed.plugins import Filesystem, LocalWorkspace
+from harnessed.plugins import FileTools, LocalWorkspace
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolError, ToolRegistry
 
@@ -78,7 +78,7 @@ async def test_edits_are_unambiguous_and_failed_atomic_replace_preserves_origina
 async def test_filesystem_plugin_schema_bounds_search_notices_and_safe_approvals(tmp_path):
     (tmp_path / "large.txt").write_text("match\n" + "x" * 200_001, encoding="utf-8")
     (tmp_path / "other.txt").write_text("match", encoding="utf-8")
-    filesystem = Filesystem()
+    filesystem = FileTools()
     app = Agent(
         model=ScriptedModel([]),
         plugins=[LocalWorkspace(root=tmp_path), filesystem],
@@ -105,7 +105,7 @@ async def test_filesystem_plugin_schema_bounds_search_notices_and_safe_approvals
             "blocked",
         ]
     )
-    filesystem_2 = Filesystem()
+    filesystem_2 = FileTools()
     result = await Agent(
         model=model,
         approvals=Approvals(default=Decision.ASK),

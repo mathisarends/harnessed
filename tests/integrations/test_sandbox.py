@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from harnessed import Agent, Approvals
 from harnessed.errors import LifecycleError, NotFoundError
-from harnessed.filesystem import FileStat, FilesystemBackend, search_files
+from harnessed.filesystem import FileStat, Filesystem, search_files
 from harnessed.integrations.sandbox import (
     Sandbox,
     SandboxConfig,
@@ -24,8 +24,8 @@ from harnessed.integrations.sandbox.transport.worker import filesystem as worker
 from harnessed.integrations.sandbox.types import environment, workspace_path
 from harnessed.integrations.sandbox.workspace import seed_archive
 from harnessed.models import Decision, ToolCall
-from harnessed.plugins import Filesystem, Shell
-from harnessed.shell import ProcessResult, ShellBackend
+from harnessed.plugins import FileTools, ShellTools
+from harnessed.shell import ProcessResult, Shell
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._skills import own_tools
@@ -129,7 +129,7 @@ def app(sandbox):
     return Agent(
         model=ScriptedModel([]),
         approvals=Approvals(default=Decision.ASK, approver=lambda _: Decision.ALLOW),
-        plugins=[sandbox, Shell(), Filesystem()],
+        plugins=[sandbox, ShellTools(), FileTools()],
     )
 
 
@@ -140,8 +140,8 @@ async def test_same_workspace_backend_and_explicit_binary_export(tmp_path):
         box = session.plugin(sandbox)
         files = box.filesystem
         shell = box.shell
-        assert files is session.scope[FilesystemBackend]
-        assert shell is session.scope[ShellBackend]
+        assert files is session.scope[Filesystem]
+        assert shell is session.scope[Shell]
         assert files is shell
         assert await files.read(Path("example.txt"), offset=1, limit=3) == "ell"
         assert (await files.stat(Path("example.txt"))).size == 5
@@ -185,8 +185,8 @@ async def test_each_session_runs_its_own_sandbox_and_a_recipe_runs_none(tmp_path
     async with agent.session() as first, agent.session() as second:
         assert len(backends) == 2 and backends[0] is not backends[1]
         assert first.plugin(sandbox).filesystem is not second.plugin(sandbox).filesystem
-        await first.scope[FilesystemBackend].write(Path("example.txt"), "first")
-        assert await second.scope[FilesystemBackend].read(Path("example.txt")) == "hello"
+        await first.scope[Filesystem].write(Path("example.txt"), "first")
+        assert await second.scope[Filesystem].read(Path("example.txt")) == "hello"
         with pytest.raises(NotFoundError):
             first.plugin(other)
         with pytest.raises(LifecycleError, match=r"session\.plugin\(sandbox\)"):
@@ -259,7 +259,7 @@ async def test_a_cancelled_command_closes_the_sandbox(tmp_path):
     backend = MemoryBackend()
     sandbox = Sandbox(backend=lambda: backend, workspace=Workspace.copy_from(tmp_path))
     async with app(sandbox).session() as session:
-        shell = session.scope[ShellBackend]
+        shell = session.scope[Shell]
         pending = asyncio.create_task(shell.run(["wait"], cwd=Path(), timeout_seconds=10))
         await backend.block.wait()
         pending.cancel()
@@ -287,7 +287,7 @@ async def test_rejected_path_and_oversized_writes_never_reach_backend(tmp_path):
         limits=SandboxLimits(max_transfer_bytes=256),
     )
     async with app(sandbox).session() as session:
-        files = session.scope[FilesystemBackend]
+        files = session.scope[Filesystem]
         with pytest.raises(ValueError):
             await files.read(Path("../secret"))
         with pytest.raises(ValueError, match="max_transfer_bytes"):

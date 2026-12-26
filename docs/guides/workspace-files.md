@@ -13,7 +13,7 @@ from typing import override
 
 from harnessed import Agent, Plugin, needs
 from harnessed.integrations.docker import DockerSandbox
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 from harnessed.testing import ScriptedModel
 from harnessed.workspace import Blob, Directory, JsonLines, Mount, Scratch
 
@@ -44,7 +44,7 @@ async def main():
     sandbox = DockerSandbox(image="python:3.12-slim")
     agent = Agent(
         model=ScriptedModel([]),
-        plugins=[Catalog(), ProjectFiles(), sandbox, Shell(), Filesystem()],
+        plugins=[Catalog(), ProjectFiles(), sandbox, ShellTools(), FileTools()],
     )
     async with agent.session() as session:
         box = session.plugin(sandbox)

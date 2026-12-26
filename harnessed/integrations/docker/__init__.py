@@ -49,7 +49,7 @@ class _EngineInfo(BaseModel):
     cpu: Literal[True] = Field(alias="CpuCfsQuota")
 
 
-class DockerBackend(WorkerRuntime):
+class DockerRuntime(WorkerRuntime):
     def __init__(
         self,
         *,
@@ -241,7 +241,7 @@ class DockerSandbox(Sandbox):
         commands: DockerCommands = DockerCommands(),
     ) -> None:
         super().__init__(
-            backend=partial(DockerBackend, image=image, commands=commands),
+            backend=partial(DockerRuntime, image=image, commands=commands),
             workspace=workspace,
             network=network,
             env=env,

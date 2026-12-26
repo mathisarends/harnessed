@@ -6,17 +6,19 @@ from typing import override
 
 from harnessed import Agent, PluginValidation
 from harnessed.models import ModelChunk, ToolCall
-from harnessed.plugins import CustomWorkspace, Shell
-from harnessed.shell import ProcessResult, ShellBackend
+from harnessed.plugins import CustomWorkspace, ShellTools
+from harnessed.shell import ProcessResult, Shell
 from harnessed.testing import ScriptedModel
 
 
-class DemoShell(ShellBackend):
+class DemoShell(Shell):
     def __init__(self, name: str) -> None:
         self.name = name
 
     @override
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         return ProcessResult(0, f"{self.name}: {' '.join(argv)}", "")
 
 
@@ -33,7 +35,7 @@ async def main() -> None:
     agent = Agent(
         model=model,
         plugin_validation=PluginValidation.WARN,
-        plugins=[Shell()],
+        plugins=[ShellTools()],
     )
     outputs = []
     async with agent.session() as session:

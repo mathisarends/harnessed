@@ -583,13 +583,14 @@ stop a running thread. Long synchronous operations must poll `call.cancelled`
 or pass `call.signal` to an operation that cooperates. Abort waits for the worker
 to finish before releasing its resources or closing the session.
 
-Shell commands use their requested timeout or `Shell(timeout_seconds=...)` default, up to
+Shell commands use their requested timeout or `ShellTools(timeout_seconds=...)` default, up to
 `max_timeout_seconds` (at most 600 seconds). The shell tool explicitly overrides the generic
 `ReActLoop(tool_timeout_seconds=...)` deadline so longer commands can complete.
 Its argument schema and runtime validation both advertise the configured `max_timeout_seconds`.
 
-Background execution is an opt-in capability. `Shell(background=BackgroundCommands())` adds start, live inspection, stdin and termination
-tools with session-inbox completion notifications. See the
+`ShellTools(background=BackgroundCommands())` lets `run_command` return a command ID.
+The model can inspect output, send input or terminate the command. The session inbox
+receives a completion notification. See the
 [background shell guide](background-shell.md) for registration and a runnable example.
 
 For configuration-dependent constraints, `@tool(parameter_fields=fields)` accepts
@@ -668,14 +669,14 @@ renaming a tool with `@tool(name=...)` cannot silently break a rule.
 from harnessed import Plugin, hook
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ToolResult
-from harnessed.plugins import Shell
+from harnessed.plugins import ShellTools
 
 
 class ShellNotes(Plugin):
     @hook(ReviewToolResult)
     async def review(self, event: ReviewToolResult, next_: Next[ToolResult]) -> ToolResult:
         result = await next_()
-        if event.matches(Shell.run_command) and result.is_error:
+        if event.matches(ShellTools.run_command) and result.is_error:
             return result.with_note("Read the command output before retrying.")
         return result
 ```
@@ -688,7 +689,7 @@ method; a method bound to a plugin recipe matches only that recipe's mounts.
 
 `session.tools.resolve(selector)` returns the model-visible `ToolInfo`, or `None`
 when the selected tool is missing, disabled or lacks services. Use
-`tool_name(Shell.run_command)` from `harnessed.tools` for static text such as plugin
+`tool_name(ShellTools.run_command)` from `harnessed.tools` for static text such as plugin
 instructions. Scripted tests may still call `call("unknown_tool")` to reproduce
 what a model sends on the wire.
 
@@ -1098,17 +1099,17 @@ Use decorated method references in policies and scripted model responses:
 
 ```python
 from harnessed import ApprovalRules, Approvals
-from harnessed.plugins import Filesystem, FilesystemAction
+from harnessed.plugins import FileAction, FileTools
 from harnessed.testing import ScriptedModel, call
 
 model = ScriptedModel(
     [
-        call(Filesystem.read_file, path="large.log", offset=0, limit=40),
-        call(Filesystem.read_file, path="large.log", offset=40, limit=40),
+        call(FileTools.read_file, path="large.log", offset=0, limit=40),
+        call(FileTools.read_file, path="large.log", offset=40, limit=40),
         "Read the requested ranges.",
     ]
 )
-policy = Approvals(rules=ApprovalRules(ask=[FilesystemAction.DELETE]))
+policy = Approvals(rules=ApprovalRules(ask=[FileAction.DELETE]))
 ```
 
 `call(method, **arguments)` validates the model arguments immediately, excluding

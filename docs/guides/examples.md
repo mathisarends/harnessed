@@ -176,7 +176,7 @@ See [the event extension guide](events.md#declare-application-events).
 ### Plugin recipes and dependencies
 
 `uv run python -m examples.plugin_authoring.13_plugin_recipes` declares stable
-required and optional dependencies, `Plugin[FileToolsConfig]` with an explicit
+required and optional dependencies, `Plugin[DocumentToolsConfig]` with an explicit
 frozen config object and activation-owned state. It declares `FILE_EVENTS`, emits
 a `DocumentReadEvent` through `ToolContext.emit`, and handles it in an independent
 observer with `@hook`. A `workspace(...)` factory returns the plugin list the agent

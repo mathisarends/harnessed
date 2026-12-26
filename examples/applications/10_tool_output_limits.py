@@ -6,20 +6,21 @@ from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Context, Plugin, needs, tool
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.models import Role, ToolResult, ToolStatus
-from harnessed.plugins import Filesystem, LocalWorkspace
+from harnessed.plugins import FileTools, LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 
 MAX_TOOL_OUTPUT_CHARS = 1024
 
 
 class LargeResultsTools(Plugin):
-    fs = needs(FilesystemBackend)
+    fs = needs(Filesystem)
 
     @tool(description="Return a deliberately unbounded log, like cat without a range.")
     async def cat_log(self) -> ToolResult:
-        return ToolResult(await self.fs.read(Path("large.log")), ToolStatus.ERROR, exit_code=3)
+        text = await self.fs.read("large.log")
+        return ToolResult(text, ToolStatus.ERROR, exit_code=3)
 
 
 tools = LargeResultsTools()
@@ -32,8 +33,8 @@ async def main() -> None:
         model = ScriptedModel(
             [
                 call(LargeResultsTools.cat_log),
-                call(Filesystem.read_file, path="large.log", offset=0, limit=40),
-                call(Filesystem.read_file, path="large.log", offset=40, limit=40),
+                call(FileTools.read_file, path="large.log", offset=0, limit=40),
+                call(FileTools.read_file, path="large.log", offset=40, limit=40),
                 "Read bounded outputs and continued with explicit character ranges.",
             ]
         )
@@ -41,7 +42,7 @@ async def main() -> None:
             model=model,
             plugins=[
                 LocalWorkspace(root=directory),
-                Filesystem(),
+                FileTools(),
                 tools,
             ],
             context=Context(max_tool_output_chars=MAX_TOOL_OUTPUT_CHARS),

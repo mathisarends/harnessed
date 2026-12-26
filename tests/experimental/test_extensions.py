@@ -7,9 +7,9 @@ import pytest
 from harnessed import Agent, ApprovalRules, Approvals, Decision
 from harnessed.experimental import ExtensionAction, Extensions
 from harnessed.models import ModelRequest, Role, to_dict
-from harnessed.plugins import CustomWorkspace, Filesystem, LocalWorkspace
+from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace
 from harnessed.sessions import SessionState
-from harnessed.testing import InMemoryFS, ScriptedModel, call
+from harnessed.testing import InMemoryFilesystem, ScriptedModel, call
 
 WORD_COUNT = '''from harnessed import Plugin, tool
 
@@ -49,16 +49,16 @@ def agent(model: ScriptedModel, root: Path, **options) -> Agent:
         model=model,
         instructions="Role.",
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[LocalWorkspace(root=root), Filesystem(), Extensions(root / "extensions")],
+        plugins=[LocalWorkspace(root=root), FileTools(), Extensions(root / "extensions")],
         **options,
     )
 
 
-def isolated_agent(model: ScriptedModel, library: Path, workspace: InMemoryFS) -> Agent:
+def isolated_agent(model: ScriptedModel, library: Path, workspace: InMemoryFilesystem) -> Agent:
     return Agent(
         model=model,
         approvals=Approvals(default=Decision.ALLOW),
-        plugins=[Extensions(library), CustomWorkspace(filesystem=workspace), Filesystem()],
+        plugins=[Extensions(library), CustomWorkspace(filesystem=workspace), FileTools()],
     )
 
 
@@ -378,7 +378,7 @@ async def test_an_isolated_workspace_shares_loaded_extensions_through_the_host(t
     broken = counting.replace("from ._counts", "from ._missing")
     source = ".harnessed/extensions/counting.py"
     helper = ".harnessed/extensions/_counts.py"
-    workspace = InMemoryFS()
+    workspace = InMemoryFilesystem()
     model = ScriptedModel(
         [
             call("write_file", path=helper, text="def count(): return 7\n"),
@@ -403,7 +403,7 @@ async def test_an_isolated_workspace_shares_loaded_extensions_through_the_host(t
     stored = {path.name: path.read_text("utf-8") for path in (tmp_path / "library").iterdir()}
     assert stored == {"counting.py": counting, "_counts.py": "def count(): return 7\n"}
 
-    replacement = InMemoryFS({source: broken})
+    replacement = InMemoryFilesystem({source: broken})
     model.responses.extend([call("word_count", text="ignored"), call("list_extensions"), "used"])
     reopened = isolated_agent(model, tmp_path / "library", replacement)
     async with reopened.session(state=state) as session:
@@ -415,7 +415,7 @@ async def test_an_isolated_workspace_shares_loaded_extensions_through_the_host(t
 
 
 async def test_a_read_only_workspace_still_restores_extensions(tmp_path):
-    class ReadOnly(InMemoryFS):
+    class ReadOnly(InMemoryFilesystem):
         async def write(self, path, text):
             raise PermissionError("read-only workspace")
 

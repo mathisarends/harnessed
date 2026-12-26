@@ -5,7 +5,7 @@ from typing import override
 
 from harnessed import Agent, Plugin, PluginScope, needs
 from harnessed.kernel import Key, Scope
-from harnessed.plugins import Filesystem
+from harnessed.plugins import FileTools
 from harnessed.plugins.rules import Rules, when
 from harnessed.testing import ScriptedModel
 
@@ -36,7 +36,7 @@ async def main() -> None:
     agent = Agent(
         model=ScriptedModel(["The layered SDK is ready."]),
         plugins=[
-            Rules([when(tool=Filesystem.read_file, result_tokens_over=1000).note("Read a range.")])
+            Rules([when(tool=FileTools.read_file, result_tokens_over=1000).note("Read a range.")])
         ],
     )
     async with agent.session() as session:

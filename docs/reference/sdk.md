@@ -288,22 +288,22 @@ ownership.
 
 ## Workspace providers and tools
 
-Import `LocalWorkspace`, `CustomWorkspace`, `Filesystem` and `Shell` from
-`harnessed.plugins`. Local agents use `[LocalWorkspace(root=path), Filesystem(), Shell()]`.
-To bring an existing file store use `[CustomWorkspace(filesystem=storage), Filesystem()]`.
-A provider exposes services. Tool plugins declare which operations reach the model.
-A missing required backend fails default session startup validation.
+From `harnessed.plugins`, use `[LocalWorkspace(root=path), FileTools(), ShellTools()]`
+or `[CustomWorkspace(filesystem=storage), FileTools()]`. Providers supply services.
+Tool plugins expose operations to the model. Missing services fail startup by default.
 
-The backends are protocols. Import `FilesystemBackend`, `LocalFilesystem`, `FileStat`,
-`SearchResult` and `search_files` from `harnessed.filesystem`, and `ShellBackend`,
-`LocalShell` and `ProcessResult` from `harnessed.shell`. A plugin reaches them with
-`files = needs(FilesystemBackend)` and `shell = needs(ShellBackend)`.
+- `harnessed.filesystem` exports `Filesystem`, `LocalFilesystem`, `FileStat`,
+  `SearchResult` and `search_files`. With `files = needs(Filesystem)`, use
+  `await files.read("notes.txt")`. Paths accept `str | PurePath`.
+- `harnessed.shell` exports `Shell`, `LocalShell` and `ProcessResult`.
+  With `shell = needs(Shell)`, `await shell.run(["git", "status"])` defaults
+  to `cwd=Path(".")` (workspace root) and `timeout_seconds=30`.
 
 ## Sandbox integrations
 
 Import `DockerSandbox` from `harnessed.integrations.docker`, or
 `BubblewrapSandbox` from `harnessed.integrations.bubblewrap`. Both own shared
-shell/filesystem backends; compose them with `Shell()` and `Filesystem()`.
+shell/filesystem backends; compose them with `ShellTools()` and `FileTools()`.
 Docker requires an explicit `image`; Bubblewrap requires a dedicated `rootfs`.
 
 Omit `workspace` for a fresh writable copy of the
@@ -317,28 +317,24 @@ application-configured OCI `runtime` and the image's `python`;
 `commands=BubblewrapCommands(...)` names `bwrap`, `systemd-run`, `systemctl` and
 the rootfs `python`.
 
-`box = session.plugin(sandbox)` returns the running sandbox. Use `box.shell` and
-`box.filesystem` for direct calls such as `box.shell.run(...)` and
-`box.filesystem.grep(query, pattern="**/*", limit=100)`, and
-`await box.export(source=..., destination=...)` to copy one bounded binary file to
-the host. Grep returns `SearchResult(matches, scanned_files, notes)` and executes in
-one built-in worker request.
+`box = session.plugin(sandbox)` exposes `box.shell` and `box.filesystem`.
+`box.filesystem.grep(query, pattern="**/*", limit=100)` returns
+`SearchResult(matches, scanned_files, notes)` in one worker request.
+`await box.export(source=..., destination=...)` copies one bounded binary file to the host.
 
-`Shell(network_on_request=True)` adds `network` and `reason` to `run_command`. It requires a
-`NetworkShellBackend`; see [network requests](../guides/network-requests.md).
+`ShellTools(network_on_request=True)` adds `network` and `reason` to `run_command`.
+It requires `SupportsNetworkCommands`. See [network requests](../guides/network-requests.md).
 
 Text ranges count Unicode characters; a range beyond the transfer budget raises
-`ValueError`. Invalid UTF-8 raises `UnicodeError`. `Shell`
+`ValueError`. Invalid UTF-8 raises `UnicodeError`. `ShellTools`
 configures only its tools; set `env` and `max_output_bytes` on the sandbox or
 backend. Shell deadlines include queueing and launcher startup, and expired
 sandbox startup raises `TimeoutError`.
 
-`Sandbox(backend=MyBackend, workspace=...)` accepts a zero-argument constructor
-or factory returning `SandboxBackend`. Its asynchronous `start()` guarantees
-readiness, its `shell` and `filesystem` properties expose the existing typed
-backend contracts, and `aclose()` owns cleanup. Worker transport remains
-internal to integrations. See [sandboxes](../guides/sandboxes.md) for defaults,
-lifecycle, security boundaries, runtime requirements and the extension protocol.
+`Sandbox(backend=MySandboxRuntime, workspace=...)` takes a zero-argument
+`SandboxRuntime` factory. After `await start(config)`, `shell` and `filesystem`
+are ready. `aclose()` owns cleanup. See [sandbox lifecycle and runtime
+requirements](../guides/sandboxes.md).
 
 ## Voice agents
 
@@ -361,11 +357,11 @@ provider_options={}, client=None)` connects users with an `Agent` through GPT-Li
 
 ## Background shell commands
 
-`Shell(background=BackgroundCommands())` adds tools for commands that keep running while the
-agent works. It requires a workspace whose shell is a `BackgroundShellBackend`,
-such as `LocalWorkspace`; any other workspace fails session startup with
-`ConfigError`. The full signature is
-`Shell(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=None, network_on_request=False)`.
+`ShellTools(cwd=".", *, timeout_seconds=30.0, max_timeout_seconds=600.0, background=None, network_on_request=False)`
+
+`ShellTools(background=BackgroundCommands())` requires a shell implementing
+`SupportsBackgroundCommands`, such as `LocalShell`. Otherwise session startup
+raises `ConfigError`.
 
 Import `BackgroundCommands` from `harnessed.plugins`. It accepts `wait_seconds=10`,
 `timeout_seconds=None` (inherit the shell timeout) and `max_commands=32`.
@@ -381,7 +377,7 @@ are cleaned up on termination, plugin disposal, backend replacement and session
 closure; live handles are not restored or replayed. Backend capture limits and
 the 600-second maximum deadline still apply.
 
-`BackgroundShellBackend`, `ShellProcess`, `ProcessSnapshot` and `ProcessState` are
+`SupportsBackgroundCommands`, `RunningProcess`, `ProcessSnapshot` and `ProcessState` are
 exported from `harnessed.shell`; the tool results `CommandInfo` and
 `CommandResult` from `harnessed.plugins.shell`. See
 [registration, tool sequences and lifecycle](../guides/background-shell.md).

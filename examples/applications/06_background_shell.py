@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Approvals
 from harnessed.models import Decision, ModelChunk, ModelRequest, ToolCall, ToolMessage
-from harnessed.plugins import BackgroundCommands, LocalWorkspace, Shell
+from harnessed.plugins import BackgroundCommands, LocalWorkspace, ShellTools
 from harnessed.testing import CallbackModel
 
 
@@ -79,7 +79,7 @@ async def main() -> None:
             approvals=Approvals(default=Decision.ASK, approver=lambda _: Decision.ALLOW),
             plugins=[
                 LocalWorkspace(root=workspace),
-                Shell(background=BackgroundCommands(timeout_seconds=10)),
+                ShellTools(background=BackgroundCommands(timeout_seconds=10)),
             ],
         )
         async with agent.session() as session:

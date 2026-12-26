@@ -13,7 +13,7 @@ from harnessed.errors import NetworkUnavailable, SandboxError, SandboxTimeout
 from harnessed.integrations import docker
 from harnessed.integrations.sandbox import NetworkAccess, SandboxConfig, Workspace
 from harnessed.integrations.sandbox.transport import ProcessOutput
-from harnessed.shell import NetworkShellBackend, ProcessResult
+from harnessed.shell import ProcessResult, SupportsNetworkCommands
 from harnessed.testing import ScriptedModel
 
 ENGINE = (
@@ -82,8 +82,8 @@ def engine(monkeypatch) -> Engine:
 @asynccontextmanager
 async def running_backend(
     tmp_path: Path, *, network: NetworkAccess = NetworkAccess.NONE
-) -> AsyncIterator[docker.DockerBackend]:
-    backend = docker.DockerBackend(image="test")
+) -> AsyncIterator[docker.DockerRuntime]:
+    backend = docker.DockerRuntime(image="test")
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path), network=network))
     try:
         yield backend
@@ -92,10 +92,10 @@ async def running_backend(
 
 
 async def with_network(
-    backend: docker.DockerBackend, *argv: str, timeout_seconds: float = 5
+    backend: docker.DockerRuntime, *argv: str, timeout_seconds: float = 5
 ) -> ProcessResult:
     shell = backend.shell
-    assert isinstance(shell, NetworkShellBackend)
+    assert isinstance(shell, SupportsNetworkCommands)
     return await shell.run_with_network(list(argv), cwd=Path(), timeout_seconds=timeout_seconds)
 
 
@@ -217,7 +217,7 @@ async def test_live_docker_connects_one_command_only(tmp_path):
     async with Agent(model=ScriptedModel([]), plugins=[sandbox]).session() as session:
         box = session.plugin(sandbox)
         shell = box.shell
-        assert isinstance(shell, NetworkShellBackend)
+        assert isinstance(shell, SupportsNetworkCommands)
 
         async def offline() -> bool:
             result = await shell.run(connect, cwd=Path(), timeout_seconds=10)

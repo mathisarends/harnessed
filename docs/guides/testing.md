@@ -71,18 +71,18 @@ and tool execution are unavailable.
 
 ## Observable backend fakes
 
-`InMemoryFS` and `FakeShell` implement the backend protocols. Supply them through
+`InMemoryFilesystem` and `FakeShell` implement the backend protocols. Supply them through
 `CustomWorkspace` and install the same tool plugins as in production.
 
 ```python
-from harnessed.plugins import CustomWorkspace, Filesystem, Shell
-from harnessed.testing import FakeShell, InMemoryFS
+from harnessed.plugins import CustomWorkspace, FileTools, ShellTools
+from harnessed.testing import FakeShell, InMemoryFilesystem
 
-files = InMemoryFS({"project/notes.txt": "Remember this."})
+files = InMemoryFilesystem({"project/notes.txt": "Remember this."})
 commands = FakeShell({"pytest": "1 passed"})
 agent = Agent(
     model=ScriptedModel([call("run_command", argv=["pytest"]), reply("Tests pass")]),
-    plugins=[CustomWorkspace(filesystem=files, shell=commands), Filesystem(), Shell()],
+    plugins=[CustomWorkspace(filesystem=files, shell=commands), FileTools(), ShellTools()],
 )
 ```
 
@@ -104,10 +104,10 @@ matching slots in an existing agent configuration:
 
 ```python
 async def test_workspace(harnessed_session):
-    files = InMemoryFS({"note.txt": "virtual"})
+    files = InMemoryFilesystem({"note.txt": "virtual"})
     async with harnessed_session(
         script=[call("read_file", path="note.txt"), reply("done")],
-        plugins=[CustomWorkspace(filesystem=files), Filesystem()],
+        plugins=[CustomWorkspace(filesystem=files), FileTools()],
     ) as session:
         result = await session.run("Read the note")
         assert assert_tool_called(result, "read_file")[1].content == "virtual"

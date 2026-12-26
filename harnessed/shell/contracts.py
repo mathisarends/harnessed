@@ -21,7 +21,7 @@ class ProcessResult:
     stderr: str
 
 
-class ShellBackend(Protocol):
+class Shell(Protocol):
     """Run argv with a deadline including queueing, launch and execution.
 
     Expiry raises TimeoutError; cancellation propagates CancelledError after
@@ -29,13 +29,15 @@ class ShellBackend(Protocol):
     Configure environment and capture limits on the implementation itself.
     """
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
-        """Run argv within timeout seconds; drain owned cleanup before returning or raising."""
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
+        """Run argv from the workspace root by default, with a 30-second default timeout."""
         ...
 
 
 @runtime_checkable
-class NetworkShellBackend(ShellBackend, Protocol):
+class SupportsNetworkCommands(Shell, Protocol):
     """Optional capability of a workspace that keeps ordinary commands offline."""
 
     async def run_with_network(
@@ -67,7 +69,7 @@ class ProcessSnapshot:
     error: str | None = None
 
 
-class ShellProcess(Protocol):
+class RunningProcess(Protocol):
     """One owned command. Terminal snapshots are available after cleanup finishes.
 
     Cancelling wait() must leave the command running. terminate() is idempotent,
@@ -93,7 +95,7 @@ class ShellProcess(Protocol):
 
 
 @runtime_checkable
-class BackgroundShellBackend(ShellBackend, Protocol):
+class SupportsBackgroundCommands(Shell, Protocol):
     """Optional interactive capability, independent of the foreground contract.
 
     start() returns promptly without waiting for exit. Cancellation during start
@@ -101,6 +103,6 @@ class BackgroundShellBackend(ShellBackend, Protocol):
     process tree until termination, including after its parent tool call ends.
     """
 
-    async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ShellProcess:
+    async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> RunningProcess:
         """Launch within timeout seconds and return an owned handle without waiting for exit."""
         ...

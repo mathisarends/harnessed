@@ -19,7 +19,7 @@ from .contracts import (
     ProcessResult,
     ProcessSnapshot,
     ProcessState,
-    ShellProcess,
+    RunningProcess,
 )
 
 if os.name == "nt":
@@ -59,7 +59,9 @@ class LocalShell:
             environment="local", working_directory=str((self.root / cwd).resolve())
         )
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         process = await self._start(
             argv, cwd=cwd, timeout_seconds=timeout_seconds, interactive=False
         )
@@ -77,7 +79,7 @@ class LocalShell:
         assert result.returncode is not None
         return ProcessResult(result.returncode, result.stdout, result.stderr)
 
-    async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ShellProcess:
+    async def start(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> RunningProcess:
         return await self._start(argv, cwd=cwd, timeout_seconds=timeout_seconds, interactive=True)
 
     async def _start(

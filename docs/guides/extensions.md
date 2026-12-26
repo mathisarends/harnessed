@@ -17,14 +17,14 @@ from pathlib import Path
 
 from harnessed import Agent
 from harnessed.experimental import Extensions
-from harnessed.plugins import Filesystem, LocalWorkspace
+from harnessed.plugins import FileTools, LocalWorkspace
 
 root = Path.cwd()
 agent = Agent(
     model="deepseek:deepseek-chat",
     plugins=[
         LocalWorkspace(root=root),
-        Filesystem(),
+        FileTools(),
         Extensions(root / ".harnessed" / "extensions"),
     ],
 )
@@ -130,13 +130,13 @@ from harnessed import Agent
 from harnessed.experimental import Extensions
 from harnessed.integrations.docker import DockerSandbox
 from harnessed.integrations.sandbox import Workspace
-from harnessed.plugins import Filesystem
+from harnessed.plugins import FileTools
 
 agent = Agent(
     model="deepseek:deepseek-chat",
     plugins=[
         DockerSandbox(image="agent:latest", workspace=Workspace.copy_from(".")),
-        Filesystem(),
+        FileTools(),
         Extensions(".harnessed/extensions"),
     ],
 )

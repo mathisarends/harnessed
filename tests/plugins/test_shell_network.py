@@ -7,7 +7,7 @@ from harnessed import Agent, ApprovalRules, Approvals, Decision, Session
 from harnessed.errors import CommandTimeout, ConfigError, NetworkUnavailable
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.models import ApprovalResponse, ShellExecution, ToolResult, ToolStatus
-from harnessed.plugins import CustomWorkspace, LocalWorkspace, Shell, ShellAction
+from harnessed.plugins import CustomWorkspace, LocalWorkspace, ShellAction, ShellTools
 from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
@@ -22,7 +22,9 @@ class OfflineShell:
     def shell_execution(self, cwd: Path) -> ShellExecution:
         return ShellExecution(environment="test", working_directory=cwd.as_posix(), network="none")
 
-    async def run(self, argv: list[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: list[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         self.offline.append(argv)
         return ProcessResult(0, "offline", "")
 
@@ -42,7 +44,7 @@ def network_call(*argv: str, reason: str = "Install the dependencies"):
 def agent(shell: OfflineShell, approvals: Approvals | None = None, *steps) -> Agent:
     return Agent(
         model=ScriptedModel([*steps, "done"]),
-        plugins=[CustomWorkspace(shell=shell), Shell(network_on_request=True)],
+        plugins=[CustomWorkspace(shell=shell), ShellTools(network_on_request=True)],
         approvals=approvals,
     )
 
@@ -190,7 +192,7 @@ async def test_a_command_that_declines_network_access_runs_without_a_question():
 async def test_network_arguments_exist_only_when_the_application_allows_requests(allowed):
     model = ScriptedModel([call("run_command", argv=["curl"], network=True, reason="x"), "done"])
     shell = OfflineShell()
-    plugins = [CustomWorkspace(shell=shell), Shell(network_on_request=allowed)]
+    plugins = [CustomWorkspace(shell=shell), ShellTools(network_on_request=allowed)]
     async with Agent(model=model, plugins=plugins).session() as session:
         (receipt,) = await results(session)
     (tool,) = [tool for tool in model.requests[0].tools if tool.name == "run_command"]
@@ -200,7 +202,7 @@ async def test_network_arguments_exist_only_when_the_application_allows_requests
 
 
 async def test_a_workspace_without_the_capability_fails_at_startup(tmp_path):
-    plugins = [LocalWorkspace(root=tmp_path), Shell(network_on_request=True)]
+    plugins = [LocalWorkspace(root=tmp_path), ShellTools(network_on_request=True)]
     with pytest.raises(ConfigError, match="network_on_request"):
         async with Agent(model=ScriptedModel([]), plugins=plugins).session():
             pytest.fail("Should fail at startup")

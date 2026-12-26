@@ -42,7 +42,7 @@ agent = Agent(
 unmatched calls before that fallback. Explicit rules must agree whenever they
 match the same call. A single action can cover several tools. Enum members of
 different classes have separate identities even when their values coincide. The
-SDK publishes `FilesystemAction`, `ShellAction` and `SubagentAction` in
+SDK publishes `FileAction`, `ShellAction` and `SubagentAction` in
 `harnessed.plugins` for its built-in operations.
 
 Local one-off rules can reference a decorated method, for example
@@ -78,11 +78,11 @@ review unless an existing grant matches.
 ```python
 from harnessed import ApprovalRules, Approvals
 from harnessed.models import RiskLevel
-from harnessed.plugins import FilesystemAction
+from harnessed.plugins import FileAction
 
 approvals = Approvals.auto(
     model=review_model,
-    rules=ApprovalRules(allow=[FilesystemAction.READ], human=[FilesystemAction.DELETE]),
+    rules=ApprovalRules(allow=[FileAction.READ], human=[FileAction.DELETE]),
     max_risk=RiskLevel.LOW,
     approver=confirm_with_user,
 )
@@ -96,7 +96,7 @@ The following policy denies unmatched actions and reviews only selected tools.
 ```python
 from harnessed import ApprovalRules, Approvals, AutoReview, Decision
 from harnessed.models import RiskLevel
-from harnessed.plugins import FilesystemAction, ShellAction
+from harnessed.plugins import FileAction, ShellAction
 from harnessed.tools import PreparedToolCall
 
 
@@ -109,9 +109,9 @@ def restrict(plan: PreparedToolCall) -> Decision:
 approvals = Approvals(
     default=Decision.DENY,
     rules=ApprovalRules(
-        allow=[FilesystemAction.READ],
-        ask=[FilesystemAction.WRITE, ShellAction.EXECUTE],
-        human=[FilesystemAction.DELETE],
+        allow=[FileAction.READ],
+        ask=[FileAction.WRITE, ShellAction.EXECUTE],
+        human=[FileAction.DELETE],
     ),
     guard=restrict,
     reviewer=AutoReview(model=review_model, max_risk=RiskLevel.LOW),

@@ -7,12 +7,12 @@ from pathlib import Path
 from harnessed import Agent, Approvals, Instructions, Limits, SystemPrompt
 from harnessed.events import ApprovalNeededEvent, TextDeltaEvent, ToolCallRequestedEvent
 from harnessed.models import Decision
-from harnessed.plugins import Filesystem, LocalWorkspace
+from harnessed.plugins import FileTools, LocalWorkspace
 
 
 async def main() -> None:
     workspace = Path.cwd()
-    filesystem = Filesystem()
+    filesystem = FileTools()
     agent = Agent(
         approvals=Approvals(default=Decision.ASK),
         model=f"deepseek:{os.environ.get('DEEPSEEK_MODEL', 'deepseek-chat')}",

@@ -87,7 +87,9 @@ class WorkerClient:
         )
         await self.request(request, TypeAdapter(type(None)))
 
-    async def run(self, argv: Sequence[str], *, cwd: Path, timeout_seconds: float) -> ProcessResult:
+    async def run(
+        self, argv: Sequence[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0
+    ) -> ProcessResult:
         if not argv or not 0 < timeout_seconds <= 600:
             raise ConfigError("Commands require argv and a timeout in (0, 600]")
         request = Request(
@@ -109,11 +111,11 @@ class WorkerClient:
             )
         return ProcessResult(result.returncode, result.stdout, result.stderr)
 
-    async def read(self, path: PurePath, *, offset: int = 0, limit: int | None = None) -> str:
+    async def read(self, path: str | PurePath, *, offset: int = 0, limit: int | None = None) -> str:
         request = self._file_request(Operation.READ, path, offset=offset, limit=limit)
         return await self.request(request, TypeAdapter(str))
 
-    async def read_bytes(self, path: PurePath, *, limit: int | None = None) -> bytes:
+    async def read_bytes(self, path: str | PurePath, *, limit: int | None = None) -> bytes:
         if limit is not None and limit < 0:
             raise ConfigError("File ranges must be non-negative")
         request = self._file_request(Operation.READ_BYTES, path, limit=limit)
@@ -128,14 +130,14 @@ class WorkerClient:
             raise SandboxError("File response exceeds max_transfer_bytes")
         return data if limit is None else data[:limit]
 
-    async def write(self, path: PurePath, text: str) -> None:
+    async def write(self, path: str | PurePath, text: str) -> None:
         if len(text.encode("utf-8")) > self.config.limits.max_transfer_bytes:
             raise ConfigError("File write exceeds max_transfer_bytes")
         await self.request(
             self._file_request(Operation.WRITE, path, text=text), TypeAdapter(type(None))
         )
 
-    async def list(self, path: PurePath) -> Sequence[FileStat]:
+    async def list(self, path: str | PurePath) -> Sequence[FileStat]:
         return await self.request(
             self._file_request(Operation.LIST, path), TypeAdapter(list[FileStat])
         )
@@ -153,16 +155,16 @@ class WorkerClient:
         request = self._file_request(Operation.GREP, Path(pattern), text=query, limit=limit)
         return await self.request(request, TypeAdapter(SearchResult))
 
-    async def stat(self, path: PurePath) -> FileStat:
+    async def stat(self, path: str | PurePath) -> FileStat:
         return await self.request(self._file_request(Operation.STAT, path), TypeAdapter(FileStat))
 
-    async def exists(self, path: PurePath) -> bool:
+    async def exists(self, path: str | PurePath) -> bool:
         return await self.request(self._file_request(Operation.EXISTS, path), TypeAdapter(bool))
 
-    async def delete(self, path: PurePath) -> None:
+    async def delete(self, path: str | PurePath) -> None:
         await self.request(self._file_request(Operation.DELETE, path), TypeAdapter(type(None)))
 
-    async def replace(self, path: PurePath, old: str, new: str) -> None:
+    async def replace(self, path: str | PurePath, old: str, new: str) -> None:
         request = self._file_request(Operation.REPLACE, path, old=old, new=new)
         await self.request(request, TypeAdapter(type(None)))
 
@@ -207,10 +209,12 @@ class WorkerClient:
             await finish(self.transport.aclose())
             raise SandboxError("Invalid sandbox worker response") from error
 
-    def _file_request(self, operation: Operation, path: PurePath, **values: JsonValue) -> Request:
+    def _file_request(
+        self, operation: Operation, path: str | PurePath, **values: JsonValue
+    ) -> Request:
         data = {
             "operation": operation,
-            "path": path.as_posix(),
+            "path": path if isinstance(path, str) else path.as_posix(),
             "max_transfer_bytes": self.config.limits.max_transfer_bytes,
             **values,
         }

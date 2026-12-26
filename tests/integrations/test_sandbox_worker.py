@@ -25,7 +25,7 @@ from harnessed.integrations.sandbox.transport.worker import (
     filesystem as worker_filesystem,
     runtime as worker_runtime,
 )
-from harnessed.plugins import CustomWorkspace, Filesystem
+from harnessed.plugins import CustomWorkspace, FileTools
 from harnessed.testing import mount_plugin
 
 _REQUEST_TIMEOUT_SECONDS = 0.02
@@ -117,7 +117,7 @@ async def test_grep_skips_invalid_utf8_and_still_searches_later_text_files(tmp_p
     (tmp_path / "b.txt").write_text("needle", encoding="utf-8")
     for files in (LocalFilesystem(tmp_path), worker_files):
         async with mount_plugin(
-            Filesystem(), services=(CustomWorkspace(filesystem=files),)
+            FileTools(), services=(CustomWorkspace(filesystem=files),)
         ) as tools:
             result = await tools.grep("needle", pattern="*")
         assert result.matches == ("b.txt:1: needle",)
@@ -139,7 +139,7 @@ async def test_text_reads_fail_explicitly_when_byte_budget_is_too_small(
 async def test_read_file_never_returns_silently_shortened_content(tmp_path, worker_files):
     (tmp_path / "large.txt").write_text("x" * 2000, encoding="utf-8")
     async with mount_plugin(
-        Filesystem(), services=(CustomWorkspace(filesystem=worker_files),)
+        FileTools(), services=(CustomWorkspace(filesystem=worker_files),)
     ) as tools:
         with pytest.raises(ValueError, match="max_transfer_bytes"):
             await tools.read_file("large.txt", limit=1000)
@@ -158,7 +158,7 @@ async def test_text_ranges_count_characters_and_transfer_budget_counts_bytes(
     (tmp_path / "short.txt").write_text("x" * 256, encoding="utf-8")
     assert await worker_files.read(Path("short.txt"), limit=1000) == "x" * 256
     assert await worker_files.read(Path("short.txt"), offset=256, limit=1000) == ""
-    assert await worker_files.read(Path("unicode.txt"), limit=0) == ""
+    assert await worker_files.read("unicode.txt", limit=0) == ""
 
 
 async def test_backend_grep_searches_beyond_transfer_limit_without_transferring_previews(
@@ -237,11 +237,11 @@ async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source
 
     monkeypatch.setattr(docker, "worker_source", build_script)
     monkeypatch.setattr(docker, "run_process", run)
-    async with aclosing(docker.DockerBackend(image="test")) as backend:
+    async with aclosing(docker.DockerRuntime(image="test")) as backend:
         await backend.start(worker_files.config)
         assert operations == ["stat"]
         async with mount_plugin(
-            Filesystem(), services=(CustomWorkspace(filesystem=backend.filesystem),)
+            FileTools(), services=(CustomWorkspace(filesystem=backend.filesystem),)
         ) as tools:
             result = await tools.grep("needle", pattern="*")
         assert result.matches == () and result.scanned_files == 1000
@@ -285,7 +285,8 @@ async def test_a_command_stopped_at_its_deadline_leaves_the_sandbox_open(tmp_pat
     assert transport_seconds > command_seconds, "The worker needs time to report its deadline"
 
     transport.outcome = False
-    result = await client.run(["fast"], cwd=Path(), timeout_seconds=3)
+    result = await client.run(["fast"])
+    assert transport.deadlines[-1][0] == 30
     assert result.stdout == "done"
 
 

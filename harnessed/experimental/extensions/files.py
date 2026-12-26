@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path, PurePath, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from harnessed.filesystem import FileStat, FilesystemBackend, LocalFilesystem
+from harnessed.filesystem import FileStat, Filesystem, LocalFilesystem
 from harnessed.kernel import run_sync
 
 from .sources import ExtensionSources, ModuleSource
@@ -17,7 +17,7 @@ _MAX_DESCRIPTION_CHARS = 200
 
 
 class ExtensionFiles:
-    def __init__(self, directory: Path, workspace: FilesystemBackend | None) -> None:
+    def __init__(self, directory: Path, workspace: Filesystem | None) -> None:
         shared = workspace is None or isinstance(workspace, LocalFilesystem)
         self.shown = directory.absolute() if shared else _WORKSPACE_DIRECTORY
         self._directory = directory
@@ -69,7 +69,7 @@ class ExtensionFiles:
             yield copy
 
 
-async def _python_files(files: FilesystemBackend, directory: PurePath) -> list[PurePath]:
+async def _python_files(files: Filesystem, directory: PurePath) -> list[PurePath]:
     found: list[PurePath] = []
     pending = [directory]
     while pending:

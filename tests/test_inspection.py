@@ -2,9 +2,9 @@ import pytest
 
 from harnessed import Agent, Plugin, PluginScope, Service, needs, observes, tool
 from harnessed.kernel import Key, PluginStatus, Scope
-from harnessed.plugins import LocalWorkspace, Shell
+from harnessed.plugins import LocalWorkspace, ShellTools
 from harnessed.sessions import SessionInspection
-from harnessed.shell import ShellBackend
+from harnessed.shell import Shell
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolAvailability, ToolDisabledReason, ToolRegistry
 
@@ -109,7 +109,7 @@ async def test_missing_chain_uses_key_identity_and_stops_at_cycles():
 async def test_plugin_can_trace_shell_to_failed_provider_without_exception_payload():
     attempts = []
 
-    class Broken(Plugin, needs=(int,), provides=ShellBackend):
+    class Broken(Plugin, needs=(int,), provides=Shell):
         async def setup(self, scope: PluginScope) -> None:
             attempts.append("setup")
             raise RuntimeError("sentinel secret")
@@ -118,7 +118,7 @@ async def test_plugin_can_trace_shell_to_failed_provider_without_exception_paylo
         inspection = needs(SessionInspection)
 
     async with Agent(model=ScriptedModel([]), plugins=[Observer()]).session() as session:
-        shell = await session.mount(Shell())
+        shell = await session.mount(ShellTools())
         provider = await session.mount(Broken())
         (observer,) = session.scope.active_plugins(Observer)
         assert observer.inspection is session.inspection
@@ -127,7 +127,7 @@ async def test_plugin_can_trace_shell_to_failed_provider_without_exception_paylo
         (candidate,) = diagnostic.candidates
         assert candidate.mount_id == shell.mount_id
         (backend,) = candidate.missing
-        assert backend.key is ShellBackend
+        assert backend.key is Shell
         assert backend.candidates == (provider.mount_id,)
         waiting = observer.inspection.snapshot()
         (upstream,) = waiting.dependencies(shell.mount_id)
@@ -162,7 +162,7 @@ async def test_registry_owner_beats_declarations_including_overrides_and_dynamic
             pytest.fail("inspection called a dynamic tool")
 
     async with Agent(model=ScriptedModel([])).session() as session:
-        shell = await session.mount(Shell())
+        shell = await session.mount(ShellTools())
         workspace = await session.mount(LocalWorkspace(tmp_path))
         inspect = session.inspection
         assert inspect.explain_tool("run_command").mount_id == shell.mount_id
@@ -170,7 +170,7 @@ async def test_registry_owner_beats_declarations_including_overrides_and_dynamic
         assert disabled.disabled_reason is ToolDisabledReason.CONDITION
         assert disabled.mount_id == shell.mount_id
         state = inspect.snapshot()
-        assert ShellBackend in state.mount(workspace.mount_id).provides
+        assert Shell in state.mount(workspace.mount_id).provides
         async with session.mount(Override()) as override:
             assert inspect.explain_tool("run_command").mount_id == override.mount_id
             assert inspect.snapshot().tools.declared[override.mount_id] == ("run_command",)

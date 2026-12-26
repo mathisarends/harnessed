@@ -7,10 +7,10 @@ from typing import Annotated, NamedTuple
 from pydantic import Field
 
 from harnessed.errors import ConfigError
-from harnessed.filesystem import FilesystemBackend, LocalFilesystem
+from harnessed.filesystem import Filesystem, LocalFilesystem
 from harnessed.kernel import PluginScope, PluginSpec, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin, PluginConfig
-from harnessed.shell import LocalShell, ShellBackend, WorkspaceExecutables
+from harnessed.shell import LocalShell, Shell, WorkspaceExecutables
 
 
 class _EnvironmentVariable(NamedTuple):
@@ -50,21 +50,19 @@ class LocalWorkspace(Plugin[LocalWorkspaceConfig], slot="workspace"):
             env=dict(self.config.env) if self.config.env is not None else None,
             max_output_bytes=self.config.max_output_bytes,
         )
-        scope.provide(FilesystemBackend, files)
-        scope.provide(ShellBackend, shell)
+        scope.provide(Filesystem, files)
+        scope.provide(Shell, shell)
         scope.provide(ExecutableInstaller, WorkspaceExecutables(shell))
 
     def _as_plugin_spec(self) -> PluginSpec:
         return replace(
             super()._as_plugin_spec(),
-            provides=(ExecutableInstaller, FilesystemBackend, ShellBackend),
+            provides=(ExecutableInstaller, Filesystem, Shell),
         )
 
 
 class CustomWorkspace(Plugin, slot="workspace"):
-    def __init__(
-        self, *, filesystem: FilesystemBackend | None = None, shell: ShellBackend | None = None
-    ) -> None:
+    def __init__(self, *, filesystem: Filesystem | None = None, shell: Shell | None = None) -> None:
         super().__init__()
         if filesystem is None and shell is None:
             raise ConfigError("CustomWorkspace requires a filesystem or shell backend")
@@ -73,15 +71,15 @@ class CustomWorkspace(Plugin, slot="workspace"):
 
     async def setup(self, scope: PluginScope) -> None:
         if self.filesystem is not None:
-            scope.provide(FilesystemBackend, self.filesystem)
+            scope.provide(Filesystem, self.filesystem)
         if self.shell is not None:
-            scope.provide(ShellBackend, self.shell)
+            scope.provide(Shell, self.shell)
             scope.provide(ExecutableInstaller, WorkspaceExecutables(self.shell))
 
     def _as_plugin_spec(self) -> PluginSpec:
         keys = []
         if self.filesystem is not None:
-            keys.append(FilesystemBackend)
+            keys.append(Filesystem)
         if self.shell is not None:
-            keys.extend((ExecutableInstaller, ShellBackend))
+            keys.extend((ExecutableInstaller, Shell))
         return replace(super()._as_plugin_spec(), provides=tuple(keys))

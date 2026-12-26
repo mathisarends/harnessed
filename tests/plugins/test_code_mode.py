@@ -30,7 +30,7 @@ from harnessed.models import (
     ToolResult,
     ToolStatus,
 )
-from harnessed.plugins import LocalWorkspace, Shell, Subagents, ToolSearch
+from harnessed.plugins import LocalWorkspace, ShellTools, Subagents, ToolSearch
 from harnessed.testing import ScriptedModel, call
 from harnessed.tools import ToolInvocation
 from tests._crashes import WAIT_SECONDS, CrashingStore, finish
@@ -605,7 +605,7 @@ async def test_a_failing_command_returns_its_exit_code(tmp_path):
 result = await run_command(argv=["python", "-c", "import sys; print(5); sys.exit(3)"])
 (result["returncode"], result["stdout"].strip())
 """
-    outcome = await _run(code, plugins=[LocalWorkspace(tmp_path), Shell()])
+    outcome = await _run(code, plugins=[LocalWorkspace(tmp_path), ShellTools()])
 
     assert outcome.status is ToolStatus.OK
     assert outcome.text == '[3, "5"]'

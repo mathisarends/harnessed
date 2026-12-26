@@ -6,9 +6,9 @@ from typing import Protocol, Self
 from pydantic import Field, model_validator
 
 from harnessed.errors import ConfigError, SandboxError as SandboxError
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.plugin import PluginConfig
-from harnessed.shell import ShellBackend
+from harnessed.shell import Shell
 from harnessed.shell.contracts import EnvironmentVariables
 
 BYTES_PER_MIB = 1_048_576
@@ -74,7 +74,7 @@ class SandboxConfig(SandboxOptions[Workspace]):
     pass
 
 
-class SandboxBackend(Protocol):
+class SandboxRuntime(Protocol):
     """Own one isolated workspace and its typed services for a single mount.
 
     start returns only after both services are ready and configured isolation and
@@ -88,12 +88,12 @@ class SandboxBackend(Protocol):
         ...
 
     @property
-    def shell(self) -> ShellBackend:
+    def shell(self) -> Shell:
         """Return the ready workspace's shell; fail before readiness or after close."""
         ...
 
     @property
-    def filesystem(self) -> FilesystemBackend:
+    def filesystem(self) -> Filesystem:
         """Return the ready workspace's filesystem; fail before readiness or after close."""
         ...
 

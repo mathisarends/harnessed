@@ -152,7 +152,7 @@ text; absolute paths, traversal and escaping symlinks are rejected.
 `directory` is the absolute path of a skill directory on the filesystem. It is
 `None` for an inline skill, which has no resource files, and for a skill inside
 a zip archive. Scripts remain resource files; executing them requires a
-separately configured tool such as Shell and its approval policy, and a skill
+separately configured tool such as `ShellTools` and its approval policy, and a skill
 directory on the filesystem.
 
 Both tools belong to the `SkillTools` plugin in the `skill_tools` slot, which

@@ -1,7 +1,7 @@
 # Sandboxed shell and filesystem tools
 
-Sandbox integrations supply one shared workspace to `Shell` and
-`Filesystem`. Install only the tool plugins you want the model to use.
+Sandbox integrations supply one shared workspace to `ShellTools` and
+`FileTools`. Install only the tool plugins you want the model to use.
 Both work on the mounted workspace; they never select a sandbox or the host themselves.
 
 These integrations use the standard library and the existing Pydantic dependency.
@@ -18,32 +18,30 @@ image containing Python 3.12 or newer, for example `docker pull python:3.12-slim
 Image pulling is never automatic. Pin an image digest for reproducible deployments.
 
 ```python
-from pathlib import Path
-
 from harnessed import Agent
 from harnessed.integrations.docker import DockerSandbox
 from harnessed.integrations.sandbox import Workspace
-from harnessed.plugins import Filesystem, Shell
+from harnessed.plugins import FileTools, ShellTools
 
 sandbox = DockerSandbox(
     image="python:3.12-slim",
     workspace=Workspace.copy_from("./project"),
 )
-agent = Agent(model=model, plugins=[sandbox, Shell(), Filesystem()])
+agent = Agent(model=model, plugins=[sandbox, ShellTools(), FileTools()])
 
 async with agent.session() as session:
     await session.run("Create a report at reports/result.md.")
     box = session.plugin(sandbox)
 
-    result = await box.shell.run(["python3", "--version"], cwd=Path("."), timeout_seconds=30)
-    report = await box.filesystem.read(Path("reports/result.md"))
+    result = await box.shell.run(["python3", "--version"])
+    report = await box.filesystem.read("reports/result.md")
     matches = await box.filesystem.grep("TODO", pattern="**/*.py", limit=20)
     await box.export(source="reports/result.md", destination="./output/result.md")
 ```
 
 `session.plugin(sandbox)` returns the sandbox running in this session. Its `shell`
-and `filesystem` are the services that plugins reach with `needs(ShellBackend)` and
-`needs(FilesystemBackend)`, and `export()` copies one file to the host. These direct
+and `filesystem` are the services that plugins reach with `needs(Shell)` and
+`needs(Filesystem)`, and `export()` copies one file to the host. These direct
 Python calls are application operations; model tool calls still pass through the
 tool registry and approval policy.
 
@@ -178,7 +176,7 @@ to the daemon host, with Docker Desktop applying its own sharing rules. The
 container's non-root user must have access to the selected directory. Read-only
 mounts are enforced by the runtime for both shell commands and filesystem tools.
 
-Tool paths and `Shell(cwd="nested")` are relative to the backend workspace.
+Tool paths and `ShellTools(cwd="nested")` are relative to the backend workspace.
 Sandbox backend paths use portable `/` separators; host-native `Path` arguments
 are normalized by the tool layer. Absolute paths, `..` and drive names are
 rejected. Reads and writes never follow symlinks and pin directory
@@ -208,7 +206,7 @@ may take additional time.
 ## Approvals and cancellation
 
 The approval policy also applies to sandboxed tools and
-[allows every tool by default](approvals.md). `Filesystem` includes read, write, list,
+[allows every tool by default](approvals.md). `FileTools` includes read, write, list,
 glob, grep, edit and delete operations. Custom Python plugins and model clients run in
 the agent process and are outside this isolation boundary.
 
@@ -233,31 +231,31 @@ reported rather than falling back to local execution.
 from harnessed.integrations.sandbox import Sandbox, Workspace
 
 sandbox = Sandbox(
-    backend=MySandboxBackend,  # Application-provided, zero-argument constructor.
+    backend=MySandboxRuntime,  # Application-provided, zero-argument constructor.
     workspace=Workspace.copy_from("./project"),
 )
 ```
 
-Implement `SandboxBackend` with lifecycle operations and the existing typed
+Implement `SandboxRuntime` with lifecycle operations and the existing typed
 shell and filesystem services. No worker messages or JSON serialization are
 required from third-party backends:
 
 ```python
 from typing import Protocol
 
-from harnessed.filesystem import FilesystemBackend
+from harnessed.filesystem import Filesystem
 from harnessed.integrations.sandbox import SandboxConfig
-from harnessed.shell import ShellBackend
+from harnessed.shell import Shell
 
 
-class SandboxBackend(Protocol):
+class SandboxRuntime(Protocol):
     async def start(self, config: SandboxConfig) -> None: ...
 
     @property
-    def shell(self) -> ShellBackend: ...
+    def shell(self) -> Shell: ...
 
     @property
-    def filesystem(self) -> FilesystemBackend: ...
+    def filesystem(self) -> Filesystem: ...
 
     async def aclose(self) -> None: ...
 ```
@@ -271,12 +269,12 @@ class SandboxBackend(Protocol):
 
 The class constructor or synchronous factory creates fresh state for every mount. It must not return
 a shared live backend. `Sandbox` owns cleanup with public kernel operations and
-publishes its `ShellBackend` and `FilesystemBackend` services only after
+publishes its `Shell` and `Filesystem` services only after
 startup succeeds.
 
 Docker and Bubblewrap share an internal worker client and versioned JSON
 transport. This is an implementation detail; a backend using a vendor SDK can
-provide its own `ShellBackend` and `FilesystemBackend` implementations.
+provide its own `Shell` and `Filesystem` implementations.
 
 Filesystem implementations provide `grep()` alongside reads, writes and
 metadata. Implement it in the remote runtime to batch discovery and reads. An
@@ -285,7 +283,7 @@ implementation that only needs a Python fallback can delegate to
 
 The fallback preserves search notes and skips `UnicodeError`; other read errors,
 including a preview that exceeds a backend's byte cap, propagate explicitly.
-`Shell(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures
+`ShellTools(cwd=".", timeout_seconds=30, max_timeout_seconds=600)` only configures
 tool arguments and schema limits. Configure workload `env` and
 `max_output_bytes` on the sandbox or supplied shell backend. For local
 execution, configure these options on `LocalWorkspace`.
