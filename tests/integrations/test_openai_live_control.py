@@ -1,0 +1,190 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+
+import pytest
+from openai.types import live
+
+from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
+from harnessed import Agent
+from harnessed.errors import ConfigError, ProviderError, SessionClosed
+from harnessed.integrations.openai_live import (
+    LiveCommandError,
+    LiveEvent,
+    UnknownLiveEvent,
+    VoiceAgent,
+    VoiceEndReason,
+    VoiceOptions,
+)
+from harnessed.testing import ScriptedModel
+
+_DEADLINE_SECONDS = 20
+_ACK_SECONDS = 3
+
+
+@pytest.fixture
+async def server() -> AsyncIterator[Simulation[SimulatedOpenAI]]:
+    async with asyncio.timeout(_DEADLINE_SECONDS), SimulatedOpenAI.start() as running:
+        yield running
+
+
+async def test_channels_correlate_out_of_order_confirmations_by_id_and_type(server):
+    openai, client = server
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.stream("offer") as stream:
+        assert stream.live.session_id == "live_1"
+        guidance = await stream.live.instructions.append("Use formal address.")
+        context = await stream.live.thinking.append("The shop opens at nine.", delegation_id="a")
+        speech = await stream.live.commentary.append("We're open.", delegation_id="b")
+        commands = [await openai.commands.get() for _ in range(3)]
+        assert [command["type"] for command in commands] == [
+            "session.instructions.append",
+            "session.thinking.append",
+            "session.commentary.append",
+        ]
+        assert [command["event_id"] for command in commands] == [
+            guidance.event_id,
+            context.event_id,
+            speech.event_id,
+        ]
+        assert [command.get("delegation_id") for command in commands] == [None, "a", "b"]
+        assert commands[0]["content"] == "Use formal address."
+        await openai.send("session.input_audio.muted", client_event_id=guidance.event_id)
+        await openai.send(
+            "session.commentary.appended", client_event_id=speech.event_id, start_ms=1, end_ms=2
+        )
+        spoken = await speech.wait(timeout_seconds=_ACK_SECONDS)
+        assert isinstance(spoken, live.CommentaryAppendedEvent)
+        assert speech.done() and not guidance.done() and not context.done()
+        with pytest.raises(TimeoutError):
+            await guidance.wait(timeout_seconds=0)
+        await openai.send(
+            "session.thinking.appended", client_event_id=context.event_id, start_ms=3, end_ms=4
+        )
+        await openai.send(
+            "session.instructions.appended", client_event_id=guidance.event_id, start_ms=5, end_ms=6
+        )
+        accepted = await guidance.wait(timeout_seconds=_ACK_SECONDS)
+        remembered = await context.wait(timeout_seconds=_ACK_SECONDS)
+        assert accepted.start_ms == 5
+        assert remembered.start_ms == 3
+
+
+@pytest.mark.parametrize("nested", [True, False])
+async def test_command_error_is_local_and_keeps_native_details(server, nested):
+    openai, client = server
+    observed: list[LiveEvent] = []
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.stream("offer", on_event=observed.append) as stream:
+        rejected = await stream.live.input_audio.mute()
+        accepted = await stream.live.input_audio.unmute()
+        mute = await openai.commands.get()
+        unmute = await openai.commands.get()
+        assert mute == {"type": "session.input_audio.mute", "event_id": rejected.event_id}
+        assert unmute == {"type": "session.input_audio.unmute", "event_id": accepted.event_id}
+        error = {"type": "invalid_request_error", "code": "invalid_state", "message": "refused"}
+        if nested:
+            error["client_event_id"] = rejected.event_id
+        await openai.send(
+            "error", error=error, client_event_id=accepted.event_id if nested else rejected.event_id
+        )
+        await openai.send("session.input_audio.unmuted", client_event_id=accepted.event_id)
+        with pytest.raises(LiveCommandError, match="refused") as failure:
+            await rejected.wait(timeout_seconds=_ACK_SECONDS)
+        assert failure.value.event is observed[0]
+        assert failure.value.event.error.code == "invalid_state"
+        resumed = await accepted.wait(timeout_seconds=_ACK_SECONDS)
+        assert resumed is observed[1]
+
+
+async def test_native_options_updates_and_commands_share_one_socket(server):
+    openai, client = server
+    options = VoiceOptions(idle_timeout_s=60, wake_policy={"type": "speech"}, store=False)
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), provider_options=options, client=client)
+    async with voice.stream("offer") as stream:
+        assert openai.session["idle_timeout_s"] == 60
+        assert openai.session["wake_policy"] == {"type": "speech"}
+        assert openai.session["store"] is False
+        update = await stream.live.update({"triggers": []})
+        command = await openai.commands.get()
+        assert command == {
+            "type": "session.update",
+            "session": {"triggers": []},
+            "event_id": update.event_id,
+        }
+        await openai.send("session.updated", client_event_id=update.event_id, session={})
+        updated = await update.wait(timeout_seconds=_ACK_SECONDS)
+        assert updated.client_event_id == update.event_id
+        await stream.live.send({"type": "decision.create", "event_id": "check"})
+        decision = await openai.commands.get()
+        assert decision == {"type": "decision.create", "event_id": "check"}
+        with pytest.raises(ConfigError, match=r"live\.close"):
+            await stream.live.send({"type": "session.close"})
+
+
+async def test_observers_receive_replays_only_as_bytes_and_preserve_unknown_events(server):
+    openai, client = server
+    raw: list[bytes] = []
+    events: list[LiveEvent] = []
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.stream("offer", on_raw=raw.append, on_event=events.append) as stream:
+        await openai.send("session.paused", event_id="pause")
+        await openai.send("session.paused", event_id="pause")
+        await openai.send("session.resumed")
+        await openai.send("session.future", value="new")
+        await openai.send("session.usage.updated", usage={"seconds": 2})
+        await openai.send("session.usage.updated", usage={"seconds": 5})
+        mute = await stream.live.input_audio.mute()
+        await openai.send("session.input_audio.muted", client_event_id=mute.event_id)
+        await mute.wait(timeout_seconds=_ACK_SECONDS)
+        assert stream.live.usage is not None
+        assert stream.live.usage.seconds == 5
+        assert [event.type for event in events] == [
+            "session.paused",
+            "session.resumed",
+            "session.future",
+            "session.usage.updated",
+            "session.usage.updated",
+            "session.input_audio.muted",
+        ]
+        assert isinstance(events[2], UnknownLiveEvent)
+        assert events[2].model_dump()["value"] == "new"
+        assert len(raw) == 7
+        assert raw[0] == raw[1] and isinstance(raw[0], bytes)
+        assert json.loads(raw[3])["value"] == "new"
+
+
+async def test_close_is_shared_and_finishes_unconfirmed_commands(server):
+    openai, client = server
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.stream("offer") as stream:
+        pending = await stream.live.thinking.append("In progress.")
+        await openai.commands.get()
+        first, second = await asyncio.gather(stream.live.close(), stream.live.close())
+        result = await stream.result()
+        assert first is second is result.closed
+        assert result.reason is VoiceEndReason.CLOSE_REQUESTED
+        assert result.usage is stream.live.usage
+        with pytest.raises(SessionClosed):
+            await pending.wait(timeout_seconds=_ACK_SECONDS)
+        with pytest.raises(SessionClosed):
+            await stream.live.commentary.append("Too late.")
+    close = await openai.commands.get()
+    assert close["type"] == "session.close"
+    assert openai.commands.empty()
+    assert openai.closed_over_http == []
+
+
+async def test_callback_failure_does_not_reconnect_and_repeat_side_effects(server):
+    openai, client = server
+
+    def observe(event: LiveEvent) -> None:
+        raise OSError(event.type)
+
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.stream("offer", on_event=observe) as stream:
+        await openai.send("session.paused")
+        with pytest.raises(ProviderError, match="observer") as failure:
+            await stream.result()
+        assert isinstance(failure.value.__cause__, OSError)
+    assert len(openai.closed_over_http) == 1

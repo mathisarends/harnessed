@@ -1,10 +1,22 @@
 from typing import assert_type
 
-from openai.types.live import SessionClosedEvent, SessionUsage
+from openai.types.live import (
+    CommentaryAppendedEvent,
+    InputAudioMutedEvent,
+    InputAudioUnmutedEvent,
+    InstructionsAppendedEvent,
+    SessionClosedEvent,
+    SessionUpdatedEvent,
+    SessionUsage,
+    ThinkingAppendedEvent,
+)
 
 from harnessed import Agent, Session
 from harnessed.integrations.openai_live import (
     Announcements,
+    LiveControl,
+    LiveEvent,
+    LiveReceipt,
     Speaker,
     SpeechDeltaEvent,
     SpeechEvent,
@@ -15,12 +27,15 @@ from harnessed.integrations.openai_live import (
     VoiceEndReason,
     VoiceInstructions,
     VoiceModel,
+    VoiceOptions,
     VoiceResult,
     VoiceStream,
 )
 
 voice = VoiceAgent(Agent(), voice=Voice.CEDAR, instructions="Be brief.")
 VoiceAgent(Agent(), model=VoiceModel.GPT_LIVE_1_1, voice="cedar")
+options = VoiceOptions(wake_policy={"type": "speech"}, store=False)
+VoiceAgent(Agent(), provider_options=options)
 VoiceAgent(
     Agent(),
     instructions=VoiceInstructions(persona="Be brief.", backchannels=""),
@@ -32,8 +47,13 @@ VoiceAgent("agent")  # ty: ignore[invalid-argument-type]
 
 
 async def take(session: Session) -> None:
-    async with voice.stream("offer", session=session) as stream:
+    events: list[LiveEvent] = []
+    messages: list[bytes] = []
+    async with voice.stream(
+        "offer", session=session, on_event=events.append, on_raw=messages.append
+    ) as stream:
         assert_type(stream, VoiceStream)
+        assert_type(stream.live, LiveControl)
         assert_type(stream.sdp_answer, str)
         assert_type(stream.session, Session)
         assert_type(stream.transcript, tuple[SpeechEvent, ...])
@@ -47,6 +67,29 @@ async def take(session: Session) -> None:
     assert_type(result.reason, VoiceEndReason)
     assert_type(result.usage, SessionUsage | None)
     assert_type(result.closed, SessionClosedEvent | None)
+
+
+async def control(live: LiveControl) -> None:
+    assert_type(live.usage, SessionUsage | None)
+    assert_type(live.session_id, str)
+    instructions = await live.instructions.append("Use formal address.")
+    assert_type(instructions, LiveReceipt[InstructionsAppendedEvent])
+    assert_type(instructions.event_id, str)
+    accepted = await instructions.wait(timeout_seconds=2)
+    assert_type(accepted, InstructionsAppendedEvent)
+    thought = await live.thinking.append("The shop is open.", delegation_id="a")
+    assert_type(thought, LiveReceipt[ThinkingAppendedEvent])
+    spoken = await live.commentary.append("Welcome.")
+    assert_type(spoken, LiveReceipt[CommentaryAppendedEvent])
+    muted = await live.input_audio.mute()
+    assert_type(muted, LiveReceipt[InputAudioMutedEvent])
+    unmuted = await live.input_audio.unmute()
+    assert_type(unmuted, LiveReceipt[InputAudioUnmutedEvent])
+    updated = await live.update({"triggers": []})
+    assert_type(updated, LiveReceipt[SessionUpdatedEvent])
+    await live.send({"type": "decision.create", "event_id": "example"})
+    closed = await live.close()
+    assert_type(closed, SessionClosedEvent)
 
 
 transcript = Transcript()

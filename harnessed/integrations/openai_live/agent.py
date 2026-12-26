@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from harnessed.errors import SessionStateError
 from harnessed.models import ToolDefinition
 
-from .config import LiveSessionConfig, Voice, VoiceModel
+from .config import LiveSessionConfig, Voice, VoiceModel, VoiceOptions
 from .connection import LiveConnection, create_client, require_openai
 from .delegations import PendingDelegations
+from .native import LiveEvent, Observers
 from .outbox import VoiceOutbox
 from .plugins import EventRelay, SpokenReplies, SpokenRequests, Transcription
 from .prompt import ANSWER_INSTRUCTIONS, Announcements, VoiceInstructions
@@ -41,10 +42,12 @@ class VoiceAgent:
         instructions: VoiceInstructions | str = VoiceInstructions(),
         answer_instructions: str = ANSWER_INSTRUCTIONS,
         announcements: Announcements = Announcements(),
-        provider_options: Mapping[str, Any] = {},
+        provider_options: VoiceOptions | Mapping[str, object] | None = None,
         client: AsyncOpenAI | None = None,
     ) -> None:
         require_openai()
+        if provider_options is None:
+            provider_options = {}
         self._agent = agent
         self._client = client
         self._config = LiveSessionConfig.create(provider_options, model=model, voice=voice)
@@ -56,7 +59,13 @@ class VoiceAgent:
 
     @asynccontextmanager
     async def stream(
-        self, offer: str, *, session: Session | None = None, buffer_size: int = 256
+        self,
+        offer: str,
+        *,
+        session: Session | None = None,
+        buffer_size: int = 256,
+        on_event: Callable[[LiveEvent], None] | None = None,
+        on_raw: Callable[[bytes], None] | None = None,
     ) -> AsyncGenerator[VoiceStream]:
         opening = self._agent.session() if session is None else nullcontext(session)
         connecting = create_client() if self._client is None else nullcontext(self._client)
@@ -87,10 +96,15 @@ class VoiceAgent:
             ):
                 prompt = self._instructions.render(_offered_tools(active))
                 config = self._config.with_instructions(prompt)
-                connection = await LiveConnection.open(client, config, offer=offer)
+                observers = Observers(on_event, on_raw)
+                connection = await LiveConnection.open(
+                    client, config, offer=offer, observers=observers
+                )
                 runner = VoiceRunner(active, connection, outbox=outbox)
                 async with runner.serve(feed):
-                    yield VoiceStream(active, feed, sdp_answer=connection.sdp_answer)
+                    yield VoiceStream(
+                        active, feed, sdp_answer=connection.sdp_answer, live=connection.control
+                    )
 
 
 def _offered_tools(session: Session) -> tuple[ToolDefinition, ...]:

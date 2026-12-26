@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from harnessed.runtime.session import Session
 
+    from .control import LiveControl
+
 
 @dataclass(frozen=True, slots=True)
 class VoiceResult:
@@ -81,8 +83,11 @@ class EventFeed:
 
 
 class VoiceStream:
-    def __init__(self, session: Session, feed: EventFeed, *, sdp_answer: str) -> None:
+    def __init__(
+        self, session: Session, feed: EventFeed, *, sdp_answer: str, live: LiveControl
+    ) -> None:
         self.session = session
+        self.live = live
         self.sdp_answer = sdp_answer
         self._feed = feed
 

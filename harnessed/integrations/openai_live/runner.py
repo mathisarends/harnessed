@@ -38,8 +38,10 @@ class VoiceRunner:
         try:
             yield
         finally:
-            if not serving.done() and await self._connection.request_close():
-                await asyncio.wait((serving,), timeout=_FINISH_TIMEOUT_SECONDS)
+            with suppress(TimeoutError):
+                async with asyncio.timeout(_FINISH_TIMEOUT_SECONDS):
+                    if not serving.done() and await self._connection.request_close():
+                        await asyncio.shield(serving)
             if not serving.done():
                 await self._connection.close()
                 self._abandoned.set()
@@ -57,6 +59,7 @@ class VoiceRunner:
             outcome = failures.exceptions[0] if len(failures.exceptions) == 1 else failures
             await self._connection.close()
         finally:
+            self._connection.finish()
             feed.finish(outcome)
 
     async def _converse(self) -> VoiceEnded:
@@ -88,4 +91,4 @@ class VoiceRunner:
         raise ProviderUnavailable("The connection to the voice conversation was lost")
 
     def _closed(self) -> VoiceEnded:
-        return VoiceEnded(VoiceEndReason.CLOSE_REQUESTED, self._connection.usage)
+        return VoiceEnded(VoiceEndReason.CLOSE_REQUESTED, self._connection.sender.usage)
