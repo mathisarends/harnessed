@@ -7,6 +7,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - [Shell and file services](docs/reference/sdk.md#workspace-providers-and-tools)
   accept shorter direct calls. `await shell.run(["git", "status"])` defaults to
   the workspace root and 30 seconds. File operations accept strings and `PurePath` values.
+- When a turn fails during `session.stop()` and the session store fails too, the
+  caller receives an `ExceptionGroup` with both errors instead of only the store's.
 
 ### Migration
 

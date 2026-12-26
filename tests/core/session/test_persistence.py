@@ -16,6 +16,7 @@ from harnessed.events import (
     MessageAppendedEvent,
     ModelRequestedEvent,
     OutputValidatedEvent,
+    SessionControlChangedEvent,
 )
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
 from harnessed.plugins import ToolOutputPreview
@@ -23,7 +24,7 @@ from harnessed.plugins.spill import SpillStore
 from harnessed.sessions import SessionCommit, SessionState
 from harnessed.sessions.control import SessionStatus
 from harnessed.sessions.values import PluginValues
-from harnessed.testing import ScriptedModel, call
+from harnessed.testing import CallbackModel, ScriptedModel, call
 from tests._commits import CommitRecorder, Writes
 
 _CLOSE_TIMEOUT_SECONDS = 5
@@ -162,6 +163,36 @@ async def test_storage_failure_reaches_the_run_caller_without_returning_success(
                 async with session.stream("Work") as run_stream:
                     async for _event in run_stream:
                         pass
+
+
+async def test_a_failing_store_does_not_hide_why_a_stopped_turn_failed():
+    asked = asyncio.Event()
+    stopping = asyncio.Event()
+    provider_error = RuntimeError("provider failed")
+    store_error = OSError("disk full")
+    recorder = CommitRecorder()
+
+    async def respond(request):
+        asked.set()
+        await stopping.wait()
+        raise provider_error
+        yield
+
+    def fail(commit: SessionCommit) -> None:
+        raise store_error
+
+    def fail_from_now_on(event: SessionControlChangedEvent) -> None:
+        recorder.before = fail
+        stopping.set()
+
+    async with Agent(model=CallbackModel(respond)).session(store=recorder) as session:
+        session.scope.on(SessionControlChangedEvent, fail_from_now_on)
+        run = asyncio.create_task(session.run("work"))
+        await asyncio.wait_for(asked.wait(), 5)
+        await asyncio.wait_for(session.stop(), 5)
+        with pytest.raises(ExceptionGroup) as raised:
+            await asyncio.wait_for(run, 5)
+    assert raised.value.exceptions == (provider_error, store_error)
 
 
 async def test_failed_commit_rejects_later_admissions_until_reopened():
