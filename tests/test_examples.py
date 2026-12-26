@@ -91,6 +91,8 @@ def test_offline_sdk_example_runs(module):
     if module in _VOICE_EXAMPLES:
         pytest.importorskip("openai")
         pytest.importorskip("websockets")
+    if module == "examples.applications.28_live_camera":
+        pytest.importorskip("PIL")
     try:
         result = subprocess.run(
             [sys.executable, "-c", _RUN_EXAMPLE, module],

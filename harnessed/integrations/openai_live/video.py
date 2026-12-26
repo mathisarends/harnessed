@@ -1,19 +1,32 @@
 import asyncio
 from base64 import b64decode
 from enum import StrEnum
+from io import BytesIO
+from struct import error as StructError
 from typing import Literal, NamedTuple, Self
+from zlib import error as ZlibError
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from harnessed.errors import ProviderError
+from harnessed.errors import ExtraNotInstalled, ProviderError
 from harnessed.kernel import run_sync
 from harnessed.models import ImagePart
 
 from .events import DelegationEvent
 
+try:
+    from PIL import Image
+except ModuleNotFoundError as error:
+    if error.name != "PIL":
+        raise
+    Image = None
+
 _VIDEO_TIMEOUT_SECONDS = 3.0
 _BUFFER_LIMIT_BYTES = 16 * 1024 * 1024
 _CHUNK_LIMIT = 4096
+_FRAME_PIXEL_LIMIT = 32 * 1024 * 1024
+_FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG"}
+_PNG_END = b"\x00\x00\x00\x00IEND\xae\x42\x60\x82"
 
 
 class LiveEventType(StrEnum):
@@ -76,7 +89,7 @@ class VideoBuffer:
             return None
         try:
             return await run_sync(frames.images)
-        except ValueError:
+        except (ValueError, ProviderError):
             return None
 
 
@@ -116,7 +129,7 @@ class _Metadata(NamedTuple):
 
     @classmethod
     def read(cls, chunk: DelegationVideoDeltaEvent) -> Self:
-        if chunk.mime_type not in ("image/jpeg", "image/png"):
+        if chunk.mime_type not in _FORMATS:
             raise ProviderError("Unexpected frame media type")
         if not 0 < chunk.chunk_count <= _CHUNK_LIMIT:
             raise ProviderError("Invalid chunk count")
@@ -148,5 +161,31 @@ class _Frame:
 
     def image(self) -> ImagePart:
         encoded = "".join(self._parts[index] for index in range(self._metadata.chunk_count))
-        b64decode(encoded, validate=True)
+        data = b64decode(encoded, validate=True)
+        _validate_image(data, _FORMATS[self._metadata.mime_type])
         return ImagePart(f"data:{self._metadata.mime_type};base64,{encoded}")
+
+
+def _validate_image(data: bytes, image_format: str) -> None:
+    if Image is None:
+        raise ExtraNotInstalled(
+            "Install the openai-live extra with: uv add 'harnessed[openai-live]'"
+        )
+    if image_format == "PNG" and not data.endswith(_PNG_END):
+        raise ProviderError("Missing or incomplete PNG end chunk")
+    try:
+        with Image.open(BytesIO(data), formats=(image_format,)) as image:
+            if image.width * image.height > _FRAME_PIXEL_LIMIT:
+                raise ProviderError("Delegated camera frame exceeds the pixel limit")
+            image.verify()
+        with Image.open(BytesIO(data), formats=(image_format,)) as image:
+            image.load()
+    except (
+        OSError,
+        SyntaxError,
+        EOFError,
+        StructError,
+        ZlibError,
+        Image.DecompressionBombError,
+    ) as error:
+        raise ProviderError("Invalid delegated camera frame") from error

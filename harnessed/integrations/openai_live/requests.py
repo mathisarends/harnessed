@@ -43,9 +43,8 @@ class RequestBuffer:
         self._video = VideoBuffer()
         self._missed: DelegationEvent | None = None
 
-    @property
-    def dialogue(self) -> str:
-        lines = [_dialogue(item.utterances) for item in self._pending.values()]
+    def finish_dialogue(self) -> str:
+        lines = [_dialogue(item.finish_speech()) for item in self._pending.values()]
         lines.append(_dialogue(self._speech.utterances))
         return "\n".join(line for line in lines if line)
 
@@ -97,18 +96,17 @@ class _Capture:
         self.quiet = QuietPeriod(_REQUEST_QUIET_SECONDS, limit_seconds=_REQUEST_LIMIT_SECONDS)
         self.quiet.restart()
 
-    @property
-    def utterances(self) -> tuple[SpeechEvent, ...]:
-        return self._speech.utterances
-
     def resolve(self, images: tuple[ImagePart, ...] | None) -> SpokenRequest:
-        self.seal(self._speech)
-        spoken = self.utterances
+        spoken = self.finish_speech()
         words = [event.text for event in spoken if event.speaker is Speaker.USER]
         dialogue = _dialogue(spoken) if len(words) < len(spoken) else None
         message = _message(" ".join(words), images)
         event_ids = tuple(self._speech.event_ids)
         return SpokenRequest(self.event.delegation_id, message, dialogue, images is None, event_ids)
+
+    def finish_speech(self) -> tuple[SpeechEvent, ...]:
+        self.seal(self._speech)
+        return self._speech.utterances
 
     def seal(self, following: _Speech) -> None:
         if self._trailing is not None:

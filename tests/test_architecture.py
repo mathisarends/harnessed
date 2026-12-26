@@ -108,7 +108,7 @@ import harnessed
 assert harnessed.events.TurnEndedEvent.__module__ == 'harnessed.events.turn'
 for package in (
     'httpx', 'httpx2', 'openai', 'opentelemetry', 'pydantic_ai', 'mcp', 'fastmcp',
-    'pydantic_monty', 'websockets', 'yaml',
+    'PIL', 'pydantic_monty', 'websockets', 'yaml',
 ):
     assert package not in sys.modules, package
 """

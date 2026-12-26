@@ -223,9 +223,10 @@ chunk index. `on_event` exposes `DelegationVideoDeltaEvent`. The agent gets one
 message containing the ordered images and any user speech. Images follow the
 session's normal [asset storage](sessions.md) policy. Ask for consent before sharing.
 
-Assembly allows three seconds, 4,096 chunks per frame and 16 MiB of pending
-base64 data per conversation. Missing or invalid frames trigger
-`announcements.video_unavailable` for that request. Partial images never reach the agent.
+Assembly allows three seconds per delegation, 4,096 chunks and 33,554,432 pixels
+per frame, and 16 MiB of pending base64 per conversation. Pillow checks the
+declared format and decodes each frame. Missing or invalid frames trigger
+`announcements.video_unavailable` and skip the request.
 
 ## Configure the prompts
 
@@ -273,7 +274,8 @@ tools idempotent.
 ## Ends and errors
 
 Exiting an owned stream requests closure. `await stream.live.close()` waits for
-`session.closed`. `await stream.result()` returns a `VoiceResult` with the end
+`session.closed`. If Live rejects closure, queued replies resume in order.
+`await stream.result()` returns a `VoiceResult` with the end
 reason, duration in seconds, transcript and provider usage. `closed` holds the
 native confirmation or `None` after local termination. Local detach reports
 `VoiceEndReason.DETACHED`.

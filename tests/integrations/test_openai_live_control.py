@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from typing import override
 
 import pytest
 from openai.types import live
@@ -8,6 +9,7 @@ from openai.types import live
 from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent, Plugin, hook
 from harnessed.errors import ConfigError, ProviderError, SessionClosed
+from harnessed.events import SessionStatus, SessionStatusChangedEvent
 from harnessed.integrations.openai_live import (
     LiveCommandError,
     LiveEvent,
@@ -23,6 +25,13 @@ from harnessed.testing import ScriptedModel
 
 _DEADLINE_SECONDS = 20
 _ACK_SECONDS = 3
+
+
+class DeferredClose(SimulatedOpenAI):
+    @override
+    async def end(self, reason: str = "remote_hangup") -> None:
+        if reason != "close_requested":
+            await super().end(reason)
 
 
 @pytest.fixture
@@ -237,6 +246,46 @@ async def test_observers_receive_replays_only_as_bytes_and_preserve_unknown_even
         assert len(raw) == 7
         assert raw[0] == raw[1] and isinstance(raw[0], bytes)
         assert json.loads(raw[3])["value"] == "new"
+
+
+async def test_rejected_close_releases_queued_and_future_automatic_replies():
+    async with asyncio.timeout(_DEADLINE_SECONDS), DeferredClose.start() as (openai, client):
+        model = ScriptedModel(["Thursday is free.", "Friday is booked."])
+        voice = VoiceAgent(Agent(model=model), client=client)
+        async with voice.attach("live_call") as stream:
+            closing = asyncio.create_task(stream.live.close(timeout_seconds=_DEADLINE_SECONDS))
+            close = await openai.commands.get()
+            assert close["type"] == "session.close"
+            await openai.user("Check Thursday")
+            first = await openai.delegate()
+            async for event in stream:
+                if (
+                    isinstance(event, SessionStatusChangedEvent)
+                    and event.status is SessionStatus.IDLE
+                ):
+                    break
+            await stream.session.wait_until_idle()
+            assert openai.commands.empty()
+            with pytest.raises(SessionClosed):
+                await stream.live.commentary.append("Manual message")
+            await openai.send(
+                "error",
+                client_event_id=close["event_id"],
+                error={"type": "invalid_request_error", "code": "invalid_state", "message": "busy"},
+            )
+            with pytest.raises(LiveCommandError, match="busy"):
+                await closing
+            await openai.user("Check Friday")
+            second = await openai.delegate()
+            async with asyncio.timeout(_ACK_SECONDS):
+                queued = await openai.commands.get()
+                following = await openai.commands.get()
+            assert (queued["delegation_id"], queued["content"]) == (first, "Thursday is free.")
+            assert (following["delegation_id"], following["content"]) == (
+                second,
+                "Friday is booked.",
+            )
+            assert openai.commands.empty()
 
 
 async def test_close_is_shared_and_finishes_unconfirmed_commands(server):
