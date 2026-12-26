@@ -299,9 +299,6 @@ ignore:
   - rule: pydantic/prefer-model
     paths: [harnessed/integrations/openinference.py]
     reason: The module owns the OpenInference message wire format; content filters receive and return these JSON mappings.
-  - rule: tests/private-access
-    paths: [tests/core/session/test_image_cache.py]
-    reason: Cache unit tests measure private byte/entry bounds and eviction. SDK behavior is tested in test_image_assets.py.
 
 rules:
   docs/missing-document-budget: on

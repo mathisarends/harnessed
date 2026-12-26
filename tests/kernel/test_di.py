@@ -1,3 +1,4 @@
+import inspect
 from typing import Annotated
 
 import pytest
@@ -81,8 +82,6 @@ def test_bundle_configured_hooks_and_function_injections_do_not_add_needs():
 
 
 async def test_listener_resolves_current_service_without_repeating_reflection(monkeypatch):
-    import harnessed.kernel.di as di  # smelt: ignore[api/forbidden-module-import] -- Patched below.
-
     class Changed(Emit):
         pass
 
@@ -98,7 +97,7 @@ async def test_listener_resolves_current_service_without_repeating_reflection(mo
         def unexpected(*args, **kwargs):
             raise AssertionError("reflection repeated after registration")
 
-        monkeypatch.setattr(di, "get_type_hints", unexpected)
+        monkeypatch.setattr(inspect, "signature", unexpected)
         await scope.dispatch(Changed())
         scope.provide(str, "second")
         await scope.dispatch(Changed())

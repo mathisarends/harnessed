@@ -16,6 +16,7 @@ from harnessed.integrations.sandbox import (
     SandboxLimits,
     Workspace,
 )
+from harnessed.integrations.sandbox.cgroup import verify_limits
 from harnessed.integrations.sandbox.transport import ProcessOutput
 from harnessed.plugins import FileTools, ShellTools
 from harnessed.testing import ScriptedModel
@@ -297,9 +298,8 @@ def bubblewrap_host(monkeypatch) -> BubblewrapHost:
 
     monkeypatch.setattr(bubblewrap, "WorkerProcess", Channel)
     monkeypatch.setattr(bubblewrap, "run_process", run)
-    # smelt: ignore-next[tests/private-access] -- Control group files exist only on Linux hosts.
     monkeypatch.setattr(
-        bubblewrap, "_verify_limits", lambda group, limits: host.verified.append(group)
+        bubblewrap, "verify_limits", lambda group, limits: host.verified.append(group)
     )
     return host
 
@@ -364,25 +364,15 @@ def test_bubblewrap_cgroup_limits_must_actually_be_effective(tmp_path):
         "cpu.max": "100000 100000",
     }.items():
         (group / name).write_text(value)
-    bubblewrap._verify_limits(  # smelt: ignore[tests/private-access] -- Cgroup enforcement.
-        "/user.slice/test.scope",
-        SandboxLimits(),
-        cgroup_root=tmp_path,
-    )
+    verify_limits("/user.slice/test.scope", SandboxLimits(), cgroup_root=tmp_path)
     for name in ("memory.max", "memory.swap.max", "pids.max", "cpu.max"):
         original = (group / name).read_text()
         (group / name).write_text("max 100000" if name == "cpu.max" else "max")
         with pytest.raises(SandboxError, match="enforced"):
-            bubblewrap._verify_limits(  # smelt: ignore[tests/private-access] -- Cgroup enforcement.
-                "/user.slice/test.scope", SandboxLimits(), cgroup_root=tmp_path
-            )
+            verify_limits("/user.slice/test.scope", SandboxLimits(), cgroup_root=tmp_path)
         (group / name).write_text(original)
     with pytest.raises(SandboxError, match="control group"):
-        bubblewrap._verify_limits(  # smelt: ignore[tests/private-access] -- Cgroup enforcement.
-            "/",
-            SandboxLimits(),
-            cgroup_root=tmp_path,
-        )
+        verify_limits("/", SandboxLimits(), cgroup_root=tmp_path)
 
 
 @pytest.mark.skipif(sys.platform == "linux", reason="Non-Linux platform check")

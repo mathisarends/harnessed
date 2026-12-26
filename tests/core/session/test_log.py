@@ -23,6 +23,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.sessions.log import SessionLog, derive_messages
+from harnessed.sessions.observers import LogObservers
 from tests._audit import AuditProjection, roundtrip
 
 
@@ -47,9 +48,25 @@ async def test_slow_subscription_disconnects_without_affecting_other_consumers_o
         with pytest.raises(StreamOverflow):
             await anext(slow)
         assert len(session.events) == 4
-        assert len(session._observers) == 1  # smelt: ignore[tests/private-access] -- Slow evicted.
         assert [message.text for message in session.messages] == ["0", "1", "2", "3"]
-    assert not session._observers  # smelt: ignore[tests/private-access] -- Ownership invariant.
+
+
+async def test_observers_release_overflowing_and_closed_subscriptions():
+    observers = LogObservers()
+    async with (
+        aclosing(observers.subscribe(transient=False, buffer_size=2)) as slow,
+        aclosing(observers.subscribe(transient=False, buffer_size=2)) as fast,
+    ):
+        waiting = [asyncio.create_task(anext(stream)) for stream in (slow, fast)]
+        await asyncio.sleep(0)
+        assert len(observers) == 2
+        for index in range(4):
+            event = UserMessageEvent(UserMessage(str(index)))
+            observers.notify(event)
+            assert await asyncio.wait_for(waiting.pop() if index == 0 else anext(fast), 5) == event
+        assert len(observers) == 1, "The overflowing subscription must be released"
+        await asyncio.wait_for(waiting.pop(), 5)
+    assert len(observers) == 0
 
 
 async def test_user_message_atomically_claims_its_inbox_identity():

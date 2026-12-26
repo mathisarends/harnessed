@@ -2,7 +2,8 @@ import asyncio
 import json
 import os
 import sys
-from contextlib import aclosing, contextmanager
+from collections.abc import AsyncIterator
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -346,17 +347,8 @@ def test_worker_ignores_a_denied_kill_of_exited_processes_only_on_macos(
     assert reply["error_type"] == error_type
 
 
-async def test_worker_request_timeout_includes_waiting_for_serialized_channel():
-    channel = WorkerProcess()
-    request = Request(Operation.EXISTS, timeout_seconds=_REQUEST_TIMEOUT_SECONDS)
-    async with channel._lock:  # smelt: ignore[tests/private-access] -- Ownership invariant.
-        async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
-            with pytest.raises(QueueTimeout, match="nothing ran"):
-                await channel.request(request, timeout_seconds=60, maximum=1024)
-        assert not watchdog.expired(), "Queued request outlived its timeout"
-
-
-async def test_worker_io_uses_time_remaining_after_queue_wait():
+@asynccontextmanager
+async def echoing_worker(*, reply_seconds: float) -> AsyncIterator[WorkerProcess]:
     async with aclosing(WorkerProcess()) as channel:
         await channel.start(
             [
@@ -366,12 +358,32 @@ async def test_worker_io_uses_time_remaining_after_queue_wait():
                 "import sys, time\n"
                 "print('{\"ready\":true}', flush=True)\n"
                 "for line in sys.stdin:\n"
-                "    time.sleep(0.35)\n"
+                f"    time.sleep({reply_seconds})\n"
                 "    print(line.strip(), flush=True)\n",
             ],
             timeout_seconds=5,
             maximum=1024,
         )
+        yield channel
+
+
+async def test_worker_request_timeout_includes_waiting_for_serialized_channel():
+    async with echoing_worker(reply_seconds=30) as channel:
+        running = asyncio.create_task(
+            channel.request(Request(Operation.EXISTS), timeout_seconds=60, maximum=1024)
+        )
+        await asyncio.sleep(0)
+        request = Request(Operation.EXISTS, timeout_seconds=_REQUEST_TIMEOUT_SECONDS)
+        async with asyncio.timeout(_WATCHDOG_SECONDS) as watchdog:
+            with pytest.raises(QueueTimeout, match="nothing ran"):
+                await channel.request(request, timeout_seconds=60, maximum=1024)
+        assert not watchdog.expired(), "Queued request outlived its timeout"
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+
+async def test_worker_io_uses_time_remaining_after_queue_wait():
+    async with echoing_worker(reply_seconds=0.35) as channel:
 
         def send(path: str, *, timeout_seconds: float, transport_seconds: float):
             request = Request(Operation.EXISTS, path=path, timeout_seconds=timeout_seconds)
