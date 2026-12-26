@@ -24,7 +24,13 @@ from harnessed.sessions.hooks import SessionAppended, SessionPublished
 from harnessed.sessions.inbox import SessionInbox
 
 from .delegations import PendingDelegations
-from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
+from .events import (
+    DelegationEvent,
+    Speaker,
+    SpeechDeltaEvent,
+    SpeechEvent,
+    VoiceDeliveryFailedEvent,
+)
 from .outbox import VoiceOutbox
 from .prompt import Announcements
 from .quiet import QuietPeriod
@@ -167,6 +173,8 @@ class SpokenRequests(Plugin):
 
 
 class SpokenReplies(Plugin):
+    emits = (VoiceDeliveryFailedEvent,)
+
     def __init__(
         self, outbox: VoiceOutbox, delegations: PendingDelegations, announcements: Announcements
     ) -> None:

@@ -6,16 +6,19 @@ import pytest
 from openai.types import live
 
 from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
-from harnessed import Agent
+from harnessed import Agent, Plugin, hook
 from harnessed.errors import ConfigError, ProviderError, SessionClosed
 from harnessed.integrations.openai_live import (
     LiveCommandError,
     LiveEvent,
+    ReplyChannel,
     UnknownLiveEvent,
     VoiceAgent,
+    VoiceDeliveryFailedEvent,
     VoiceEndReason,
     VoiceOptions,
 )
+from harnessed.models import ModelChunk, TextPartRef, TextPurpose
 from harnessed.testing import ScriptedModel
 
 _DEADLINE_SECONDS = 20
@@ -95,6 +98,88 @@ async def test_command_error_is_local_and_keeps_native_details(server, nested):
         assert failure.value.event.error.code == "invalid_state"
         resumed = await accepted.wait(timeout_seconds=_ACK_SECONDS)
         assert resumed is observed[1]
+
+
+async def test_automatic_rejections_reach_stream_and_hooks_without_resending(server):
+    openai, client = server
+    observed: list[LiveEvent] = []
+    failures: list[VoiceDeliveryFailedEvent] = []
+
+    class WatchDelivery(Plugin):
+        @hook(VoiceDeliveryFailedEvent)
+        def failed(self, event: VoiceDeliveryFailedEvent) -> None:
+            failures.append(event)
+
+    reply = [
+        ModelChunk(text="Checking.", text_part=TextPartRef(0, TextPurpose.PROGRESS)),
+        ModelChunk(text="Friday is free.", text_part=TextPartRef(1, TextPurpose.ANSWER)),
+    ]
+    model = ScriptedModel([reply, "So is Monday."])
+    voice = VoiceAgent(Agent(model=model, plugins=[WatchDelivery()]), client=client)
+    async with voice.stream("offer", on_event=observed.append) as stream:
+        await openai.user("Is Friday free")
+        delegation = await openai.delegate()
+        progress = await openai.commands.get()
+        answer = await openai.commands.get()
+        await openai.send(
+            "session.thinking.appended", client_event_id=answer["event_id"], start_ms=1, end_ms=2
+        )
+        error = {"type": "invalid_request_error", "code": "invalid_state", "message": "refused"}
+        await openai.send(
+            "error",
+            error={**error, "client_event_id": answer["event_id"]},
+            client_event_id=progress["event_id"],
+        )
+        await openai.send("error", error=error, client_event_id=progress["event_id"])
+        await openai.send("error", error=error, client_event_id=answer["event_id"])
+        await openai.user("What about Monday")
+        following = await openai.delegate()
+        delivered = await openai.commands.get()
+        assert delivered["content"] == "So is Monday."
+        assert delivered["delegation_id"] == following
+        await openai.end()
+        events = [event async for event in stream]
+        result = await stream.result()
+
+    assert failures == [
+        VoiceDeliveryFailedEvent(
+            ReplyChannel.SPOKEN, delegation, answer["event_id"], "invalid_state", "refused"
+        ),
+        VoiceDeliveryFailedEvent(
+            ReplyChannel.SILENT, delegation, progress["event_id"], "invalid_state", "refused"
+        ),
+    ]
+    assert [event for event in events if isinstance(event, VoiceDeliveryFailedEvent)] == failures
+    assert len([event for event in observed if isinstance(event, live.ErrorEvent)]) == 3
+    assert result.reason is VoiceEndReason.USER_LEFT
+    assert openai.commands.empty()
+
+
+async def test_confirmed_automatic_replies_and_manual_errors_stay_separate(server):
+    openai, client = server
+    voice = VoiceAgent(Agent(model=ScriptedModel(["Done."])), client=client)
+    audio: list[bytes] = []
+    async with voice.websocket(on_audio=audio.append) as stream:
+        await openai.commands.get()
+        await openai.user("Please check")
+        await openai.delegate()
+        answer = await openai.commands.get()
+        await openai.send(
+            "session.commentary.appended",
+            client_event_id=answer["event_id"],
+            start_ms=1,
+            end_ms=2,
+        )
+        manual = await stream.live.commentary.append("One more thing.")
+        await openai.commands.get()
+        error = {"type": "invalid_request_error", "code": "invalid_state", "message": "refused"}
+        for event_id in (answer["event_id"], manual.event_id, None):
+            await openai.send("error", error=error, client_event_id=event_id)
+        with pytest.raises(LiveCommandError, match="refused"):
+            await manual.wait(timeout_seconds=_ACK_SECONDS)
+        await openai.end()
+        events = [event async for event in stream]
+    assert not any(isinstance(event, VoiceDeliveryFailedEvent) for event in events)
 
 
 async def test_native_options_updates_and_commands_share_one_socket(server):

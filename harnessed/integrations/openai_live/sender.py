@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 from harnessed.errors import ProviderUnavailable, SessionClosed
 
+from .events import VoiceDeliveryFailedEvent
+from .outbox import Reply, ReplyChannel
 from .receipts import LiveReceipt, Receipts
 
 if TYPE_CHECKING:
@@ -15,7 +17,7 @@ if TYPE_CHECKING:
     from .native import LiveSocket, SessionResource
 
 try:
-    from openai.types.live import SessionClosedEvent
+    from openai.types.live import CommentaryAppendedEvent, SessionClosedEvent, ThinkingAppendedEvent
     from websockets.exceptions import ConnectionClosed
 except ModuleNotFoundError as error:
     if error.name not in ("openai", "websockets"):
@@ -61,13 +63,30 @@ class LiveSender:
             await issue(socket.session, receipt.event_id)
             return receipt
 
+    async def deliver(self, reply: Reply) -> None:
+        async with self.write() as socket:
+            if reply.channel is ReplyChannel.SPOKEN:
+                channel = socket.session.commentary
+                confirmation = CommentaryAppendedEvent
+            else:
+                channel = socket.session.thinking
+                confirmation = ThinkingAppendedEvent
+            receipt = self._receipts.expect(confirmation, reply=reply)
+            await channel.append(
+                content=reply.text, delegation_id=reply.delegation_id, event_id=receipt.event_id
+            )
+
     def confirm(self, client_event_id: str | None, event: object) -> None:
         self._receipts.accept(client_event_id, event)
 
-    def reject(self, event: ErrorEvent) -> None:
-        rejected = self._receipts.reject(event)
+    def reject(self, event: ErrorEvent) -> VoiceDeliveryFailedEvent | None:
+        rejected = event.error.client_event_id
+        if rejected is None:
+            rejected = event.client_event_id
+        failure = self._receipts.reject(rejected, event)
         if self._closing is not None and self._closing.event_id == rejected:
             self._closing = None
+        return failure
 
     @asynccontextmanager
     async def write(self) -> AsyncGenerator[LiveSocket]:

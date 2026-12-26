@@ -20,6 +20,7 @@ from harnessed.integrations.openai_live import (
     LiveControl,
     LiveEvent,
     LiveReceipt,
+    ReplyChannel,
     SocketControl,
     SocketVoiceStream,
     Speaker,
@@ -30,6 +31,7 @@ from harnessed.integrations.openai_live import (
     Voice,
     VoiceAgent,
     VoiceConversation,
+    VoiceDeliveryFailedEvent,
     VoiceEndReason,
     VoiceInstructions,
     VoiceModel,
@@ -67,6 +69,12 @@ async def take(session: Session) -> None:
             match event:
                 case DelegationEvent(video_frame_count=count):
                     assert_type(count, int)
+                case VoiceDeliveryFailedEvent() as failure:
+                    assert_type(failure.channel, ReplyChannel)
+                    assert_type(failure.delegation_id, str | None)
+                    assert_type(failure.client_event_id, str)
+                    assert_type(failure.code, str)
+                    assert_type(failure.message, str)
                 case SpeechEvent(speaker=speaker, text=text):
                     assert_type(speaker, Speaker)
                     assert_type(text, str)

@@ -3,8 +3,15 @@ from .config import Voice, VoiceModel, VoiceOptions
 from .control import LiveControl, SocketControl
 from .ending import VoiceEndReason
 from .errors import LiveCommandError
-from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
+from .events import (
+    DelegationEvent,
+    Speaker,
+    SpeechDeltaEvent,
+    SpeechEvent,
+    VoiceDeliveryFailedEvent,
+)
 from .native import LiveEvent, UnknownLiveEvent
+from .outbox import ReplyChannel
 from .prompt import Announcements, VoiceInstructions
 from .receipts import LiveReceipt
 from .stream import SocketVoiceStream, VoiceConversation, VoiceResult, VoiceStream
@@ -19,6 +26,7 @@ __all__ = [
     "LiveControl",
     "LiveEvent",
     "LiveReceipt",
+    "ReplyChannel",
     "SocketControl",
     "SocketVoiceStream",
     "Speaker",
@@ -30,6 +38,7 @@ __all__ = [
     "Voice",
     "VoiceAgent",
     "VoiceConversation",
+    "VoiceDeliveryFailedEvent",
     "VoiceEndReason",
     "VoiceInstructions",
     "VoiceModel",

@@ -9,7 +9,7 @@ from harnessed.errors import ProviderUnavailable, SessionClosed
 
 from .connection import LiveConnection
 from .ending import VoiceEnded
-from .events import DelegationEvent
+from .events import DelegationEvent, VoiceDeliveryFailedEvent
 from .outbox import VoiceOutbox
 from .plugins import SpokenRequests, Transcription
 from .stream import EventFeed
@@ -86,7 +86,7 @@ class VoiceRunner:
                     case ReceivedSpeech():
                         self._requests.hear(event)
                         await self._transcription.hear(event.fragment)
-                    case DelegationEvent():
+                    case DelegationEvent() | VoiceDeliveryFailedEvent():
                         await self._session.emit(event)
                     case DelegationVideoDeltaEvent():
                         self._requests.video(event)

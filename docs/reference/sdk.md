@@ -353,7 +353,8 @@ announcements=Announcements(), provider_options=None, client=None)` accepts
 | `voice.attach(session_id)` | `VoiceConversation[LiveControl]` | Detach on exit |
 
 All accept `session=None`, `buffer_size=256`, `on_event=None` and `on_raw=None`.
-Iterate for agent events, `SpeechDeltaEvent`, `SpeechEvent` and `DelegationEvent`.
+Iterate for agent events, `SpeechDeltaEvent`, `SpeechEvent`, `DelegationEvent`
+and `VoiceDeliveryFailedEvent` for rejected automatic messages (`ReplyChannel.SPOKEN` or `.SILENT`).
 `Transcript` assembles `SpeechFragment` values.
 
 `stream.live` provides `LiveControl` or `SocketControl`. `LiveReceipt.wait(timeout_seconds=...)`
