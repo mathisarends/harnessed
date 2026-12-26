@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import os
 import signal
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Annotated, NamedTuple, override
 
@@ -90,7 +90,13 @@ class LocalShell:
             raise ConfigError(
                 f"timeout must not exceed {self.options.max_timeout_seconds:g} seconds"
             )
-        process = _LocalProcess(self, command, self.root / cwd, interactive=interactive)
+        process = _LocalProcess(
+            command,
+            self.root / cwd,
+            execute=self._execute,
+            max_output_bytes=self.options.max_output_bytes,
+            interactive=interactive,
+        )
         try:
             await process.started.wait()
         except asyncio.CancelledError:
@@ -174,12 +180,18 @@ class _Output(NamedTuple):
 
 class _LocalProcess:
     def __init__(
-        self, backend: LocalShell, command: _Command, cwd: Path, *, interactive: bool
+        self,
+        command: _Command,
+        cwd: Path,
+        *,
+        execute: Callable[[_LocalProcess], Awaitable[ProcessResult]],
+        max_output_bytes: int,
+        interactive: bool,
     ) -> None:
         self.command = command
         self.cwd = cwd
         self.interactive = interactive
-        self.protocol = _ProcessProtocol(backend.options.max_output_bytes, tail=interactive)
+        self.protocol = _ProcessProtocol(max_output_bytes, tail=interactive)
         self.transport: asyncio.SubprocessTransport | None = None
         self.failure: Exception | None = None
         self.state = ProcessState.RUNNING
@@ -187,7 +199,7 @@ class _LocalProcess:
         self.started = asyncio.Event()
         self.launched = asyncio.Event()
         self._writes = asyncio.Lock()
-        self._task = asyncio.create_task(self._run(backend), name="harnessed:shell-process")
+        self._task = asyncio.create_task(self._run(execute), name="harnessed:shell-process")
 
     async def wait(self) -> ProcessSnapshot:
         await asyncio.shield(self._task)
@@ -228,11 +240,11 @@ class _LocalProcess:
                 pipe.write_eof()
             await self.protocol.drained()
 
-    async def _run(self, backend: LocalShell) -> None:
+    async def _run(self, execute: Callable[[_LocalProcess], Awaitable[ProcessResult]]) -> None:
         self.started.set()
         state = ProcessState.EXITED
         try:
-            result = await backend._execute(self)  # noqa: SLF001 -- LocalShell runs its own processes.
+            result = await execute(self)
             self.returncode = result.returncode
         except asyncio.CancelledError:
             state = ProcessState.CANCELLED

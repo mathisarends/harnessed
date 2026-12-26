@@ -7,7 +7,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from enum import IntEnum
 from functools import partial
-from typing import TYPE_CHECKING, Any, Generic, Protocol, Self, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, Protocol, Self, cast, overload
 
 from .di import BindingPlan, binding_plan
 from .effects import Disposer, resolve
@@ -24,15 +24,12 @@ from .hooks import (
 
 if TYPE_CHECKING:
     from .plugin import PluginHandle
-    from .scope import Scope
+    from .scope import RegistrationState, Scope
 
 logger = logging.getLogger(__name__)
 
-_Result = TypeVar("_Result")
 
-
-# smelt: ignore-next[typing/prefer-inline-type-parameters] -- Results stay invariant.
-class Event(Generic[_Result]):  # noqa: UP046 -- Invariance keeps the result contract fixed.
+class Event[R]:
     @classmethod
     def _callback(cls, callback: Any) -> Any:  # noqa: ANN401 -- Subclasses define callback signatures.
         return callback
@@ -40,7 +37,7 @@ class Event(Generic[_Result]):  # noqa: UP046 -- Invariance keeps the result con
     @classmethod
     def _hook(
         cls, owner: Scope | None = None, *, prepend: bool = False, priority: int = 0
-    ) -> ObserverHook[Self, _Result] | WaterfallHook[Self, _Result]:
+    ) -> ObserverHook[Self, R] | WaterfallHook[Self, R]:
         return ObserverHook(cls, owner, prepend=prepend, priority=priority)
 
 
@@ -128,14 +125,14 @@ class HookInstrumentation(Protocol):
         ...
 
 
-@dataclass(eq=False, slots=True)
-class _Listener:  # smelt: ignore[modeling/missing-dataclass-option] -- Live flag read by dispatch.
+@dataclass(frozen=True, eq=False, slots=True)
+class _Listener:
     event: type[Event[Any]]
     callback: Callable[..., object]
     owner: Scope
+    registration: RegistrationState
     plan: BindingPlan
-    priority: int = 0
-    active: bool = True
+    priority: int
 
 
 class EventBus:
@@ -157,20 +154,20 @@ class EventBus:
         owner._check_open()
         if not isinstance(priority, int) or isinstance(priority, bool):
             raise TypeError("Listener priority must be an integer")
-        listener = _Listener(event, callback, owner, binding_plan(callback), priority)
+        plan = binding_plan(callback)
+
+        def install(registration: RegistrationState) -> Callable[[], None]:
+            listener = _Listener(event, callback, owner, registration, plan, priority)
+            if prepend:
+                self.listeners.insert(0, listener)
+            else:
+                self.listeners.append(listener)
+            return partial(self.listeners.remove, listener)
+
         logger.debug(
             "Registered %s listener with owner %r at priority %d", event.__name__, owner, priority
         )
-        if prepend:
-            self.listeners.insert(0, listener)
-        else:
-            self.listeners.append(listener)
-
-        def remove() -> None:
-            listener.active = False
-            self.listeners.remove(listener)
-
-        return owner.effect(remove)
+        return owner.register(install)
 
     async def dispatch[R](
         self,
@@ -207,7 +204,7 @@ class EventBus:
                 *(
                     listener
                     for listener in tuple(self.listeners)
-                    if isinstance(event, listener.event) and listener.owner._registrations_active()
+                    if isinstance(event, listener.event) and listener.registration.active
                 ),
             ],
             key=lambda listener: listener.priority,
@@ -221,7 +218,7 @@ async def _invoke(
     instrumentation: HookInstrumentation | None,
     kind: type[Event[Any]],
 ) -> object:
-    if not _listening(listener):
+    if not listener.registration.active:
         return None
     with listener.owner.activate():
         if instrumentation is None:
@@ -239,10 +236,6 @@ async def _invoke(
             return await resolve(listener.callback(*bound.args, **bound.kwargs))
 
 
-def _listening(listener: _Listener) -> bool:
-    return listener.active and listener.owner._registrations_active()
-
-
 async def _waterfall(
     listeners: list[_Listener],
     event: Event[Any],
@@ -251,7 +244,7 @@ async def _waterfall(
     default: Callable[[], object] | None,
 ) -> object:
     async def chain(index: int) -> object:
-        while index < len(listeners) and not _listening(listeners[index]):
+        while index < len(listeners) and not listeners[index].registration.active:
             index += 1
         if index == len(listeners):
             if default is None:
