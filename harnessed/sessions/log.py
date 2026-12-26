@@ -29,6 +29,7 @@ from harnessed.events import (
     ObservationRecordedEvent,
     RecordedEvent,
     SessionControlChangedEvent,
+    StepToolsSelectedEvent,
     SubagentFinishedEvent,
     SubagentStatus,
     ToolCallFinishedEvent,
@@ -752,6 +753,7 @@ class SessionLog:
             ToolExecutionFinishedEvent
             | ToolCallFinishedEvent
             | AssistantMessageEvent
+            | StepToolsSelectedEvent
             | ModelRequestFailedEvent
             | SubagentFinishedEvent,
         )

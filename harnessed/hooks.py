@@ -6,10 +6,11 @@ from typing import Self
 from .approvals.hooks import RequestApproval
 from .context.compaction import DeferCompaction
 from .context.compaction_notes import PrepareCompaction
+from .errors import DeclarationError
 from .events import TurnOutcome, UserMessageEvent
 from .events.turn import FinalStepPolicy
 from .kernel import Bail, Next, Priority, Waterfall
-from .models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role
+from .models import Message, Model, ModelRequest, ModelStream, OutputSchema, Role, ToolCall
 from .models.hooks import PriceUsage
 from .sessions import SessionContext, TurnStart
 from .sessions.hooks import SessionAborting, SessionClosing, SessionOpened
@@ -86,6 +87,45 @@ class PreStep(Waterfall[StepDecision]):
 
 
 @dataclass(frozen=True, slots=True)
+class UseModel:
+    model: Model | None = None
+
+    def __post_init__(self) -> None:
+        if self.model is not None and not isinstance(self.model, Model):
+            raise DeclarationError("UseModel requires a Model instance")
+
+
+@dataclass(frozen=True, slots=True)
+class CallTools:
+    calls: tuple[ToolCall, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "calls", tuple(self.calls))
+        self._validate()
+
+    def _validate(self) -> None:
+        if not self.calls:
+            raise DeclarationError("CallTools requires a nonempty batch of ToolCall values")
+        ids: set[str] = set()
+        for call in self.calls:
+            if not isinstance(call, ToolCall):
+                raise DeclarationError("CallTools requires ToolCall values")
+            if not call.id.strip() or call.id in ids:
+                raise DeclarationError("CallTools requires distinct, nonempty call IDs")
+            ids.add(call.id)
+
+
+type StepAction = UseModel | CallTools
+
+
+@dataclass(frozen=True, slots=True)
+class DecideStep(Waterfall[StepAction]):
+    session: SessionContext
+    step: int
+    budget: StepBudget | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PrepareRequest(Waterfall[ModelRequest]):
     session: SessionContext
     request: ModelRequest
@@ -120,6 +160,8 @@ class TurnStopping(Bail[bool]):
 
 __all__ = [
     "BeforeNextStep",
+    "CallTools",
+    "DecideStep",
     "DeferCompaction",
     "Denial",
     "ExecuteTool",
@@ -136,9 +178,11 @@ __all__ = [
     "SessionAborting",
     "SessionClosing",
     "SessionOpened",
+    "StepAction",
     "StepBudget",
     "StepDecision",
     "StreamModel",
     "ToolPolicy",
     "TurnStopping",
+    "UseModel",
 ]

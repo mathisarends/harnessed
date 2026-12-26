@@ -212,5 +212,6 @@ requests, which keeps them short and their prefix stable. The session keeps ever
 message.
 
 Decision usage is recorded with `UsagePurpose.DECISION` and the decision model's
-`ModelInfo`, and counts toward token budgets. The steps themselves cost no tokens. Their
-`ModelRequestedEvent` holds the questions asked but still names the planner's model.
+`ModelInfo`, and counts toward token budgets. The autopilot selects actions through
+[`DecideStep`](plugins.md#choose-the-next-step). Each `StepToolsSelectedEvent`
+records a local tool call without adding a planner request.

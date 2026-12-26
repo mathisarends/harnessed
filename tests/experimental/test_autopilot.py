@@ -26,7 +26,12 @@ from harnessed import (
     tool,
 )
 from harnessed.errors import ConfigError, DeclarationError
-from harnessed.events import ModelUsageRecordedEvent, TurnOutcome
+from harnessed.events import (
+    ModelRequestedEvent,
+    ModelUsageRecordedEvent,
+    StepToolsSelectedEvent,
+    TurnOutcome,
+)
 from harnessed.experimental.autopilot import (
     Autopilot,
     AutopilotDecisionEvent,
@@ -713,7 +718,12 @@ async def test_next_action_may_act_without_asking_the_model():
     pilot = RuleModel()
     inbox = Inbox([NEWSLETTER])
 
-    await Agent(model=model, plugins=[Mails(inbox), RuleSorter(pilot, inbox)]).run(SORT)
+    result = await Agent(model=model, plugins=[Mails(inbox), RuleSorter(pilot, inbox)]).run(SORT)
+
+    assert (
+        sum(isinstance(e, ModelRequestedEvent) for e in result.events) == len(model.requests) == 2
+    )
+    assert sum(isinstance(e, StepToolsSelectedEvent) for e in result.events) == 1
 
     assert inbox.moved == [(2, "Archive")]
     assert pilot.requests == []

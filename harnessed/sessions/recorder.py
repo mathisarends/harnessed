@@ -11,6 +11,7 @@ from harnessed.events import (
     StepEndedEvent,
     StepOutcome,
     StepStartedEvent,
+    StepToolsSelectedEvent,
     ToolCallFinishedEvent,
     ToolCallRequestedEvent,
     ToolExecutionFinishedEvent,
@@ -97,10 +98,8 @@ class TurnRecorder:
                 assert self._turn is not None
                 self._turn = replace(self._turn, model_requests=self._turn.model_requests + 1)
                 self._latest = replace(step, request=RequestCheckpoint.of(event))
-            case AssistantMessageEvent(message=message):
-                reply = ReplyCheckpoint(
-                    message.id, stop_reason=event.stop_reason, interrupted=event.interrupted
-                )
+            case AssistantMessageEvent(message=message) | StepToolsSelectedEvent(message=message):
+                reply = ReplyCheckpoint.of(event)
                 self._latest = replace(step, reply=reply)
                 self._calls = {call.id: CallCheckpoint(call.id) for call in message.tool_calls}
                 self._nested = NestedCallLedger()

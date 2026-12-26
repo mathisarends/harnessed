@@ -1,17 +1,12 @@
 from collections.abc import Sequence
 from json import dumps
 from textwrap import shorten
-from typing import NamedTuple, Self
+from typing import NamedTuple
 from uuid import uuid4
 
-from harnessed.errors import LifecycleError
 from harnessed.models import (
     AssistantMessage,
     Message,
-    ModelChunk,
-    ModelResponse,
-    ModelUsage,
-    StopReason,
     ToolCall,
     ToolMessage,
     ToolStatus,
@@ -28,28 +23,6 @@ class PastAction(NamedTuple):
     call: ToolCall
     result: str
     status: ToolStatus
-
-
-class DecidedStream:
-    def __init__(self, call: ToolCall) -> None:
-        self.usage = ModelUsage(0, 0, 0, 0, 0, 0.0, cache_write_1h_tokens=0)
-        self._call = call
-        self._sent = False
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> ModelChunk:
-        if self._sent:
-            raise StopAsyncIteration
-        self._sent = True
-        return ModelChunk(tool_call=self._call)
-
-    def response(self) -> ModelResponse:
-        if not self._sent:
-            raise LifecycleError("Finish the stream before reading its response")
-        message = AssistantMessage(tool_calls=(self._call,))
-        return ModelResponse(message, self.usage, StopReason.TOOL_CALLS)
 
 
 def new_call_id() -> str:

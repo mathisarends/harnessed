@@ -20,7 +20,7 @@ from harnessed.events import (
     TurnOutcome,
     TurnStartedEvent,
 )
-from harnessed.hooks import Next, ReviewToolResult
+from harnessed.hooks import CallTools, DecideStep, Next, ReviewToolResult, StepAction
 from harnessed.models import (
     AssistantMessage,
     ModelChunk,
@@ -156,6 +156,33 @@ async def test_a_batch_continues_at_the_call_that_was_running():
     assert (runs["look"], runs["send"], runs["log"]) == (1, 1, 1)
     assert results["look-call"].text == "look done" and results["log-call"].text == "log done"
     assert "outcome is unknown" in results["send-call"].text
+
+
+async def test_resume_continues_a_local_batch_without_reselecting_or_repeating_a_write():
+    class LocalBatch(Plugin):
+        @hook(DecideStep)
+        async def select(self, event: DecideStep, next_: Next[StepAction]) -> StepAction:
+            if event.step == 1:
+                return CallTools(
+                    (ToolCall("look", id="a"), ToolCall("send", id="b"), ToolCall("log", id="c"))
+                )
+            return await next_()
+
+    runs, store, blocked = Counter(), CrashingStore(), asyncio.Event()
+    model = ScriptedModel(["finished"])
+    opened = Agent(model=model, plugins=[World(runs, "send", blocked), LocalBatch()])
+    await crash(opened, store, blocked)
+    async with agent(model, runs).session(id="s", store=store) as session:
+        assert session.model_request_count == 0
+        assert session.log.current_turn().steps[-1].attempt is None
+        await finish(session)
+        results = answers(session)
+        assert session.model_request_count == len(model.requests) == 1
+        assert session.messages[-1].text == "finished"
+    assert runs == {"look": 1, "send": 1, "log": 1}
+    assert results["a"].text == "look done"
+    assert results["b"].status is ToolStatus.UNKNOWN
+    assert results["c"].text == "log done"
 
 
 async def test_a_second_interruption_keeps_the_same_rules():

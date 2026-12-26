@@ -8,7 +8,13 @@ from pydantic import Field, NonNegativeInt
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import SessionFormatError
-from harnessed.events import ControlState, ModelRequestedEvent, StepOutcome
+from harnessed.events import (
+    AssistantMessageEvent,
+    ControlState,
+    ModelRequestedEvent,
+    StepOutcome,
+    StepToolsSelectedEvent,
+)
 from harnessed.models import (
     AssetValue,
     JSONMapping,
@@ -103,6 +109,16 @@ class ReplyCheckpoint:
     message_id: str
     stop_reason: StopReason | None = None
     interrupted: bool = False
+    local_tools: bool = False
+
+    @classmethod
+    def of(cls, event: AssistantMessageEvent | StepToolsSelectedEvent) -> Self:
+        return cls(
+            event.message.id,
+            stop_reason=event.stop_reason,
+            interrupted=event.interrupted,
+            local_tools=isinstance(event, StepToolsSelectedEvent),
+        )
 
 
 @dataclass(frozen=True, config=STORAGE_CONFIG, slots=True)

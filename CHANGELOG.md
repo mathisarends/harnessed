@@ -4,6 +4,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ## Unreleased
 
+- [`DecideStep`](docs/guides/plugins.md#choose-the-next-step) lets plugins select
+  a model for one step or schedule a tool batch directly. Local batches follow
+  the usual approval and resume rules. Autopilot uses this hook and records
+  local actions separately from model requests.
+
 - [`AgentTool`](docs/guides/subagents.md#offer-an-agent-as-a-tool) exposes a configured
   agent as a named tool with one `task` argument. It returns text or validated
   JSON and shares child-session limits and approval routing with `Subagents`.

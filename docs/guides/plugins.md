@@ -113,10 +113,18 @@ async with open_pool() as pool:
 `Orders` declares `pool = needs(Pool)`. See
 [shared services](../reference/sdk.md#share-services-between-sessions).
 
+### Choose the next step
+
+Return `CallTools((ToolCall("stock", {"city": "Berlin"}),))` from
+[`DecideStep`](../reference/sdk.md#step-actions) to run tools before the first
+model request. Return `UseModel(planner)` to route one step, or `await next_()`
+to let other hooks decide. See
+[Plan and execute](https://github.com/mathisarends/harnessed/blob/main/examples/applications/30_plan_and_execute.py).
+
 ### Write your own loop
 
 The plugin in the `loop` slot decides which steps a turn runs and when it ends.
-`ReActLoop` repeats model steps until the model stops calling tools. Subclass
+`ReActLoop` continues after each tool batch. Subclass
 `Loop` and implement `run_turn` for another strategy:
 
 ```python
@@ -124,7 +132,7 @@ from harnessed import ActiveTurn, Agent, Loop
 
 
 class SingleStep(Loop):
-    """Run at most one model step per turn."""
+    """Run at most one step per turn."""
 
     async def run_turn(self, turn: ActiveTurn) -> None:
         await turn.start()
@@ -135,21 +143,15 @@ class SingleStep(Loop):
 agent = Agent(model=model, loop=SingleStep())
 ```
 
-`turn.start()` records the start of the queued turn, or keeps the recorded start
-of a turn that continues after an interruption. It returns the start as a
-`TurnStart`, with the turn's input ID, settings, output type key and limits.
+`turn.start()` starts or resumes a turn and returns its `TurnStart` with input
+ID, settings, output type key and limits. `turn.step()` returns the recorded step
+or `None` if a policy ends the turn or `PreStep` rejects its input.
+`turn.may_stop()` returns `False` while steered input waits or `TurnStopping`
+requests continuation. Call `turn.end(outcome)` before returning from the loop.
 
-`turn.step()` runs one model step with its tools, hooks, approvals and output
-validation, and returns the recorded step. It returns `None` when a policy ends
-the turn or a `PreStep` hook rejects its input. `turn.may_stop()` is `False`
-while steered input waits or a plugin's `TurnStopping` hook continues the turn.
-`turn.end(outcome)` records the end. A loop that returns without ending its turn
-fails the run.
-
-Use [`Agent(limits=Limits(max_steps=50))`](sessions.md#set-limits-on-an-agent)
-for a ceiling that `run(max_steps=...)` can only lower, and
-`Limits(default_steps=50)` for a default that it replaces. Without a limit, the
-default loop runs until completion, cancellation or another stopping
+[`Limits(max_steps=50)`](sessions.md#set-limits-on-an-agent) sets a ceiling.
+`run(max_steps=...)` can lower it or replace a `Limits(default_steps=50)` default.
+Without a limit, the loop runs until completion, cancellation or another stopping
 condition. `turn.steps` and `turn.spent_tokens` describe the recorded work.
 
 Override `step_settings` to return `StepSettings(...)` with another tool

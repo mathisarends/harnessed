@@ -1,11 +1,19 @@
 from dataclasses import field
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
-from harnessed.models import VALUE_CONFIG, GenerationSettings, ModelUsage, OutputSchema
+from harnessed.errors import RecordError
+from harnessed.models import (
+    VALUE_CONFIG,
+    AssistantMessage,
+    GenerationSettings,
+    ModelUsage,
+    OutputSchema,
+    StopReason,
+)
 
 from .base import Identifier, RecordedEvent, StepNumber
 from .kinds import EventKind
@@ -73,6 +81,21 @@ class StepStartedEvent(RecordedEvent):
     type: Literal[EventKind.STEP_STARTED] = field(default=EventKind.STEP_STARTED, kw_only=True)
     turn_id: Identifier
     step: StepNumber
+
+
+@dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
+class StepToolsSelectedEvent(RecordedEvent):
+    __hash__ = None
+    type: Literal[EventKind.STEP_TOOLS_SELECTED] = field(
+        default=EventKind.STEP_TOOLS_SELECTED, kw_only=True
+    )
+    message: AssistantMessage
+    stop_reason: ClassVar[StopReason] = StopReason.TOOL_CALLS
+    interrupted: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not self.message.tool_calls or self.message.content or self.message.reasoning:
+            raise RecordError("A local decision requires a tool-only message")
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)

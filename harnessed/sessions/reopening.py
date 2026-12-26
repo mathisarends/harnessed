@@ -3,7 +3,14 @@ from dataclasses import dataclass
 from typing import NamedTuple, Self
 
 from harnessed.errors import SessionFormatError
-from harnessed.models import AssistantMessage, ToolCall, ToolMessage, ToolStatus, UserMessage
+from harnessed.models import (
+    AssistantMessage,
+    StopReason,
+    ToolCall,
+    ToolMessage,
+    ToolStatus,
+    UserMessage,
+)
 
 from .checkpoint import StoredMessage, TurnCheckpoint
 
@@ -62,8 +69,20 @@ class RestoredTurn:
             if answer is not None or latest.calls:
                 raise SessionFormatError("The checkpoint is missing the latest reply")
             return
-        if answer is None or answer.id != latest.reply.message_id or latest.request is None:
+        reply = latest.reply
+        if (
+            answer is None
+            or answer.id != reply.message_id
+            or reply.local_tools != (latest.request is None)
+        ):
             raise SessionFormatError("The stored reply does not match the latest step")
+        if reply.local_tools:
+            if reply.interrupted or reply.stop_reason is not StopReason.TOOL_CALLS:
+                raise SessionFormatError("A local decision requires a complete tool batch")
+            if not answer.tool_calls or answer.content or answer.reasoning:
+                raise SessionFormatError("A local decision requires a tool-only reply")
+            if latest.accepted or latest.rejected:
+                raise SessionFormatError("A local decision cannot carry an output verdict")
         expected = {call.id for call in latest.calls if not call.finished}
         progress = [call.id for call in latest.calls]
         if expected != pending.keys() or progress != [call.id for call in answer.tool_calls]:
