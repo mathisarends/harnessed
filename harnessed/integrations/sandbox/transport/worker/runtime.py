@@ -35,10 +35,6 @@ def command(request: Request) -> CommandResult:
     deadline = time.monotonic() + request.timeout_seconds
     timed_out = False
 
-    def kill() -> None:
-        with suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
-
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, "stdout")
@@ -46,10 +42,10 @@ def command(request: Request) -> CommandResult:
             while selector.get_map():
                 if time.monotonic() >= deadline:
                     timed_out = True
-                    kill()
+                    _kill_group(process.pid)
                     break
                 if process.poll() is not None:
-                    kill()
+                    _kill_group(process.pid)
                 for key, _ in selector.select(timeout=0.05):
                     chunk = os.read(key.fd, 65_536)
                     if not chunk:
@@ -63,7 +59,7 @@ def command(request: Request) -> CommandResult:
         except subprocess.TimeoutExpired:
             timed_out = True
     finally:
-        kill()
+        _kill_group(process.pid)
         process.wait()
         process.stdout.close()
         process.stderr.close()
@@ -101,6 +97,16 @@ def response(payload: str) -> str:
     except (OSError, ValueError, UnicodeError) as error:
         response = {"value": None, "error": str(error), "error_type": type(error).__name__}
     return json.dumps(response, ensure_ascii=True, default=asdict)
+
+
+def _kill_group(group: int) -> None:
+    assert sys.platform != "win32"
+    already_exited: tuple[type[OSError], ...] = (ProcessLookupError,)
+    if sys.platform == "darwin":
+        unreaped_group_error = PermissionError
+        already_exited = (ProcessLookupError, unreaped_group_error)
+    with suppress(*already_exited):
+        os.killpg(group, signal.SIGKILL)
 
 
 def _dispatch(request: Request) -> object:
