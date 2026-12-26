@@ -54,10 +54,13 @@ from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.projections import delegation_runs
 from harnessed.tools import ToolError
 
+from .answers import ChildAnswer, submit_child
 from .contracts import ChildLimits, ChildRuntime, ChildSessionFactory, ChildSessionRequest
 
 if TYPE_CHECKING:
-    from harnessed.kernel import PluginScope, Scope
+    from contextlib import AbstractAsyncContextManager
+
+    from harnessed.kernel import PluginScope
     from harnessed.sessions import ChildSession, SessionContext, SessionState
     from harnessed.sessions.control import SessionControl
     from harnessed.sessions.inbox import SessionInbox
@@ -67,13 +70,13 @@ logger = logging.getLogger(__name__)
 
 class ChildParent:
     def __init__(
-        self, session: SessionContext, control: SessionControl, scope: Scope | PluginScope
+        self, session: SessionContext, control: SessionControl, scope: PluginScope
     ) -> None:
         self.log = session.log
         self.approvals = session.approvals
         self.control = control
         self._inbox = session.inbox
-        self._scope = scope
+        self.scope = scope
 
     @property
     def id(self) -> str:
@@ -89,7 +92,7 @@ class ChildParent:
 
     @property
     def preview_limit(self) -> int:
-        return min(4096, self._scope[ToolOutputLimit].max_chars // 2)
+        return min(4096, self.scope[ToolOutputLimit].max_chars // 2)
 
     async def record(self, event: RecordedEvent) -> None:
         await self.log.append(event)
@@ -149,10 +152,11 @@ class ChildExecution:
         factory: ChildSessionFactory,
         started: SubagentStartedEvent,
         limits: ChildLimits,
-        slots: asyncio.Semaphore,
+        slot: AbstractAsyncContextManager[None],
         *,
         origin: SubagentLinkedEvent,
         state: SessionState | None,
+        answer: ChildAnswer | None,
     ) -> None:
         self.parent = parent
         self.factory = factory
@@ -162,7 +166,8 @@ class ChildExecution:
         self.origin = origin
         self.state = state
         self._previous_runs: set[str] = set()
-        self.slots = slots
+        self._slot = slot
+        self._answer = answer
         loop = asyncio.get_running_loop()
         self.admitted: asyncio.Future[Exception | None] = loop.create_future()
         self.completion: asyncio.Future[SubagentFinishedEvent | Exception] = loop.create_future()
@@ -193,7 +198,7 @@ class ChildExecution:
         text = "Child session failed to start"
         try:
             await self._admit()
-            async with asyncio.timeout(self.limits.timeout_seconds), self.slots:
+            async with asyncio.timeout(self.limits.timeout_seconds), self._slot:
                 status, text = await self._execute()
         except asyncio.CancelledError:
             status = SubagentStatus.CANCELLED
@@ -341,7 +346,7 @@ class ChildExecution:
             self.started.child_session_id,
             self.origin,
             ParentApprover(self.parent, self.started.child_session_id, self.started.agent),
-            self,
+            self if self.started.tool_output is None else None,
             self.parent.log.store,
             commit_timeout_seconds=self.parent.log.commit_timeout_seconds,
             state=self.state,
@@ -360,16 +365,13 @@ class ChildExecution:
                 self._accepting = False
                 await remove()
                 await child.abort()
-                if self.parent.log.store is None:
+                if self.parent.log.store is None and self.started.tool_output is None:
                     self.state = child.log.state()
 
     async def _delegate(self, child: ChildRuntime) -> tuple[SubagentStatus, str]:
         await self._update(replace(self.runtime, activity=ChildActivity.IDLE))
-        handle = await child.submit(
-            UserMessage(self.started.task, origin=InputOrigin.SUBAGENT),
-            max_steps=self.limits.max_steps,
-            token_budget=self.limits.token_budget,
-        )
+        message = UserMessage(self.started.task, origin=InputOrigin.SUBAGENT)
+        handle = await submit_child(child, message, self.limits, answer=self._answer)
         self._run_id = handle.id
         self._ready = True
         await self._deliver_queued()
@@ -379,8 +381,11 @@ class ChildExecution:
         )
         if result.outcome is TurnOutcome.TIMEOUT:
             return SubagentStatus.TIMED_OUT, result.text
-        status = SubagentStatus.COMPLETED if result.completed else SubagentStatus.LIMITED
-        return status, result.text
+        if not result.completed:
+            return SubagentStatus.LIMITED, result.text
+        if self._answer is not None:
+            return SubagentStatus.COMPLETED, self._answer(result)
+        return SubagentStatus.COMPLETED, result.text
 
     async def _deliver_queued(self) -> None:
         if self._accepting:

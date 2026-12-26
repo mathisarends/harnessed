@@ -9,12 +9,14 @@ from harnessed.events import (
     SubagentStatus,
 )
 from harnessed.models import ModelUsage
-from harnessed.plugins import Subagents
+from harnessed.plugins import AgentTool, Subagents
 from harnessed.sessions import ChildSession, ParentLink
 
 
 def configure(agent: Agent) -> Subagents:
     factory: ChildSessionFactory = agent
+    assert_type(AgentTool(agent, name="review", output=list[str]), AgentTool)
+    assert_type(AgentTool(factory, name="research"), AgentTool)
     return Subagents({"review": factory}, max_parallel=2, token_budget=10_000)
 
 
