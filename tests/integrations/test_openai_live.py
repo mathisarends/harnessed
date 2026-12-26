@@ -8,7 +8,7 @@ import pytest
 from openai.types.live import BuiltInVoice
 
 from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
-from harnessed import Agent, ApprovalRules, Approvals, Plugin, hook, tool
+from harnessed import Agent, ApprovalRules, Approvals, Inject, Plugin, ToolContext, hook, tool
 from harnessed.errors import (
     AuthError,
     ConfigError,
@@ -26,6 +26,7 @@ from harnessed.events import (
 )
 from harnessed.integrations.openai_live import (
     Announcements,
+    DelegationEvent,
     SpeechDeltaEvent,
     SpeechEvent,
     Voice,
@@ -34,7 +35,18 @@ from harnessed.integrations.openai_live import (
     VoiceInstructions,
     VoiceStream,
 )
-from harnessed.models import InputOrigin, ModelRequest, Role, ToolDefinition, UserMessage
+from harnessed.models import (
+    InputOrigin,
+    ModelChunk,
+    ModelRequest,
+    Role,
+    StopReason,
+    TextPartRef,
+    TextPurpose,
+    ToolCall,
+    ToolDefinition,
+    UserMessage,
+)
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import ScriptedModel, call
 from tests._clock import advancing_clock
@@ -148,6 +160,83 @@ async def test_the_request_is_the_users_word_and_the_voice_stays_context(simulat
     assert (request.text, request.origin) == ("The first one", InputOrigin.USER)
     assert dialogue.origin is InputOrigin.APPLICATION
     assert dialogue.text.endswith("voice: Thursday or Friday\nuser: The first one")
+
+
+async def test_progress_parts_and_tool_updates_are_silent_but_the_answer_is_spoken(simulated):
+    openai, client = simulated
+
+    class Lookup(Plugin):
+        @tool
+        async def lookup(self, *, context: Inject[ToolContext]) -> str:
+            await context.progress("Waiting for the calendar.")
+            return "free"
+
+    progress = TextPartRef(0, TextPurpose.PROGRESS)
+    checking = [
+        ModelChunk(text="Checking Thursday.", text_part=progress, reasoning="private"),
+        ModelChunk(tool_call=ToolCall("lookup", {})),
+        ModelChunk(stop_reason=StopReason.TOOL_CALLS),
+    ]
+    answer = [
+        ModelChunk(text="I have the result.", text_part=progress),
+        ModelChunk(text="Thursday is free.", text_part=TextPartRef(1, TextPurpose.ANSWER)),
+    ]
+    agent = Agent(
+        model=ScriptedModel([checking, answer]),
+        approvals=Approvals(rules=ApprovalRules(allow=[Lookup.lookup])),
+        plugins=[Lookup()],
+    )
+    async with VoiceAgent(agent, client=client).stream("offer"):
+        await openai.user("Is Thursday free")
+        delegation_id = await openai.delegate()
+        commands = [await openai.commands.get() for _ in range(4)]
+
+    assert [(item["type"], item["content"], item["delegation_id"]) for item in commands] == [
+        ("session.thinking.append", "Checking Thursday.", delegation_id),
+        ("session.thinking.append", "Waiting for the calendar.", delegation_id),
+        ("session.thinking.append", "I have the result.", delegation_id),
+        ("session.commentary.append", "Thursday is free.", delegation_id),
+    ]
+
+
+async def test_hosted_delegations_do_not_run_the_local_agent(simulated):
+    openai, client = simulated
+    model = ScriptedModel(["Not called."])
+    async with VoiceAgent(Agent(model=model), client=client).stream("offer") as stream:
+        await openai.user("Book a table")
+        await openai.send(
+            "session.delegation.created",
+            delegation={"id": "hosted", "type": "delegation", "target": "responses"},
+            offset_ms=openai.time_ms,
+        )
+        await openai.end()
+        events = [event async for event in stream]
+
+    assert [event.text for event in events if isinstance(event, SpeechEvent)] == ["Book a table"]
+    assert not any(isinstance(event, DelegationEvent) for event in events)
+    assert model.requests == []
+
+
+async def test_final_usage_is_a_snapshot_with_the_native_close_reason(simulated):
+    openai, client = simulated
+    agent = Agent(model=ScriptedModel([]))
+    async with VoiceAgent(agent, client=client).stream("offer") as stream:
+        await openai.send("session.usage.updated", usage={"seconds": 12})
+        await openai.send("session.usage.updated", usage={"seconds": 15})
+        await openai.send(
+            "session.closed",
+            reason="expired",
+            session={},
+            usage={"seconds": 17, "active_seconds": 10, "paused_seconds": 7},
+        )
+        result = await stream.result()
+
+    assert result.reason is VoiceEndReason.EXPIRED
+    assert result.duration_seconds == 17
+    assert result.usage is not None
+    assert (result.usage.active_seconds, result.usage.paused_seconds) == (10, 7)
+    assert result.closed is not None
+    assert result.closed.reason == "expired"
 
 
 async def test_the_voice_prompt_names_the_tools_and_closes_the_browser_channel(simulated):
@@ -475,6 +564,7 @@ async def test_leaving_before_the_connection_stands_closes_over_http(simulated, 
     result = await stream.result()
 
     assert result.reason is VoiceEndReason.CLOSE_REQUESTED
+    assert result.closed is None
     assert openai.closed_over_http == ["/v1/live/sessions/live_1/hangup"]
 
 

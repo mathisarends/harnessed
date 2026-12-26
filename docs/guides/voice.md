@@ -105,8 +105,11 @@ as a user message. If the voice spoke in between, the dialogue follows as contex
 instruction from the user.
 
 Speech during a running turn steers that turn. A correction such as "no, Friday"
-reaches the agent before its next model request. Final answers and failures of the
-agent are spoken, and text it writes between tool calls informs the voice silently.
+reaches the agent before its next model request. The voice speaks final answers and
+failure notices. Text alongside tool calls, explicit progress parts and
+`ToolContext.progress()` updates from delegated tools reach the voice as silent
+context. The voice can use that context in later answers, so keep secrets out of
+progress updates. The agent's private reasoning stays with the agent.
 
 ## Configure the prompts
 
@@ -187,6 +190,10 @@ still running continues. A session has one voice conversation at a time.
 
 Leaving the `async with` block ends the conversation. `stream.result()` returns a
 `VoiceResult` with the `VoiceEndReason`, `duration_seconds` and the transcript.
+`result.usage` is the latest cumulative OpenAI usage, including `active_seconds`
+and `paused_seconds` when reported. It is `None` if no usage arrived. Check
+`result.closed` for the original `session.closed` event. It is `None` when the
+stream ended locally without confirmation from OpenAI.
 
 A dropped connection to OpenAI resumes and does not repeat speech. If it cannot
 resume, the conversation ends, and both the iteration and `stream.result()` raise

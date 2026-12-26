@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Self
 
 from harnessed.events import (
@@ -22,6 +22,8 @@ from .events import SpeechDeltaEvent, SpeechEvent
 from .transcript import Transcript
 
 if TYPE_CHECKING:
+    from openai.types.live import SessionClosedEvent, SessionUsage
+
     from harnessed.runtime.session import Session
 
 
@@ -30,6 +32,8 @@ class VoiceResult:
     reason: VoiceEndReason
     duration_seconds: float
     transcript: tuple[SpeechEvent, ...]
+    usage: SessionUsage | None = field(default=None, kw_only=True, hash=False)
+    closed: SessionClosedEvent | None = field(default=None, kw_only=True, hash=False, repr=False)
 
 
 class EventFeed:
@@ -53,8 +57,14 @@ class EventFeed:
         if isinstance(outcome, Exception):
             self._outcome.set_result(outcome)
         else:
-            transcript = self.transcript.utterances
-            self._outcome.set_result(VoiceResult(*outcome, transcript=transcript))
+            result = VoiceResult(
+                outcome.reason,
+                outcome.usage.seconds if outcome.usage is not None else 0.0,
+                self.transcript.utterances,
+                usage=outcome.usage,
+                closed=outcome.closed,
+            )
+            self._outcome.set_result(result)
         self._events.put(None)
 
     async def next(self) -> StreamItem[Any] | None:

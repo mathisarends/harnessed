@@ -1,5 +1,10 @@
+from __future__ import annotations
+
 from enum import StrEnum
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from openai.types.live import SessionClosedEvent, SessionUsage
 
 
 class VoiceEndReason(StrEnum):
@@ -13,4 +18,5 @@ class VoiceEndReason(StrEnum):
 
 class VoiceEnded(NamedTuple):
     reason: VoiceEndReason
-    duration_seconds: float
+    usage: SessionUsage | None
+    closed: SessionClosedEvent | None = None

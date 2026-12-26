@@ -8,12 +8,15 @@ from harnessed.events import (
     ApprovalNeededEvent,
     AssistantMessageEvent,
     SessionStatus,
+    ToolCallFinishedEvent,
+    ToolCallRequestedEvent,
+    ToolProgressEvent,
     TurnEndedEvent,
     TurnOutcome,
     UserMessageEvent,
 )
 from harnessed.kernel import PluginScope, hook, needs
-from harnessed.models import InputOrigin, UserMessage
+from harnessed.models import InputOrigin, TextPurpose, UserMessage
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext
 from harnessed.sessions.hooks import SessionAppended, SessionPublished
@@ -163,6 +166,7 @@ class SpokenReplies(Plugin):
         self._delegations = delegations
         self._announcements = announcements
         self._delegation_id: str | None = None
+        self._calls: dict[str, str] = {}
 
     @hook(UserMessageEvent)
     def started(self, event: UserMessageEvent) -> None:
@@ -170,23 +174,46 @@ class SpokenReplies(Plugin):
 
     @hook(AssistantMessageEvent)
     def answered(self, event: AssistantMessageEvent) -> None:
-        text = event.message.answer_text
         if event.interrupted:
             return
-        if event.message.tool_calls:
-            self._outbox.inform(text, delegation_id=self._delegation_id)
-        else:
-            self._outbox.speak(text, delegation_id=self._delegation_id)
+        message = event.message
+        if message.tool_calls:
+            self._outbox.inform(message.text, delegation_id=self._delegation_id)
+            return
+        if not isinstance(message.content, str):
+            for part in message.content:
+                if part.ref.purpose is TextPurpose.PROGRESS:
+                    self._outbox.inform(part.text, delegation_id=self._delegation_id)
+        self._outbox.speak(message.answer_text, delegation_id=self._delegation_id)
+
+    @hook(ToolCallRequestedEvent)
+    def requested(self, event: ToolCallRequestedEvent) -> None:
+        owner = self._delegation_id
+        if event.parent_call_id is not None:
+            owner = self._calls.get(event.parent_call_id)
+        if owner is not None:
+            self._calls[event.call.id] = owner
+
+    @hook(ToolProgressEvent)
+    def progress(self, event: ToolProgressEvent) -> None:
+        if (owner := self._calls.get(event.call_id)) is not None:
+            self._outbox.inform(event.text, delegation_id=owner)
+
+    @hook(ToolCallFinishedEvent)
+    def finished(self, event: ToolCallFinishedEvent) -> None:
+        self._calls.pop(event.call_id, None)
 
     @hook(ApprovalNeededEvent)
     def waiting(self, event: ApprovalNeededEvent) -> None:
         text = self._announcements.for_approval(event.call)
-        self._outbox.speak(text, delegation_id=self._delegation_id)
+        owner = self._calls.get(event.call.id, self._delegation_id)
+        self._outbox.speak(text, delegation_id=owner)
 
     @hook(TurnEndedEvent)
     def ended(self, event: TurnEndedEvent) -> None:
         if event.reason is not TurnOutcome.COMPLETED:
             self._outbox.speak(self._announcements.unfinished, delegation_id=self._delegation_id)
+        self._calls.clear()
         self._delegation_id = None
 
 

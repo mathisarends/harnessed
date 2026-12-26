@@ -88,4 +88,4 @@ class VoiceRunner:
         raise ProviderUnavailable("The connection to the voice conversation was lost")
 
     def _closed(self) -> VoiceEnded:
-        return VoiceEnded(VoiceEndReason.CLOSE_REQUESTED, self._connection.duration_seconds)
+        return VoiceEnded(VoiceEndReason.CLOSE_REQUESTED, self._connection.usage)
