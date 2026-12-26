@@ -33,7 +33,7 @@ class LiveReceipt[Ack]:
     def done(self) -> bool:
         return self._result.done()
 
-    async def wait(self, *, timeout_seconds: float) -> Ack:
+    async def wait(self, *, timeout_seconds: float | None) -> Ack:
         async with asyncio.timeout(timeout_seconds):
             outcome = await asyncio.shield(self._result)
         if isinstance(outcome, Exception):

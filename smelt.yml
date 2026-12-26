@@ -80,7 +80,7 @@ architecture:
     integrations:
       modules: [harnessed.integrations]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
-      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices, openai, websockets]}
+      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices, openai, websockets, PIL]}
     sdk:
       modules: [harnessed]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters]
@@ -114,9 +114,9 @@ architecture:
       only: [harnessed.integrations.pricing]
       reason: Prices reach the SDK through the PriceUsage hook.
     openai-live:
-      dependencies: [openai, websockets]
+      dependencies: [openai, websockets, PIL]
       only: [harnessed.integrations.openai_live.**]
-      reason: Voice agents need the Live API. Every other model request goes through the PydanticAI adapter.
+      reason: Voice agents use the Live API and decode delegated camera frames with Pillow.
     harnessed.runtime.session:
       only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
       reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
@@ -145,7 +145,7 @@ architecture:
         imports: [genai_prices]
       openai-live:
         add_entries: [harnessed.integrations.openai_live]
-        imports: [openai, websockets]
+        imports: [openai, websockets, PIL]
       pytest:
         entries: [harnessed.testing, harnessed.testing.contracts]
         imports: [pytest]

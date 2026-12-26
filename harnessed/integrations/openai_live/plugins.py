@@ -116,7 +116,7 @@ class SpokenRequests(Plugin):
 
     @override
     async def teardown(self, scope: PluginScope) -> None:
-        dialogue = self._requests.dialogue
+        dialogue = self._requests.finish_dialogue()
         if not dialogue:
             return
         with suppress(SessionClosed):

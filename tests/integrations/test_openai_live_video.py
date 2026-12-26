@@ -20,7 +20,14 @@ _DEADLINE_SECONDS = 20
 _PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
-_JPEG = "/9j/2Q=="
+_PNG_INVALID_PIXELS_VALID_CHECKSUM = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4eHh4eHh4eHh4eEWdovUAAAAASUVORK5CYII="
+)
+_JPEG = (
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIs"
+    "IxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAA"
+    "AAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP7//2Q=="
+)
 
 
 @pytest.fixture
@@ -137,6 +144,13 @@ async def test_interleaved_delegations_keep_their_own_frames_and_words(
     "change",
     [
         pytest.param({"delta": "!invalid!"}, id="invalid-base64"),
+        pytest.param({"delta": "bm90IGFuIGltYWdl"}, id="text-as-png"),
+        pytest.param({"mime_type": "image/jpeg"}, id="png-as-jpeg"),
+        pytest.param({"delta": _JPEG}, id="jpeg-as-png"),
+        pytest.param({"delta": _PNG[:-16]}, id="truncated-png"),
+        pytest.param({"delta": _PNG[:-4]}, id="incomplete-png-checksum"),
+        pytest.param({"delta": _PNG_INVALID_PIXELS_VALID_CHECKSUM}, id="corrupt-png-pixels"),
+        pytest.param({"delta": _JPEG[:-8], "mime_type": "image/jpeg"}, id="truncated-jpeg"),
         pytest.param({"mime_type": "text/html"}, id="unsupported-media"),
         pytest.param({"chunk_index": 1}, id="chunk-outside-frame"),
         pytest.param({"frame_index": 2}, id="frame-outside-delegation"),
@@ -159,6 +173,7 @@ async def test_a_bad_frame_fails_only_its_request(server, change):
         failed = await openai.commands.get()
         assert failed["delegation_id"] == delegation
         assert failed["content"] == "Show it again."
+        assert not model.requests
         await openai.user("Start over")
         await openai.delegate()
         await openai.spoken()

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import TYPE_CHECKING
 
 from harnessed.errors import ProviderUnavailable, SessionClosed
 
+from .errors import LiveCommandError
 from .events import VoiceDeliveryFailedEvent
 from .outbox import Reply, ReplyChannel
 from .receipts import LiveReceipt, Receipts
@@ -64,7 +65,7 @@ class LiveSender:
             return receipt
 
     async def deliver(self, reply: Reply) -> None:
-        async with self.write() as socket:
+        async with self.write(wait_for_close=True) as socket:
             if reply.channel is ReplyChannel.SPOKEN:
                 channel = socket.session.commentary
                 confirmation = CommentaryAppendedEvent
@@ -89,15 +90,23 @@ class LiveSender:
         return failure
 
     @asynccontextmanager
-    async def write(self) -> AsyncGenerator[LiveSocket]:
-        async with self._writing:
-            socket = await self._connected()
-            if self._closing is not None:
-                raise SessionClosed("The voice conversation is closing")
-            try:
-                yield socket
-            except (ConnectionClosed, OSError) as error:
-                raise ProviderUnavailable("The connection dropped during a Live command") from error
+    async def write(self, *, wait_for_close: bool = False) -> AsyncGenerator[LiveSocket]:
+        while True:
+            async with self._writing:
+                socket = await self._connected()
+                closing = self._closing
+                if closing is None:
+                    try:
+                        yield socket
+                    except (ConnectionClosed, OSError) as error:
+                        raise ProviderUnavailable(
+                            "The connection dropped during a Live command"
+                        ) from error
+                    return
+                if not wait_for_close:
+                    raise SessionClosed("The voice conversation is closing")
+            with suppress(LiveCommandError):
+                await closing.wait(timeout_seconds=None)
 
     async def request_close(self) -> LiveReceipt[SessionClosedEvent]:
         async with self._writing:
@@ -108,7 +117,11 @@ class LiveSender:
             self._closing = receipt
             try:
                 await socket.session.close(event_id=receipt.event_id)
+            except asyncio.CancelledError:
+                self._closing = None
+                raise
             except (ConnectionClosed, OSError) as error:
+                self._closing = None
                 raise ProviderUnavailable("The connection dropped while closing Live") from error
             return receipt
 

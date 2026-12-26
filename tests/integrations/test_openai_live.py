@@ -460,6 +460,26 @@ async def test_a_shared_session_continues_in_writing_after_the_conversation(simu
     assert _user_texts(written)[-2].endswith("voice: You wrote hi\nuser: Thanks")
 
 
+async def test_detach_keeps_an_unsubmitted_correction_in_the_shared_session(simulated):
+    openai, client = simulated
+    model = ScriptedModel(["Friday."])
+    agent = Agent(model=model)
+    voice = VoiceAgent(agent, client=client)
+    async with agent.session() as session:
+        async with voice.attach("live_call", session=session) as stream:
+            await openai.user("Thursday")
+            await openai.delegate()
+            await openai.user("Friday")
+            async for event in stream:
+                if isinstance(event, SpeechDeltaEvent) and "Friday" in event.text:
+                    break
+        assert not model.requests
+        assert stream.transcript[-1].text == "Thursday Friday"
+        await session.run("Which day?")
+    [request] = model.requests
+    assert _user_texts(request) == ["Voice transcript:\nuser: Thursday Friday", "Which day?"]
+
+
 async def test_a_store_receives_the_utterances(simulated):
     openai, client = simulated
     store = CommitRecorder()
