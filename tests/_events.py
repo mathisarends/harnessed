@@ -25,7 +25,7 @@ async def read_through_first_preview(
 
 async def record_events[T](stream: AsyncIterable[T], into: list[T]) -> None:
     async for event in stream:
-        into.append(event)  # noqa: PERF401 -- A failing stream keeps the events before the error.
+        into.append(event)
 
 
 def describe_completion(event: AssistantMessageEvent | ModelRequestFailedEvent) -> str:

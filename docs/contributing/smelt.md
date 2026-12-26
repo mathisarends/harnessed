@@ -1,6 +1,6 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.36.0/docs/policy.md),
+Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.37.0/docs/policy.md),
 the shared settings of the maintainer's Python projects. `.smelt/base.yml` and
 `.smelt/ruff.toml` are managed copies: `smelt policy sync` writes them, and
 nobody edits them by hand. `smelt.yml` and the Ruff settings in `pyproject.toml`
