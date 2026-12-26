@@ -536,6 +536,30 @@ async def test_a_dropped_connection_resumes_without_repeating_the_transcript(sim
     assert _user_texts(model.requests[0]) == ["Book Thursday"]
 
 
+async def test_controls_and_receipts_follow_the_session_across_reconnects(simulated):
+    openai, client = simulated
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.stream("offer") as stream:
+        channel = stream.live.instructions
+        pending = await channel.append("Use formal address.")
+        initial = await openai.commands.get()
+        await openai.drop()
+        await openai.connected.wait()
+        await openai.send(
+            "session.instructions.appended",
+            client_event_id=initial["event_id"],
+            start_ms=1,
+            end_ms=2,
+        )
+        confirmed = await pending.wait(timeout_seconds=_DEADLINE_SECONDS)
+        assert confirmed.client_event_id == pending.event_id
+        current = await channel.append("Speak slowly.")
+        sent = await openai.commands.get()
+        assert sent["event_id"] == current.event_id
+        assert sent["content"] == "Speak slowly."
+        assert openai.commands.empty()
+
+
 async def test_a_lost_connection_ends_the_conversation_with_an_error(simulated, monkeypatch):
     openai, client = simulated
     unreachable = Unreachable()

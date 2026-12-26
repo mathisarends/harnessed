@@ -1,12 +1,38 @@
+from __future__ import annotations
+
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, Literal, Self
+from typing import TYPE_CHECKING, Literal, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from harnessed.errors import ConfigError
 
+if TYPE_CHECKING:
+    from openai.types.live import (
+        ClientConfigParam,
+        ClientDelegationParam,
+        DecisionTriggerParam,
+        InitialItemParam,
+        SpeechEagerness,
+    )
+    from openai.types.live.media_session_config_param import Audio as MediaAudio, WakePolicy
+
 _OWNED_OPTIONS = frozenset({"model", "instructions"})
+
+
+# smelt: ignore-next[pydantic/prefer-model] -- SDK mappings contain one-shot iterables.
+class VoiceOptions(TypedDict, total=False):
+    audio: MediaAudio
+    client: ClientConfigParam
+    delegation: ClientDelegationParam
+    idle_timeout_s: int
+    input: tuple[InitialItemParam, ...]
+    safety_identifier: str
+    speech_eagerness: SpeechEagerness
+    store: bool
+    triggers: tuple[DecisionTriggerParam, ...]
+    wake_policy: WakePolicy
 
 
 class VoiceModel(StrEnum):
@@ -106,7 +132,7 @@ class LiveSessionConfig(_Section):
     delegation: ClientDelegation = ClientDelegation()
 
     @classmethod
-    def create(cls, options: Mapping[str, Any], *, model: str, voice: str) -> Self:
+    def create(cls, options: Mapping[str, object], *, model: str, voice: str) -> Self:
         owned = sorted(_OWNED_OPTIONS & options.keys())
         if owned:
             raise ConfigError(f"VoiceAgent sets these options itself: {', '.join(owned)}")
