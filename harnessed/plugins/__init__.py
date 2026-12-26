@@ -7,11 +7,12 @@ from .rules import Rules, when
 from .shell import BackgroundCommands, ShellAction, ShellTools
 from .skills import Skills
 from .spill import ToolOutputPreview
-from .subagents import SubagentAction, Subagents
+from .subagents import AgentTool, SubagentAction, Subagents
 from .tool_search import ToolSearch
 from .workspace import CustomWorkspace, LocalWorkspace
 
 __all__ = [
+    "AgentTool",
     "BackgroundCommands",
     "BudgetHints",
     "CallEnvelope",

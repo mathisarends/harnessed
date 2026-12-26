@@ -265,20 +265,21 @@ values do not change model argument schemas or grant approval. See
 
 ## Subagents
 
+`AgentTool(agent, *, name, description="", output=None, action=None)` from
+`harnessed.plugins` exposes `name(task: str)` returning text or validated JSON.
+Use a `StrEnum` action for approvals. [Agent tools](../guides/subagents.md#offer-an-agent-as-a-tool)
+share the limits below, using defaults unless `Subagents` is mounted.
+
 `Subagents(agents, *, max_parallel=3, max_calls=16, max_depth=1, timeout_seconds=180.0, max_steps=8, token_budget=None)`
 from `harnessed.plugins` adds
 `spawn(agent, task, *, fork=False, token_budget=None)`,
 `followup(child_id, task, *, token_budget=None)`,
 `status(child_id, timeout_seconds=10.0)`, `send(child_id, message)`,
 `wait(child_id, timeout_seconds=30.0, *, run_id=None)`, `cancel(child_id)` and
-`delegate(agent, task, *, fork=False, token_budget=None)`. Each run uses the
-smaller of the requested and configured token budgets when both are set.
-
-Either may be omitted. The tool snapshot reports this local ceiling. The child's
-own `Limits` and all ancestor token budgets also apply. These tools are absent
-without the plugin. Values in `agents` implement `ChildSessionFactory`,
-including `Agent`. `spawn` returns after admission; `delegate` waits for a
-receipt.
+`delegate(agent, task, *, fork=False, token_budget=None)`. Values in `agents`
+implement `ChildSessionFactory`, including `Agent`. `spawn` returns after admission.
+`delegate` waits for a receipt. Snapshots report the smaller of the requested
+and configured budgets, both optional. Child `Limits` and ancestor budgets apply.
 
 `status` asks the child for an explicit report, coalesces pending requests and
 forwards late answers through the parent inbox. The default depth is one;

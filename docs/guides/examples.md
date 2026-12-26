@@ -1,8 +1,7 @@
 # Executable examples
 
-The examples form a learning path in three stages. Each stage is a package under
-[`examples/`](https://github.com/mathisarends/harnessed/tree/main/examples), and
-its numbers give the reading order within the stage:
+Read each package under
+[`examples/`](https://github.com/mathisarends/harnessed/tree/main/examples) in numerical order.
 
 1. **[Getting started](#getting-started)**: an agent, a tool and a stream.
 2. **[Applications](#applications)**: approvals, sessions, context, subagents and
@@ -72,6 +71,7 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 26 | [Live controls](https://github.com/mathisarends/harnessed/blob/main/examples/applications/26_live_controls.py) | Profile changes and command receipts |
 | 27 | [Live audio](https://github.com/mathisarends/harnessed/blob/main/examples/applications/27_live_audio.py) | WebSocket audio and microphone controls |
 | 28 | [Live camera](https://github.com/mathisarends/harnessed/blob/main/examples/applications/28_live_camera.py) | Selected snapshots and delegated frames |
+| 29 | [Agent tool](https://github.com/mathisarends/harnessed/blob/main/examples/applications/29_agent_tool.py) | A named reviewer returning validated JSON |
 
 ### UI streaming
 

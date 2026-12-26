@@ -3,18 +3,59 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
 from hashlib import sha256
 
 from harnessed.events import SubagentLinkedEvent, SubagentStartedEvent, SubagentStatus
+from harnessed.kernel import PluginScope
 from harnessed.models import InputOrigin, ToolResult, ToolStatus, UserMessage, to_dict
 from harnessed.sessions import ChildRun, ChildSession, SessionState
 from harnessed.sessions.hooks import SessionAborting, SessionClosing
 from harnessed.sessions.projections import delegation_runs
 from harnessed.tools import ToolError
 
+from .answers import ChildAnswer
 from .contracts import ChildLimits, ChildSessionFactory, DelegationRequest
 from .execution import ChildExecution, ChildParent
+
+
+class ChildAdmission:
+    def __init__(self, children: tuple[ChildSession, ...]) -> None:
+        self.limits = ChildLimits()
+        self._calls = {run.call_id for run in delegation_runs(children)}
+        self._slots = asyncio.Condition()
+        self._active = 0
+
+    async def configure(self, scope: PluginScope, limits: ChildLimits) -> None:
+        previous = self.limits
+        await self._set_limits(limits)
+        scope.effect(lambda: self._set_limits(previous))
+
+    def admit(self, started: SubagentStartedEvent) -> ChildLimits:
+        if started.call_id in self._calls:
+            raise ToolError("This delegation is already starting")
+        if len(self._calls) >= self.limits.max_calls:
+            raise ToolError("Subagent call limit reached for this session")
+        self._calls.add(started.call_id)
+        return self.limits.for_run(started.requested_token_budget)
+
+    async def _set_limits(self, limits: ChildLimits) -> None:
+        async with self._slots:
+            self.limits = limits
+            self._slots.notify_all()
+
+    @asynccontextmanager
+    async def slot(self) -> AsyncGenerator[None]:
+        async with self._slots:
+            await self._slots.wait_for(lambda: self._active < self.limits.max_parallel)
+            self._active += 1
+        try:
+            yield
+        finally:
+            async with self._slots:
+                self._active -= 1
+                self._slots.notify_all()
 
 
 class ChildSessionSupervisor:
@@ -22,17 +63,22 @@ class ChildSessionSupervisor:
         self,
         parent: ChildParent,
         agents: Mapping[str, ChildSessionFactory],
-        limits: ChildLimits,
+        admission: ChildAdmission,
+        *,
+        answer: ChildAnswer | None = None,
     ) -> None:
         self.parent = parent
+        self.admission = admission
         self.agents = agents
-        self.limits = limits
-        self.slots = asyncio.Semaphore(limits.max_parallel)
+        self._answer = answer
+        self._tool_output = answer.identity if answer is not None else None
         self.closed = False
-        self.calls = {run.call_id for run in delegation_runs(parent.children)}
         self._executions: dict[str, ChildExecution] = {}
         self._drivers: set[ChildExecution] = set()
         self._draining = False
+        parent.scope.effect(self.aclose)
+        parent.scope.on(SessionAborting, self._aborting)
+        parent.scope.on(SessionClosing, self._closing)
 
     async def delegate(self, agent: str, request: DelegationRequest) -> ToolResult:
         child = await self._start(agent, request, background=False)
@@ -96,15 +142,15 @@ class ChildSessionSupervisor:
             await execution.cancel()
         return _view(self._run(child_id, child.call_id))
 
-    async def aborting(self, _event: SessionAborting) -> None:
-        await self._drain()
-
-    async def closing(self, _event: SessionClosing) -> None:
-        await self.aclose()
-
     async def aclose(self) -> None:
         self.closed = True
         await self._drain()
+
+    async def _aborting(self, _event: SessionAborting) -> None:
+        await self._drain()
+
+    async def _closing(self, _event: SessionClosing) -> None:
+        await self.aclose()
 
     async def _start(
         self,
@@ -124,20 +170,17 @@ class ChildSessionSupervisor:
         existing = self._replayed(started)
         if existing is not None:
             return existing
-        if request.call_id in self.calls:
-            raise ToolError("This delegation is already starting")
-        if len(self.calls) >= self.limits.max_calls:
-            raise ToolError("Subagent call limit reached for this session")
         state = self._initial_state(started, previous)
-        self.calls.add(request.call_id)
+        limits = self.admission.admit(started)
         execution = ChildExecution(
             self.parent,
             self.agents[agent],
             started,
-            self.limits.for_run(started.requested_token_budget),
-            self.slots,
+            limits,
+            self.admission.slot(),
             origin=origin,
             state=state,
+            answer=self._answer,
         )
         self._executions[started.child_session_id] = execution
         execution.task = asyncio.create_task(
@@ -165,7 +208,7 @@ class ChildSessionSupervisor:
     ) -> tuple[SubagentStartedEvent, SubagentLinkedEvent]:
         parent = self.parent.link
         depth = parent.depth + 1 if parent is not None else 1
-        limit = self.limits.max_depth
+        limit = self.admission.limits.max_depth
         if parent is not None:
             limit = min(limit, parent.depth_limit)
         if depth > limit:
@@ -187,6 +230,7 @@ class ChildSessionSupervisor:
             fork=request.fork,
             followup=previous is not None,
             requested_token_budget=request.token_budget,
+            tool_output=self._tool_output,
         )
         origin = SubagentLinkedEvent(
             self.parent.id,
@@ -224,7 +268,7 @@ class ChildSessionSupervisor:
                 if not (_same_delegation(run, started) and same_mode and same_child):
                     raise ToolError(
                         "Delegation call ID was already used with a different agent or task, "
-                        "run mode or token budget"
+                        "run mode, output or token budget"
                     )
                 if not started.background and run.status is SubagentStatus.RUNNING:
                     raise ToolError("This delegation is already running; inspect its child session")
@@ -262,14 +306,18 @@ class ChildSessionSupervisor:
 
     def _child(self, child_id: str) -> ChildSession:
         child = next((item for item in self.parent.children if item.id == child_id), None)
-        if child is None:
+        if child is None or child.tool_output != self._tool_output:
             raise ToolError(f"Unknown child session {child_id!r} for this parent")
         return child
 
 
 def _same_delegation(run: ChildRun, started: SubagentStartedEvent) -> bool:
     same_work = run.agent == started.agent and run.task == started.task
-    same_mode = run.fork == started.fork and run.background == started.background
+    same_mode = (
+        run.fork == started.fork
+        and run.background == started.background
+        and run.tool_output == started.tool_output
+    )
     same_budget = run.requested_token_budget == started.requested_token_budget
     return same_work and same_mode and same_budget
 
@@ -289,7 +337,13 @@ def _result(receipt: ChildRun) -> ToolResult:
             status = ToolStatus.CANCELLED
         case _:
             status = ToolStatus.ERROR
-    return _view(receipt, status)
+    if receipt.tool_output is None:
+        return _view(receipt, status)
+    if status is not ToolStatus.OK:
+        return ToolResult(f"Agent {receipt.agent} ended with status {receipt.status}", status)
+    if not receipt.text.strip():
+        return ToolResult.error(f"Agent {receipt.agent} returned no answer")
+    return ToolResult(receipt.text)
 
 
 def _view(child: ChildRun, status: ToolStatus = ToolStatus.OK) -> ToolResult:

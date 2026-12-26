@@ -32,6 +32,7 @@ class ChildRun:
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(0))
     fork: bool = field(default=False, kw_only=True)
     requested_token_budget: int | None = field(default=None, kw_only=True)
+    tool_output: str | None = field(default=None, kw_only=True)
     background: bool = False
     runtime: ChildRuntimeState = field(default_factory=ChildRuntimeState)
 
@@ -62,6 +63,8 @@ class ChildSession(ChildRun):
                 and current.agent == self.agent
                 and current.depth == self.depth
             )
+            if previous.tool_output is not None or current.tool_output is not None:
+                raise RecordError("An agent tool cannot participate in a followup")
             if previous.status is SubagentStatus.RUNNING or not same_child or current.fork:
                 raise RecordError("A followup must continue a finished run of the same child")
 
@@ -122,6 +125,7 @@ class ChildProjection:
                     background=event.background,
                     fork=event.fork,
                     requested_token_budget=event.requested_token_budget,
+                    tool_output=event.tool_output,
                 )
                 if isinstance(run, ChildSession):
                     self.children[run.id] = run
@@ -179,6 +183,8 @@ def _check_parent(parent: ParentLink | None) -> None:
 
 
 def _can_follow_up(child: ChildSession, event: SubagentStartedEvent) -> bool:
+    if child.tool_output is not None or event.tool_output is not None:
+        return False
     if child.latest.status is SubagentStatus.RUNNING or event.fork:
         return False
     return child.agent == event.agent and child.depth == event.depth

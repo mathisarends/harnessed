@@ -26,12 +26,12 @@ class ChildStatusReporter(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ChildLimits:
-    max_parallel: int
-    max_calls: int
-    max_depth: int
-    timeout_seconds: float
-    max_steps: int
-    token_budget: int | None
+    max_parallel: int = 3
+    max_calls: int = 16
+    max_depth: int = 1
+    timeout_seconds: float = 180.0
+    max_steps: int = 8
+    token_budget: int | None = None
 
     def for_run(self, token_budget: int | None) -> Self:
         if token_budget is None or (

@@ -10,6 +10,7 @@ from harnessed.context import Summary, every_turns
 from harnessed.hooks import PreStep, SessionClosing, StepDecision
 from harnessed.kernel import Next, PluginScope, Scope, hook
 from harnessed.models import Decision, ModelChunk, ToolCall
+from harnessed.plugins import AgentTool
 from harnessed.testing import ScriptedModel
 from harnessed.tracing import Tracer, current, record, span, traced
 
@@ -65,6 +66,22 @@ async def test_tool_span_starts_after_approval_wait_and_all_spans_close():
     assert names.index("harnessed.approval_wait") < names.index("harnessed.tool")
     assert names.count("harnessed.model") == names.count("harnessed.step") == 2
     assert names[-1] == "harnessed.turn" and trace.active == []
+
+
+async def test_agent_tool_traces_the_parent_call_and_child_session_separately():
+    parent_trace, child_trace = Recorder(), Recorder()
+    child = Agent(model=ScriptedModel(["Reviewed"]), plugins=[child_trace])
+    call = ToolCall("review", {"task": "Check"})
+    model = ScriptedModel([[ModelChunk(tool_call=call)], "Done"])
+    parent = Agent(model=model, plugins=[parent_trace, AgentTool(child, name="review")])
+    async with parent.session(id="parent") as session:
+        await session.run("Review")
+        (snapshot,) = session.children
+    (tool_span,) = [data for name, data in parent_trace.finished if name == "harnessed.tool"]
+    assert tool_span == {"session_id": "parent", "tool": "review", "call_id": snapshot.call_id}
+    (turn,) = [data for name, data in child_trace.finished if name == "harnessed.turn"]
+    assert turn["session_id"] == snapshot.id
+    assert not parent_trace.active and not child_trace.active
 
 
 async def test_failed_model_closes_every_span():

@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from harnessed.children import ChildSessionRequest
 from harnessed.children.reports import ChildReports
+from harnessed.children.supervisor import ChildAdmission
 from harnessed.errors import ConfigError
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginSpec, Scope
@@ -60,6 +61,7 @@ async def open_session(
     if stored is not None:
         log.restore(stored, output_schema=scope[OutputTypes].schema)
     _require_model(scope)
+    scope.provide(ChildAdmission, ChildAdmission(log.children))
     runtime = Session(scope, log)
     try:
         await scope.install(
