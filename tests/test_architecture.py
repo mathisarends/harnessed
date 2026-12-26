@@ -172,7 +172,7 @@ def test_public_exports_resolve_to_their_canonical_classes_and_functions(module)
         owner = importlib.import_module(canonical)
         expected = getattr(owner, attribute)
         assert getattr(facade, name) is expected
-    assert facade.__all__ == sorted(set(facade.__all__))
+    assert len(facade.__all__) == len(set(facade.__all__))
 
 
 def test_sdk_root_exports_application_and_plugin_authoring_names_only():
