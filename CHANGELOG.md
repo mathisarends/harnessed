@@ -20,6 +20,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   keeps the provider's final close event on `VoiceResult`.
   Reattaching with the same `VoiceAgent` skips recently submitted delegations
   and their replayed transcript fragments.
+  Streams and hooks receive `VoiceDeliveryFailedEvent` when Live rejects an
+  automatic reply or progress update.
 
 ### Migration
 

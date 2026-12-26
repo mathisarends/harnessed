@@ -32,7 +32,7 @@ between the browser and OpenAI. Harnessed opens a server-side WebSocket
 from collections.abc import Awaitable, Callable
 
 from harnessed.events import ApprovalNeededEvent
-from harnessed.integrations.openai_live import SpeechEvent, VoiceResult
+from harnessed.integrations.openai_live import SpeechEvent, VoiceDeliveryFailedEvent, VoiceResult
 
 
 async def converse(
@@ -45,6 +45,8 @@ async def converse(
         async for event in stream:
             if isinstance(event, SpeechEvent):
                 print(event.speaker, event.text)
+            elif isinstance(event, VoiceDeliveryFailedEvent):
+                print("Live rejected", event.channel, event.delegation_id, event.code)
             elif isinstance(event, ApprovalNeededEvent):
                 if await confirm(event):
                     await stream.session.approvals.allow(event.request_id)
@@ -126,15 +128,14 @@ async def change_address(live: LiveControl, *, formal: bool) -> None:
         print("Accepted", accepted.client_event_id)
 ```
 
-The operations in the table return a `LiveReceipt` after sending. Waiting is optional.
-`done()` reports completion. A timeout leaves the receipt available for another
-wait. Acceptance confirms the server received the instruction. It does not guarantee
-a particular spoken response. Pending waits raise `SessionClosed` when the conversation ends.
+Each operation returns a `LiveReceipt` after sending. Check `done()` or wait,
+even after a timeout. Acceptance confirms receipt only. Pending waits raise
+`SessionClosed` when the conversation ends.
 
 ## Observe native events
 
 Pass `on_event=` to any entry point for parsed OpenAI events, including startup,
-errors, decisions, `session.paused`, `session.resumed` and usage. Harnessed removes
+errors, decisions, `session.paused`, `session.resumed` and usage. Each stream filters
 replays by event ID. Reflected audio lacks IDs and can repeat. `on_raw=` receives
 the original bytes before parsing, including replays. Both callbacks run synchronously
 on the reader. Queue slow work and avoid logging sensitive media.
@@ -148,10 +149,9 @@ def observe(event: LiveEvent) -> None:
         print(event.type)
 ```
 
-Use `await live.send(event)` for other SDK commands. Supply your own `event_id`
-and observe the result through `on_event`. For example, an application can play a
-prepared clip. This adds no agent tool. The application chooses the clip and checks
-permission.
+For other SDK commands, supply an `event_id` to `await live.send(event)` and
+observe `on_event`. Applications choose and authorize prepared clips independently
+of agent tools.
 
 ```python
 from base64 import b64encode
@@ -183,6 +183,7 @@ Iteration includes [agent events](streaming.md) across turns.
 | Live captions | Append `SpeechDeltaEvent.text` by `utterance_id` |
 | Finished utterances | `SpeechEvent(speaker, text, start_ms, end_ms, utterance_id)` |
 | Delegated work | `DelegationEvent(delegation_id, offset_ms, video_frame_count)` |
+| Rejected automatic reply | `VoiceDeliveryFailedEvent(channel, delegation_id, client_event_id, code, message)` |
 | Current utterances | `stream.transcript` |
 
 `Speaker.USER` and `Speaker.VOICE` can overlap. Utterances are ordered by start
@@ -198,6 +199,9 @@ context. Corrections can steer a running turn. Final answers and failure notices
 go to commentary. Text alongside tool calls, explicit progress parts and
 `ToolContext.progress()` from delegated tools go to thinking. Keep secrets out of
 progress. Private model reasoning stays with the agent.
+
+Harnessed tracks the latest 256 unconfirmed automatic messages. Rejections
+report `ReplyChannel.SPOKEN` or `ReplyChannel.SILENT` without retrying.
 
 ### Camera frames
 
