@@ -25,6 +25,7 @@ class SimulatedOpenAI:
     def __init__(self) -> None:
         self.session: dict[str, Any] = {}
         self.commands: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.paths: list[str] = []
         self.closed_over_http: list[str] = []
         self.time_ms = 0
         self.connection: ServerConnection | None = None
@@ -87,16 +88,24 @@ class SimulatedOpenAI:
         return httpx2.Response(200, json={"session": {"id": "live_1"}, "transport": transport})
 
     async def attach(self, connection: ServerConnection) -> None:
+        assert connection.request is not None
+        self.paths.append(connection.request.path)
         self.connection = connection
         self.connected.set()
         try:
             async for message in connection:
                 command = json.loads(message)
                 self.commands.put_nowait(command)
-                if command["type"] == "session.close":
+                if command["type"] == "session.start":
+                    self.session = command["session"]
+                    await self.start_session()
+                elif command["type"] == "session.close":
                     await self.end("close_requested")
         except ConnectionClosed:
             pass
+
+    async def start_session(self) -> None:
+        await self.send("session.started", session={"id": "live_primary", **self.session})
 
     async def _speak(self, kind: str, text: str) -> None:
         self.time_ms += _TURN_PAUSE_MS

@@ -10,8 +10,9 @@ from harnessed.errors import ProviderUnavailable, SessionClosed
 from .receipts import LiveReceipt, Receipts
 
 if TYPE_CHECKING:
-    from openai.resources.live.sideband import AsyncSidebandConnection, AsyncSidebandSessionResource
     from openai.types.live import ErrorEvent, SessionUsage
+
+    from .native import LiveSocket, SessionResource
 
 try:
     from openai.types.live import SessionClosedEvent
@@ -26,7 +27,7 @@ class LiveSender:
         self.session_id = session_id
         self._receipts = Receipts()
         self.usage: SessionUsage | None = None
-        self._socket: AsyncSidebandConnection | None = None
+        self._socket: LiveSocket | None = None
         self._ready = asyncio.Event()
         self._writing = asyncio.Lock()
         self._closing: LiveReceipt[SessionClosedEvent] | None = None
@@ -36,8 +37,11 @@ class LiveSender:
     def attached(self) -> bool:
         return self._socket is not None
 
+    async def wait_ready(self) -> None:
+        await self._ready.wait()
+
     @contextmanager
-    def bind(self, socket: AsyncSidebandConnection) -> Generator[None]:
+    def bind(self, socket: LiveSocket) -> Generator[None]:
         self._socket = socket
         self._ready.set()
         try:
@@ -50,7 +54,7 @@ class LiveSender:
     async def command[Ack](
         self,
         confirmation: type[Ack],
-        issue: Callable[[AsyncSidebandSessionResource, str], Awaitable[None]],
+        issue: Callable[[SessionResource, str], Awaitable[None]],
     ) -> LiveReceipt[Ack]:
         async with self.write() as socket:
             receipt = self._receipts.expect(confirmation)
@@ -66,7 +70,7 @@ class LiveSender:
             self._closing = None
 
     @asynccontextmanager
-    async def write(self) -> AsyncGenerator[AsyncSidebandConnection]:
+    async def write(self) -> AsyncGenerator[LiveSocket]:
         async with self._writing:
             socket = await self._connected()
             if self._closing is not None:
@@ -96,9 +100,9 @@ class LiveSender:
             self._receipts.accept(self._closing.event_id, closed)
         self._receipts.finish()
 
-    async def _connected(self) -> AsyncSidebandConnection:
+    async def _connected(self) -> LiveSocket:
         while not self._finished:
-            await self._ready.wait()
+            await self.wait_ready()
             if self._socket is not None and not self._finished:
                 return self._socket
         raise SessionClosed("The voice conversation has ended")

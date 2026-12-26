@@ -8,6 +8,7 @@ if TYPE_CHECKING:
 
 
 class VoiceEndReason(StrEnum):
+    DETACHED = "detached"
     CLOSE_REQUESTED = "close_requested"
     USER_LEFT = "user_left"
     EXPIRED = "expired"

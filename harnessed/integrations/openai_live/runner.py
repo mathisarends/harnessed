@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from harnessed.errors import ProviderUnavailable, SessionClosed
 
 from .connection import LiveConnection
-from .ending import VoiceEnded, VoiceEndReason
+from .ending import VoiceEnded
 from .events import DelegationEvent
 from .outbox import VoiceOutbox
 from .plugins import SpokenRequests, Transcription
@@ -48,7 +48,7 @@ class VoiceRunner:
             await serving
 
     async def _run(self, feed: EventFeed) -> None:
-        outcome: VoiceEnded | Exception = self._closed()
+        outcome: VoiceEnded | Exception = self._connection.local_end()
         try:
             try:
                 outcome = await self._converse()
@@ -76,7 +76,7 @@ class VoiceRunner:
             await asyncio.wait((listening, leaving), return_when=asyncio.FIRST_COMPLETED)
             for task in running:
                 task.cancel()
-        return self._closed() if listening.cancelled() else listening.result()
+        return self._connection.local_end() if listening.cancelled() else listening.result()
 
     async def _listen(self) -> VoiceEnded:
         async with aclosing(self._connection.events()) as events:
@@ -89,6 +89,3 @@ class VoiceRunner:
                     case VoiceEnded():
                         return event
         raise ProviderUnavailable("The connection to the voice conversation was lost")
-
-    def _closed(self) -> VoiceEnded:
-        return VoiceEnded(VoiceEndReason.CLOSE_REQUESTED, self._connection.sender.usage)

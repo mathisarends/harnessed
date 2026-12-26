@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, Self, TypedDict
+from typing import TYPE_CHECKING, Literal, Self, TypedDict, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
@@ -10,15 +10,19 @@ from harnessed.errors import ConfigError
 
 if TYPE_CHECKING:
     from openai.types.live import (
+        AudioFormatParam,
         ClientConfigParam,
         ClientDelegationParam,
         DecisionTriggerParam,
         InitialItemParam,
+        MediaSessionConfigParam,
+        SessionConfigParam,
         SpeechEagerness,
     )
     from openai.types.live.media_session_config_param import Audio as MediaAudio, WakePolicy
 
 _OWNED_OPTIONS = frozenset({"model", "instructions"})
+_MEDIA_OPTIONS = frozenset({"client", "idle_timeout_s", "wake_policy"})
 
 
 # smelt: ignore-next[pydantic/prefer-model] -- SDK mappings contain one-shot iterables.
@@ -138,9 +142,23 @@ class LiveSessionConfig(_Section):
             raise ConfigError(f"VoiceAgent sets these options itself: {', '.join(owned)}")
         fields = {"audio": {"output": {"voice": voice}}, **options, "model": model}
         try:
-            return cls.model_validate(fields)
+            config = cls.model_validate(fields)
         except ValidationError as error:
             raise ConfigError(f"Invalid options for the voice conversation: {error}") from error
+        if "format" in config.audio.model_fields_set:
+            raise ConfigError("Set the format with voice.websocket(audio_format=...)")
+        return config
 
     def with_instructions(self, instructions: str) -> Self:
         return self.model_copy(update={"instructions": instructions})
+
+    def media(self) -> MediaSessionConfigParam:
+        return cast("MediaSessionConfigParam", self.model_dump(mode="json"))
+
+    def primary(self, audio_format: AudioFormatParam) -> SessionConfigParam:
+        invalid = sorted(self.model_fields_set & _MEDIA_OPTIONS)
+        if invalid:
+            raise ConfigError(f"WebRTC-only options for a primary WebSocket: {', '.join(invalid)}")
+        session = self.model_dump(mode="json", exclude={"client"})
+        session["audio"]["format"] = audio_format
+        return cast("SessionConfigParam", session)

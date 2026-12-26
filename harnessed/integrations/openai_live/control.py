@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, override
 
 from harnessed.errors import ConfigError
 
+from .audio import encode_audio
 from .receipts import LiveReceipt
 from .sender import LiveSender
 
 if TYPE_CHECKING:
-    from openai.resources.live.sideband import AsyncSidebandSessionResource
+    from .native import SessionResource
 
 try:
+    from openai.resources.live.live import AsyncLiveConnection
     from openai.types import live
 except ModuleNotFoundError as error:
     if error.name != "openai":
@@ -32,7 +34,7 @@ class LiveChannel[Ack]:
     def __init__(
         self,
         sender: LiveSender,
-        resource: Callable[[AsyncSidebandSessionResource], _Append],
+        resource: Callable[[SessionResource], _Append],
         confirmation: type[Ack],
     ) -> None:
         self._sender = sender
@@ -40,7 +42,7 @@ class LiveChannel[Ack]:
         self._confirmation = confirmation
 
     async def append(self, content: str, *, delegation_id: str | None = None) -> LiveReceipt[Ack]:
-        async def issue(session: AsyncSidebandSessionResource, event_id: str) -> None:
+        async def issue(session: SessionResource, event_id: str) -> None:
             channel = self._resource(session)
             await channel.append(content=content, delegation_id=delegation_id, event_id=event_id)
 
@@ -64,10 +66,22 @@ class InputAudio:
         )
 
 
+class SocketInputAudio(InputAudio):
+    def __init__(self, sender: LiveSender, *, pcm: bool) -> None:
+        super().__init__(sender)
+        self._pcm = pcm
+
+    async def append(self, chunk: bytes) -> None:
+        audio = encode_audio(chunk, pcm=self._pcm)
+        async with self._sender.write() as socket:
+            if not isinstance(socket, AsyncLiveConnection):
+                raise ConfigError("Input audio requires a primary WebSocket")
+            await socket.session.input_audio.append(audio=audio)
+
+
 class LiveControl:
     def __init__(self, sender: LiveSender) -> None:
         self._sender = sender
-        self._input = InputAudio(sender)
         self.instructions = LiveChannel(
             sender, lambda session: session.instructions, live.InstructionsAppendedEvent
         )
@@ -88,7 +102,7 @@ class LiveControl:
 
     @property
     def input_audio(self) -> InputAudio:
-        return self._input
+        return InputAudio(self._sender)
 
     async def update(
         self, session: live.SessionUpdateConfigParam
@@ -101,8 +115,15 @@ class LiveControl:
     async def send(self, event: live.ConnectClientEventParam) -> None:
         if event["type"] == "session.close":
             raise ConfigError("End the conversation with live.close()")
+        if event["type"] in ("session.start", "session.input_audio.append"):
+            raise ConfigError("VoiceAgent owns session startup and audio framing")
         async with self._sender.write() as socket:
-            await socket.send(event)
+            if isinstance(socket, AsyncLiveConnection):
+                if event["type"] == "transport.dtmf.send":
+                    raise ConfigError("DTMF requires a SIP sideband")
+                await socket.send(event)
+            else:
+                await socket.send(event)
 
     async def close(
         self, *, timeout_seconds: float = _CLOSE_TIMEOUT_SECONDS
@@ -110,3 +131,14 @@ class LiveControl:
         async with asyncio.timeout(timeout_seconds):
             receipt = await self._sender.request_close()
             return await receipt.wait(timeout_seconds=timeout_seconds)
+
+
+class SocketControl(LiveControl):
+    def __init__(self, sender: LiveSender, *, pcm: bool) -> None:
+        super().__init__(sender)
+        self._microphone = SocketInputAudio(sender, pcm=pcm)
+
+    @property
+    @override
+    def input_audio(self) -> SocketInputAudio:
+        return self._microphone
