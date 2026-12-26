@@ -2,6 +2,12 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+- [`AgentTool`](docs/guides/subagents.md#offer-an-agent-as-a-tool) exposes a configured
+  agent as a named tool with one `task` argument. It returns text or validated
+  JSON and shares child-session limits and approval routing with `Subagents`.
+
 ## 0.40.0 (2026-12-26)
 
 - [Plugins can supply files](docs/guides/workspace-files.md) when a sandbox opens.

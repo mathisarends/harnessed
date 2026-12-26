@@ -1,11 +1,49 @@
 # Work with subagents
 
-`Subagents` adds `spawn`, `status`, `send`, `wait`, `cancel`, `followup` and `delegate` tools
-only when explicitly configured. Each initial delegation opens a fresh child session.
-`spawn(agent, task)` returns a child ID immediately so the coordinator can continue;
-`delegate(agent, task)` waits for the answer and returns a JSON receipt containing
-the child and run IDs, status, text and usage. The feature uses the existing model,
-tool, approval and persistence pipelines and requires no additional dependency.
+Use `AgentTool` to offer a specialist as one tool. Use `Subagents` when the model
+needs to manage background work or continue a child's conversation.
+
+## Offer an agent as a tool
+
+```python
+from pydantic import BaseModel
+from harnessed import Agent
+from harnessed.plugins import AgentTool
+
+
+class Review(BaseModel):
+    approved: bool
+    finding: str
+
+
+reviewer = Agent(model="openai:gpt-4.1-mini", instructions="Review code for edge cases.")
+researcher = Agent(model="openai:gpt-4.1-mini", instructions="Check API assumptions.")
+coordinator = Agent(
+    model="openai:gpt-4.1",
+    plugins=[
+        AgentTool(reviewer, name="review_code", description="Review a change.", output=Review),
+        AgentTool(researcher, name="research"),
+    ],
+)
+```
+
+The coordinator's model decides when to call `review_code(task)` or `research(task)`.
+Include all necessary context in the task. Each call opens a fresh child with
+its own instructions, model, tools and policies. Neither side receives extra
+coordination tools or instructions.
+
+`research` returns the child's text. `review_code` uses the child's normal
+[structured output](structured-output.md) validation and returns JSON such as
+`{"approved":false,"finding":"Missing empty-list check."}`. The result includes
+defaults and validator transformations. Failed runs, missing answers and JSON
+exceeding the tool's character limit give tool errors. Run
+`uv run python -m examples.applications.29_agent_tool` offline.
+
+Pass a distinct `action=` enum member per tool to select it in
+[`ApprovalRules`](approvals.md). Child approval requests go through the parent.
+All agent tools share the [limits below](#limits-and-concurrency). While mounted,
+`Subagents` sets those limits. Its management tools can only target its own
+agents and conversations.
 
 ## Configure specialists
 
@@ -38,21 +76,13 @@ coordinator = Agent(
 Install the appropriate [provider extra](models.md) for provider-model strings.
 The [offline example](examples.md#subagents) uses scripted models instead.
 
-By default the child receives the task alone. Set `fork=True` to include
-the retained parent conversation. Each specialist uses its own model,
-instructions, plugins and approval policy. Scope isolation is not an operating
-system sandbox: configured backends still determine access to shared resources.
-
-Each child uses the services its specialist's own agent lists. To share a
-resource with the coordinator, list the same
+Children receive only the task unless `fork=True`. Configured backends determine
+resource access. To share a service, list the same
 [`Service`](../reference/sdk.md#share-services-between-sessions) in both agents. A
 custom `ChildSessionFactory` opens the child through its own `child_session()`.
 
-The `Subagents.instructions()` block lists available names and is collected
-with the other plugin instructions. A runtime mount adds the block to the system
-prompt until it is removed. Unknown names and empty
-tasks return tool errors without opening children. Python tools keep their normal
-names, so this plugin reserves all seven names in the parent's tool registry.
+While mounted, `Subagents` lists available agents in the system prompt and
+reserves seven tool names. Unknown agents and blank tasks fail before admission.
 
 ## Forks and follow-up runs
 
@@ -89,11 +119,8 @@ parent's stored child.
 
 ## Background tasks and on-demand reports
 
-Configure the same `Subagents` mapping for both execution styles. Trust
-`Subagents.spawn` to permit starting background tasks, and separately trust
-`Subagents.send` and `Subagents.cancel` if those controls should run without
-approval. `status` and `wait` declare read-only behavior; explicit denial or
-required approval rules still apply.
+Approve `Subagents.spawn`, `Subagents.send` and `Subagents.cancel` separately.
+Explicit rules also apply to read-only `status` and `wait`.
 
 | Tool | Behavior |
 | --- | --- |
@@ -103,7 +130,7 @@ required approval rules still apply.
 | `wait(child_id, timeout_seconds=30.0, *, run_id=None)` | Return the child's current snapshot, waiting up to `timeout_seconds` seconds for completion |
 | `followup(child_id, task, *, token_budget=None)` | Start another background run in a finished child conversation |
 | `cancel(child_id)` | Cancel the child driver and drain its plugin cleanup before returning |
-| `delegate(agent, task, *, fork=False, token_budget=None)` | Start a task and wait until its terminal receipt |
+| `delegate(agent, task, *, fork=False, token_budget=None)` | Wait for a JSON receipt with IDs, status, text and usage |
 
 Tool IDs are scoped to this parent session. Unknown IDs return tool errors.
 `status` and `wait` accept timeouts from 0 through 3600 seconds. Expiry or
@@ -157,7 +184,7 @@ See the offline [background example](examples.md#background-subagents).
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `max_parallel` | `3` | Simultaneous child lifetimes for this parent mount |
+| `max_parallel` | `3` | Simultaneous child lifetimes for this parent session |
 | `max_calls` | `16` | Delegations admitted across the parent session, including previous mounts and stored history |
 | `max_depth` | `1` | Maximum absolute depth, with the direct child at depth 1 |
 | `timeout_seconds` | `180.0` | Seconds for a delegation, including its wait for a child slot, startup and execution; at most 3600 |
@@ -187,14 +214,9 @@ The delegation tool declares an explicit one-hour outer timeout so the ordinary
 30-second tool timeout does not truncate specialist work. The configured timeout
 usually expires first; cleanup is drained before the delegation returns.
 
-The default `max_depth=1` permits direct children only: even a child configured
-with a larger limit cannot start further children. An application may explicitly
-raise the coordinator's limit to enable nesting. Nested delegation requires the
-specialist to have its own `Subagents` plugin.
-
-Each level enforces the smaller of its configured absolute depth limit and the
-limit inherited from its parent. A child cannot raise an ancestor's depth limit.
-Call and parallel limits are local to each parent, not a global tree semaphore.
+The default `max_depth=1` permits direct children only. For nesting, raise the
+absolute depth limit at each level. Children cannot raise an ancestor's limit.
+Each parent has its own call and parallel limits.
 
 Set [`Agent(limits=Limits(token_budget=100_000))`](sessions.md#set-limits-on-an-agent)
 on the coordinator to share 100,000 tokens across the whole tree. If it has
@@ -283,11 +305,10 @@ ephemeral. Reopen a child by its ID with
 coordination, retention and deletion; deleting a parent does not cascade-delete
 its children.
 
-Child IDs derive from the parent session ID and delegation call ID. A repeated
-call with the same specialist and task and a recorded terminal receipt returns
-that receipt; it does not start a second child. Reusing its ID with different
-arguments is rejected. After interruption, opening the parent marks an unfinished child
-reference `interrupted` without reopening the child or repeating its tools.
+Child IDs derive from the parent session ID and delegation call ID. Identical
+calls reuse recorded receipts. Changes to arguments, delegation mode or output
+schema invalidate a replay. Reopening the parent marks unfinished children
+`interrupted` without reopening them or repeating their tools.
 Inspect the child's stored messages, checkpoint and external effects before
 issuing a new delegation.
 
@@ -301,14 +322,15 @@ checkpoint. Each session commits independently.
 
 ## Custom session factories
 
-`Agent` implements the small `ChildSessionFactory` protocol. Applications may
-provide another implementation using `ChildSessionFactory` and
-`ChildSessionRequest` from `harnessed.children`. Its `child_session(request)`
-returns an asynchronous context manager yielding a `ChildRuntime` from
-`harnessed.children`. A `Session` already implements this protocol. The
-factory must honor the requested ID, parent link, routed approver and optional
-status reporter before starting work, and own all session resources until
-the context exits.
+Like `Agent`, a `ChildSessionFactory` implements `child_session(request)`, an
+async context manager yielding a `ChildRuntime` such as `Session`. Import these
+protocols and `ChildSessionRequest` from `harnessed.children`. Honor the requested
+ID, parent link, routed approver and optional reporter before starting work.
+Own resources until the context exits.
+
+Text tools use the original `submit` signature. For `AgentTool(output=T)`, the
+runtime must accept `submit(..., output=T)` and return a handle delivering a
+validated result with its `OutputValidatedEvent`.
 
 A custom factory must seed a fork from `request.state`. For `request.resume`,
 reopen the same child from that state or the parent store and validate its

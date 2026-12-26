@@ -52,6 +52,7 @@ class SubagentStartedEvent(RecordedEvent):
     fork: bool = field(default=False, kw_only=True)
     followup: bool = field(default=False, kw_only=True)
     requested_token_budget: PositiveInt | None = field(default=None, kw_only=True)
+    tool_output: Identifier | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
