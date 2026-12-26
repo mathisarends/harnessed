@@ -64,6 +64,10 @@ class PluginConflict(ConfigError):
     pass
 
 
+class WorkspaceConflict(PluginConflict):
+    pass
+
+
 class PluginDependencyError(ConfigError):
     def __init__(self, issues: tuple[PluginDependencyIssue, ...]) -> None:
         self.issues = issues
@@ -218,4 +222,5 @@ __all__ = [
     "SessionStateError",
     "StreamOverflow",
     "ToolNameConflict",
+    "WorkspaceConflict",
 ]

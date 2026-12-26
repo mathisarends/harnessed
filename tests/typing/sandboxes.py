@@ -1,13 +1,26 @@
 from collections.abc import Callable
 from pathlib import Path
-from typing import assert_type
+from typing import assert_type, override
 
-from harnessed import Session
+from harnessed import Plugin, Session
 from harnessed.filesystem import FilesystemBackend, SearchResult
 from harnessed.integrations.bubblewrap import BubblewrapSandbox
 from harnessed.integrations.docker import DockerSandbox
 from harnessed.integrations.sandbox import Sandbox, SandboxBackend, Workspace
 from harnessed.shell import ShellBackend
+from harnessed.workspace import Blob, Directory, Json, JsonLines, Mount, Scratch, Text
+
+
+class AnalysisFiles(Plugin):
+    @override
+    def workspace(self) -> Directory:
+        return Directory(
+            Mount("inputs", Directory(Mount("title", Text("Playlist")))),
+            Mount("image", Blob(lambda: Path("image.png").open("rb"))),
+            Mount("tracks.jsonl", JsonLines(lambda: [{"id": 1}])),
+            Mount("metadata.json", Json({"name": "Example"})),
+            Mount("scratch", Scratch()),
+        )
 
 
 def configure(backend: Callable[[], SandboxBackend]) -> list[Sandbox]:
@@ -18,7 +31,7 @@ def configure(backend: Callable[[], SandboxBackend]) -> list[Sandbox]:
     custom = Sandbox(backend=backend, workspace=workspace)
     assert_type(docker, DockerSandbox)
     assert_type(bubblewrap, BubblewrapSandbox)
-    return [docker, bubblewrap, custom]
+    return [docker, bubblewrap, custom, DockerSandbox(image="python:3.12-slim")]
 
 
 async def use_services(sandbox: Sandbox, session: Session) -> None:

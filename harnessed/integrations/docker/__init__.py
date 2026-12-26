@@ -232,7 +232,7 @@ class DockerSandbox(Sandbox):
         self,
         *,
         image: str,
-        workspace: Workspace,
+        workspace: Workspace | None = None,
         network: NetworkAccess = NetworkAccess.NONE,
         env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,

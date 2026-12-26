@@ -15,7 +15,7 @@ Pass `name=` and typed `config=` to the SDK base constructor as needed.
   `@tool(deferred=False)` for tools that should always be directly available.
   Set the optional class attribute `tool_search_description` to summarize the
   plugin's deferred tools in the [search directory](tool-search.md#before-the-first-search).
-- Mark implementations of `instructions()`, `skills()`, `executables()`, `mcp_servers()`,
+- Mark implementations of `instructions()`, `skills()`, `executables()`, `workspace()`, `mcp_servers()`,
   `setup()` and `teardown()` with `@override` from `typing`. These methods fill
   slots inherited from `Plugin`, so a type checker can catch misspelled names.
 - Declare dependencies and state as fields with `needs(T)`, `observes(T)`,
@@ -95,6 +95,8 @@ A plugin can bring task-specific procedures as skills that the model loads on
 demand. See [skills a plugin brings](skills.md#skills-a-plugin-brings).
 It can also name the [command-line programs](executables.md) they need with
 `executables()`; a sandbox installs the missing ones before `setup()`.
+Use [`workspace()`](workspace-files.md) to populate a sandbox
+with files from application services when the session opens.
 
 ### Share a service between sessions
 

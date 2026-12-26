@@ -4,13 +4,17 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from harnessed.errors import LifecycleError
 from harnessed.filesystem import FilesystemBackend
 from harnessed.kernel import PluginScope, PluginSpec, PluginState, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin
 from harnessed.shell import ShellBackend, WorkspaceExecutables
+from harnessed.workspace import Directory
+from harnessed.workspace.contribution import WorkspaceInputs
 
+from .snapshot import materialize
 from .transport import finish
 from .types import (
     NetworkAccess,
@@ -18,6 +22,7 @@ from .types import (
     SandboxConfig,
     SandboxError,
     SandboxLimits,
+    SandboxOptions,
     Workspace,
     WorkspaceMode,
     workspace_path,
@@ -27,14 +32,14 @@ from .workspace import export_file
 logger = logging.getLogger(__name__)
 
 
-class Sandbox(Plugin[SandboxConfig], slot="workspace"):
+class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
     _running = PluginState[SandboxBackend | None](lambda: None)
 
     def __init__(
         self,
         *,
         backend: Callable[[], SandboxBackend],
-        workspace: Workspace,
+        workspace: Workspace | None = None,
         network: NetworkAccess = NetworkAccess.NONE,
         env: Mapping[str, str] = {},
         limits: SandboxLimits | None = None,
@@ -42,7 +47,7 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         startup_timeout_seconds: float = 60.0,
     ) -> None:
         super().__init__(
-            config=SandboxConfig(
+            config=SandboxOptions[Workspace | None](
                 workspace=workspace,
                 network=network,
                 env=dict(env),
@@ -62,9 +67,10 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         return self._backend().filesystem
 
     async def setup(self, scope: PluginScope) -> None:
+        root = scope[WorkspaceInputs].resolve(scope) if self.config.workspace is None else None
         backend = self.backend_factory()
         scope.effect(backend.aclose)
-        startup = asyncio.create_task(backend.start(self.config))
+        startup = asyncio.create_task(self._start(backend, root))
         try:
             async with asyncio.timeout(self.config.startup_timeout_seconds):
                 await asyncio.shield(startup)
@@ -80,6 +86,30 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         executables = WorkspaceExecutables(backend.shell, installs=True)
         scope.provide(ExecutableInstaller, executables)
         scope.provide(FilesystemBackend, backend.filesystem)
+
+    async def _start(self, backend: SandboxBackend, root: Directory | None) -> None:
+        if root is None:
+            assert self.config.workspace is not None
+            await backend.start(self._config_for(self.config.workspace))
+            return
+        temporary = TemporaryDirectory(prefix="harnessed-")
+        try:
+            path = Path(temporary.name)
+            await run_sync(partial(materialize, root, path, self.config.limits))
+            source = Workspace.copy_from(path, exclude=())
+            await backend.start(self._config_for(source))
+        finally:
+            await run_sync(temporary.cleanup)
+
+    def _config_for(self, source: Workspace) -> SandboxConfig:
+        return SandboxConfig(
+            workspace=source,
+            network=self.config.network,
+            env=self.config.env,
+            limits=self.config.limits,
+            max_output_bytes=self.config.max_output_bytes,
+            startup_timeout_seconds=self.config.startup_timeout_seconds,
+        )
 
     async def export(self, *, source: str, destination: str | Path) -> None:
         workspace_path(Path(source).as_posix())
@@ -98,8 +128,11 @@ class Sandbox(Plugin[SandboxConfig], slot="workspace"):
         return self._running
 
     def _as_plugin_spec(self) -> PluginSpec:
+        spec = super()._as_plugin_spec()
+        needs = spec.needs if self.config.workspace is not None else (*spec.needs, WorkspaceInputs)
         return replace(
-            super()._as_plugin_spec(),
+            spec,
+            needs=needs,
             provides=(ExecutableInstaller, FilesystemBackend, ShellBackend),
         )
 

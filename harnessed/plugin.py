@@ -42,6 +42,7 @@ from .tools import (
     ToolSpec,
     activation_tool,
 )
+from .workspace import Directory
 
 
 @runtime_checkable
@@ -129,7 +130,7 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
             raise DeclarationError("tool_search_description must be a string or None")
         cls._configuration_type = cls._configuration_schema()
         cls._collect_emitted_events()
-        providers = ("instructions", "skills", "mcp_servers", "executables")
+        providers = ("instructions", "skills", "mcp_servers", "executables", "workspace")
         for provider in providers:
             if provider in vars(cls) and not _synchronous(vars(cls)[provider]):
                 raise DeclarationError(f"{provider}() must be a synchronous content provider")
@@ -170,6 +171,9 @@ class Plugin[ConfigT: BaseModel](KernelPlugin):
 
     def executables(self) -> Sequence[Executable]:
         return ()
+
+    def workspace(self) -> Directory:
+        return Directory()
 
     def mcp_servers(self) -> Sequence[MCPServerContribution]:
         return ()

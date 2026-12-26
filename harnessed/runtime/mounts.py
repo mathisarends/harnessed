@@ -37,6 +37,8 @@ class PluginMount:
                 self._registry.release(type(self._plugin).emits)
 
     async def _open(self) -> PluginHandle:
+        if type(self._plugin).workspace is not Plugin.workspace:
+            raise DeclarationError("Configure workspace contributions before opening the session")
         if self._started:
             raise LifecycleError("A mount request can only be opened once")
         self._started = True
