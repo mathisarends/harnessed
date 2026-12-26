@@ -1,5 +1,7 @@
 from typing import assert_type
 
+from openai.types.live import SessionClosedEvent, SessionUsage
+
 from harnessed import Agent, Session
 from harnessed.integrations.openai_live import (
     Announcements,
@@ -43,6 +45,8 @@ async def take(session: Session) -> None:
     result = await stream.result()
     assert_type(result, VoiceResult)
     assert_type(result.reason, VoiceEndReason)
+    assert_type(result.usage, SessionUsage | None)
+    assert_type(result.closed, SessionClosedEvent | None)
 
 
 transcript = Transcript()

@@ -25,7 +25,7 @@ from .transcript import SpeechFragment
 if TYPE_CHECKING:
     from openai import APIError, AsyncOpenAI
     from openai.resources.live.sideband import AsyncSidebandConnection
-    from openai.types.live import MediaSessionConfigParam
+    from openai.types.live import MediaSessionConfigParam, SessionUsage
     from openai.types.live.connect_server_event import ConnectServerEvent
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ type LiveEvent = SpeechFragment | DelegationEvent | VoiceEnded
 class LiveConnection:
     def __init__(self, client: AsyncOpenAI, session_id: str, *, sdp_answer: str) -> None:
         self.sdp_answer = sdp_answer
-        self.duration_seconds = 0.0
+        self.usage: SessionUsage | None = None
         self._client = client
         self._session_id = session_id
         self._sideband: AsyncSidebandConnection | None = None
@@ -163,14 +163,14 @@ class LiveConnection:
             case OutputTranscriptDeltaEvent():
                 self._received.add(event.event_id)
                 return SpeechFragment(Speaker.VOICE, event.delta, event.start_ms, event.end_ms)
-            case DelegationCreatedEvent():
+            case DelegationCreatedEvent() if event.delegation.target == "client":
                 self._received.add(event.event_id)
                 return DelegationEvent(event.delegation.id, event.offset_ms)
             case SessionUsageUpdatedEvent(usage=usage):
-                self.duration_seconds = usage.seconds
+                self.usage = usage
             case SessionClosedEvent(reason=reason, usage=usage):
-                self.duration_seconds = usage.seconds
-                return VoiceEnded(_END_REASONS.get(reason, VoiceEndReason.UNKNOWN), usage.seconds)
+                self.usage = usage
+                return VoiceEnded(_END_REASONS.get(reason, VoiceEndReason.UNKNOWN), usage, event)
             case ErrorEvent(error=problem):
                 logger.warning("The voice conversation reported an error: %s", problem.message)
         return None
