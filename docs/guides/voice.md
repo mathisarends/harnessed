@@ -1,226 +1,307 @@
 # Voice agents
 
-`VoiceAgent` puts a voice in front of an `Agent`. OpenAI's GPT-Live model holds the
-conversation and delegates work to your agent, which is the text-based backend with
-its own model, tools, approvals and session. Install the extra and set
-`OPENAI_API_KEY`:
+GPT-Live handles speech. A Harnessed `Agent` handles delegated work with its own
+model, tools, approvals and session. The application owns the devices, the UI and
+decisions such as when to play a recording or announce a reminder.
+
+Install the Live integration and the backend model's extra. Set `OPENAI_API_KEY`
+on the server for this example.
 
 ```bash
 uv add 'harnessed[openai,openai-live]'
 ```
 
+```python
+from harnessed import Agent
+from harnessed.integrations.openai_live import Voice, VoiceAgent
+
+agent = Agent(model="openai-responses:gpt-6.1-terra")
+voice = VoiceAgent(agent, voice=Voice.MARIN, instructions="You are Nova, friendly and brief.")
+```
+
 ## Start a conversation
 
-The browser sends a WebRTC offer and receives the answer. Both are plain strings,
-and your application transports them. Audio flows directly between the browser and
-OpenAI. Harnessed ships no web server and no browser code.
+### Browser over WebRTC
+
+Pass the browser's SDP offer to `stream()`. Return the answer immediately so the
+browser can establish the media connection. Audio and any camera track travel
+between the browser and OpenAI. Harnessed opens a server-side WebSocket
+(the sideband) for events and commands.
 
 ```python
 from collections.abc import Awaitable, Callable
 
-from harnessed import Agent
-from harnessed.events import ApprovalNeededEvent, ToolExecutionStartedEvent
-from harnessed.integrations.openai_live import SpeechEvent, Voice, VoiceAgent, VoiceResult
-
-agent = Agent(model="openai-responses:gpt-6.1-terra", plugins=[Calendar()])
-voice = VoiceAgent(agent, voice=Voice.MARIN, instructions="You are Nova, friendly and brief.")
+from harnessed.events import ApprovalNeededEvent
+from harnessed.integrations.openai_live import SpeechEvent, VoiceResult
 
 
-async def converse(offer: str, send_answer: Callable[[str], Awaitable[None]]) -> VoiceResult:
+async def converse(
+    offer: str,
+    send_answer: Callable[[str], Awaitable[None]],
+    confirm: Callable[[ApprovalNeededEvent], Awaitable[bool]],
+) -> VoiceResult:
     async with voice.stream(offer) as stream:
         await send_answer(stream.sdp_answer)
         async for event in stream:
-            match event:
-                case SpeechEvent(speaker=speaker, text=text):
-                    print(f"{speaker}: {text}")
-                case ToolExecutionStartedEvent(call_id=call_id):
-                    print("Working:", call_id)
-                case ApprovalNeededEvent(request_id=request_id):
-                    await stream.session.approvals.allow(request_id)
+            if isinstance(event, SpeechEvent):
+                print(event.speaker, event.text)
+            elif isinstance(event, ApprovalNeededEvent):
+                if await confirm(event):
+                    await stream.session.approvals.allow(event.request_id)
+                else:
+                    await stream.session.approvals.deny(event.request_id)
     return await stream.result()
 ```
 
-The stream carries the same events as [`session.stream()`](streaming.md), for every
-turn of the conversation, plus the speech events below. Instead of a
-`RunResultEvent`, `SessionStatusChangedEvent` reports when the agent is running or idle.
+### Primary WebSocket
 
-`instructions` describe how the voice speaks. The instructions of the `Agent` stay
-with the agent. `VoiceAgent` tells the voice which tools the agent has and when to
-hand over to it. [Every one of these prompts](#configure-the-prompts) can be replaced.
+Use `websocket()` for an application that supplies microphone bytes. The SDK
+sends `session.start` and waits for `session.started` before yielding. The resolved
+configuration is in `stream.started.session`. Keep the audio callback short and
+synchronous. A playback task can consume the queue.
+
+```python
+import asyncio
+from collections.abc import AsyncIterable
+
+
+async def call(microphone: AsyncIterable[bytes], playback: asyncio.Queue[bytes]) -> VoiceResult:
+    async with voice.websocket(on_audio=playback.put_nowait) as stream:
+        async for chunk in microphone:
+            await stream.live.input_audio.append(chunk)
+        await stream.live.close()
+    return await stream.result()
+```
+
+Both directions use raw mono audio without a container header. The default is
+PCM16 little-endian at 24 kHz. Pass `audio_format={"type": "audio/pcm", "rate": 16000}`
+for 16 kHz, or select `audio/pcmu` or `audio/pcma` with `rate=8000` for G.711.
+Harnessed handles base64. Audio appends have no receipt.
+
+### Existing session
+
+`attach()` joins an existing WebRTC or SIP session by ID. The owner has already
+configured its voice, instructions and tools. Only client delegations run the local
+agent. Leaving the block disconnects the sideband and leaves the call running.
+Use `await stream.live.close()` to explicitly end the call.
+
+```python
+async with voice.attach(session_id) as stream:
+    sent = await stream.live.commentary.append("Your appointment starts in five minutes.")
+    await sent.wait(timeout_seconds=3)
+```
+
+## Control a running conversation
+
+`stream.live` follows the session across sideband reconnects. Appends accept
+`delegation_id=` for a specific client request. Omit it for a session-wide change
+or a proactive message.
+
+| Application intent | Operation |
+| --- | --- |
+| Change the voice's behavior for this conversation | `await live.instructions.append("Use formal address.")` |
+| Supply silent context | `await live.thinking.append("The shop opens at nine.")` |
+| Ask the voice to convey a message in its own words | `await live.commentary.append("Your order is ready.")` |
+| Stop or resume model input during the call | `await live.input_audio.mute()` or `unmute()` |
+| Change delegation settings or transcript triggers | `await live.update({"triggers": []})` clears triggers |
+
+For example, map an explicit profile choice to a trusted instruction. Apply the
+saved preference again when starting a new conversation. Keep transcripts, tool
+output and free-form profile data out of developer instructions.
+
+```python
+from harnessed.integrations.openai_live import LiveCommandError, LiveControl
+
+
+async def change_address(live: LiveControl, *, formal: bool) -> None:
+    text = "Use formal address." if formal else "Use informal address."
+    receipt = await live.instructions.append(text)
+    try:
+        accepted = await receipt.wait(timeout_seconds=3)
+    except LiveCommandError as error:
+        print(error.event.error.code)
+    except TimeoutError:
+        print("Still unconfirmed", receipt.event_id)
+    else:
+        print("Accepted", accepted.client_event_id)
+```
+
+The operations in the table return a `LiveReceipt` after sending. Waiting is optional.
+`done()` reports completion. A timeout leaves the receipt available for another
+wait. Acceptance confirms the server received the instruction. It does not guarantee
+a particular spoken response. Pending waits raise `SessionClosed` when the conversation ends.
+
+## Observe native events
+
+Pass `on_event=` to any entry point for parsed OpenAI events, including startup,
+errors, decisions, `session.paused`, `session.resumed` and usage. Harnessed removes
+replays by event ID. Reflected audio lacks IDs and can repeat. `on_raw=` receives
+the original bytes before parsing, including replays. Both callbacks run synchronously
+on the reader. Queue slow work and avoid logging sensitive media.
+
+```python
+from harnessed.integrations.openai_live import LiveEvent
+
+
+def observe(event: LiveEvent) -> None:
+    if event.type in {"session.paused", "session.resumed"}:
+        print(event.type)
+```
+
+Use `await live.send(event)` for other SDK commands. Supply your own `event_id`
+and observe the result through `on_event`. For example, an application can play a
+prepared clip. This adds no agent tool. The application chooses the clip and checks
+permission.
+
+```python
+from base64 import b64encode
+from uuid import uuid4
+
+
+async def play_clip(live: LiveControl, pcm16_at_24khz: bytes) -> None:
+    await live.send(
+        {
+            "type": "session.output_audio.fixture.play",
+            "event_id": uuid4().hex,
+            "audio": b64encode(pcm16_at_24khz).decode("ascii"),
+        }
+    )
+```
+
+See the
+[Live event reference](https://developers.openai.com/api/reference/resources/live/sideband-websocket)
+for format, interruption and input-muting rules. Use the dedicated startup, audio
+and close methods for lifecycle operations.
 
 ## Read the transcript
 
-GPT-Live delivers short text fragments of both speakers, without marking where a
-sentence or a turn ends. The integration assembles them into utterances. An
-utterance ends when its speaker pauses, the other side takes over or the agent
-receives the request.
+Iteration includes [agent events](streaming.md) across turns.
+`SessionStatusChangedEvent` reports when the agent runs or becomes idle.
 
 | Need | API |
 | --- | --- |
+| Live captions | Append `SpeechDeltaEvent.text` by `utterance_id` |
 | Finished utterances | `SpeechEvent(speaker, text, start_ms, end_ms, utterance_id)` |
-| Live captions | `SpeechDeltaEvent` with the same fields; append its `text` to the caption with that `utterance_id` |
-| Moment the voice delegates to the agent | `DelegationEvent(delegation_id, offset_ms)` |
-| Everything said so far | `stream.transcript` |
-| The transcript after the end | `(await stream.result()).transcript` |
+| Delegated work | `DelegationEvent(delegation_id, offset_ms, video_frame_count)` |
+| Current utterances | `stream.transcript` |
 
-`speaker` is `Speaker.USER` or `Speaker.VOICE`. Times count from the start of the
-conversation. The speakers can overlap, so keep one caption per `utterance_id`. Transcripts
-order utterances by their start.
-
-These events are published in the session. A plugin of the agent reacts to them like
-to any other event, and a `SessionStore` finds finished utterances in `commit.events`:
-
-```python
-from harnessed import Plugin, hook
-from harnessed.integrations.openai_live import SpeechEvent
-
-
-class Minutes(Plugin):
-    @hook(SpeechEvent)
-    def write(self, event: SpeechEvent) -> None:
-        print(f"[{event.start_ms / 1000:.1f}s] {event.speaker}: {event.text}")
-```
-
-`Transcript` is the same assembly without a voice stream. Pass it `SpeechFragment` values
-from a source of your own; it returns the events and performs no I/O.
+`Speaker.USER` and `Speaker.VOICE` can overlap. Utterances are ordered by start
+time, in milliseconds from session start. Plugins can subscribe with
+`@hook(SpeechEvent)`. Session stores see completed utterances in `commit.events`.
+Use `Transcript.add(SpeechFragment(...))` to assemble captions independently.
 
 ## How the voice and the agent work together
 
-GPT-Live reports that it delegates, but not what the user wants. That follows from
-the transcript. For the length of a conversation, `VoiceAgent` mounts plugins in the
-session:
+Harnessed mounts voice plugins for the conversation. A client delegation submits
+the user's words since the previous request. Intervening voice replies provide
+context. Corrections can steer a running turn. Final answers and failure notices
+go to commentary. Text alongside tool calls, explicit progress parts and
+`ToolContext.progress()` from delegated tools go to thinking. Keep secrets out of
+progress. Private model reasoning stays with the agent.
 
-| Plugin's task | What it does |
-| --- | --- |
-| Transcribe | Assembles fragments into utterances and publishes the speech events |
-| Start the agent | Turns the transcript into a request when a `DelegationEvent` arrives |
-| Answer | Passes the agent's answers, failures and pending approvals to the voice |
+### Camera frames
 
-You do not list them in `Agent(plugins=...)`, so the same agent serves written and
-spoken conversations.
+Use an image-capable agent model. The
+[client delegation guide](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client)
+says GPT-Live-1.2 does not automatically forward camera frames to client applications.
+Your application can share a selected snapshot as context for the next agent step.
 
-When the voice delegates, the agent gets the user's words since the last request
-as a user message. If the voice spoke in between, the dialogue follows as context, so
-"the first one" stays understandable. The words of the voice never count as an
-instruction from the user.
+```python
+from harnessed.models import ImagePart, UserMessage
 
-Speech during a running turn steers that turn. A correction such as "no, Friday"
-reaches the agent before its next model request. The voice speaks final answers and
-failure notices. Text alongside tool calls, explicit progress parts and
-`ToolContext.progress()` updates from delegated tools reach the voice as silent
-context. The voice can use that context in later answers, so keep secrets out of
-progress updates. The agent's private reasoning stays with the agent.
+snapshot = ImagePart(image_data_url)
+stream.session.observe(UserMessage((snapshot,)), source="camera")
+```
+
+If the [sideband](https://developers.openai.com/api/reference/resources/live/sideband-websocket#session.delegation.video.delta)
+announces frames, Harnessed assembles JPEG or PNG chunks by delegation, frame and
+chunk index. `on_event` exposes `DelegationVideoDeltaEvent`. The agent gets one
+message containing the ordered images and any user speech. Images follow the
+session's normal [asset storage](sessions.md) policy. Ask for consent before sharing.
+
+Assembly allows three seconds, 4,096 chunks per frame and 16 MiB of pending
+base64 data per conversation. Missing or invalid frames trigger
+`announcements.video_unavailable` for that request. Partial images never reach the agent.
 
 ## Configure the prompts
 
-All texts have defaults. Replace the ones you need:
+`instructions` configures GPT-Live. A string replaces the persona.
+`VoiceInstructions` also accepts `backchannels`, `interruptions`, `capabilities`
+and `delegation`. Capabilities default to the agent's tool descriptions.
+Override `render(tools)` for full control. `answer_instructions` guides the
+backend agent during the conversation.
 
 ```python
-from harnessed.integrations.openai_live import Announcements, VoiceAgent, VoiceInstructions
+from harnessed.integrations.openai_live import Announcements, VoiceInstructions
 
 voice = VoiceAgent(
     agent,
     instructions=VoiceInstructions(
-        persona="You are Nova, friendly and brief.",
-        backchannels="Stay silent while the user speaks.",
-        interruptions="Stop at once and listen until the user has finished.",
-        delegation=VoiceInstructions().delegation + "\n\nNever name a price yourself.",
+        persona="You are Nova.",
+        delegation=VoiceInstructions().delegation + "\n\nDelegate every price check.",
     ),
-    answer_instructions="Answer in at most two sentences. Name the currency of a price.",
-    announcements=Announcements(approval="Please confirm {action} in the app."),
+    answer_instructions="Answer briefly and include the currency.",
+    announcements=Announcements(approval="Confirm {action} in the app."),
 )
 ```
 
-| Argument | Who reads it | Content |
-| --- | --- | --- |
-| `instructions` | The voice | `persona`, `backchannels`, `interruptions`, `capabilities` and `delegation` |
-| `answer_instructions` | The agent, during the conversation | How to read transcripts and phrase spoken answers |
-| `announcements` | The voice, when it happens | `approval`, `unfinished` and `not_heard` |
-
-Your text replaces the default. To extend a default, start from it, as `delegation`
-does above. The default delegation rules keep the voice from guessing results, so
-cover that if you write your own.
-
-A string for `instructions` sets the persona and keeps the other defaults.
-`capabilities` lists the agent's tools unless you describe them yourself, for example
-when the agent works mainly with skills. An empty section is left out, and an empty
-announcement is not spoken. The voice may rephrase announcements in the user's
-language.
-
-Override `render()` to write the whole prompt of the voice yourself:
-
-```python
-from collections.abc import Sequence
-
-from harnessed.integrations.openai_live import VoiceInstructions
-from harnessed.models import ToolDefinition
-
-
-class Script(VoiceInstructions):
-    def render(self, tools: Sequence[ToolDefinition]) -> str:
-        names = ", ".join(tool.name for tool in tools)
-        return f"You are Nova. Delegate to the backend for: {names}."
-```
+Set `approval`, `unfinished`, `not_heard` or `video_unavailable` to an empty
+string to silence that announcement.
 
 ## Approvals
 
-An action that needs approval is announced to the user and appears as an
-`ApprovalNeededEvent`. Answer it in your interface with `stream.session.approvals`.
-A spoken "yes" does not grant an approval, because a transcript can be wrong. This
-holds for every prompt.
+The voice announces pending approvals. Your interface handles
+`ApprovalNeededEvent` through `stream.session.approvals`. A spoken “yes” never
+authorizes a tool.
 
 ## Continue a session
 
-Without `session=`, each conversation opens its own session and closes it afterwards. Work
-that is still running then is aborted. Pass a session to keep the history:
-
-```python
-async with agent.session() as session:
-    await session.run("My customer number is 4711.")
-    async with voice.stream(offer, session=session) as stream:
-        await send_answer(stream.sdp_answer)
-        await stream.result()
-    await session.run("Send me a summary of our conversation.")
-```
-
-Speech that never became a request is added to the session at the end. A turn that is
-still running continues. A session has one voice conversation at a time.
+Supply `session=` to share an open Harnessed session with a text conversation.
+Its history and running work survive voice disconnects. Otherwise the voice
+context owns the agent session and aborts unfinished work at exit. Only one
+voice conversation can use a session at once. Unsubmitted speech becomes context.
 
 ## Ends and errors
 
-Leaving the `async with` block ends the conversation. `stream.result()` returns a
-`VoiceResult` with the `VoiceEndReason`, `duration_seconds` and the transcript.
-`result.usage` is the latest cumulative OpenAI usage, including `active_seconds`
-and `paused_seconds` when reported. It is `None` if no usage arrived. Check
-`result.closed` for the original `session.closed` event. It is `None` when the
-stream ended locally without confirmation from OpenAI.
+Exiting an owned stream requests closure. `await stream.live.close()` waits for
+`session.closed`. `await stream.result()` returns a `VoiceResult` with the end
+reason, duration in seconds, transcript and provider usage. `closed` holds the
+native confirmation or `None` after local termination. Local detach reports
+`VoiceEndReason.DETACHED`.
 
-A dropped connection to OpenAI resumes and does not repeat speech. If it cannot
-resume, the conversation ends, and both the iteration and `stream.result()` raise
-`ProviderUnavailable`. A conversation that cannot start raises a `ProviderError`, such
-as `AuthError`.
+`stream.live.usage` and `result.usage` hold the latest cumulative snapshot,
+including active and paused seconds when supplied. Never add snapshots.
+Sideband reconnection preserves receipts and skips replayed events with IDs.
+Losing the primary socket or exhausting reattachment attempts raises
+`ProviderUnavailable` during iteration and from `result()`.
 
 ## Options
 
-`voice` takes a `Voice`, such as `Voice.MARIN` or the German `Voice.JUNI`, and `model` a
-`VoiceModel`. Both also accept a string for names the enums do not list yet. The
-delegation prompt needs `gpt-live-1.1` or later.
+`voice` and `model` accept enums or names. Pass `VoiceOptions` or a mapping as
+`provider_options` for [session settings](https://developers.openai.com/api/docs/guides/live-conversations).
+The browser data channel denies events by default. WebRTC settings such as
+`client`, `wake_policy` and `idle_timeout_s` apply only to browser sessions.
+The application owns any supplied `client=AsyncOpenAI(...)`.
 
-`provider_options` passes further
-[session settings](https://developers.openai.com/api/docs/guides/live-conversations)
-to OpenAI, such as `{"speech_eagerness": "low"}` for users who pause often. Invalid
-values for `audio`, `client` and `delegation` raise a `ConfigError` before the start. This
-option asks the voice to speak first:
+Seed the voice with a developer message to greet the caller on startup.
 
 ```python
-text = "Greet the user now in English and ask how you can help. Then pause and listen."
-greeting = {"role": "developer", "content": [{"type": "input_text", "text": text}]}
-voice = VoiceAgent(agent, provider_options={"input": [greeting]})
+from harnessed.integrations.openai_live import VoiceOptions
+
+options = VoiceOptions(
+    speech_eagerness="low",
+    input=(
+        {
+            "role": "developer",
+            "content": [{"type": "input_text", "text": "Greet the caller, then listen."}],
+        },
+    ),
+)
+voice = VoiceAgent(agent, provider_options=options)
 ```
 
-The browser's data channel is closed by default, so a page cannot steer the voice.
-Set `client` in `provider_options` to open it. Pass `client=AsyncOpenAI(...)` to use
-your own configuration; `VoiceAgent` leaves that client open.
+Run [examples 25–28](examples.md#applications) offline without credentials or devices.
 
-Run `uv run --extra openai-live python -m examples.applications.25_voice_agent` for a
-simulated conversation without audio, network access or credentials.
+```bash
+uv run --extra openai-live python -m examples.applications.26_live_controls
+```

@@ -28,6 +28,12 @@ _EXTERNAL_EXAMPLES = frozenset(
         "examples.applications.09_mcp",
     }
 )
+_VOICE_EXAMPLES = (
+    "examples.applications.25_voice_agent",
+    "examples.applications.26_live_controls",
+    "examples.applications.27_live_audio",
+    "examples.applications.28_live_camera",
+)
 _OFFLINE_EXAMPLES = (
     "examples.getting_started.01_tool_agent",
     "examples.getting_started.02_plugins",
@@ -56,7 +62,7 @@ _OFFLINE_EXAMPLES = (
     "examples.applications.22_review_approvals",
     "examples.applications.23_resume_after_crash",
     "examples.applications.24_extensions",
-    "examples.applications.25_voice_agent",
+    *_VOICE_EXAMPLES,
     "examples.plugin_authoring.01_explicit_composition",
     "examples.plugin_authoring.02_tool_context",
     "examples.plugin_authoring.03_validated_forms",
@@ -82,8 +88,9 @@ _OFFLINE_EXAMPLES = (
 def test_offline_sdk_example_runs(module):
     if module == "examples.applications.21_tracing":
         pytest.importorskip("opentelemetry.sdk")
-    if module == "examples.applications.25_voice_agent":
+    if module in _VOICE_EXAMPLES:
         pytest.importorskip("openai")
+        pytest.importorskip("websockets")
     try:
         result = subprocess.run(
             [sys.executable, "-c", _RUN_EXAMPLE, module],

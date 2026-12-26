@@ -3,15 +3,16 @@
 import asyncio
 
 from examples.applications._simulated_openai import SimulatedOpenAI
-from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
-from harnessed.events import ApprovalNeededEvent, ToolCallFinishedEvent
+from harnessed import Agent, ApprovalRules, Approvals, Inject, Plugin, ToolContext, tool
+from harnessed.events import ApprovalNeededEvent, ToolCallFinishedEvent, ToolProgressEvent
 from harnessed.integrations.openai_live import SpeechEvent, VoiceAgent
 from harnessed.testing import ScriptedModel, call
 
 
 class Calendar(Plugin):
     @tool(description="Book an appointment for a day.")
-    async def book(self, day: str) -> str:
+    async def book(self, day: str, *, context: Inject[ToolContext]) -> str:
+        await context.progress("Checking the appointment slot.")
         return f"Booked {day}, 14:00."
 
 
@@ -45,8 +46,10 @@ async def main() -> None:
                     case SpeechEvent(speaker=speaker, text=text):
                         print(f"{speaker}: {text}")
                     case ApprovalNeededEvent(request_id=request_id, call=tool_call):
-                        print("Approved in the app:", tool_call.name)
+                        print("Simulated approval in the app:", tool_call.name)
                         await stream.session.approvals.allow(request_id)
+                    case ToolProgressEvent(text=text):
+                        print("Silent progress:", text)
                     case ToolCallFinishedEvent(result=result):
                         print("Tool:", result.text)
         result = await stream.result()

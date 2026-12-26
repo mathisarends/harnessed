@@ -68,7 +68,10 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 22 | [Reviewing approvals](#reviewing-approvals) | Review shell calls with a separate model and pass uncertain decisions to a UI responder |
 | 23 | [Resume after a crash](https://github.com/mathisarends/harnessed/blob/main/examples/applications/23_resume_after_crash.py) | Kill a process inside a tool and continue its turn in another one |
 | 24 | [Extensions](https://github.com/mathisarends/harnessed/blob/main/examples/applications/24_extensions.py) | An agent that writes, loads, replaces and unloads its own plugin |
-| 25 | [Voice agent](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_voice_agent.py) | A [voice agent](voice.md) with transcript, approval and spoken answer over a simulated connection |
+| 25 | [Voice agent](https://github.com/mathisarends/harnessed/blob/main/examples/applications/25_voice_agent.py) | [WebRTC](voice.md), tool progress and approvals |
+| 26 | [Live controls](https://github.com/mathisarends/harnessed/blob/main/examples/applications/26_live_controls.py) | Profile changes and command receipts |
+| 27 | [Live audio](https://github.com/mathisarends/harnessed/blob/main/examples/applications/27_live_audio.py) | WebSocket audio and microphone controls |
+| 28 | [Live camera](https://github.com/mathisarends/harnessed/blob/main/examples/applications/28_live_camera.py) | Selected snapshots and delegated frames |
 
 ### UI streaming
 
