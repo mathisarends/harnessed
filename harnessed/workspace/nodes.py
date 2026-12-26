@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
 
 from harnessed.errors import ConfigError, DeclarationError
+
+from .encoding import ReplayIterator, write_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +23,18 @@ class Json:
 @dataclass(frozen=True, slots=True)
 class JsonLines:
     rows: Iterable[object] | Callable[[], Iterable[object]]
+    _replay: ReplayIterator | None = field(init=False, default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if isinstance(self.rows, Iterator):
+            object.__setattr__(self, "_replay", ReplayIterator(self.rows))
+
+    def write(self, append: Callable[[bytes], None]) -> None:
+        if self._replay is not None:
+            self._replay(append)
+            return
+        rows = self.rows if isinstance(self.rows, Iterable) else self.rows()
+        write_rows(rows, append)
 
 
 @dataclass(frozen=True, slots=True)

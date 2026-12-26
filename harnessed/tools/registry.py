@@ -78,7 +78,7 @@ from .info import (
 from .offered import TEXT_RESULT, OfferedTool, result_schema
 from .parameters import DisabledToolParameterError
 from .policy import OutputLimit, OutputLimitSetting, validate_output_limit
-from .references import ToolReference, ToolSelector, tool_reference, tool_selector
+from .references import ToolReference, ToolSelector, action_identity, tool_reference, tool_selector
 from .scheduling import (
     PreparedToolCall,
     ResourceSpec,
@@ -250,7 +250,7 @@ class _RegisteredTool:
             and isinstance(self.callback.__self__, ToolExecutionProvider)
         ):
             return self.grant_key
-        return f"{type(action).__module__}:{type(action).__qualname__}:{action.value}"
+        return action_identity(action)
 
 
 @dataclass(frozen=True, eq=False, slots=True)

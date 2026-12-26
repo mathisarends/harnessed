@@ -4,6 +4,10 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ## Unreleased
 
+- [Plugins can supply files](docs/guides/workspace-files.md) when a sandbox opens.
+  Return a `Directory` from `Plugin.workspace()` and omit `workspace=` on the
+  sandbox. Restarting a contributor leaves the running sandbox and its files
+  intact. Reusing a `JsonLines` node backed by an iterator preserves every row.
 - [Shell and file services](docs/reference/sdk.md#workspace-providers-and-tools)
   accept shorter direct calls. `await shell.run(["git", "status"])` defaults to
   the workspace root and 30 seconds. File operations accept strings and `PurePath` values.
@@ -16,6 +20,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
    place of `Filesystem`, `Shell` and `FilesystemAction`. Update method references
    in policies and tests. Tool names, action values and `ShellAction` stay the same.
    The configuration in `harnessed.plugins.shell` is now `ShellToolsConfig`.
+   Stored file grants and the Docker and Bubblewrap execution identifiers keep
+   their existing identities, so matching calls can reuse remembered approvals.
 2. Use `harnessed.filesystem.Filesystem` and `harnessed.shell.Shell` in annotations
    and `needs()` in place of `FilesystemBackend` and `ShellBackend`. Custom shells
    must accept `run(argv, *, cwd=Path(), timeout_seconds=30.0)`. Custom filesystems
@@ -26,7 +32,12 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
    of `InMemoryFS`.
 4. Implement `SandboxRuntime` in place of `SandboxBackend`. The built-in
    implementations are now `DockerRuntime` and `BubblewrapRuntime`. Keep using
-   `DockerSandbox` and `BubblewrapSandbox` in plugin lists.
+   `DockerSandbox` and `BubblewrapSandbox` in plugin lists. The plugin's
+   `sandbox.config.workspace` can now be `None`. Use the resolved `SandboxConfig`
+   passed to `start()` for the actual source.
+5. Rename existing plugin methods or fields named `workspace`. The SDK reserves
+   that name for file contributions. To retain a tool's wire name, put
+   `@tool(name="workspace")` on the renamed method.
 
 ## 0.39.0 (2026-12-23)
 

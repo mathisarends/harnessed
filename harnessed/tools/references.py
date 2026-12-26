@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, ClassVar
 
 from harnessed.errors import DeclarationError
 from harnessed.kernel import PluginBase, binding_plan
@@ -30,6 +30,20 @@ class ToolReference:
 
 
 type ToolSelector = StrEnum | Callable[..., Any] | ToolReference
+
+
+class StoredAction(StrEnum):
+    stored_name: ClassVar[str]
+
+    def __init_subclass__(cls, *, stored_name: str) -> None:
+        super().__init_subclass__()
+        cls.stored_name = stored_name
+
+
+def action_identity(action: StrEnum) -> str:
+    kind = type(action)
+    name = action.stored_name if isinstance(action, StoredAction) else kind.__qualname__
+    return f"{kind.__module__}:{name}:{action.value}"
 
 
 def tool_selector(value: ToolSelector) -> StrEnum | ToolReference:

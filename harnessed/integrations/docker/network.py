@@ -152,8 +152,10 @@ class NetworkTransport:
 
 
 class DockerClient(WorkerClient):
-    def __init__(self, transport: Container, config: SandboxConfig, *, gate: RequestGate) -> None:
-        super().__init__(transport, config)
+    def __init__(
+        self, transport: Container, config: SandboxConfig, *, gate: RequestGate, environment: str
+    ) -> None:
+        super().__init__(transport, config, environment=environment)
         self._connected = (
             self
             if config.network is NetworkAccess.ENABLED

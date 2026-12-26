@@ -23,6 +23,7 @@ from .sandbox.transport import (
     QueueTimeout,
     Request,
     RuntimeState,
+    WorkerClient,
     WorkerProcess,
     WorkerRuntime,
     finish,
@@ -189,6 +190,12 @@ class BubblewrapRuntime(WorkerRuntime):
         except BaseException:
             await finish(self.aclose())
             raise
+
+    def _create_client(self, config: SandboxConfig) -> WorkerClient:
+        environment = (
+            "BubblewrapBackend" if type(self) is BubblewrapRuntime else type(self).__name__
+        )
+        return WorkerClient(self, config, environment=environment)
 
 
 class BubblewrapSandbox(Sandbox):
