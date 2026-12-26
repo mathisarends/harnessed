@@ -15,6 +15,8 @@ from openai.types.live import (
 from harnessed import Agent, Session
 from harnessed.integrations.openai_live import (
     Announcements,
+    DelegationEvent,
+    DelegationVideoDeltaEvent,
     LiveControl,
     LiveEvent,
     LiveReceipt,
@@ -63,6 +65,8 @@ async def take(session: Session) -> None:
         assert_type(stream.transcript, tuple[SpeechEvent, ...])
         async for event in stream:
             match event:
+                case DelegationEvent(video_frame_count=count):
+                    assert_type(count, int)
                 case SpeechEvent(speaker=speaker, text=text):
                     assert_type(speaker, Speaker)
                     assert_type(text, str)
@@ -89,6 +93,13 @@ async def transports() -> None:
         assert_type(sideband.live, LiveControl)
         audio_input = sideband.live.input_audio
         await audio_input.append(b"")  # ty: ignore[missing-attribute]
+
+
+def observe(event: LiveEvent) -> None:
+    if isinstance(event, DelegationVideoDeltaEvent):
+        assert_type(event.delegation_id, str)
+        assert_type(event.frame_index, int)
+        assert_type(event.delta, str)
 
 
 async def control(live: LiveControl) -> None:

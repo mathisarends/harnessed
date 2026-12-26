@@ -37,3 +37,4 @@ class SpeechEvent(RecordedEvent):
 class DelegationEvent(TransientEvent):
     delegation_id: str
     offset_ms: int
+    video_frame_count: int = 0

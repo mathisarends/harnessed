@@ -9,10 +9,12 @@ from .prompt import Announcements, VoiceInstructions
 from .receipts import LiveReceipt
 from .stream import SocketVoiceStream, VoiceConversation, VoiceResult, VoiceStream
 from .transcript import SpeechFragment, Transcript
+from .video import DelegationVideoDeltaEvent
 
 __all__ = [
     "Announcements",
     "DelegationEvent",
+    "DelegationVideoDeltaEvent",
     "LiveCommandError",
     "LiveControl",
     "LiveEvent",

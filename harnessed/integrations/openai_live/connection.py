@@ -13,6 +13,7 @@ from .native import LiveEvent, LiveReader
 from .outbox import ReplyChannel, VoiceOutbox
 from .transcript import SpeechFragment
 from .transports import Sideband
+from .video import DelegatedMedia, DelegationVideoDeltaEvent
 
 if TYPE_CHECKING:
     from .primary import Primary
@@ -47,7 +48,7 @@ _END_REASONS = {
 }
 
 
-type ConversationEvent = SpeechFragment | DelegationEvent | VoiceEnded
+type ConversationEvent = SpeechFragment | DelegationEvent | DelegationVideoDeltaEvent | VoiceEnded
 
 
 class LiveConnection:
@@ -120,7 +121,12 @@ class LiveConnection:
             case OutputTranscriptDeltaEvent():
                 return SpeechFragment(Speaker.VOICE, event.delta, event.start_ms, event.end_ms)
             case DelegationCreatedEvent() if event.delegation.target == "client":
-                return DelegationEvent(event.delegation.id, event.offset_ms)
+                media = DelegatedMedia.model_validate(event.delegation)
+                return DelegationEvent(
+                    event.delegation.id, event.offset_ms, media.video_frame_count
+                )
+            case DelegationVideoDeltaEvent():
+                return event
             case SessionUsageUpdatedEvent(usage=usage):
                 self.sender.usage = usage
             case SessionClosedEvent(reason=reason, usage=usage):
