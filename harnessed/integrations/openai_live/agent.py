@@ -2,24 +2,29 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from harnessed.errors import SessionStateError
 from harnessed.models import ToolDefinition
 
+from .audio import select_format
 from .config import LiveSessionConfig, Voice, VoiceModel, VoiceOptions
-from .connection import LiveConnection, create_client, require_openai
+from .connection import LiveConnection
+from .control import LiveControl
 from .delegations import PendingDelegations
-from .native import LiveEvent, Observers
+from .native import LiveEvent, LiveReader, Observers
 from .outbox import VoiceOutbox
 from .plugins import EventRelay, SpokenReplies, SpokenRequests, Transcription
+from .primary import Primary
 from .prompt import ANSWER_INSTRUCTIONS, Announcements, VoiceInstructions
 from .runner import VoiceRunner
-from .stream import EventFeed, VoiceStream
+from .stream import EventFeed, SocketVoiceStream, VoiceConversation, VoiceStream
 from .transcript import Transcript
+from .transports import Sideband, create_client, create_webrtc, require_openai
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
+    from openai.types.live import AudioFormatParam
 
     from harnessed.runtime.session import Session
 
@@ -67,6 +72,66 @@ class VoiceAgent:
         on_event: Callable[[LiveEvent], None] | None = None,
         on_raw: Callable[[bytes], None] | None = None,
     ) -> AsyncGenerator[VoiceStream]:
+        reader = LiveReader(Observers(on_event, on_raw))
+        async with self._mount(session, buffer_size) as mounted:
+            config = mounted.configure(self._config, self._instructions)
+            created = await create_webrtc(mounted.client, config, offer)
+            sideband = Sideband(mounted.client, created.session.id, owned=True)
+            async with mounted.serve(sideband, reader):
+                yield VoiceStream(
+                    mounted.session,
+                    mounted.feed,
+                    sdp_answer=created.transport.sdp,
+                    live=sideband.control,
+                )
+
+    @asynccontextmanager
+    async def websocket(
+        self,
+        *,
+        on_audio: Callable[[bytes], None],
+        audio_format: AudioFormatParam | None = None,
+        session: Session | None = None,
+        buffer_size: int = 256,
+        on_event: Callable[[LiveEvent], None] | None = None,
+        on_raw: Callable[[bytes], None] | None = None,
+    ) -> AsyncGenerator[SocketVoiceStream]:
+        selected = select_format(audio_format)
+        reader = LiveReader(Observers(on_event, on_raw, on_audio))
+        async with self._mount(session, buffer_size) as mounted:
+            config = mounted.configure(self._config, self._instructions)
+            async with (
+                Primary.open(
+                    mounted.client, config, reader=reader, audio_format=selected
+                ) as primary,
+                mounted.serve(primary, reader),
+            ):
+                yield SocketVoiceStream(
+                    mounted.session, mounted.feed, started=primary.started, live=primary.control
+                )
+
+    @asynccontextmanager
+    async def attach(
+        self,
+        session_id: str,
+        *,
+        session: Session | None = None,
+        buffer_size: int = 256,
+        on_event: Callable[[LiveEvent], None] | None = None,
+        on_raw: Callable[[bytes], None] | None = None,
+    ) -> AsyncGenerator[VoiceConversation[LiveControl]]:
+        reader = LiveReader(Observers(on_event, on_raw))
+        async with self._mount(session, buffer_size) as mounted:
+            sideband = Sideband(mounted.client, session_id, owned=False)
+            stream = VoiceConversation(mounted.session, mounted.feed, live=sideband.control)
+            async with mounted.serve(sideband, reader):
+                await sideband.sender.wait_ready()
+                if not sideband.sender.attached:
+                    await stream.result()
+                yield stream
+
+    @asynccontextmanager
+    async def _mount(self, session: Session | None, buffer_size: int) -> AsyncGenerator[_Mounted]:
         opening = self._agent.session() if session is None else nullcontext(session)
         connecting = create_client() if self._client is None else nullcontext(self._client)
         transcript = Transcript()
@@ -94,17 +159,27 @@ class VoiceAgent:
                 active.mount(SpokenReplies(outbox, delegations, self._announcements)),
                 active.approvals.responder(),
             ):
-                prompt = self._instructions.render(_offered_tools(active))
-                config = self._config.with_instructions(prompt)
-                observers = Observers(on_event, on_raw)
-                connection = await LiveConnection.open(
-                    client, config, offer=offer, observers=observers
-                )
-                runner = VoiceRunner(active, connection, outbox=outbox)
-                async with runner.serve(feed):
-                    yield VoiceStream(
-                        active, feed, sdp_answer=connection.sdp_answer, live=connection.control
-                    )
+                yield _Mounted(active, client, feed, outbox)
+
+
+class _Mounted(NamedTuple):
+    session: Session
+    client: AsyncOpenAI
+    feed: EventFeed
+    outbox: VoiceOutbox
+
+    def configure(
+        self, config: LiveSessionConfig, instructions: VoiceInstructions
+    ) -> LiveSessionConfig:
+        prompt = instructions.render(_offered_tools(self.session))
+        return config.with_instructions(prompt)
+
+    def serve(
+        self, transport: Sideband | Primary, reader: LiveReader
+    ) -> AbstractAsyncContextManager[None]:
+        connection = LiveConnection(transport, reader)
+        runner = VoiceRunner(self.session, connection, outbox=self.outbox)
+        return runner.serve(self.feed)
 
 
 def _offered_tools(session: Session) -> tuple[ToolDefinition, ...]:

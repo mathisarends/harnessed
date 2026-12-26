@@ -6,6 +6,7 @@ from openai.types.live import (
     InputAudioUnmutedEvent,
     InstructionsAppendedEvent,
     SessionClosedEvent,
+    SessionStartedEvent,
     SessionUpdatedEvent,
     SessionUsage,
     ThinkingAppendedEvent,
@@ -17,6 +18,8 @@ from harnessed.integrations.openai_live import (
     LiveControl,
     LiveEvent,
     LiveReceipt,
+    SocketControl,
+    SocketVoiceStream,
     Speaker,
     SpeechDeltaEvent,
     SpeechEvent,
@@ -24,6 +27,7 @@ from harnessed.integrations.openai_live import (
     Transcript,
     Voice,
     VoiceAgent,
+    VoiceConversation,
     VoiceEndReason,
     VoiceInstructions,
     VoiceModel,
@@ -67,6 +71,24 @@ async def take(session: Session) -> None:
     assert_type(result.reason, VoiceEndReason)
     assert_type(result.usage, SessionUsage | None)
     assert_type(result.closed, SessionClosedEvent | None)
+
+
+async def transports() -> None:
+    audio: list[bytes] = []
+    async with voice.websocket(
+        audio_format={"type": "audio/pcm", "rate": 16000}, on_audio=audio.append
+    ) as primary:
+        assert_type(primary, SocketVoiceStream)
+        assert_type(primary.live, SocketControl)
+        assert_type(primary.started, SessionStartedEvent)
+        await primary.live.input_audio.append(b"\x00\x00")
+        muted = await primary.live.input_audio.mute()
+        assert_type(muted, LiveReceipt[InputAudioMutedEvent])
+    async with voice.attach("live_existing") as sideband:
+        assert_type(sideband, VoiceConversation[LiveControl])
+        assert_type(sideband.live, LiveControl)
+        audio_input = sideband.live.input_audio
+        await audio_input.append(b"")  # ty: ignore[missing-attribute]
 
 
 async def control(live: LiveControl) -> None:

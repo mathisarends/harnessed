@@ -17,16 +17,15 @@ from harnessed.events.stream import StreamItem
 from harnessed.runtime.streaming import StreamProjection
 from harnessed.sessions.buffering import EventBuffer
 
+from .control import LiveControl, SocketControl
 from .ending import VoiceEnded, VoiceEndReason
 from .events import SpeechDeltaEvent, SpeechEvent
 from .transcript import Transcript
 
 if TYPE_CHECKING:
-    from openai.types.live import SessionClosedEvent, SessionUsage
+    from openai.types.live import SessionClosedEvent, SessionStartedEvent, SessionUsage
 
     from harnessed.runtime.session import Session
-
-    from .control import LiveControl
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,13 +81,10 @@ class EventFeed:
         return outcome
 
 
-class VoiceStream:
-    def __init__(
-        self, session: Session, feed: EventFeed, *, sdp_answer: str, live: LiveControl
-    ) -> None:
+class VoiceConversation[Control: LiveControl]:
+    def __init__(self, session: Session, feed: EventFeed, *, live: Control) -> None:
         self.session = session
         self.live = live
-        self.sdp_answer = sdp_answer
         self._feed = feed
 
     def __aiter__(self) -> Self:
@@ -107,6 +103,27 @@ class VoiceStream:
 
     async def result(self) -> VoiceResult:
         return await self._feed.result()
+
+
+class VoiceStream(VoiceConversation[LiveControl]):
+    def __init__(
+        self, session: Session, feed: EventFeed, *, sdp_answer: str, live: LiveControl
+    ) -> None:
+        super().__init__(session, feed, live=live)
+        self.sdp_answer = sdp_answer
+
+
+class SocketVoiceStream(VoiceConversation[SocketControl]):
+    def __init__(
+        self,
+        session: Session,
+        feed: EventFeed,
+        *,
+        started: SessionStartedEvent,
+        live: SocketControl,
+    ) -> None:
+        super().__init__(session, feed, live=live)
+        self.started = started
 
 
 def _merge(

@@ -1,13 +1,13 @@
 from .agent import VoiceAgent
 from .config import Voice, VoiceModel, VoiceOptions
-from .control import LiveControl
+from .control import LiveControl, SocketControl
 from .ending import VoiceEndReason
 from .errors import LiveCommandError
 from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
 from .native import LiveEvent, UnknownLiveEvent
 from .prompt import Announcements, VoiceInstructions
 from .receipts import LiveReceipt
-from .stream import VoiceResult, VoiceStream
+from .stream import SocketVoiceStream, VoiceConversation, VoiceResult, VoiceStream
 from .transcript import SpeechFragment, Transcript
 
 __all__ = [
@@ -17,6 +17,8 @@ __all__ = [
     "LiveControl",
     "LiveEvent",
     "LiveReceipt",
+    "SocketControl",
+    "SocketVoiceStream",
     "Speaker",
     "SpeechDeltaEvent",
     "SpeechEvent",
@@ -25,6 +27,7 @@ __all__ = [
     "UnknownLiveEvent",
     "Voice",
     "VoiceAgent",
+    "VoiceConversation",
     "VoiceEndReason",
     "VoiceInstructions",
     "VoiceModel",
