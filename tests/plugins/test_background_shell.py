@@ -16,6 +16,7 @@ from harnessed.shell import LocalShell, ProcessResult, ProcessState, RunningProc
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit
+from tests._processes import WatchedProcess, watched_process
 from tests._skills import own_tools
 
 _PROCESS_TIMEOUT_SECONDS = 10
@@ -297,30 +298,14 @@ async def test_cancelled_or_expired_reads_do_not_cancel_command(tmp_path):
         assert (await process.wait()).stdout.strip() == "still alive"
 
 
-_HEARTBEAT_CHILD = (
-    "import time\n"
-    "with open('heartbeat', 'a') as stream:\n"
-    " while True:\n"
-    "  stream.write('.'); stream.flush(); time.sleep(.02)\n"
-)
-_HEARTBEAT_TREE = (
-    "import subprocess, sys, time; "
-    f"subprocess.Popen([sys.executable, '-c', {_HEARTBEAT_CHILD!r}]); time.sleep(30)"
-)
-
-
-async def start_heartbeat_tree(session, tmp_path) -> tuple[str, Path]:
-    command_id = await start(session, _HEARTBEAT_TREE)
-    heartbeat = tmp_path / "heartbeat"
-    await eventually(lambda: heartbeat.exists() and heartbeat.stat().st_size > 0)
-    return command_id, heartbeat
-
-
-async def heartbeat_stopped(heartbeat) -> bool:
-    before = heartbeat.read_bytes()
-    # smelt: ignore-next[tests/real-time-wait] -- A stopped process signals nothing to await.
-    await asyncio.sleep(0.15)
-    return heartbeat.read_bytes() == before
+async def start_process_tree(session, child: WatchedProcess) -> str:
+    command_id = await start(
+        session,
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {child.source!r}]); time.sleep(30)",
+    )
+    await child.started()
+    return command_id
 
 
 def background_shell_agent(tmp_path) -> Agent:
@@ -331,9 +316,9 @@ def background_shell_agent(tmp_path) -> Agent:
 
 
 async def test_terminating_a_background_process_tree_stops_it_and_allows_a_retry(tmp_path):
-    async with background_shell_agent(tmp_path).session() as session:
+    async with background_shell_agent(tmp_path).session() as session, watched_process() as child:
         await session.pause()
-        command_id, heartbeat = await start_heartbeat_tree(session, tmp_path)
+        command_id = await start_process_tree(session, child)
         result = await execute(session, "terminate_command", command_id=command_id)
         assert result.status == ToolStatus.CANCELLED
         assert json.loads(result.text)["state"] == "cancelled"
@@ -343,36 +328,36 @@ async def test_terminating_a_background_process_tree_stops_it_and_allows_a_retry
         assert (
             await execute(session, "read_command", command_id=retried, wait_seconds=5)
         ).exit_code == 0
-        assert await heartbeat_stopped(heartbeat)
+        assert await child.ended()
 
 
 async def test_closing_the_session_stops_a_background_process_tree(tmp_path):
-    async with background_shell_agent(tmp_path).session() as session:
+    async with background_shell_agent(tmp_path).session() as session, watched_process() as child:
         await session.pause()
-        _, heartbeat = await start_heartbeat_tree(session, tmp_path)
+        await start_process_tree(session, child)
         await session.aclose()
-        assert await heartbeat_stopped(heartbeat)
+        assert await child.ended()
 
 
 async def test_unmounting_the_shell_stops_a_background_process_tree(tmp_path):
     app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path)])
-    async with app.session() as session:
+    async with app.session() as session, watched_process() as child:
         await session.pause()
         handle = await session.mount(ShellTools(tmp_path, background=BackgroundCommands()))
-        _, heartbeat = await start_heartbeat_tree(session, tmp_path)
+        await start_process_tree(session, child)
         await handle.aclose()
-        assert await heartbeat_stopped(heartbeat)
+        assert await child.ended()
 
 
 async def test_replacing_the_backend_stops_a_background_process_tree_and_forgets_it(tmp_path):
-    async with background_shell_agent(tmp_path).session() as session:
+    async with background_shell_agent(tmp_path).session() as session, watched_process() as child:
         await session.pause()
-        command_id, heartbeat = await start_heartbeat_tree(session, tmp_path)
+        command_id = await start_process_tree(session, child)
         session.scope.provide(Shell, LocalShell())
         await session.scope.settle()
         stale = await execute(session, "read_command", command_id=command_id)
         assert stale.is_error and "Unknown command_id" in stale.text
-        assert await heartbeat_stopped(heartbeat)
+        assert await child.ended()
 
 
 async def test_background_output_is_bounded_while_running(tmp_path):

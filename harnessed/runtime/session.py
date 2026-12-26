@@ -355,22 +355,30 @@ class Session:
                 if not self.control.suspending:
                     await self.control.finish_termination()
             except Exception as exc:  # noqa: BLE001 -- A cancelled driver still publishes its terminal state.
-                self.control.error = exc
+                self._keep_failure(exc)
         except Exception as exc:  # noqa: BLE001 -- Session consumers receive every driver failure.
             try:
                 await self.control.finish_failure(exc)
             except Exception as repair_error:  # noqa: BLE001 -- Both failures are kept.
-                if repair_error is not exc:
-                    self.control.error = ExceptionGroup(
-                        "Driver and session repair failed", [exc, repair_error]
-                    )
+                self._keep_failure(repair_error)
         finally:
             try:
                 await self.control.finish_driver()
             except Exception as exc:  # noqa: BLE001 -- Cleanup failures surface before completion.
-                self.control.error = exc
+                self._keep_failure(exc)
             _driving.reset(token)
             self._publish(None)
+
+    def _keep_failure(self, failure: Exception) -> None:
+        earlier = self.control.error
+        if earlier is None:
+            self.control.error = failure
+            return
+        known = earlier.exceptions if isinstance(earlier, ExceptionGroup) else (earlier,)
+        if failure not in known:
+            self.control.error = ExceptionGroup(
+                "Driver and session repair failed", [earlier, failure]
+            )
 
     def _publish(self, event: RecordedEvent | TransientEvent | None) -> None:
         if event is None:

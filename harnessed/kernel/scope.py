@@ -33,11 +33,20 @@ class ServiceBindingRecord:
     binding_id: str = field(default_factory=lambda: uuid4().hex)
 
 
-@dataclass(slots=True)
-class _Scope:  # smelt: ignore[modeling/missing-dataclass-option] -- Live table mutated by provide.
-    parent: _Scope | None = None
-    services: dict[ServiceKey[Any], list[ServiceBindingRecord]] = field(default_factory=dict)
-    event_bus: EventBus = field(default_factory=EventBus)
+class _Scope:
+    def __init__(self, parent: _Scope | None = None) -> None:
+        self.parent = parent
+        self.services: dict[ServiceKey[Any], list[ServiceBindingRecord]] = {}
+        self.event_bus = EventBus(parent.event_bus if parent is not None else None)
+
+    def add(self, key: ServiceKey[Any], binding: ServiceBindingRecord) -> None:
+        self.services.setdefault(key, []).append(binding)
+
+    def remove(self, key: ServiceKey[Any], binding: ServiceBindingRecord) -> None:
+        bindings = self.services[key]
+        bindings.remove(binding)
+        if not bindings:
+            del self.services[key]
 
 
 class RegistrationState:
@@ -225,27 +234,19 @@ class Scope:
 
     def provide[T](self, key: ServiceKey[T], implementation: T) -> Disposer:
         self._check_open()
-        bindings = self._scope.services.setdefault(key, [])
         binding = ServiceBindingRecord(implementation, self)
-        bindings.append(binding)
+        self._scope.add(key, binding)
         self._runtime.changed()
 
         def remove() -> None:
-            bindings.remove(binding)
-            if not bindings:
-                del self._scope.services[key]
+            self._scope.remove(key, binding)
             self._runtime.changed()
 
         return self.effect(remove)
 
     def extend(self) -> Self:
         self._check_open()
-        child = self._new_owner(
-            _Scope(
-                parent=self._scope,
-                event_bus=EventBus(self._scope.event_bus),
-            )
-        )
+        child = self._new_owner(_Scope(self._scope))
         self.effect(child.aclose)
         return child
 
@@ -317,7 +318,7 @@ class Scope:
     def fork(self) -> Self:
         self._check_open()
         child = type(self)()
-        child._scope = _Scope(parent=self._scope, event_bus=EventBus(self._scope.event_bus))
+        child._scope = _Scope(self._scope)
         detach = self._runtime.follow_changes(child._runtime)
         child.effect(detach)
         return child

@@ -79,6 +79,7 @@ from .model import (
 from .values import VALUE_CONFIG, JSONMapping, JSONValue, NonEmptyText, freeze, to_dict
 
 __all__ = [
+    "VALUE_CONFIG",
     "ApprovalResponse",
     "ApprovalSource",
     "AssetRef",
@@ -148,7 +149,6 @@ __all__ = [
     "UsagePurpose",
     "UserAuthorization",
     "UserMessage",
-    "VALUE_CONFIG",
     "freeze",
     "model_diagnostics",
     "report_model_diagnostic",

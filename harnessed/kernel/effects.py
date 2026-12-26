@@ -1,6 +1,7 @@
 import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import Any
 
 type Disposer = Callable[[], Awaitable[None]]
@@ -22,12 +23,8 @@ async def run_sync[T](
                 on_cancel()
         finally:
             while not worker.done():
-                try:
-                    await asyncio.shield(worker)
-                except asyncio.CancelledError:
-                    continue
-                except BaseException:  # noqa: BLE001 -- The caller's cancellation is raised below.
-                    break
+                with suppress(asyncio.CancelledError):
+                    await asyncio.wait((worker,))
             if not worker.cancelled():
                 worker.exception()
         raise

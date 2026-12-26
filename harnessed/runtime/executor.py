@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from typing import NamedTuple
 
 from harnessed.approvals import Approvals
@@ -54,10 +54,12 @@ class EarlierExecution(NamedTuple):
     reviewable: bool
 
 
-@dataclass(slots=True)
-class ToolBatch:  # smelt: ignore[modeling/missing-dataclass-option] -- Workers share the chain flag
-    broken: bool = False
-    earlier: Mapping[str, EarlierExecution] = field(default_factory=dict)
+class ToolBatch:
+    def __init__(
+        self, *, broken: bool = False, earlier: Mapping[str, EarlierExecution] = {}
+    ) -> None:
+        self.broken = broken
+        self.earlier = earlier
 
 
 class ToolExecutor:
@@ -369,7 +371,7 @@ class ToolExecutor:
             elif not interrupted.may_repeat(call_id) or not registry.retries_safely(call.name):
                 unknown = interrupted.unknown_outcome(call_id, _UNKNOWN_OUTCOME)
                 earlier[call_id] = EarlierExecution(unknown, reviewable=False)
-        return ToolBatch(interrupted.chain_broken, earlier)
+        return ToolBatch(broken=interrupted.chain_broken, earlier=earlier)
 
     async def _run_group(
         self, plans: tuple[PreparedToolCall, ...], scheduler: ToolScheduler, batch: ToolBatch

@@ -7,7 +7,7 @@ from harnessed import Agent, Limits, Plugin, tool
 from harnessed.events import TurnEndedEvent, TurnOutcome
 from harnessed.models import ModelChunk, ModelRequest, ToolCall
 from harnessed.testing import CallbackModel
-from tests._clock import AdvancingClock
+from tests._clock import AdvancingClock, advancing_clock
 from tests._commits import CommitRecorder
 from tests._crashes import CrashingStore
 
@@ -38,13 +38,11 @@ class Hold(Plugin):
 
 
 @pytest.fixture
-async def clock(monkeypatch: pytest.MonkeyPatch) -> AdvancingClock:
+async def clock() -> AsyncIterator[AdvancingClock]:
     Signals.entered = asyncio.Event()
     Signals.release = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    advancing = AdvancingClock(loop)
-    monkeypatch.setattr(loop, "time", advancing.time)
-    return advancing
+    with advancing_clock() as advancing:
+        yield advancing
 
 
 def _model(clock: AdvancingClock, *steps: tuple[float, ModelChunk]) -> CallbackModel:

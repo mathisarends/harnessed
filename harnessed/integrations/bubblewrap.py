@@ -17,6 +17,7 @@ from .sandbox import (
     Workspace,
     WorkspaceMode,
 )
+from .sandbox.cgroup import verify_limits
 from .sandbox.transport import (
     ProcessOutput,
     QueueTimeout,
@@ -38,27 +39,6 @@ class BubblewrapCommands:
     systemd_run: str = "systemd-run"
     systemctl: str = "systemctl"
     python: str = "python3"
-
-
-def _verify_limits(
-    group: str, limits: SandboxLimits, *, cgroup_root: Path = Path("/sys/fs/cgroup")
-) -> None:
-    root = cgroup_root.resolve(strict=True)
-    path = (root / group.lstrip("/")).resolve(strict=True)
-    if not path.is_relative_to(root) or path == root:
-        raise SandboxError("Invalid sandbox control group")
-    expected = {
-        "memory.max": limits.memory_mb * BYTES_PER_MIB,
-        "memory.swap.max": 0,
-        "pids.max": limits.max_processes,
-    }
-    for name, maximum in expected.items():
-        value = (path / name).read_text().strip()
-        if value == "max" or int(value) > maximum:
-            raise SandboxError(f"Required resource limit was not enforced: {name}")
-    quota, period = (path / "cpu.max").read_text().split()
-    if quota == "max" or int(quota) / int(period) > limits.cpus + 0.001:
-        raise SandboxError("Required CPU quota was not enforced")
 
 
 class BubblewrapRuntime(WorkerRuntime):
@@ -165,7 +145,7 @@ class BubblewrapRuntime(WorkerRuntime):
         if group.returncode:
             raise SandboxError("Cannot inspect bubblewrap resource controls")
         try:
-            await run_sync(partial(_verify_limits, group.stdout.decode().strip(), limits))
+            await run_sync(partial(verify_limits, group.stdout.decode().strip(), limits))
         except (OSError, ValueError) as error:
             raise SandboxError("Bubblewrap requires enforced cgroup-v2 resource limits") from error
         await client.initialize(seed)

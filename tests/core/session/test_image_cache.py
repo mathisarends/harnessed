@@ -22,44 +22,54 @@ class CountingAssets(MemoryAssets):
         return await super().read(ref)
 
 
+async def retained(images, *payloads) -> UserMessage:
+    return await images.retain_message(UserMessage(tuple(inline(data) for data in payloads)))
+
+
 async def test_cache_is_byte_bounded_reuses_active_images_and_bypasses_large_images():
     store = CountingAssets()
     images = SessionImages(store, cache_bytes=100)
-    first = await images._retain_content((inline(b"a" * 30),))
-    request = ModelRequest((UserMessage(first),))
-    await images.resolve(request)
-    await images.resolve(request)
+    first = ModelRequest((await retained(images, b"a" * 30),))
+    await images.resolve(first)
+    await images.resolve(first)
     assert store.reads == 0
-    await images._retain_content((inline(b"b" * 30),))
-    assert images._cache_size <= 100 and len(images._cache) == 1
-    await images.resolve(request)
-    assert store.reads == 1
-    large = await images._retain_content((inline(b"c" * 100),))
-    assert all(ref != large[0].asset for ref in images._cache)
-    await images.resolve(ModelRequest((UserMessage(large),)))
-    assert images._cache_size <= 100
+    second = ModelRequest((await retained(images, b"b" * 30),))
+    await images.resolve(second)
+    assert store.reads == 0
+    await images.resolve(first)
+    assert store.reads == 1, "The second image must evict the first"
+    large = ModelRequest((await retained(images, b"c" * 100),))
+    await images.resolve(large)
+    await images.resolve(large)
+    assert store.reads == 3, "An image above the byte limit is never cached"
+    await images.resolve(first)
+    assert store.reads == 3, "A large image must not evict a cached one"
     images.clear()
-    assert images._cache_size == 0 and not images._cache
+    await images.resolve(first)
+    assert store.reads == 4
 
 
 async def test_small_cache_does_not_reread_warm_tail_or_repeated_oversized_image():
     store = CountingAssets()
     images = SessionImages(store, cache_bytes=100)
-    first = await images._retain_content((inline(b"a" * 30),))
-    second = await images._retain_content((inline(b"b" * 30),))
-    await images.resolve(ModelRequest((UserMessage((*first, *second)),)))
+    first = await retained(images, b"a" * 30)
+    second = await retained(images, b"b" * 30)
+    await images.resolve(ModelRequest((UserMessage((*first.content, *second.content)),)))
     assert store.reads == 1
-    large = await images._retain_content((inline(b"c" * 100),))
-    wire = await images.resolve(ModelRequest((UserMessage((*large, *large)),)))
+    large = await retained(images, b"c" * 100)
+    wire = await images.resolve(ModelRequest((UserMessage((*large.content, *large.content)),)))
     assert store.reads == 2
     assert wire.messages[0].content[0].url is wire.messages[0].content[1].url
 
 
 async def test_tiny_images_also_have_a_bounded_cache_entry_count():
-    images = SessionImages(MemoryAssets())
-    for index in range(300):
-        await images._retain_content((inline(index.to_bytes(2)),))
-    assert len(images._cache) == 256
+    store = CountingAssets()
+    images = SessionImages(store)
+    messages = [await retained(images, index.to_bytes(2)) for index in range(300)]
+    await images.resolve(ModelRequest(tuple(messages[-256:])))
+    assert store.reads == 0
+    await images.resolve(ModelRequest(tuple(messages[:44])))
+    assert store.reads == 44
 
 
 async def test_text_requests_preserve_identity_without_storage_access():
@@ -76,8 +86,8 @@ async def test_external_urls_remain_external_and_reference_detail_does_not_dupli
 ):
     store = MemoryAssets()
     images = SessionImages(store)
-    remote = (ImagePart("https://example.test/frame.png"),)
-    assert await images._retain_content(remote) is remote
+    remote = UserMessage((ImagePart("https://example.test/frame.png"),))
+    assert await images.retain_message(remote) is remote
     ref = await store.put(b"pixels", media_type="image/png")
     first = ImageReference(ref, ImageDetail.LOW)
     request = ModelRequest((UserMessage((first, replace(first, detail=ImageDetail.HIGH))),))
@@ -86,4 +96,4 @@ async def test_external_urls_remain_external_and_reference_detail_does_not_dupli
         ImageDetail.LOW,
         ImageDetail.HIGH,
     ]
-    assert len(store._values) == 1
+    assert len(store.snapshot()) == 1

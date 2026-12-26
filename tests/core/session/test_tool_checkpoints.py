@@ -5,24 +5,44 @@ import pytest
 
 from harnessed.events import ToolCallFinishedEvent, ToolExecutionFinishedEvent, UserMessageEvent
 from harnessed.kernel import Scope
-from harnessed.models import ToolCall, ToolResult, UserMessage
+from harnessed.models import MemoryAssets, ToolCall, ToolResult, UserMessage
 from harnessed.sessions.log import SessionLog
+from tests._coordination import release_on_exit
+from tests._images import inline
+
+
+class HeldAssets(MemoryAssets):
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def put(self, data, *, media_type):
+        self.entered.set()
+        await self.release.wait()
+        return await super().put(data, media_type=media_type)
 
 
 @pytest.mark.parametrize("event_type", [ToolExecutionFinishedEvent, ToolCallFinishedEvent])
-async def test_cancelled_result_admission_drains_a_contended_lock(event_type):
-    log = SessionLog("checkpoint")
+async def test_cancelled_result_admission_waits_for_the_append_before_it(event_type):
+    assets = HeldAssets()
+    log = SessionLog("checkpoint", assets=assets)
     call = ToolCall("work", id="call") if event_type is ToolCallFinishedEvent else "call"
     receipt = event_type(call, ToolResult("finished result"))
-    async with log._lock:  # smelt: ignore[tests/private-access] -- Ownership invariant.
+    with release_on_exit(assets.release):
+        earlier = asyncio.create_task(
+            log.append(UserMessageEvent(UserMessage((inline(b"pixels"),))))
+        )
+        await asyncio.wait_for(assets.entered.wait(), 2)
         append = asyncio.create_task(log.append(receipt))
         await asyncio.sleep(0)
         append.cancel()
         await asyncio.sleep(0)
         assert not append.done()
+    await asyncio.wait_for(earlier, 2)
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(append, 2)
-    assert log.events == (receipt,)
+    assert log.events[1:] == (receipt,)
 
 
 @pytest.mark.parametrize("event_type", [ToolExecutionFinishedEvent, ToolCallFinishedEvent])

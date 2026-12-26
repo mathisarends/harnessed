@@ -1,5 +1,9 @@
 import asyncio
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import pytest
 
 
 class AdvancingClock:
@@ -18,3 +22,12 @@ class AdvancingClock:
         checkpoint = asyncio.Event()
         self._loop.call_later(0, checkpoint.set)
         await checkpoint.wait()
+
+
+@contextmanager
+def advancing_clock() -> Iterator[AdvancingClock]:
+    loop = asyncio.get_running_loop()
+    clock = AdvancingClock(loop)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(loop, "time", clock.time)
+        yield clock

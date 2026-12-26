@@ -18,7 +18,7 @@ from harnessed.models import ApprovalResponse, ModelChunk, ToolCall, ToolStatus
 from harnessed.sessions.projections.approvals import ApprovalState
 from harnessed.testing import ScriptedModel
 from tests._audit import Audit
-from tests._clock import AdvancingClock
+from tests._clock import advancing_clock
 
 
 class Cleanup(Plugin, provides=True):
@@ -73,12 +73,8 @@ async def test_a_stream_consumer_answers_a_tool_approval():
 
 
 @pytest.mark.parametrize("transport", ["callback", "stream"])
-async def test_approval_waits_do_not_consume_tool_execution_time(
-    transport, monkeypatch: pytest.MonkeyPatch
-):
+async def test_approval_waits_do_not_consume_tool_execution_time(transport):
     effects = []
-    loop = asyncio.get_running_loop()
-    clock = AdvancingClock(loop)
 
     class Work(Plugin):
         @tool
@@ -91,10 +87,7 @@ async def test_approval_waits_do_not_consume_tool_execution_time(
         await clock.advance(8)
         return Decision.ALLOW
 
-    with monkeypatch.context() as patch:
-        patch.setattr(  # smelt: ignore[tests/unbounded-wait] -- Offsets keep real-time progress.
-            loop, "time", clock.time
-        )
+    with advancing_clock() as clock:
         async with Agent(
             model=ScriptedModel([[ModelChunk(tool_call=ToolCall("work"))], "done"]),
             loop=ReActLoop(tool_timeout_seconds=4),
@@ -121,12 +114,8 @@ async def test_approval_waits_do_not_consume_tool_execution_time(
             assert len(ApprovalState(audit.events).records) == 2
 
 
-async def test_approval_resumes_the_remaining_execution_budget_without_resetting_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_approval_resumes_the_remaining_execution_budget_without_resetting_it():
     effects = []
-    loop = asyncio.get_running_loop()
-    clock = AdvancingClock(loop)
 
     class Work(Plugin):
         @tool(timeout_seconds=10)
@@ -141,10 +130,7 @@ async def test_approval_resumes_the_remaining_execution_budget_without_resetting
         await clock.advance(20)
         return Decision.ALLOW
 
-    with monkeypatch.context() as patch:
-        patch.setattr(  # smelt: ignore[tests/unbounded-wait] -- Offsets keep real-time progress.
-            loop, "time", clock.time
-        )
+    with advancing_clock() as clock:
         async with Agent(
             model=ScriptedModel([[ModelChunk(tool_call=ToolCall("work"))], "done"]),
             approvals=Approvals(default=Decision.ALLOW, approver=respond),

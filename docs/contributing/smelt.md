@@ -77,15 +77,16 @@ as part of their contract.
 
 Dataclasses are frozen and slotted. Slots change two things: `Cls.field` returns
 a descriptor instead of the default, and `super()` without arguments fails in
-their methods on Python 3.12 and 3.13. A stateful owner that must change keeps a
-reasoned suppression.
+their methods on Python 3.12 and 3.13. An object whose state changes is an
+ordinary class.
 
 A dictionary with a fixed shape becomes a dataclass, a Pydantic model or, for a
 JSON document built as a literal, a `TypedDict`. JSON whose keys someone else
 decides is typed as `JSONMapping` or `Mapping[str, JSONValue]`.
 
 Pydantic unions discriminate on `type`. `ToolReport` keeps `availability`, a
-documented public result field. `HistoryEntry` also reads the `role` of messages
+documented public result field, and stored approvals keep the `kind` of
+`ExecutionContext`. `HistoryEntry` also reads the `role` of messages
 stored before the rename.
 
 Module names have at most two parts and share no prefix with their siblings.
@@ -101,7 +102,8 @@ reference calculations in test support.
 Name each container case with `pytest.param(..., id=...)`. Put a differing
 expectation beside its input, and give every expected exception its own case.
 Tests wait for an event, a future or an injected clock instead of sleeping, with
-a local deadline around polling. `tests/_clock.py` advances the event loop clock.
+a local deadline around polling. `tests/_clock.py` advances the event loop clock,
+and `tests/_processes.py` signals the end of a child process.
 Move a lifecycle that several tests repeat into a fixture or context manager.
 
 ## Documentation budgets
@@ -113,19 +115,18 @@ only together with the content that needs it.
 ## Reviewed exceptions
 
 Exceptions in `smelt.yml` name the invariant they protect. Inline exceptions
-cover the decorator exported by the SDK, plugins that skip the base initializer,
-the invariant result type of kernel events, subscription buffer ownership, lock
-contention, cgroup enforcement, POSIX-only file walks and private worker
-transport tests. Reflection keeps untyped dictionaries where Python's object
-model decides the keys. One discriminated union keeps its field name, as
-described under [source conventions](#source-conventions).
+cover published kernel names, plugins that skip the base initializer, functions
+whose keywords a tool names, and POSIX-only file walks. `SubmittedRun` learns its
+turn after construction. Reflection keeps untyped dictionaries where Python's
+object model decides the keys. Two discriminated unions keep their field names,
+as described under [source conventions](#source-conventions).
 
 Name one full `family/finding` rule on the reported statement and give the
 reason after `--`. When the statement has no room, `ignore-next` on the line
 above suppresses the next statement.
 
 ```python
-async with log._lock:  # smelt: ignore[tests/private-access] -- Force admission contention.
+class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable kernel facade name.
     ...
 ```
 

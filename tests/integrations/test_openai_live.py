@@ -37,7 +37,7 @@ from harnessed.integrations.openai_live import (
 from harnessed.models import InputOrigin, ModelRequest, Role, ToolDefinition, UserMessage
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import ScriptedModel, call
-from tests._clock import AdvancingClock
+from tests._clock import advancing_clock
 from tests._commits import CommitRecorder
 
 _DEADLINE_SECONDS = 20
@@ -451,19 +451,16 @@ async def test_a_lost_connection_ends_the_conversation_with_an_error(simulated, 
     openai, client = simulated
     unreachable = Unreachable()
     monkeypatch.setattr(client.live.sideband, "connect", unreachable.connect)
-    loop = asyncio.get_running_loop()
-    clock = AdvancingClock(loop)
-    monkeypatch.setattr(  # smelt: ignore[tests/unbounded-wait] -- Offsets keep real-time progress.
-        loop, "time", clock.time
-    )
 
-    async with VoiceAgent(Agent(model=ScriptedModel([])), client=client).stream("offer") as stream:
-        for delay_seconds in (0, 0.25, 0.5, 1, 2, 4):
-            await clock.advance(delay_seconds)
-        with pytest.raises(ProviderUnavailable, match="lost"):
-            await anext(stream)
-        with pytest.raises(ProviderUnavailable, match="lost"):
-            await stream.result()
+    agent = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    with advancing_clock() as clock:
+        async with agent.stream("offer") as stream:
+            for delay_seconds in (0, 0.25, 0.5, 1, 2, 4):
+                await clock.advance(delay_seconds)
+            with pytest.raises(ProviderUnavailable, match="lost"):
+                await anext(stream)
+            with pytest.raises(ProviderUnavailable, match="lost"):
+                await stream.result()
 
     assert unreachable.attempts == 6
     assert openai.closed_over_http == ["/v1/live/sessions/live_1/hangup"]

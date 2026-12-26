@@ -89,11 +89,9 @@ extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 extend-select = ["ANN", "SLF001", "TID253"]
-# Smelt checks timeout parameter units (modeling/implicit-duration-unit).
-# Architecture tests require plain sorted `__all__`; RUF022 uses isort-style order.
 # FBT001/FBT002 guard our signatures; FBT003 would only flag external positional APIs
 # such as OpenTelemetry attributes and Win32 calls.
-ignore = ["ASYNC109", "RUF022", "FBT003"]
+ignore = ["FBT003"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
