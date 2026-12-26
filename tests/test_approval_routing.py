@@ -20,13 +20,14 @@ from harnessed.hooks import RequestApproval, ToolPolicy
 from harnessed.models import (
     ApprovalResponse,
     ApprovalSource,
+    FilesystemExecution,
     RiskLevel,
     ShellExecution,
     ToolCall,
     ToolStatus,
     UserAuthorization,
 )
-from harnessed.plugins import CustomWorkspace, ShellAction, ShellTools
+from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace, ShellAction, ShellTools
 from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 from tests._audit import roundtrip
@@ -54,6 +55,37 @@ class RecordingBackend:
     ) -> ProcessResult:
         self.commands.append(argv)
         return ProcessResult(0, "ok", "")
+
+
+async def test_file_grant_from_before_the_action_rename_still_requires_the_same_path(tmp_path):
+    store = CommitRecorder(documents=True)
+    questions = []
+
+    def remember(request):
+        questions.append(request.call.arguments["path"])
+        return request.allow(remember=True)
+
+    approvals = Approvals(default=Decision.ASK, approver=remember)
+    previous = Agent(model=ScriptedModel([]), approvals=approvals)
+    async with previous.session(id="files", store=store) as session:
+        await session.approvals.request(
+            ToolCall("read_file", {"path": "report"}),
+            "Read report",
+            identity="harnessed.plugins.filesystem:FilesystemAction:read",
+            execution=FilesystemExecution(
+                environment="local", workspace_root=str(tmp_path.resolve())
+            ),
+        )
+    (tmp_path / "report").write_text("first")
+    (tmp_path / "notes").write_text("second")
+    model = ScriptedModel(
+        [call(FileTools.read_file, path="report"), call(FileTools.read_file, path="notes"), "done"]
+    )
+    agent = Agent(model=model, plugins=[LocalWorkspace(tmp_path), FileTools()], approvals=approvals)
+    async with agent.session(id="files", store=store) as session:
+        result = await session.run("Read both files")
+        assert [output.status for _, output in result.tool_calls] == [ToolStatus.OK, ToolStatus.OK]
+        assert questions == ["report", "notes"]
 
 
 async def test_remembered_shell_permission_covers_only_the_same_arguments():

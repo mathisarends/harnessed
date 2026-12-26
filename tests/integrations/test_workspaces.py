@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 from dataclasses import dataclass
@@ -5,8 +6,14 @@ from typing import override
 
 import pytest
 
-from harnessed import Agent, Plugin, needs
-from harnessed.errors import ConfigError, DeclarationError, SandboxError, WorkspaceConflict
+from harnessed import Agent, Plugin, PluginValidation, Service, needs, observes
+from harnessed.errors import (
+    ConfigError,
+    DeclarationError,
+    PluginDependencyWarning,
+    SandboxError,
+    WorkspaceConflict,
+)
 from harnessed.integrations.sandbox import Sandbox, SandboxLimits, Workspace
 from harnessed.sessions import SessionValue
 from harnessed.testing import FakeShell, InMemoryFilesystem, ScriptedModel
@@ -79,15 +86,137 @@ class Files(Plugin):
         return Directory(*self.mounts)
 
 
-async def test_workspace_uses_active_services_and_restored_state_in_any_plugin_order():
-    copies = []
-
+def recording_sandbox(copies):
     def factory():
         backend = CopyBackend()
         copies.append(backend)
         return backend
 
-    sandbox = Sandbox(backend=factory)
+    return Sandbox(backend=factory)
+
+
+async def test_only_active_contributors_can_supply_inputs_before_sandbox_start():
+    class Labelled(Plugin):
+        label = needs(str)
+
+        def workspace(self):
+            return Directory(Mount("label", Text(self.label)))
+
+    class Delayed(Plugin, needs=(int,)):
+        def workspace(self):
+            return Directory(Mount("ready", Scratch()))
+
+    copies = []
+    agent = Agent(
+        model=ScriptedModel([]),
+        plugins=[Labelled(), Delayed(), recording_sandbox(copies), Service(str, "old")],
+        plugin_validation=PluginValidation.WARN,
+    )
+    with pytest.warns(PluginDependencyWarning, match="Delayed requires int"):
+        async with agent.session() as session:
+            await session.mount(Service(str, "new"))
+            assert not copies
+            await session.mount(Service(int, 1))
+            assert copies[0].files == {"label": b"new"}
+
+
+async def test_contributor_reactivation_keeps_the_running_sandbox_and_result():
+    contributions = []
+    activations = []
+
+    class Inputs(Plugin):
+        label = observes(str)
+
+        async def setup(self, scope):
+            activations.append(self.label)
+
+        def workspace(self):
+            contributions.append(self.label)
+            return Directory(Mount("input.txt", Text("initial")))
+
+    copies = []
+    sandbox = recording_sandbox(copies)
+    agent = Agent(model=ScriptedModel([]), plugins=[sandbox, Inputs()])
+    async with agent.session() as session:
+        original = session.plugin(sandbox)
+        await original.filesystem.write("result.txt", "work in progress")
+        async with session.mount(Service(str, "temporary")):
+            assert session.plugin(sandbox) is original
+            assert await original.filesystem.read("result.txt") == "work in progress"
+        await session.scope.settle()
+        assert session.plugin(sandbox) is original
+        assert await original.filesystem.read("result.txt") == "work in progress"
+        assert activations == [None, "temporary", None]
+        assert contributions == [None]
+        assert len(copies) == 1 and not copies[0].closed
+    assert copies[0].closed
+
+
+async def test_reused_iterator_tree_is_identical_in_two_mounts_and_concurrent_sessions():
+    visits = []
+
+    def rows():
+        visits.append("started")
+        for title in ("First", "Second"):
+            yield Track(title)
+
+    tree = Directory(Mount("rows.jsonl", JsonLines(rows())))
+    inputs = Files(Mount("left", tree), Mount("right", tree))
+    copies = []
+
+    agent = Agent(model=ScriptedModel([]), plugins=[inputs, recording_sandbox(copies)])
+
+    async def open_session():
+        async with agent.session():
+            pass
+
+    assert not visits
+    await asyncio.gather(open_session(), open_session())
+    assert visits == ["started"]
+    expected = b'{"title":"First"}\n{"title":"Second"}\n'
+    files = {"left/rows.jsonl": expected, "right/rows.jsonl": expected}
+    assert [copy.files for copy in copies] == [files, files]
+
+
+async def test_json_lines_factory_reads_fresh_rows_per_mount():
+    titles = iter(["First", "Second"])
+    rows = JsonLines(lambda: iter([Track(next(titles))]))
+    inputs = Files(Mount("first", rows), Mount("second", rows))
+    backend = CopyBackend()
+    agent = Agent(model=ScriptedModel([]), plugins=[inputs, Sandbox(backend=lambda: backend)])
+    async with agent.session():
+        assert backend.files == {"first": b'{"title":"First"}\n', "second": b'{"title":"Second"}\n'}
+
+
+async def test_replayed_json_lines_count_towards_the_whole_transfer_limit():
+    rows = JsonLines(iter(["a" * 150]))
+    inputs = Files(Mount("first", rows), Mount("second", rows))
+    sandbox = Sandbox(backend=CopyBackend, limits=SandboxLimits(max_transfer_bytes=256))
+    agent = Agent(model=ScriptedModel([]), plugins=[inputs, sandbox])
+    with pytest.raises(SandboxError, match="max_transfer_bytes"):
+        async with agent.session():
+            pytest.fail("The second copy exceeds the transfer limit")
+
+
+async def test_interrupted_json_lines_iterator_cannot_publish_a_partial_snapshot():
+    def rows():
+        yield "a" * 300
+        pytest.fail("The transfer limit must stop iteration")
+
+    inputs = Files(Mount("rows", JsonLines(rows())))
+    sandbox = Sandbox(backend=CopyBackend, limits=SandboxLimits(max_transfer_bytes=256))
+    agent = Agent(model=ScriptedModel([]), plugins=[inputs, sandbox])
+    with pytest.raises(SandboxError, match="max_transfer_bytes"):
+        async with agent.session():
+            pytest.fail("Oversized copy")
+    with pytest.raises(DeclarationError, match="fresh rows callback"):
+        async with agent.session():
+            pytest.fail("Interrupted iterator")
+
+
+async def test_workspace_uses_active_services_and_restored_state_in_any_plugin_order():
+    copies = []
+    sandbox = recording_sandbox(copies)
     deck = Files(Mount("deck", Directory(Mount("tracks.jsonl", JsonLines([{"id": 1}])))))
     agent = Agent(model=ScriptedModel([]), plugins=[sandbox, Research(), deck, Catalog()])
     async with agent.session() as first:

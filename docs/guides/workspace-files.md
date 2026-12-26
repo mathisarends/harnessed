@@ -62,21 +62,28 @@ entries are directories. Group related files under a single parent mount.
 
 ## Sources and lifetime
 
-The synchronous `workspace()` runs after the plugin's `setup()` with dependencies
-bound. The sandbox waits for all contributors regardless of plugin order.
-Keep contributors independent of the sandbox services they populate, including
-the executable installer. Declare contributions when constructing the agent.
-An explicit `workspace=` selects a separate source and cannot accept contributions.
+Declare contributors when constructing the agent. Each synchronous `workspace()`
+runs after `setup()` with dependencies bound. The sandbox waits for all contributors
+regardless of plugin order. Keep contributors independent of the sandbox's shell,
+filesystem and executable installer. An explicit `workspace=` selects a separate
+source and cannot accept contributions.
+
+The sandbox takes one snapshot at startup. If a service changes and a contributor
+restarts, the sandbox keeps its files and running commands. Open a new session to
+refresh the inputs. Use `export()` before closing to keep selected results.
 
 `Text`, `Json`, `JsonLines` and `Blob` accept values or zero-argument synchronous
-callbacks. Harnessed evaluates file callbacks in a worker thread. Supply an
-iterable of rows for JSON Lines and bytes or an opener returning a binary
-stream for a blob. For example, `Blob(attachment.open)` reads and closes the
-stream during startup. Set timeouts on remote reads. `LocalDirectory(path)`
-copies a local tree with the same exclusions as `Workspace.copy_from`.
+callbacks. Harnessed evaluates callbacks in a worker thread. `Blob(attachment.open)`
+reads and closes a binary stream during startup. Set timeouts on remote reads.
+`LocalDirectory(path)` uses the exclusions of `Workspace.copy_from`.
+
+Pass `JsonLines(rows)` a collection or use `JsonLines(lambda: iter(rows))` to
+produce fresh rows per mount. If you pass a one-shot iterator directly, the node
+keeps its encoded bytes in memory after the first successful write. Reusing that
+node replays the same bytes across mounts and sessions. Use a callback for
+changing data or to retry an interrupted read.
 
 Authorize data in the application before exposing it. Harnessed removes the
 temporary host directory after the backend copies it during `start()`.
-[Copy limits](sandboxes.md#workspaces-networking-and-limits) apply to the
-whole tree. Changes stay in the sandbox until it closes. Use `export()` to
-keep selected results. Reopen the session to refresh the snapshot.
+Each copy counts toward the [limits](sandboxes.md#workspaces-networking-and-limits)
+for the whole tree.

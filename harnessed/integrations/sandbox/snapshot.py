@@ -1,21 +1,17 @@
-import json
 import os
 import stat
 import sys
-from collections.abc import Iterable, Iterator
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 from typing import IO
 
-from pydantic import TypeAdapter
-
 from harnessed.errors import ConfigError, SandboxError, WorkspaceConflict
 from harnessed.workspace import Blob, Directory, Json, JsonLines, LocalDirectory, Text
+from harnessed.workspace.encoding import json_bytes
 
 from .types import BYTES_PER_MIB, SandboxLimits, Workspace
 from .workspace import MAX_ENTRIES, local_entries
-
-_JSON_ADAPTER = TypeAdapter(object)
 
 
 def materialize(root: Directory, path: Path, limits: SandboxLimits) -> None:
@@ -73,16 +69,21 @@ class _WriteSnapshot:
             raise ConfigError(f"Unsupported workspace name on Windows: {path.name!r}")
 
     def _write(self, source: Blob | Text | Json | JsonLines, target: IO[bytes]) -> None:
-        if isinstance(source, Blob):
-            data = source.content if isinstance(source.content, bytes) else source.content()
-            if isinstance(data, bytes):
-                self._append(data, target)
-            else:
-                with closing(data):
-                    self._stream(data, target)
-            return
-        for chunk in _encode(source):
-            self._append(chunk, target)
+        match source:
+            case Blob(content):
+                data = content if isinstance(content, bytes) else content()
+                if isinstance(data, bytes):
+                    self._append(data, target)
+                else:
+                    with closing(data):
+                        self._stream(data, target)
+            case JsonLines():
+                source.write(partial(self._append, target=target))
+            case Text(content):
+                text = content if isinstance(content, str) else content()
+                self._append(text.encode("utf-8"), target)
+            case Json(value):
+                self._append(json_bytes(value() if callable(value) else value), target)
 
     def _stream(self, stream: IO[bytes], target: IO[bytes]) -> None:
         while chunk := stream.read(min(self.remaining + 1, 65_536)):
@@ -101,20 +102,3 @@ def _reserved(path: Path) -> bool:
     if os.name == "nt":
         return os.path.isreserved(path.name)
     return False
-
-
-def _encode(source: Text | Json | JsonLines) -> Iterator[bytes]:
-    match source:
-        case Text(content):
-            text = content if isinstance(content, str) else content()
-            yield text.encode("utf-8")
-        case Json(value):
-            yield _json(value() if callable(value) else value)
-        case JsonLines(rows):
-            for row in rows if isinstance(rows, Iterable) else rows():
-                yield _json(row) + b"\n"
-
-
-def _json(value: object) -> bytes:
-    data = _JSON_ADAPTER.dump_python(value, mode="json", warnings="error")
-    return json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()

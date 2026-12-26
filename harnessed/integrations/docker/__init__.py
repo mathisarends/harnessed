@@ -224,7 +224,8 @@ class DockerRuntime(WorkerRuntime):
             raise
 
     def _create_client(self, config: SandboxConfig) -> DockerClient:
-        return DockerClient(self, config, gate=self._gate)
+        environment = "DockerBackend" if type(self) is DockerRuntime else type(self).__name__
+        return DockerClient(self, config, gate=self._gate, environment=environment)
 
 
 class DockerSandbox(Sandbox):

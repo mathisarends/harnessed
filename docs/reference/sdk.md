@@ -332,8 +332,10 @@ backend. Shell deadlines include queueing and launcher startup, and expired
 sandbox startup raises `TimeoutError`.
 
 `Sandbox(backend=MySandboxRuntime, workspace=...)` takes a zero-argument
-`SandboxRuntime` factory. After `await start(config)`, `shell` and `filesystem`
-are ready. `aclose()` owns cleanup. See [sandbox lifecycle and runtime
+`SandboxRuntime` factory. The plugin's `config.workspace` is `None` for plugin
+inputs. The runtime receives a `SandboxConfig` with a concrete `Workspace`
+and must finish copying any staged files during `start(config)`. After startup,
+`shell` and `filesystem` are ready. `aclose()` owns cleanup. See [sandbox lifecycle and runtime
 requirements](../guides/sandboxes.md).
 
 ## Voice agents
@@ -909,7 +911,7 @@ Each name has one import home:
 | Plugin.instructions() | Synchronous provider of text, `Instructions`, or a tuple of sections derived from configuration. An empty tuple contributes no block |
 | Plugin.skills() | Synchronous provider of `SkillSource` values, derived from configuration. `Skill.scan(files(__package__) / "skills")` selects the skill folders a package ships; filesystem paths must be absolute. See [skills a plugin brings](../guides/skills.md#skills-a-plugin-brings) |
 | Plugin.executables() | Synchronous provider of `Executable(name, install=None)` values, the [commands](../guides/executables.md) the workspace must have before setup |
-| Plugin.workspace() | Returns a [`Directory(*mounts)`](../guides/workspace-files.md) after setup. Import `Directory`, `Mount` and file sources from `harnessed.workspace` |
+| Plugin.workspace() | Returns a [`Directory(*mounts)`](../guides/workspace-files.md) after setup for the initial sandbox snapshot. Import `Directory`, `Mount` and file sources from `harnessed.workspace` |
 | Plugin.mcp_servers() | Synchronous provider of MCP recipes. Each activation owns its connections and remote tools. See the [MCP guide](../guides/mcp.md#bring-servers-with-a-plugin) |
 | Plugin.setup(scope: PluginScope) / teardown(scope: PluginScope) | Async activation lifecycle; dependencies bind first and cleanup remains framework-owned |
 | Plugin.scope | The activation's PluginScope for tools and hooks; raises on a recipe or finished activation |

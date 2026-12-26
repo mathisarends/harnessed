@@ -12,9 +12,10 @@ from harnessed.models import FilesystemExecution, FilesystemExecutionProvider
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.prompts import Instructions
 from harnessed.tools import tool
+from harnessed.tools.references import StoredAction
 
 
-class FileAction(StrEnum):
+class FileAction(StoredAction, stored_name="FilesystemAction"):
     READ = "read"
     WRITE = "write"
     LIST = "list"

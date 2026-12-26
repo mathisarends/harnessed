@@ -18,6 +18,7 @@ from harnessed.integrations.sandbox import (
 )
 from harnessed.integrations.sandbox.cgroup import verify_limits
 from harnessed.integrations.sandbox.transport import ProcessOutput
+from harnessed.models import FilesystemExecutionProvider, ShellExecutionProvider
 from harnessed.plugins import FileTools, ShellTools
 from harnessed.testing import ScriptedModel
 from harnessed.workspace import Blob, Directory, JsonLines, Mount, Scratch
@@ -76,6 +77,7 @@ async def test_docker_configuration_and_partial_startup_cleanup(
     with pytest.raises(SandboxError, match="not ready"):
         _ = backend.filesystem
     await backend.start(SandboxConfig(workspace=workspace, env={"EXPLICIT": "value"}))
+    assert_execution_environment(backend, "DockerBackend")
     create = next(argv for argv, _ in calls if "create" in argv)
     for name in [
         "--read-only",
@@ -225,7 +227,9 @@ class StartingDocker(NamedTuple):
     ready: asyncio.Event
 
 
-async def start_docker_until_worker(tmp_path, monkeypatch) -> StartingDocker:
+async def start_docker_until_worker(
+    tmp_path, monkeypatch, *, runtime=docker.DockerRuntime
+) -> StartingDocker:
     reached_worker = asyncio.Event()
     ready = asyncio.Event()
 
@@ -241,7 +245,7 @@ async def start_docker_until_worker(tmp_path, monkeypatch) -> StartingDocker:
         return ProcessOutput(0, b"", b"")
 
     monkeypatch.setattr(docker, "run_process", run)
-    backend = docker.DockerRuntime(image="test")
+    backend = runtime(image="test")
     starting = asyncio.create_task(
         backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
     )
@@ -261,6 +265,17 @@ async def test_docker_publishes_services_after_readiness(tmp_path, monkeypatch):
     await docker_start.backend.aclose()
 
 
+async def test_custom_runtime_keeps_a_distinct_approval_target(tmp_path, monkeypatch):
+    class ProjectRuntime(docker.DockerRuntime):
+        pass
+
+    job = await start_docker_until_worker(tmp_path, monkeypatch, runtime=ProjectRuntime)
+    job.ready.set()
+    await asyncio.wait_for(job.starting, timeout=5)
+    assert_execution_environment(job.backend, "ProjectRuntime")
+    await job.backend.aclose()
+
+
 async def test_docker_closed_during_startup_cannot_reopen(tmp_path, monkeypatch):
     docker_start = await start_docker_until_worker(tmp_path, monkeypatch)
     await docker_start.backend.aclose()
@@ -269,6 +284,17 @@ async def test_docker_closed_during_startup_cannot_reopen(tmp_path, monkeypatch)
         await asyncio.wait_for(docker_start.starting, timeout=5)
     with pytest.raises(SandboxError, match="closed"):
         _ = docker_start.backend.filesystem
+
+
+def assert_execution_environment(
+    backend: docker.DockerRuntime | bubblewrap.BubblewrapRuntime, expected: str
+) -> None:
+    shell = backend.shell
+    files = backend.filesystem
+    assert isinstance(shell, ShellExecutionProvider)
+    assert isinstance(files, FilesystemExecutionProvider)
+    assert shell.shell_execution(Path()).environment == expected
+    assert files.filesystem_execution().environment == expected
 
 
 class BubblewrapHost(NamedTuple):
@@ -315,6 +341,7 @@ async def test_bubblewrap_command_uses_namespaces_and_verified_resource_controls
 ):
     backend = bubblewrap.BubblewrapRuntime(rootfs=tmp_path)
     await backend.start(SandboxConfig(workspace=Workspace.copy_from(tmp_path)))
+    assert_execution_environment(backend, "BubblewrapBackend")
     argv = bubblewrap_host.calls[0]
     for option in [
         "--unshare-user",

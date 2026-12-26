@@ -49,13 +49,16 @@ class _CommandResult(BaseModel):
 
 
 class WorkerClient:
-    def __init__(self, transport: WorkerTransport, config: SandboxConfig) -> None:
+    def __init__(
+        self, transport: WorkerTransport, config: SandboxConfig, *, environment: str | None = None
+    ) -> None:
         self.transport = transport
         self.config = config
+        self._environment = type(transport).__name__ if environment is None else environment
 
     def filesystem_execution(self) -> FilesystemExecution:
         return FilesystemExecution(
-            environment=type(self.transport).__name__,
+            environment=self._environment,
             workspace_root=_WORKSPACE_ROOT,
             workspace_readonly=self.config.workspace.readonly,
             network=self.config.network,
@@ -63,7 +66,7 @@ class WorkerClient:
 
     def shell_execution(self, cwd: Path) -> ShellExecution:
         return ShellExecution(
-            environment=type(self.transport).__name__,
+            environment=self._environment,
             workspace_root=_WORKSPACE_ROOT,
             workspace_readonly=self.config.workspace.readonly,
             network=self.config.network,
