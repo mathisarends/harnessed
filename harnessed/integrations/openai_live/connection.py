@@ -11,7 +11,8 @@ from .ending import VoiceEnded, VoiceEndReason
 from .events import DelegationEvent, Speaker
 from .native import LiveEvent, LiveReader
 from .outbox import ReplyChannel, VoiceOutbox
-from .transcript import SpeechFragment
+from .replay import SubmittedRequests
+from .transcript import ReceivedSpeech, SpeechFragment
 from .transports import Sideband
 from .video import DelegatedMedia, DelegationVideoDeltaEvent
 
@@ -48,13 +49,16 @@ _END_REASONS = {
 }
 
 
-type ConversationEvent = SpeechFragment | DelegationEvent | DelegationVideoDeltaEvent | VoiceEnded
+type ConversationEvent = ReceivedSpeech | DelegationEvent | DelegationVideoDeltaEvent | VoiceEnded
 
 
 class LiveConnection:
-    def __init__(self, transport: Sideband | Primary, reader: LiveReader) -> None:
+    def __init__(
+        self, transport: Sideband | Primary, reader: LiveReader, *, submitted: SubmittedRequests
+    ) -> None:
         self._transport = transport
         self._reader = reader
+        self.submitted = submitted
         self.sender = transport.sender
         self.control = transport.control
         self._ended: VoiceEnded | None = None
@@ -116,11 +120,11 @@ class LiveConnection:
                 | SessionUpdatedEvent()
             ):
                 self.sender.confirm(event.client_event_id, event)
-            case InputTranscriptDeltaEvent():
-                return SpeechFragment(Speaker.USER, event.delta, event.start_ms, event.end_ms)
-            case OutputTranscriptDeltaEvent():
-                return SpeechFragment(Speaker.VOICE, event.delta, event.start_ms, event.end_ms)
+            case InputTranscriptDeltaEvent() | OutputTranscriptDeltaEvent():
+                return self._speech(event)
             case DelegationCreatedEvent() if event.delegation.target == "client":
+                if self.submitted.contains(event.delegation.id):
+                    return None
                 media = DelegatedMedia.model_validate(event.delegation)
                 return DelegationEvent(
                     event.delegation.id, event.offset_ms, media.video_frame_count
@@ -140,3 +144,12 @@ class LiveConnection:
                 self.sender.reject(event)
                 logger.warning("The voice conversation reported an error: %s", problem.message)
         return None
+
+    def _speech(
+        self, event: InputTranscriptDeltaEvent | OutputTranscriptDeltaEvent
+    ) -> ReceivedSpeech | None:
+        if self.submitted.consumed(event.event_id):
+            return None
+        speaker = Speaker.USER if isinstance(event, InputTranscriptDeltaEvent) else Speaker.VOICE
+        fragment = SpeechFragment(speaker, event.delta, event.start_ms, event.end_ms)
+        return ReceivedSpeech(event.event_id, fragment)

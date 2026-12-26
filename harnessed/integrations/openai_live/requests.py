@@ -6,7 +6,7 @@ from harnessed.models import ImagePart, InputOrigin, TextPart, UserMessage
 
 from .events import DelegationEvent, Speaker, SpeechEvent
 from .quiet import QuietPeriod
-from .transcript import SpeechFragment, Transcript
+from .transcript import ReceivedSpeech, Transcript
 from .video import DelegationVideoDeltaEvent, VideoBuffer
 
 _REQUEST_QUIET_SECONDS = 0.3
@@ -18,11 +18,26 @@ class SpokenRequest(NamedTuple):
     message: UserMessage | None
     dialogue: str | None
     missing_video: bool
+    event_ids: tuple[str, ...]
+
+
+class _Speech:
+    def __init__(self) -> None:
+        self.event_ids: list[str] = []
+        self._transcript = Transcript()
+
+    def add(self, speech: ReceivedSpeech) -> None:
+        self.event_ids.append(speech.event_id)
+        self._transcript.add(speech.fragment)
+
+    @property
+    def utterances(self) -> tuple[SpeechEvent, ...]:
+        return self._transcript.utterances
 
 
 class RequestBuffer:
     def __init__(self) -> None:
-        self._speech = Transcript()
+        self._speech = _Speech()
         self._pending: dict[str, _Capture] = {}
         self._available = asyncio.Event()
         self._video = VideoBuffer()
@@ -34,14 +49,15 @@ class RequestBuffer:
         lines.append(_dialogue(self._speech.utterances))
         return "\n".join(line for line in lines if line)
 
-    def hear(self, fragment: SpeechFragment) -> None:
+    def hear(self, speech: ReceivedSpeech) -> None:
+        fragment = speech.fragment
         if fragment.speaker is Speaker.USER:
             if self._missed is not None and fragment.start_ms < self._missed.offset_ms:
                 self.delegate(self._missed)
             for item in self._pending.values():
-                if item.extend(fragment):
+                if item.extend(speech):
                     return
-        self._speech.add(fragment)
+        self._speech.add(speech)
 
     def delegate(self, event: DelegationEvent) -> None:
         if event.delegation_id in self._pending:
@@ -52,7 +68,7 @@ class RequestBuffer:
         self._missed = None
         self._video.begin(event)
         self._pending[event.delegation_id] = _Capture(event, self._speech)
-        self._speech = Transcript()
+        self._speech = _Speech()
         self._available.set()
 
     def video(self, chunk: DelegationVideoDeltaEvent) -> None:
@@ -74,10 +90,10 @@ class RequestBuffer:
 
 
 class _Capture:
-    def __init__(self, event: DelegationEvent, speech: Transcript) -> None:
+    def __init__(self, event: DelegationEvent, speech: _Speech) -> None:
         self.event = event
         self._speech = speech
-        self._trailing: list[SpeechFragment] | None = [] if not event.video_frame_count else None
+        self._trailing: list[ReceivedSpeech] | None = [] if not event.video_frame_count else None
         self.quiet = QuietPeriod(_REQUEST_QUIET_SECONDS, limit_seconds=_REQUEST_LIMIT_SECONDS)
         self.quiet.restart()
 
@@ -91,19 +107,20 @@ class _Capture:
         words = [event.text for event in spoken if event.speaker is Speaker.USER]
         dialogue = _dialogue(spoken) if len(words) < len(spoken) else None
         message = _message(" ".join(words), images)
-        return SpokenRequest(self.event.delegation_id, message, dialogue, images is None)
+        event_ids = tuple(self._speech.event_ids)
+        return SpokenRequest(self.event.delegation_id, message, dialogue, images is None, event_ids)
 
-    def seal(self, following: Transcript) -> None:
+    def seal(self, following: _Speech) -> None:
         if self._trailing is not None:
-            for fragment in self._trailing:
-                following.add(fragment)
+            for speech in self._trailing:
+                following.add(speech)
             self._trailing = None
 
-    def extend(self, fragment: SpeechFragment) -> bool:
-        if fragment.start_ms < self.event.offset_ms:
-            self._speech.add(fragment)
+    def extend(self, speech: ReceivedSpeech) -> bool:
+        if speech.fragment.start_ms < self.event.offset_ms:
+            self._speech.add(speech)
         elif self._trailing is not None and self.quiet.active:
-            self._trailing.append(fragment)
+            self._trailing.append(speech)
         else:
             return False
         self.quiet.restart()

@@ -7,6 +7,7 @@ from harnessed.errors import SessionClosed
 from harnessed.events import (
     ApprovalNeededEvent,
     AssistantMessageEvent,
+    InboxAddedEvent,
     SessionStatus,
     ToolCallFinishedEvent,
     ToolCallRequestedEvent,
@@ -27,9 +28,10 @@ from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
 from .outbox import VoiceOutbox
 from .prompt import Announcements
 from .quiet import QuietPeriod
+from .replay import SubmittedRequests
 from .requests import RequestBuffer, SpokenRequest
 from .stream import EventFeed
-from .transcript import SpeechFragment, Transcript
+from .transcript import ReceivedSpeech, SpeechFragment, Transcript
 from .video import DelegationVideoDeltaEvent
 
 _UTTERANCE_QUIET_SECONDS = 1.5
@@ -117,23 +119,23 @@ class SpokenRequests(Plugin):
             else:
                 self.session.observe(_context(dialogue), source="voice")
 
-    async def run(self) -> None:
+    async def run(self, submitted: SubmittedRequests) -> None:
         while True:
             request = await self._requests.next()
-            await self._submit(request)
+            if not submitted.contains(request.delegation_id):
+                await self._submit(request, submitted)
 
     @hook(DelegationEvent)
     def delegated(self, event: DelegationEvent) -> None:
         self._requests.delegate(event)
 
-    @hook(SpeechDeltaEvent)
-    def heard(self, event: SpeechDeltaEvent) -> None:
-        self._requests.hear(SpeechFragment(event.speaker, event.text, event.start_ms, event.end_ms))
+    def hear(self, speech: ReceivedSpeech) -> None:
+        self._requests.hear(speech)
 
     def video(self, chunk: DelegationVideoDeltaEvent) -> None:
         self._requests.video(chunk)
 
-    async def _submit(self, request: SpokenRequest) -> None:
+    async def _submit(self, request: SpokenRequest, submitted: SubmittedRequests) -> None:
         delegation_id = request.delegation_id
         message = request.message
         if message is None:
@@ -149,7 +151,19 @@ class SpokenRequests(Plugin):
         self._delegations.expect(message.id, delegation_id=delegation_id)
         if request.dialogue is not None:
             self.session.observe(_context(request.dialogue), source=f"voice:{message.id}")
-        await self.inbox.steer(message)
+        accepted = False
+        try:
+            await self.inbox.steer(message)
+            accepted = True
+        finally:
+            if accepted or self._inbox_recorded(message.id):
+                submitted.remember(delegation_id, request.event_ids)
+
+    def _inbox_recorded(self, message_id: str) -> bool:
+        return any(
+            isinstance(event, InboxAddedEvent) and event.message.id == message_id
+            for event in self.session.log.events
+        )
 
 
 class SpokenReplies(Plugin):

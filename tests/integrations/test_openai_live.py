@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import get_args
 
@@ -33,7 +33,6 @@ from harnessed.integrations.openai_live import (
     VoiceAgent,
     VoiceEndReason,
     VoiceInstructions,
-    VoiceStream,
 )
 from harnessed.models import (
     InputOrigin,
@@ -103,7 +102,7 @@ async def simulated() -> AsyncIterator[Simulation[UnstableOpenAI]]:
         yield running
 
 
-async def _collect[E](stream: VoiceStream, kind: type[E]) -> E:
+async def _collect[E](stream: AsyncIterable[object], kind: type[E]) -> E:
     async for event in stream:
         if isinstance(event, kind):
             return event
@@ -534,6 +533,106 @@ async def test_a_dropped_connection_resumes_without_repeating_the_transcript(sim
     assert answer == "Booked."
     assert transcript == ["Book Thursday"]
     assert _user_texts(model.requests[0]) == ["Book Thursday"]
+
+
+async def test_reattaching_skips_the_submitted_request_and_its_words(simulated):
+    openai, client = simulated
+    model = ScriptedModel([call(Calendar.book, day="Thursday"), "Booked.", "Friday is free."])
+    agent = Agent(
+        model=model,
+        approvals=Approvals(rules=ApprovalRules(allow=[Calendar.book])),
+        plugins=[Calendar()],
+    )
+    voice = VoiceAgent(agent, client=client)
+    async with voice.attach("live_same") as first:
+        await openai.user("Book Thursday")
+        previous = await openai.delegate()
+        answer = await openai.spoken()
+        assert answer == "Booked."
+        await first.session.wait_until_idle()
+
+    raw: list[bytes] = []
+    async with voice.attach("live_same", on_raw=raw.append) as second:
+        await openai.replay()
+        await openai.send(
+            "session.delegation.created",
+            delegation={"id": previous, "type": "delegation", "target": "client"},
+            offset_ms=openai.time_ms,
+        )
+        await openai.user("Check Friday")
+        current = await openai.delegate()
+        reply = await openai.commands.get()
+        assert reply["delegation_id"] == current
+        assert reply["content"] == "Friday is free."
+        await openai.end()
+        events = [event async for event in second]
+    assert b"Book" in raw[0]
+    assert [event.delegation_id for event in events if isinstance(event, DelegationEvent)] == [
+        current
+    ]
+    assert _user_texts(model.requests[-1]) == ["Check Friday"]
+    assert [part.text for part in second.transcript] == ["Check Friday"]
+
+
+async def test_a_detach_before_submission_leaves_the_request_replayable(simulated):
+    openai, client = simulated
+    model = ScriptedModel(["Noted.", "Noted again."])
+    voice = VoiceAgent(Agent(model=model), client=client)
+    async with voice.attach("live_a") as first:
+        await openai.user("Remember this")
+        await openai.delegate()
+        await _collect(first, DelegationEvent)
+    assert not model.requests
+    for session_id in ("live_a", "live_b"):
+        async with voice.attach(session_id) as attached:
+            await openai.replay()
+            await openai.spoken()
+            await attached.session.wait_until_idle()
+    assert [_user_texts(request) for request in model.requests] == [
+        ["Remember this"],
+        ["Remember this"],
+    ]
+
+
+async def test_detaching_during_an_inbox_hook_keeps_the_accepted_request(simulated):
+    openai, client = simulated
+    committed = asyncio.Event()
+    release = asyncio.Event()
+
+    class PauseAfterCommit(Plugin):
+        @hook(InboxAddedEvent)
+        async def added(self, event: InboxAddedEvent) -> None:
+            if event.message.text == "Book Thursday":
+                committed.set()
+                await asyncio.wait_for(release.wait(), _DEADLINE_SECONDS)
+
+    model = ScriptedModel(["Booked."])
+    agent = Agent(model=model, plugins=[PauseAfterCommit()])
+    voice = VoiceAgent(agent, client=client)
+    async with agent.session() as session:
+        async with voice.attach("live_same", session=session):
+            await openai.user("Book Thursday")
+            await openai.delegate()
+            await asyncio.wait_for(committed.wait(), _DEADLINE_SECONDS)
+        release.set()
+        await session.wait_until_idle()
+        async with voice.attach("live_same", session=session) as second:
+            await openai.replay()
+            await openai.end()
+            events = [event async for event in second]
+    assert not any(isinstance(event, DelegationEvent) for event in events)
+    assert second.transcript == ()
+    assert len(model.requests) == 1
+
+
+async def test_one_voice_agent_cannot_drive_the_same_live_call_twice(simulated):
+    openai, client = simulated
+    voice = VoiceAgent(Agent(model=ScriptedModel([])), client=client)
+    async with voice.attach("live_call"):
+        with pytest.raises(SessionStateError, match="Live session"):
+            async with voice.attach("live_call"):
+                pytest.fail("A second attachment could submit the same work")
+    assert openai.paths == ["/v1/live/sessions/live_call/attach"]
 
 
 async def test_controls_and_receipts_follow_the_session_across_reconnects(simulated):
