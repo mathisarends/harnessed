@@ -302,14 +302,47 @@ async def test_only_an_unanswered_request_closes_the_sandbox(tmp_path, failure, 
     assert transport.closed is closed
 
 
-@pytest.mark.skipif(os.name == "nt", reason="The worker stops POSIX process groups")
-def test_worker_stops_a_command_with_its_children_at_the_deadline(tmp_path, monkeypatch):
+@pytest.fixture
+def run_until_deadline(tmp_path, monkeypatch):
     monkeypatch.setattr(worker_runtime, "PurePosixPath", lambda *_parts: tmp_path)
-    script = "sleep 30 & echo started; wait"
-    request = Request(Operation.RUN, argv=("sh", "-c", script), timeout_seconds=0.5)
-    reply = json.loads(worker.response(encode(request).decode()))
+
+    def run():
+        script = "sleep 30 & echo started; wait"
+        request = Request(Operation.RUN, argv=("sh", "-c", script), timeout_seconds=0.5)
+        return json.loads(worker.response(encode(request).decode()))
+
+    return run
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The worker stops POSIX process groups")
+def test_worker_stops_a_command_with_its_children_at_the_deadline(run_until_deadline):
+    reply = run_until_deadline()
+    assert reply["error"] is None
     assert reply["value"]["timed_out"] is True
     assert reply["value"]["stdout"] == "started\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="The worker stops POSIX process groups")
+@pytest.mark.parametrize(
+    ("platform", "error_type"), [("darwin", None), ("linux", "PermissionError")]
+)
+def test_worker_ignores_a_denied_kill_of_exited_processes_only_on_macos(
+    run_until_deadline, monkeypatch, platform, error_type
+):
+    kill_group = os.killpg
+    killed = []
+
+    def deny_after_the_first_kill(group, signal_number):
+        if killed:
+            raise PermissionError("Operation not permitted")
+        killed.append(group)
+        kill_group(group, signal_number)
+
+    monkeypatch.setattr(worker_runtime.os, "killpg", deny_after_the_first_kill)
+    monkeypatch.setattr(worker_runtime, "sys", SimpleNamespace(platform=platform))
+    reply = run_until_deadline()
+    assert killed, "The deadline must stop the command"
+    assert reply["error_type"] == error_type
 
 
 async def test_worker_request_timeout_includes_waiting_for_serialized_channel():
