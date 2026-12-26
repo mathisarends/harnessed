@@ -14,6 +14,7 @@ from .outbox import VoiceOutbox
 from .plugins import SpokenRequests, Transcription
 from .stream import EventFeed
 from .transcript import SpeechFragment
+from .video import DelegationVideoDeltaEvent
 
 if TYPE_CHECKING:
     from harnessed.runtime.session import Session
@@ -86,6 +87,8 @@ class VoiceRunner:
                         await self._transcription.hear(event)
                     case DelegationEvent():
                         await self._session.emit(event)
+                    case DelegationVideoDeltaEvent():
+                        self._requests.video(event)
                     case VoiceEnded():
                         return event
         raise ProviderUnavailable("The connection to the voice conversation was lost")

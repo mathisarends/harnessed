@@ -53,11 +53,38 @@ class SimulatedOpenAI:
     async def voice(self, text: str) -> None:
         await self._speak("session.output_transcript.delta", text)
 
-    async def delegate(self) -> str:
+    async def delegate(self, *, video_frame_count: int = 0) -> str:
         delegation_id = f"delegation_{next(self._ids)}"
-        delegation = {"id": delegation_id, "type": "delegation", "target": "client"}
+        delegation: dict[str, object] = {
+            "id": delegation_id,
+            "type": "delegation",
+            "target": "client",
+        }
+        if video_frame_count:
+            delegation["video_frame_count"] = video_frame_count
         await self.send("session.delegation.created", delegation=delegation, offset_ms=self.time_ms)
         return delegation_id
+
+    async def video(
+        self,
+        delegation_id: str,
+        delta: str,
+        *,
+        frame_index: int = 0,
+        chunk_index: int = 0,
+        chunk_count: int = 1,
+        mime_type: str = "image/png",
+    ) -> None:
+        await self.send(
+            "session.delegation.video.delta",
+            delegation_id=delegation_id,
+            frame_index=frame_index,
+            chunk_index=chunk_index,
+            chunk_count=chunk_count,
+            offset_ms=self.time_ms,
+            mime_type=mime_type,
+            delta=delta,
+        )
 
     async def spoken(self) -> str:
         while True:

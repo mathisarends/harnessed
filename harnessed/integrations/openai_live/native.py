@@ -4,11 +4,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from harnessed.errors import ProviderError
 
 from .audio import decode_audio
+from .video import DelegationVideoDeltaEvent, LiveEventType
 
 if TYPE_CHECKING:
     from openai.resources.live.live import AsyncLiveConnection, AsyncLiveSessionResource
@@ -30,7 +31,9 @@ class UnknownLiveEvent(BaseModel):
     event_id: str | None = None
 
 
-type LiveEvent = live.ConnectServerEvent | live.ServerEvent | UnknownLiveEvent
+type LiveEvent = (
+    live.ConnectServerEvent | live.ServerEvent | DelegationVideoDeltaEvent | UnknownLiveEvent
+)
 type LiveSocket = AsyncSidebandConnection | AsyncLiveConnection
 type SessionResource = AsyncSidebandSessionResource | AsyncLiveSessionResource
 
@@ -78,8 +81,14 @@ class LiveReader:
 
 def _decode(socket: LiveSocket, raw: bytes) -> LiveEvent:
     event = socket.parse_event(raw)
-    if not isinstance(event, BaseModel):
-        return UnknownLiveEvent.model_validate_json(raw)
-    if isinstance(event, live.SessionStartedEvent) and event.type != "session.started":
-        return UnknownLiveEvent.model_validate_json(raw)
-    return event
+    if isinstance(event, BaseModel) and (
+        not isinstance(event, live.SessionStartedEvent) or event.type == "session.started"
+    ):
+        return event
+    unknown = UnknownLiveEvent.model_validate_json(raw)
+    if unknown.type == LiveEventType.VIDEO_DELTA:
+        try:
+            return DelegationVideoDeltaEvent.model_validate(unknown.model_dump())
+        except ValidationError:
+            return unknown
+    return unknown

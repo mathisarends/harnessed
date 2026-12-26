@@ -16,7 +16,7 @@ from harnessed.events import (
     UserMessageEvent,
 )
 from harnessed.kernel import PluginScope, hook, needs
-from harnessed.models import InputOrigin, TextPurpose, UserMessage
+from harnessed.models import TextPurpose, UserMessage
 from harnessed.plugin import Plugin
 from harnessed.sessions import SessionContext
 from harnessed.sessions.hooks import SessionAppended, SessionPublished
@@ -27,13 +27,12 @@ from .events import DelegationEvent, Speaker, SpeechDeltaEvent, SpeechEvent
 from .outbox import VoiceOutbox
 from .prompt import Announcements
 from .quiet import QuietPeriod
-from .requests import UnsentSpeech
+from .requests import RequestBuffer, SpokenRequest
 from .stream import EventFeed
 from .transcript import SpeechFragment, Transcript
+from .video import DelegationVideoDeltaEvent
 
 _UTTERANCE_QUIET_SECONDS = 1.5
-_REQUEST_QUIET_SECONDS = 0.3
-_REQUEST_LIMIT_SECONDS = 1.5
 
 
 class EventRelay(Plugin):
@@ -101,9 +100,7 @@ class SpokenRequests(Plugin):
         self._transcript = transcript
         self._answer_instructions = answer_instructions
         self._announcements = announcements
-        self._unsent = UnsentSpeech()
-        self._quiet = QuietPeriod(_REQUEST_QUIET_SECONDS, limit_seconds=_REQUEST_LIMIT_SECONDS)
-        self._delegation: DelegationEvent | None = None
+        self._requests = RequestBuffer()
 
     @override
     def instructions(self) -> str:
@@ -111,7 +108,7 @@ class SpokenRequests(Plugin):
 
     @override
     async def teardown(self, scope: PluginScope) -> None:
-        dialogue = self._unsent.dialogue
+        dialogue = self._requests.dialogue
         if not dialogue:
             return
         with suppress(SessionClosed):
@@ -122,35 +119,33 @@ class SpokenRequests(Plugin):
 
     async def run(self) -> None:
         while True:
-            await self._quiet.wait()
-            if self._delegation is not None:
-                await self._submit(self._delegation.delegation_id)
+            request = await self._requests.next()
+            await self._submit(request)
 
     @hook(DelegationEvent)
     def delegated(self, event: DelegationEvent) -> None:
-        self._delegation = event
-        self._quiet.restart()
+        self._requests.delegate(event)
 
     @hook(SpeechDeltaEvent)
     def heard(self, event: SpeechDeltaEvent) -> None:
-        self._unsent.add(SpeechFragment(event.speaker, event.text, event.start_ms, event.end_ms))
-        if event.speaker is Speaker.USER and self._extends_request(event):
-            self._quiet.restart()
+        self._requests.hear(SpeechFragment(event.speaker, event.text, event.start_ms, event.end_ms))
 
-    def _extends_request(self, event: SpeechDeltaEvent) -> bool:
-        if self._delegation is None:
-            return False
-        return self._quiet.active or event.start_ms < self._delegation.offset_ms
+    def video(self, chunk: DelegationVideoDeltaEvent) -> None:
+        self._requests.video(chunk)
 
-    async def _submit(self, delegation_id: str) -> None:
-        request = self._unsent.take()
-        if request is None:
-            if self.session.status is SessionStatus.IDLE:
+    async def _submit(self, request: SpokenRequest) -> None:
+        delegation_id = request.delegation_id
+        message = request.message
+        if message is None:
+            if request.missing_video:
+                self._outbox.speak(
+                    self._announcements.video_unavailable, delegation_id=delegation_id
+                )
+            elif self.session.status is SessionStatus.IDLE:
                 self._outbox.speak(self._announcements.not_heard, delegation_id=delegation_id)
             return
         for utterance in self._transcript.finish(Speaker.USER):
             await self.session.emit(utterance)
-        message = UserMessage(request.text, origin=InputOrigin.USER)
         self._delegations.expect(message.id, delegation_id=delegation_id)
         if request.dialogue is not None:
             self.session.observe(_context(request.dialogue), source=f"voice:{message.id}")

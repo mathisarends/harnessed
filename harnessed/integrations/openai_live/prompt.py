@@ -56,6 +56,7 @@ class Announcements(PluginConfig):
         "so do not report it as done. Offer to try again."
     )
     not_heard: str = "I did not catch the request. Please say it again."
+    video_unavailable: str = "I couldn't see the full image. Please show it again."
 
     def for_approval(self, call: ToolCall) -> str:
         return self.approval.replace("{action}", call.name)
