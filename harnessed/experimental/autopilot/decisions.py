@@ -55,11 +55,6 @@ class Inquiry:
             )
         return cls(MappingProxyType(shown), questions, situation)
 
-    @property
-    def text(self) -> str:
-        sent = {"state": dict(self.state), "questions": self.questions_json()}
-        return dumps(sent, ensure_ascii=False)
-
     def questions_json(self) -> tuple[dict[str, JsonValue], ...]:
         return _questions_json(self.questions)
 

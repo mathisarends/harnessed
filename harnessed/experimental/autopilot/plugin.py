@@ -1,6 +1,5 @@
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, replace
 from json import dumps
 from types import get_original_bases
@@ -11,24 +10,22 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from harnessed.errors import ConfigError, DeclarationError, ProviderError
 from harnessed.events import ModelUsageRecordedEvent
 from harnessed.hooks import (
+    CallTools,
+    DecideStep,
     Next,
-    OutputDecision,
-    PrepareOutput,
     PrepareRequest,
     PriceUsage,
-    StreamModel,
+    StepAction,
+    UseModel,
 )
 from harnessed.kernel import PluginScope, PluginState, hook, needs
 from harnessed.models import (
     ModelInfo,
     ModelRequest,
-    ModelStream,
     ToolCall,
     ToolMessage,
-    ToolRequirementMode,
     ToolStatus,
     UsagePurpose,
-    UserMessage,
     to_dict,
 )
 from harnessed.plugin import Plugin
@@ -42,7 +39,6 @@ from .events import AutopilotDecisionEvent
 from .questions import Question
 from .steps import (
     AUTOPILOT_TOOL,
-    DecidedStream,
     PastAction,
     is_autopilot_call,
     latest_message,
@@ -84,7 +80,6 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
     _session = needs(SessionContext)
     _log = needs(SessionLog)
     _assignment = SessionValue(Assignment, key="harnessed.autopilot")
-    _decided = PluginState[ToolCall | None](lambda: None)
     _asked = PluginState[list[Inquiry]](list)
     _seen = PluginState[set[str]](set)
     _unresolved = PluginState[set[str]](set)
@@ -192,37 +187,23 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
             idempotent=True,
         )
 
-    @hook(PrepareRequest)
-    async def _take_step(self, event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
-        request = await next_()
-        self._decided = None
+    @hook(DecideStep)
+    async def _take_step(self, _event: DecideStep, next_: Next[StepAction]) -> StepAction:
         self._asked.clear()
-        decision = await self._decide_step(event)
+        decision = await self._decide_step()
         if isinstance(decision, ToolCall):
-            self._decided = replace(decision, id=new_call_id())
-            sent = tuple(UserMessage(inquiry.text) for inquiry in self._asked)
-            return ModelRequest(sent, settings=request.settings)
+            call = replace(decision, id=new_call_id())
+            return CallTools((call,))
         if decision is not None:
-            request = await self._report(decision, request)
-        messages = without_reported_steps(request.messages, self._log.history_entries())
-        return replace(request, messages=messages)
-
-    @hook(PrepareOutput)
-    async def _defer_output(
-        self, _event: PrepareOutput, next_: Next[OutputDecision]
-    ) -> OutputDecision:
-        if self._decided is not None:
-            return OutputDecision.DEFER
+            await self._report(decision)
+            return UseModel()
         return await next_()
 
-    @hook(StreamModel)
-    async def _answer(
-        self, event: StreamModel, next_: Next[AbstractAsyncContextManager[ModelStream]]
-    ) -> AbstractAsyncContextManager[ModelStream]:
-        call = self._decided
-        if call is None or event.request.tool_requirement.mode is ToolRequirementMode.NONE:
-            return await next_()
-        return nullcontext(DecidedStream(call))
+    @hook(PrepareRequest)
+    async def _history(self, _event: PrepareRequest, next_: Next[ModelRequest]) -> ModelRequest:
+        request = await next_()
+        messages = without_reported_steps(request.messages, self._log.history_entries())
+        return replace(request, messages=messages)
 
     async def _ask(
         self,
@@ -243,7 +224,7 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
             for question, answer in zip(questions, response.answers, strict=True)
         )
 
-    async def _decide_step(self, event: PrepareRequest) -> ToolCall | HandOff | Done | None:
+    async def _decide_step(self) -> ToolCall | HandOff | Done | None:
         assignment = self._assignment.get()
         if (
             assignment is None
@@ -252,18 +233,15 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
         ):
             return None
         latest = latest_message(self._log.history_entries())
-        if not isinstance(latest, ToolMessage) or self._must_summarize(event):
+        if not isinstance(latest, ToolMessage):
             return None
         if is_autopilot_call(latest.tool_call_id) and latest.status is not ToolStatus.OK:
             return HandOff("The last action did not succeed.")
         decision = await self._next_decision(assignment)
-        if isinstance(decision, ToolCall):
-            if self._must_summarize(event):
-                return None
-            if self._repeats(decision):
-                return HandOff(
-                    "The same situation led to the same action again, so it changes nothing."
-                )
+        if isinstance(decision, ToolCall) and self._repeats(decision):
+            return HandOff(
+                "The same situation led to the same action again, so it changes nothing."
+            )
         return decision
 
     async def _next_decision(self, assignment: Assignment) -> ToolCall | HandOff | Done:
@@ -287,10 +265,6 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
             raise DeclarationError("next_action must return a ToolCall, HandOff or Done")
         return decision
 
-    def _must_summarize(self, event: PrepareRequest) -> bool:
-        final = event.budget is not None and event.budget.is_final_step
-        return final or self._log.budget.summary_due
-
     def _repeats(self, call: ToolCall) -> bool:
         if not self._asked:
             return False
@@ -301,7 +275,7 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
         self._seen.add(step)
         return False
 
-    async def _report(self, decision: HandOff | Done, request: ModelRequest) -> ModelRequest:
+    async def _report(self, decision: HandOff | Done) -> None:
         match decision:
             case HandOff():
                 text = decision.reason
@@ -313,7 +287,6 @@ class Autopilot[TaskT: BaseModel](Plugin, slot="autopilot"):
         await self._session.append_message(report)
         if not active:
             await self._assignment.update(_ended)
-        return request.append_message(report)
 
     async def _record(self, inquiry: Inquiry, response: Response) -> None:
         usage = response.usage

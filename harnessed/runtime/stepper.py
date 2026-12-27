@@ -26,17 +26,22 @@ from harnessed.events import (
     StepEndedEvent,
     StepOutcome,
     StepStartedEvent,
+    StepToolsSelectedEvent,
     TurnEndedEvent,
     TurnOutcome,
     UserMessageEvent,
 )
 from harnessed.hooks import (
+    CallTools,
+    DecideStep,
     OutputDecision,
     PrepareOutput,
     PrepareRequest,
     PreStep,
+    StepAction,
     StepBudget,
     StepDecision,
+    UseModel,
 )
 from harnessed.kernel import Scope
 from harnessed.models import (
@@ -49,10 +54,11 @@ from harnessed.models import (
     OutputSchema,
     RetryKind,
     Role,
+    ToolRequirementMode,
     UserMessage,
     resolve_request_settings,
 )
-from harnessed.output.contracts import OutputTypes
+from harnessed.output.contracts import FINAL_ANSWER, OutputTypes
 from harnessed.output.handler import OutputHandler
 from harnessed.sessions import TurnStart
 from harnessed.sessions.checkpoint import RequestCheckpoint
@@ -95,12 +101,72 @@ class StepRunner:
     async def run(self, start: TurnStart, step: int, *, budget: StepBudget | None) -> bool:
         if not await self._start_step(start, step, budget=budget):
             return False
-        turn = start.turn_id
+        action = await self._decide(step, budget=budget)
         model = self.scope[Model]
+        if isinstance(action, UseModel) and action.model is not None:
+            model = action.model
+        request = await self._assemble(start.settings, step, budget=budget)
+        if isinstance(action, CallTools) and not self.log.budget.summary_due:
+            tokens = self.context.token_budget
+            if tokens is not None and tokens.spent >= tokens.limit:
+                await self._end_budget(start.turn_id, step)
+                return False
+            message = self._local_message(action, request)
+            await self.log.append(StepToolsSelectedEvent(message))
+            await self._run_tools(start.turn_id, step, message)
+            return True
+        return await self._model_step(start.turn_id, step, request, model=model, budget=budget)
+
+    async def _decide(self, step: int, *, budget: StepBudget | None) -> StepAction:
+        if (budget is not None and budget.is_final_step) or self.log.budget.summary_due:
+            return UseModel()
+        action = await self.scope.dispatch(DecideStep(self.context, step, budget), default=UseModel)
+        if not isinstance(action, UseModel | CallTools):
+            raise DeclarationError("DecideStep must return UseModel or CallTools")
+        return action
+
+    def _local_message(self, action: CallTools, request: ModelRequest) -> AssistantMessage:
+        requirement = request.tool_requirement
+        visible = {tool.name for tool in request.tools}
+        ids = {call.id for call in action.calls}
+        for message in self.log.messages:
+            if any(call.id in ids for call in message.tool_calls):
+                raise DeclarationError("CallTools requires fresh call IDs")
+        for call in action.calls:
+            if call.name == FINAL_ANSWER or call.name not in visible:
+                raise DeclarationError(f"CallTools selected unavailable tool {call.name!r}")
+            if requirement.mode is ToolRequirementMode.NONE or requirement.name not in (
+                None,
+                call.name,
+            ):
+                raise DeclarationError(f"The tool requirement excludes {call.name!r}")
+        return AssistantMessage(tool_calls=action.calls)
+
+    async def _run_tools(
+        self,
+        turn: str,
+        step: int,
+        message: AssistantMessage,
+        *,
+        interrupted: InterruptedActivity | None = None,
+    ) -> None:
+        async with self.tools.streaming(enabled=False):
+            await self.tools.run(message.tool_calls, interrupted=interrupted)
+        await self.log.append(StepEndedEvent(turn, step))
+
+    async def _model_step(
+        self,
+        turn: str,
+        step: int,
+        request: ModelRequest,
+        *,
+        model: Model,
+        budget: StepBudget | None,
+    ) -> bool:
         final_step = budget is not None and budget.is_final_step
         token_summary = not final_step and self.log.budget.summary_due
         prepared = await self._prepare_request(
-            start.settings, model=model, step=step, budget=budget, final=final_step or token_summary
+            request, model=model, final=final_step or token_summary
         )
         admitted = await admit_request(
             prepared,
@@ -111,8 +177,7 @@ class StepRunner:
             token_summary=token_summary,
         )
         if admitted is None:
-            await self.log.append(StepEndedEvent(turn, step, StepOutcome.ABORTED))
-            await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+            await self._end_budget(turn, step)
             return False
         request = admitted.request
         event = self._retries.request(request, uuid4().hex, model.info)
@@ -153,13 +218,20 @@ class StepRunner:
             return False
         return True
 
+    async def _end_budget(self, turn: str, step: int) -> None:
+        await self.log.append(StepEndedEvent(turn, step, StepOutcome.ABORTED))
+        await self.log.append(TurnEndedEvent(turn, TurnOutcome.TOKEN_BUDGET))
+
     async def resume(
         self, start: TurnStart, step: RecordedStep, *, budget: StepBudget | None
     ) -> None:
         record = step.attempt
         answer = step.response
-        if record is None or answer is None:
-            raise SessionStateError("Resuming a step requires its request and reply")
+        if answer is None:
+            raise SessionStateError("Resuming a step requires a recorded decision")
+        if record is None:
+            await self._run_tools(start.turn_id, step.number, answer, interrupted=self.log.activity)
+            return
         schema = self._output_schema(start)
         if schema is None or record.output_mode is None:
             schema = None
@@ -176,23 +248,22 @@ class StepRunner:
             interrupted=self.log.activity,
         )
 
-    async def _prepare_request(
-        self,
-        settings: GenerationSettings,
-        *,
-        model: Model,
-        step: int,
-        budget: StepBudget | None,
-        final: bool,
+    async def _assemble(
+        self, settings: GenerationSettings, step: int, *, budget: StepBudget | None
     ) -> ModelRequest:
         registry = self.scope[ToolRegistry]
         request = ModelRequest(
             self.log.messages, registry.visible_definitions(self.scope), settings=settings
         )
-        request = await self.scope.dispatch(
+        return await self.scope.dispatch(
             PrepareRequest(self.context, request, step, budget=budget),
-            default=lambda request=request: request,
+            default=lambda: request,
         )
+
+    async def _prepare_request(
+        self, request: ModelRequest, *, model: Model, final: bool
+    ) -> ModelRequest:
+        registry = self.scope[ToolRegistry]
         if final:
             request = summary_request(request, token_summary=self.log.budget.summary_due)
         else:

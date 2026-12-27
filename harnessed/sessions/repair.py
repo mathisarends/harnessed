@@ -7,6 +7,7 @@ from harnessed.events import (
     StepEndedEvent,
     StepOutcome,
     StepStartedEvent,
+    StepToolsSelectedEvent,
     ToolCallFinishedEvent,
     ToolCallRequestedEvent,
     ToolExecutionFinishedEvent,
@@ -136,8 +137,8 @@ class InterruptedActivity:
             case StepStartedEvent(step=index):
                 self.step = index
                 self.answered = False
-            case AssistantMessageEvent(message=message, interrupted=interrupted):
-                self.answered = not interrupted
+            case AssistantMessageEvent(message=message) | StepToolsSelectedEvent(message=message):
+                self.answered = isinstance(event, StepToolsSelectedEvent) or not event.interrupted
                 for call in message.tool_calls:
                     self.batches[call.id] = message.id
                     self.unanswered[call.id] = call

@@ -15,10 +15,8 @@ Run an example from the checkout with the locked uv environment:
 uv run python -m examples.getting_started.01_tool_agent
 ```
 
-The examples run offline with scripted models from `harnessed.testing`, and the
-test suite executes them. `ScriptedModel` replays fixed replies; `call()` scripts a
-tool call from a decorated method or tool name. Only the DeepSeek example needs
-provider credentials, and only the MCP example needs an external endpoint.
+The offline tests use `harnessed.testing.ScriptedModel` for replies and `call()`
+for tool calls. DeepSeek needs provider credentials and MCP needs an endpoint.
 
 ## Getting started
 
@@ -72,6 +70,7 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 27 | [Live audio](https://github.com/mathisarends/harnessed/blob/main/examples/applications/27_live_audio.py) | WebSocket audio and microphone controls |
 | 28 | [Live camera](https://github.com/mathisarends/harnessed/blob/main/examples/applications/28_live_camera.py) | Selected snapshots and delegated frames |
 | 29 | [Agent tool](https://github.com/mathisarends/harnessed/blob/main/examples/applications/29_agent_tool.py) | A named reviewer returning validated JSON |
+| 30 | [Plan and execute](https://github.com/mathisarends/harnessed/blob/main/examples/applications/30_plan_and_execute.py) | A planning model, a local tool batch and a summary from the default model |
 
 ### UI streaming
 

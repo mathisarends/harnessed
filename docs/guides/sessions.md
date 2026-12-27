@@ -659,7 +659,7 @@ to the owning agent and excluded from its children's allowance.
 
 ## Step progress and a reserved summary
 
-`PreStep` and `PrepareRequest` expose the current `step`. For bounded turns,
+`PreStep`, `DecideStep` and `PrepareRequest` expose `step`. For bounded turns,
 `event.budget` is a `StepBudget` with the effective limit and final-step policy.
 `remaining_steps` includes the current step. `last_tool_step` accounts for any
 reserved summary. Budget hints can skip unbounded turns.

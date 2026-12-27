@@ -71,8 +71,8 @@ Candidates:
 - Recording a summary from a custom context strategy. Only `Context` writes
   `CompactionAppliedEvent` records today, through a compaction engine that is
   not a public building block.
-- Loops that replace the step, for example to call several models in one step.
-  Today a loop chooses the steps and the engine runs each one.
+- Loops that call several models in one step. [`DecideStep`](../guides/plugins.md#choose-the-next-step)
+  selects one model or one tool batch per step.
 
 Tool visibility and tool execution stay hooks (`PrepareRequest`, `ExecuteTool`),
 because replacing the executor would also replace approval checks and tool

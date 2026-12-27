@@ -44,7 +44,13 @@ from .tools import (
     ToolPolicyAppliedEvent,
     ToolProgressEvent,
 )
-from .turn import StepEndedEvent, StepStartedEvent, TurnEndedEvent, TurnStartedEvent
+from .turn import (
+    StepEndedEvent,
+    StepStartedEvent,
+    StepToolsSelectedEvent,
+    TurnEndedEvent,
+    TurnStartedEvent,
+)
 
 type LogEvent = Annotated[
     (
@@ -59,6 +65,7 @@ type LogEvent = Annotated[
         | InboxRemovedEvent
         | TurnStartedEvent
         | StepStartedEvent
+        | StepToolsSelectedEvent
         | SystemMessageEvent
         | UserMessageEvent
         | MessageAppendedEvent

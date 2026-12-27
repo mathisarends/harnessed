@@ -102,6 +102,7 @@ turn are also included in its final `RunResult.events`.
 | `TurnStartedEvent` | `turn.started` | Yes | No | Turn `turn_id` started from queued `input_id` |
 | `TurnEndedEvent` | `turn.ended` | Yes | No | Outcome of `turn_id` and aggregate `usage` (`ModelUsage`), including compaction |
 | `StepStartedEvent` | `step.started` | Yes | No | Step `(turn_id, step)` started |
+| `StepToolsSelectedEvent` | `step.tools.selected` | Yes | No | Local tool batch recorded as a tool-only assistant message before execution |
 | `StepEndedEvent` | `step.ended` | Yes | No | Outcome of step `(turn_id, step)` |
 | `SessionControlChangedEvent` | `session.control.changed` | Yes | No | Committed control `state` and inbox retention policy |
 

@@ -130,8 +130,8 @@ replacement uses the new model's defaults for subsequent requests.
 The adapter snapshots native model defaults at construction, applies its own
 `GenerationSettings`, then applies per-turn settings. The runtime resolves this
 configuration before compaction, budget checks and request logging. The effective
-limit lives only in `ModelRequest.settings.max_tokens`; `Limits` configures
-the number of model steps, not generation defaults.
+limit lives in `ModelRequest.settings.max_tokens`. `Limits` counts both
+model steps and locally selected tool batches.
 
 Provider-specific options use `GenerationSettings(provider_options={...})`. This
 mapping must contain JSON values, is frozen recursively, and merges by key.

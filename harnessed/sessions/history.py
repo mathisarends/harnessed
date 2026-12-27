@@ -21,6 +21,7 @@ from harnessed.events import (
     StepEndedEvent,
     StepOutcome,
     StepStartedEvent,
+    StepToolsSelectedEvent,
     SystemMessageEvent,
     ToolCallFinishedEvent,
     TurnEndedEvent,
@@ -120,6 +121,7 @@ class WorkingHistory:
                 SystemMessageEvent()
                 | UserMessageEvent()
                 | AssistantMessageEvent()
+                | StepToolsSelectedEvent()
                 | ToolCallFinishedEvent()
                 | MessageAppendedEvent()
             ):
@@ -246,7 +248,7 @@ class WorkingHistory:
                 self._system = None
                 if event.content:
                     self._system = SystemMessage(event.content, id="system")
-            case UserMessageEvent() | AssistantMessageEvent():
+            case UserMessageEvent() | AssistantMessageEvent() | StepToolsSelectedEvent():
                 self._put(event.message, is_input=isinstance(event, UserMessageEvent))
             case ToolCallFinishedEvent(parent_call_id=None):
                 self._put(
@@ -354,6 +356,7 @@ _SYSTEM_OFFSET = -1
 _RECORDING_EVENTS = (
     UserMessageEvent,
     AssistantMessageEvent,
+    StepToolsSelectedEvent,
     ToolCallFinishedEvent,
     MessageAppendedEvent,
     CompactionAppliedEvent,
@@ -425,7 +428,11 @@ def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int,
                 entries = [(offset, m) for offset, m in entries if offset != _SYSTEM_OFFSET]
                 if content:
                     entries.insert(0, (_SYSTEM_OFFSET, SystemMessage(content, id="system")))
-            case UserMessageEvent(message=message) | AssistantMessageEvent(message=message):
+            case (
+                UserMessageEvent(message=message)
+                | AssistantMessageEvent(message=message)
+                | StepToolsSelectedEvent(message=message)
+            ):
                 add(index, message)
             case MessageAppendedEvent(message=message, lifetime=lifetime, turn_id=turn_id):
                 if lifetime == MessageLifetime.SESSION or turn_id == active_turn:

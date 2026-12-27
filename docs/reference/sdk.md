@@ -545,7 +545,7 @@ and implement `create_loop() -> Loop` to supply a fresh recipe per test.
 | `Loop.step_settings` | The `StepSettings` of this loop's steps, read once per turn; defaults to those of `ReActLoop()` |
 | `turn.id` | The turn's identifier |
 | `await turn.start()` | Start the turn and return its [`TurnStart`](#state-records). A new turn records `TurnStartedEvent` with the resolved limits. A turn continued after an interruption records nothing and returns its recorded start. Repeated calls return the same value |
-| `await turn.step()` | Run one model step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
+| `await turn.step()` | Run one step and return its record, or `None` when the turn ends through input rejection, a step policy, or its reserved summary |
 | `turn.steps` | The answered steps so far, including those from before an interruption. A model call interrupted before its answer is not listed |
 | `turn.spent_tokens` | Input and output tokens billed so far in the turn |
 | `await turn.may_stop()` | `False` while steered input waits, an interrupted model call has no answer or a `TurnStopping` hook continues the turn |
@@ -560,7 +560,7 @@ output_retries=..., error_formatter=...)` is keyword-only and immutable.
 `CurrentState(*, past_steps=0, max_tokens=None, max_tool_output_chars=32_000,
 reserve_tokens=0)` selects the system prompt, the active turn's inputs and
 the current step's observations. A nonnegative integer `past_steps` includes
-up to that many completed model steps from the same turn, with all their
+up to that many completed steps from the same turn, with all their
 tool results and without earlier observations. An output correction also
 includes the rejected answer with its tool results. Selection preserves message
 order, request hooks' edits and the session history. This strategy performs
@@ -996,25 +996,31 @@ plugin's lifetime; it builds on
 arguments without raising. See [tool call
 envelopes](../guides/tools.md#tool-call-envelopes) and [envelopes for every
 tool](../guides/tools.md#envelopes-for-every-tool). Skipped calls have
-`ToolStatus.SKIPPED` and retain their model-history pairing. `PreStep` and
-`PrepareRequest` expose the current `step` and an optional `budget`.
+`ToolStatus.SKIPPED` and retain their model-history pairing.
 
-On bounded turns the budget is a frozen `StepBudget` (`turn_id`, `step`,
-`max_steps`, `final_step`). `max_steps` is the effective turn limit;
-`remaining_steps` includes the current step, `is_last_step` indicates one
-remaining step, `is_final_step` identifies an action-free reserved summary, and
-`last_tool_step` is the last step that can execute tools. Reserved summaries
-keep application tool definitions and set `ToolRequirement.no_tool()` for
-[prompt caching](../guides/tools.md#prompt-caching).
+### Step actions
 
-`BeforeNextStep` runs before each additional step, including after resume. Return a
-`TurnOutcome` to end the turn or `None` to allow other policies to decide.
+`PreStep`, `DecideStep` and `PrepareRequest` expose `step` and an optional
+`StepBudget(turn_id, step, max_steps, final_step)`. On bounded turns,
+`remaining_steps` includes this step. `is_last_step` means one remains.
+`last_tool_step` marks the last opportunity for tools. `is_final_step` marks a
+reserved summary, which keeps tool definitions for [prompt caching](../guides/tools.md#prompt-caching)
+and sets `ToolRequirement.no_tool()`.
 
-`PreStep` runs in the harness before the model call. Its `StepDecision` accepts
-or filters queued input messages; `StepDecision.reject()` ends the turn without
-calling the model. This is a plugin decision, not an LLM response. Supply automatic
-environment snapshots through `session.observe()` so compaction can treat them
-as step history rather than protected user instructions.
+`BeforeNextStep` runs before additional steps, including after resume.
+Return a `TurnOutcome` to stop or `None` to defer.
+
+`PreStep` filters queued input via `StepDecision`. `StepDecision.reject()` ends
+the turn. Supply snapshots through `session.observe()` for compactable history.
+
+[`DecideStep`](../guides/plugins.md#choose-the-next-step) is a `Waterfall[StepAction]`
+from `harnessed.hooks`. It runs after input and observations, except for reserved summaries.
+
+- `UseModel(model)` selects one `Model` for this step. `UseModel()` defaults to the session model.
+- `CallTools((call, ...))` runs a nonempty `ToolCall` batch with fresh IDs as one step.
+  `PrepareRequest` visibility and requirements, validation, approvals and scheduling
+  apply. The runtime skips `PrepareOutput` and `StreamModel`. Resume continues
+  recorded calls without repeating selection.
 
 `StreamModel` from `harnessed.hooks` is a
 `Waterfall[AbstractAsyncContextManager[ModelStream]]` around the agent loop's model

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from harnessed.errors import RecordError, SessionFormatError
 from harnessed.events import (
     AssistantMessageEvent,
+    EventKind,
     ModelRequestedEvent,
     ModelUsageRecordedEvent,
     OutputValidatedEvent,
@@ -12,6 +13,7 @@ from harnessed.events import (
     StepEndedEvent,
     StepOutcome,
     StepStartedEvent,
+    StepToolsSelectedEvent,
     ToolCallFinishedEvent,
     TurnEndedEvent,
     TurnOutcome,
@@ -89,14 +91,17 @@ class Step:
         return self.reason is StepOutcome.INTERRUPTED and not self.answered
 
     def _read_events(self) -> None:
-        if sum(isinstance(e, ModelRequestedEvent) for e in self.events) > 1:
-            raise RecordError("A step contains at most one model request")
+        if (
+            sum(isinstance(e, ModelRequestedEvent | StepToolsSelectedEvent) for e in self.events)
+            > 1
+        ):
+            raise RecordError("A step contains at most one decision")
         if self._saved is not None and self._saved.reply is not None:
             object.__setattr__(self, "answered", not self._saved.reply.interrupted)
             object.__setattr__(self, "stop_reason", self._saved.reply.stop_reason)
             return
         for event in reversed(self.events):
-            if isinstance(event, AssistantMessageEvent):
+            if isinstance(event, AssistantMessageEvent | StepToolsSelectedEvent):
                 object.__setattr__(self, "response", event.message)
                 object.__setattr__(self, "stop_reason", event.stop_reason)
                 object.__setattr__(self, "answered", not event.interrupted)
@@ -170,7 +175,7 @@ class TurnProjection:
         self._events: list[RecordedEvent] = []
         self._steps: list[Step] = []
         self._step: list[RecordedEvent] | None = None
-        self._requests = 0
+        self._decision: EventKind | None = None
         self._open_snapshot: Turn | None = None
         self._snapshot: tuple[Turn, ...] | None = None
         for event in events:
@@ -195,7 +200,10 @@ class TurnProjection:
             )
         latest = turn.latest
         if latest is not None:
-            self._requests = int(latest.request is not None)
+            if latest.request is not None:
+                self._decision = EventKind.MODEL_REQUESTED
+            elif latest.reply is not None and latest.reply.local_tools:
+                self._decision = EventKind.STEP_TOOLS_SELECTED
             self._step = []
             if latest.outcome is not None:
                 self._steps.append(self._current_step(latest.outcome))
@@ -223,8 +231,12 @@ class TurnProjection:
                     raise RecordError(
                         "TurnEndedEvent must close the current turn after its last step"
                     )
-            case ModelRequestedEvent() if self._step is not None and self._requests:
-                raise RecordError("A completed step must contain exactly one model request")
+            case StepToolsSelectedEvent() if self._step is None:
+                raise RecordError("A local decision requires an open step")
+            case ModelRequestedEvent() | StepToolsSelectedEvent() if (
+                self._step is not None and self._decision is not None
+            ):
+                raise RecordError("A step contains at most one decision")
 
     def _validate_step(self, event: StepStartedEvent | StepEndedEvent) -> None:
         match event:
@@ -241,11 +253,13 @@ class TurnProjection:
                     len(self._steps) + 1,
                 ):
                     raise RecordError("StepEndedEvent must close the current step")
+                if event.reason is StepOutcome.COMPLETED and self._decision is None:
+                    raise RecordError("A completed step requires a model request or local decision")
                 if (
-                    event.reason in (StepOutcome.COMPLETED, StepOutcome.CONTEXT_LIMIT)
-                    and self._requests != 1
+                    event.reason is StepOutcome.CONTEXT_LIMIT
+                    and self._decision is not EventKind.MODEL_REQUESTED
                 ):
-                    raise RecordError("A completed step must contain exactly one model request")
+                    raise RecordError("A context overflow requires a model request")
 
     def _validate_output_verdict(
         self, event: OutputValidatedEvent | OutputValidationFailedEvent
@@ -269,11 +283,11 @@ class TurnProjection:
         self._events.append(event)
         if isinstance(event, StepStartedEvent):
             self._step = []
-            self._requests = 0
+            self._decision = None
         if self._step is not None:
             self._step.append(event)
-            if isinstance(event, ModelRequestedEvent):
-                self._requests += 1
+            if isinstance(event, ModelRequestedEvent | StepToolsSelectedEvent):
+                self._decision = event.type
         if isinstance(event, StepEndedEvent):
             self._steps.append(self._current_step(event.reason))
             self._step = None
