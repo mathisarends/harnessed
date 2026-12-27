@@ -8,7 +8,7 @@ updates:
       development-tools:
         dependency-type: development
     ignore:
-      # An upgrade also refreshes .smelt/ and the bundled skill, so it moves by hand.
+      # An upgrade also refreshes .smelt/base.yml and the bundled skill, so it moves by hand.
       - dependency-name: smelt-cli
   - package-ecosystem: github-actions
     directory: /

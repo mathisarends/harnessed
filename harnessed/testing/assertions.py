@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from harnessed.output.result import RunResult
 
 
-def assert_tool_called(  # smelt: ignore[typing/implicit-keyword-contract] -- Tools name them.
+def assert_tool_called(
     result: RunResult, name: str, /, **arguments: object
 ) -> tuple[ToolCall, ToolResult]:
     arguments = freeze(arguments)

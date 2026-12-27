@@ -55,7 +55,6 @@ class ScriptCalls:
         raise ScriptCallError(f"There is no function {name!r}. {hint or ''}".rstrip())
 
     def _bind(self, function: ScriptFunction) -> HostFunction:
-        # smelt: ignore-next[typing/implicit-keyword-contract] -- Each tool declares its own.
         async def call(*args: object, **kwargs: object) -> object:
             return await self._call(function, args, kwargs)
 

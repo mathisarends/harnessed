@@ -1,11 +1,11 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.37.0/docs/policy.md),
-the shared settings of the maintainer's Python projects. `.smelt/base.yml` and
-`.smelt/ruff.toml` are managed copies: `smelt policy sync` writes them, and
-nobody edits them by hand. `smelt.yml` and the Ruff settings in `pyproject.toml`
-hold what only this project knows: its layers, package APIs, exception base,
-document budgets and reasoned exceptions.
+Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.38.0/docs/policy.md),
+the shared settings of the maintainer's Python projects. `.smelt/base.yml` is a
+managed copy: `smelt policy sync` writes it, and nobody edits it by hand.
+`smelt.yml` holds what only this project knows: its layers, package APIs,
+exception base, document budgets and reasoned exceptions. Smelt does not manage
+Ruff. `.smelt/ruff.toml` holds the Ruff base, and `pyproject.toml` extends it.
 
 ## Architecture policy
 
@@ -49,7 +49,7 @@ internal names from the canonical modules.
 
 | Setting | Project convention |
 | --- | --- |
-| `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, importers and facade thresholds bound the coupling. The session, its step runner and its log compose more services and are listed under `ignore`. |
+| `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, importers and facade thresholds bound the coupling. The session composes more services and is listed under `ignore`. |
 | Ruff `line-length`, 100 instead of 88 | The code base was written for 100 columns. |
 | Ruff `max-complexity`, 12 instead of 10 | About twenty functions lie between the two limits. |
 | Ruff `ANN`, `SLF001` and `TID253` in addition | Public signatures are typed, private members stay private, and PydanticAI and YAML load only inside functions. |
@@ -115,8 +115,8 @@ only together with the content that needs it.
 ## Reviewed exceptions
 
 Exceptions in `smelt.yml` name the invariant they protect. Inline exceptions
-cover published kernel names, plugins that skip the base initializer, functions
-whose keywords a tool names, and POSIX-only file walks. `SubmittedRun` learns its
+cover published kernel names, plugins that skip the base initializer and
+POSIX-only file walks. `SubmittedRun` learns its
 turn after construction. Reflection keeps untyped dictionaries where Python's
 object model decides the keys. Two discriminated unions keep their field names,
 as described under [source conventions](#source-conventions).
@@ -138,7 +138,6 @@ An entry with the reason "Smelt bug, fix pending" is temporary.
 ```bash
 uv run smelt check --changed --base origin/main
 uv run smelt check --diff
-uv run smelt verify
 uv run prek run --all-files
 ```
 
@@ -148,7 +147,7 @@ uv run prek run --all-files
 every call site. The Git hook and CI check the whole project with the locked
 tool.
 
-To upgrade, raise the `smelt-cli` pin, then refresh the managed copies, the
+To upgrade, raise the `smelt-cli` pin, then refresh the managed base, the
 schema line of `smelt.yml` and the bundled skill. Review the diff and delete
 settings that `policy show` marks as redundant.
 
@@ -159,5 +158,8 @@ uv run smelt policy sync
 uv run smelt config migrate
 uv run smelt skill install --force
 uv run smelt policy show
-uv run smelt verify
+uv run smelt policy check --active
+uv run ruff check --no-fix --no-fix-only
+uv run ruff format --check
+uv run smelt check
 ```

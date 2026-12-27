@@ -6,7 +6,10 @@ Python versions use managed interpreters and isolated runs instead of permanent
 
 ```bash
 uv sync --locked --all-extras
-uv run smelt verify
+uv run smelt policy check --active
+uv run ruff check --no-fix --no-fix-only
+uv run ruff format --check
+uv run smelt check
 uv run pylint harnessed examples scripts
 uv run ty check --error-on-warning
 uv run pytest
@@ -19,16 +22,16 @@ uv run twine check --strict dist/*
 If `dist/` contains older builds, pass the wheel path explicitly to
 `scripts/check_wheel.py`; its default requires exactly one wheel in that directory.
 
-`uv.lock` pins development tools, including Smelt CLI 0.37.0, and optional
+`uv.lock` pins development tools, including Smelt CLI 0.38.0, and optional
 provider dependencies. Install the commit hooks with `uv run prek install`.
 Existing pre-commit users should run `uv run prek install --force` once to
 replace the installed Git hooks. The hook definitions stay in
 `.pre-commit-config.yml`, which prek reads directly; Dependabot continues to
 update the pinned hook revisions through its `pre-commit` ecosystem.
 
-`smelt verify` checks the shared settings in `.smelt/`, then runs Ruff, the
-formatter and Smelt. Ruff extends `.smelt/ruff.toml`; `pyproject.toml` holds this
-project's additions and exceptions.
+`smelt policy check --active` checks the shared settings in `.smelt/base.yml` and
+that `smelt.yml` extends them. Ruff runs separately. It extends `.smelt/ruff.toml`,
+which belongs to this project; `pyproject.toml` holds the additions and exceptions.
 
 Ruff requires parameter and return annotations in the SDK, examples, scripts,
 test support and typing contracts. Pytest modules (`test_*.py`) may infer
