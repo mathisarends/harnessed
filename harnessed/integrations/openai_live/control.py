@@ -29,7 +29,6 @@ class _Append(Protocol):
         ...
 
 
-# smelt: ignore-next[idioms/prefer-callable-instance] -- Preserve the OpenAI channel.append API.
 class LiveChannel[Ack]:
     def __init__(
         self,

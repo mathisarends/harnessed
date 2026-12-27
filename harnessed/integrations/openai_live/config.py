@@ -25,7 +25,6 @@ _OWNED_OPTIONS = frozenset({"model", "instructions"})
 _MEDIA_OPTIONS = frozenset({"client", "idle_timeout_s", "wake_policy"})
 
 
-# smelt: ignore-next[pydantic/prefer-model] -- SDK mappings contain one-shot iterables.
 class VoiceOptions(TypedDict, total=False):
     audio: MediaAudio
     client: ClientConfigParam

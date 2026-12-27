@@ -95,9 +95,7 @@ def reply(text: str, *, reasoning: str = "", usage: ModelUsage | None = None) ->
     )
 
 
-def call(  # smelt: ignore[typing/implicit-keyword-contract] -- The scripted tool names them.
-    name: str | Callable[..., Any] | ToolReference, /, **arguments: object
-) -> ModelResponse:
+def call(name: str | Callable[..., Any] | ToolReference, /, **arguments: object) -> ModelResponse:
     if not isinstance(name, str):
         reference = tool_reference(name)
         arguments = call_arguments(reference, arguments)

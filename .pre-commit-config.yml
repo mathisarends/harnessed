@@ -46,13 +46,32 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: smelt-verify
-        name: Smelt Policy, Ruff, formatting and architecture
-        entry: uv run --locked --no-sync smelt verify
+      # The Ruff hooks above fix changed files. These two check the whole project,
+      # so a commit that only changes the Ruff version or settings is covered too.
+      - id: ruff-check-project
+        name: Ruff lint of the whole project
+        entry: uv run --locked --no-sync ruff check --no-fix --no-fix-only
         language: system
         pass_filenames: false
         always_run: true
-        require_serial: true
+      - id: ruff-format-project
+        name: Ruff format of the whole project
+        entry: uv run --locked --no-sync ruff format --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: smelt-policy
+        name: Smelt Policy base
+        entry: uv run --locked --no-sync smelt policy check --active
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: smelt-check
+        name: Smelt architecture and conventions
+        entry: uv run --locked --no-sync smelt check
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: repository-contracts
         name: SDK architecture, consumer imports and Smelt version
         entry: uv run --locked --no-sync pytest -q tests/test_architecture.py tests/test_repository.py

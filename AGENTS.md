@@ -10,8 +10,8 @@
 
 1. Write Python in the style of its neighbors.
 2. After editing, run `uv run smelt check --changed --base origin/main` and fix the findings.
-3. Run `uv run prek run --all-files`, which includes `smelt verify`, and relevant
-   `uv run pytest` tests. Review any automatic edits.
+3. Run `uv run prek run --all-files`, which includes the full Smelt and Ruff
+   checks, and relevant `uv run pytest` tests. Review any automatic edits.
 
 See [development and CI](docs/contributing/development.md) for setup and releases,
 and [Smelt](docs/contributing/smelt.md) for exceptions and upgrades.

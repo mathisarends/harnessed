@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.37.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.38.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -265,18 +265,6 @@ tests:
   forbidden_mock_paths: [tests/test_architecture.py, tests/test_examples.py]
 
 ignore:
-  - rule: api/deep-reexport
-    paths: [harnessed/__init__.py]
-    reason: SDK-only names are exported directly from their owners to keep them out of intermediate package APIs.
-  - rule: api/misplaced-dunder-all
-    paths:
-      - harnessed/errors.py
-      - harnessed/hooks.py
-      - harnessed/tracing.py
-      - harnessed/integrations/bubblewrap.py
-      - harnessed/integrations/opentelemetry.py
-      - harnessed/integrations/pricing.py
-    reason: These single-module paths are documented facades; the integrations load optional extras and cannot be re-exported eagerly from a package.
   - rule: layout/file-name-convention
     paths: [.github/workflows/tests.yaml]
     reason: The README and the descriptions of published PyPI releases link this workflow's status badge by its filename.
@@ -284,21 +272,8 @@ ignore:
     paths: [tests/core/tools/test_registry.py]
     reason: Its tools carry docstrings to prove that none reaches the model as a description.
   - rule: complexity/excess-module-imports
-    paths: [harnessed/runtime/session.py, harnessed/runtime/stepper.py, harnessed/sessions/log.py]
-    reason: The session, its step runner and its log compose the engine's narrow services, each imported from its canonical module.
-  - rule: meta/uncovered-package-facade
-    paths: [harnessed/output/__init__.py, harnessed/runtime/__init__.py]
-    reason: These internal packages have empty initializers; applications import their public types from the SDK root.
-  - rule: meta/uncovered-package-facade
-    paths:
-      - harnessed/events/__init__.py
-      - harnessed/prompts/__init__.py
-      - harnessed/sessions/__init__.py
-      - harnessed/sessions/projections/__init__.py
-    reason: Re-exporting the live services, streams and projections would close import cycles through harnessed.output.result, harnessed.plugin and harnessed.sessions.checkpoint.
-  - rule: pydantic/prefer-model
-    paths: [harnessed/integrations/openinference.py]
-    reason: The module owns the OpenInference message wire format; content filters receive and return these JSON mappings.
+    paths: [harnessed/runtime/session.py]
+    reason: The session composes the engine's narrow services, each imported from its canonical module.
 
 rules:
   docs/missing-document-budget: on

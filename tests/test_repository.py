@@ -33,7 +33,7 @@ PYTHON_BLOCK = re.compile(r"^```(?:python|py)[ \t]*\n(.*?)^```", re.MULTILINE | 
 def test_smelt_skill_matches_the_cli_pin() -> None:
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = (ROOT / ".agents/skills/smelt/VERSION").read_text(encoding="utf-8").strip()
-    assert f"smelt-cli[policy]=={version}" in config["dependency-groups"]["dev"]
+    assert f"smelt-cli=={version}" in config["dependency-groups"]["dev"]
 
 
 def _consumer_sources() -> Iterator[tuple[Path, ast.Module]]:
