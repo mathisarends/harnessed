@@ -32,6 +32,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from harnessed import Agent, Approvals, Compaction, Plugin, tool
 from harnessed.context import every_turns
 from harnessed.events import ControlState, SessionControlChangedEvent
+from harnessed.hooks import CallTools, DecideStep
 from harnessed.integrations.opentelemetry import (
     ContentCapture,
     OpenTelemetryTracer,
@@ -284,6 +285,34 @@ async def test_failed_turn_retains_a_redacted_partial_answer(telemetry):
     assert turn.attributes["harnessed.output.partial"] is True
     assert json.loads(turn.attributes["output.value"])["content"] == "partial [redacted] answer"
     assert json.loads(turn.attributes["input.value"])[0]["content"] == "[redacted] question"
+
+
+async def test_turn_summary_uses_the_last_local_batch_at_the_step_limit(telemetry):
+    provider, exporter = telemetry
+
+    class Inventory(Plugin):
+        @tool(readonly=True)
+        def stock(self, sku: int) -> str:
+            return f"Stock for {sku}"
+
+    first = ToolCall("stock", {"sku": 1})
+    last = ToolCall("stock", {"sku": 2})
+    model = ScriptedModel([[ModelChunk(tool_call=first)]])
+    tracer = OpenTelemetryTracer(tracer_provider=provider, capture_content=True)
+
+    async def choose(event, next_):
+        if event.step == 2:
+            return CallTools((last,))
+        return await next_()
+
+    async with Agent(model=model, plugins=[Inventory(), tracer]).session() as session:
+        session.scope.on(DecideStep, choose)
+        result = await session.run("Check inventory", max_steps=2)
+    turn = next(item for item in exporter.get_finished_spans() if item.name == "harnessed.turn")
+    assert turn.attributes["harnessed.output.partial"] is True
+    assert turn.attributes["harnessed.output.stop_reason"] == result.stop_reason.value
+    output = json.loads(turn.attributes["output.value"])
+    assert output["tool_calls"][0]["id"] == last.id
 
 
 async def test_accepted_token_limit_still_marks_the_turn_answer_partial(telemetry):

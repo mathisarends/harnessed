@@ -121,28 +121,44 @@ async def test_snapshot_restores_only_workspace_into_new_container(tmp_path):
     async with agent.session() as session:
         shell = session.plugin(docker).shell
         created = await shell.run(
-            ["sh", "-c", r"mkdir empty; printf '\000\377' > data; chmod 750 data; touch /tmp/tool"],
+            [
+                "sh",
+                "-c",
+                r"mkdir -p inputs/private; printf '\000\377' > inputs/private/data; "
+                "chmod 750 inputs/private/data; chmod 700 inputs/private; chmod 555 inputs; "
+                "mkdir empty; touch /tmp/tool",
+            ],
             cwd=Path(),
             timeout_seconds=_COMMAND_SECONDS,
         )
         assert created.returncode == 0
         snapshot = await session.plugin(docker).snapshot()
     with tarfile.open(fileobj=io.BytesIO(snapshot.data)) as archive:
-        assert sorted(archive.getnames()) == ["data", "empty"]
+        assert sorted(archive.getnames()) == [
+            "empty",
+            "inputs",
+            "inputs/private",
+            "inputs/private/data",
+        ]
     (tmp_path / "ignored.txt").write_text("do not seed")
     target = DockerSandbox(image=_IMAGE, workspace=Workspace.copy_from(tmp_path))
     async with (
         managed(target, WorkspaceSnapshot.from_bytes(snapshot.data)) as ref,
         target.connect(ref) as restored,
     ):
-        assert await restored.filesystem.read_bytes(Path("data")) == b"\x00\xff"
+        assert await restored.filesystem.read_bytes("inputs/private/data") == b"\x00\xff"
         result = await restored.shell.run(
-            ["sh", "-c", "test -d empty && test ! -e /tmp/tool && stat -c %a data"],
+            [
+                "sh",
+                "-c",
+                "test -d empty && test ! -e /tmp/tool && "
+                "stat -c %a inputs inputs/private inputs/private/data",
+            ],
             cwd=Path(),
             timeout_seconds=_COMMAND_SECONDS,
         )
         assert result.returncode == 0
-        assert result.stdout.strip() == "750"
+        assert result.stdout.splitlines() == ["555", "700", "750"]
         assert not await restored.filesystem.exists(Path("ignored.txt"))
         await restored.filesystem.write(Path("new.txt"), "new")
         updated = await restored.snapshot()

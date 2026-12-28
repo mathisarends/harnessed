@@ -301,7 +301,7 @@ Unit tests use fake launchers and inspect actual resource-control files in fixtu
 Linux worker tests exercise descriptor-based file access. Runtime tests opt in:
 
 ```bash
-HARNESSED_TEST_DOCKER=1 uv run pytest tests/integrations/test_sandbox_backends.py
+HARNESSED_TEST_DOCKER=1 uv run pytest tests/integrations -k live_docker
 HARNESSED_BWRAP_ROOTFS=/srv/agent-rootfs uv run pytest tests/integrations/test_sandbox_backends.py
 ```
 
