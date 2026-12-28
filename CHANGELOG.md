@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## 0.41.0 (Unreleased)
+## 0.41.0 (2026-12-28)
 
 - [Docker sandboxes](docs/guides/sandbox-lifetimes.md) can outlive a session.
   Use `temporary()` for a group of runs or `create()`, `connect()` and `remove()`
