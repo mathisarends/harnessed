@@ -2,13 +2,17 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## Unreleased
+## 0.41.0 (Unreleased)
 
+- [Docker sandboxes](docs/guides/sandbox-lifetimes.md) can outlive a session.
+  Use `temporary()` for a group of runs or `create()`, `connect()` and `remove()`
+  to manage a container across requests. Save a Docker or Bubblewrap workspace
+  with `snapshot()` and restore its files and directories in a fresh Docker container.
 - [`DecideStep`](docs/guides/plugins.md#choose-the-next-step) lets plugins select
   a model for one step or schedule a tool batch directly. Local batches follow
   the usual approval and resume rules. Autopilot uses this hook and records
-  local actions separately from model requests.
-
+  local actions separately from model requests. OpenTelemetry turn summaries
+  include the last local batch when the turn ends there.
 - [`AgentTool`](docs/guides/subagents.md#offer-an-agent-as-a-tool) exposes a configured
   agent as a named tool with one `task` argument. It returns text or validated
   JSON and shares child-session limits and approval routing with `Subagents`.

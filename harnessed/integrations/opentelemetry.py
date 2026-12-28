@@ -14,12 +14,7 @@ from typing import Any, Protocol, Self, runtime_checkable
 from pydantic import Field, JsonValue, SecretBytes
 
 from harnessed.errors import ConfigError, DeclarationError, ExtraNotInstalled, RecordError
-from harnessed.events import (
-    AssistantMessageEvent,
-    OutputValidatedEvent,
-    TurnOutcome,
-    UserMessageEvent,
-)
+from harnessed.events import OutputValidatedEvent, TurnOutcome, UserMessageEvent
 from harnessed.kernel import HookInstrumentation, PluginScope
 from harnessed.models import (
     AssistantMessage,
@@ -30,6 +25,7 @@ from harnessed.models import (
     ToolResult,
     ToolStatus,
 )
+from harnessed.output.result import last_answer
 from harnessed.plugin import Plugin, PluginConfig
 from harnessed.sessions.control import StopAtBoundary
 from harnessed.sessions.projections.turns import Step, Turn, recorded_usage
@@ -640,10 +636,7 @@ class _Span:
             if isinstance(event, UserMessageEvent)
         ]
         self.content("input", TraceContentKind.TURN_INPUT, messages)
-        final = next(
-            (event for event in reversed(turn.events) if isinstance(event, AssistantMessageEvent)),
-            None,
-        )
+        final = last_answer(turn.events)
         if final is None:
             return
         output = portable_message(final.message, {})

@@ -107,7 +107,8 @@ finally:
 
 For session-owned Docker and Bubblewrap workspaces use `await session.plugin(recipe).snapshot()`
 before the session ends. The uncompressed archive contains directories and regular
-files under `/workspace`, including files created after startup. Treat snapshots
+files under `/workspace`, including files created after startup. Restoration
+preserves read, write and execute permissions on files and directories. Treat snapshots
 as sensitive data. Copy exclusions only apply when seeding from the host.
 
 The archive must fit both `workspace_mb` and `max_transfer_bytes`, including

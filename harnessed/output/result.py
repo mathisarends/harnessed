@@ -75,7 +75,6 @@ def _result_event(value: object, info: ValidationInfo) -> RecordedEvent:
 
 type ResultEvent = Annotated[
     RecordedEvent,
-    StepToolsSelectedEvent,
     PlainValidator(_result_event),
     PlainSerializer(to_dict, when_used="json"),
     WithJsonSchema(
@@ -143,7 +142,7 @@ class RunResult[T]:
 def _result_from_events(
     events: tuple[RecordedEvent, ...], *, output: object = None, state: SessionState | None = None
 ) -> RunResult[Any]:
-    final = _last_answer(events)
+    final = last_answer(events)
     turn = next((e for e in events if isinstance(e, TurnEndedEvent)), None)
     outcome = turn.reason if turn is not None else TurnOutcome.DISCARDED
     reason = final.stop_reason if final is not None else None
@@ -170,7 +169,7 @@ def _result_from_events(
     )
 
 
-def _last_answer(
+def last_answer(
     events: tuple[RecordedEvent, ...],
 ) -> AssistantMessageEvent | StepToolsSelectedEvent | None:
     for event in reversed(events):
@@ -194,7 +193,7 @@ class RunResultBuilder:
         start = next((e for e in events if isinstance(e, TurnStartedEvent)), None)
         schema = start.output_schema if start is not None else schema
         value = _NO_OUTPUT if schema is not None else None
-        final = _last_answer(events)
+        final = last_answer(events)
         proof: OutputValidatedEvent | None = None
         if final is not None:
             answer = final.message.id

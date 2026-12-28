@@ -20,16 +20,21 @@ def import_archive(request: Request) -> None:
     if len(data) > request.max_transfer_bytes:
         raise ValueError("Workspace import exceeds max_transfer_bytes")
     members = list(entries(data))
+    directories = []
     for member in members:
         if member.isdir():
             with filesystem.parent(member.name + "/.seed", create=True):
-                pass
+                directories.append(member)
         else:
             start = member.offset_data
             contents = data[start : start + member.size]
             filesystem.write_bytes(member.name, contents, request.max_transfer_bytes)
             with filesystem.opened(member.name) as fd:
                 os.fchmod(fd, member.mode & 0o777)
+    directories.sort(key=lambda item: item.name.count("/"), reverse=True)
+    for member in directories:
+        with filesystem.opened(member.name, directory=True) as fd:
+            os.fchmod(fd, member.mode & 0o777)
 
 
 def entries(data: bytes) -> Iterator[tarfile.TarInfo]:
