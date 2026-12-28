@@ -136,12 +136,7 @@ class WorkerProcess:
                 self.process = await finish(spawning)
             raise
 
-        async def drain() -> None:
-            assert self.process is not None and self.process.stderr is not None
-            while chunk := await self.process.stderr.read(65_536):
-                self.stderr.extend(chunk[: max(0, 8192 - len(self.stderr))])
-
-        self._drain = asyncio.create_task(drain())
+        self._drain = asyncio.create_task(self._drain_stderr())
         async with asyncio.timeout(timeout_seconds):
             assert self.process.stdout is not None
             ready = await self.process.stdout.readline()
@@ -178,6 +173,11 @@ class WorkerProcess:
         if self._drain is not None:
             self._drain.cancel()
             await asyncio.gather(self._drain, return_exceptions=True)
+
+    async def _drain_stderr(self) -> None:
+        assert self.process is not None and self.process.stderr is not None
+        while chunk := await self.process.stderr.read(65_536):
+            self.stderr.extend(chunk[: max(0, 8192 - len(self.stderr))])
 
     async def _exchange(self, payload: bytes, maximum: int) -> ProcessOutput:
         process = self.process

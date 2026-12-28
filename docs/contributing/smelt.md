@@ -50,6 +50,7 @@ internal names from the canonical modules.
 | Setting | Project convention |
 | --- | --- |
 | `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, importers and facade thresholds bound the coupling. The session composes more services and is listed under `ignore`. |
+| `layout/misplaced-local-helper`, on instead of off | A local function that captures nothing belongs at module scope, or in a private method when it only reads `self`. |
 | Ruff `line-length`, 100 instead of 88 | The code base was written for 100 columns. |
 | Ruff `max-complexity`, 12 instead of 10 | About twenty functions lie between the two limits. |
 | Ruff `ANN`, `SLF001` and `TID253` in addition | Public signatures are typed, private members stay private, and PydanticAI and YAML load only inside functions. |
