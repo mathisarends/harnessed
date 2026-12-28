@@ -70,7 +70,6 @@ class BubblewrapRuntime(WorkerRuntime):
             raise ConfigError("Use a dedicated rootfs; exposing the host root is not supported")
         if not await run_sync(rootfs.is_dir):
             raise ConfigError("Bubblewrap rootfs must be a directory")
-        source = await run_sync(partial(source_root, config.workspace))
         limits = config.limits
         argv = [
             self.systemd_run,
@@ -110,15 +109,13 @@ class BubblewrapRuntime(WorkerRuntime):
             "/tmp",
         ]
         seed: bytes | None = None
-        if config.workspace.mode is WorkspaceMode.COPY:
-            workspace_bytes = limits.workspace_mb * BYTES_PER_MIB
-            seed = await run_sync(
-                partial(
-                    seed_archive, config.workspace, min(limits.max_transfer_bytes, workspace_bytes)
-                )
-            )
-            argv.extend(["--size", str(workspace_bytes), "--tmpfs", "/workspace"])
+        if config.workspace.mode is not WorkspaceMode.MOUNT:
+            if config.workspace.mode is WorkspaceMode.COPY:
+                seed = await run_sync(partial(seed_archive, config.workspace, limits.archive_bytes))
+            size = limits.workspace_mb * BYTES_PER_MIB
+            argv.extend(["--size", str(size), "--tmpfs", "/workspace"])
         else:
+            source = await run_sync(partial(source_root, config.workspace))
             argv.extend(
                 ["--ro-bind" if config.workspace.readonly else "--bind", str(source), "/workspace"]
             )

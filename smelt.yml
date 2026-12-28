@@ -246,6 +246,7 @@ docs:
     docs/guides/plugins.md: 5100
     docs/guides/network-requests.md: 500
     docs/guides/prompt-caching.md: 600
+    docs/guides/sandbox-lifetimes.md: 900
     docs/guides/sandboxes.md: 2000
     docs/guides/sessions.md: 4800
     docs/guides/skills.md: 1200

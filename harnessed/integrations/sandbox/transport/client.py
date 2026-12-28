@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationEr
 
 from harnessed.errors import ConfigError, SandboxError, SandboxTimeout
 from harnessed.filesystem import FileStat, SearchResult
-from harnessed.integrations.sandbox.types import SandboxConfig, workspace_path
+from harnessed.integrations.sandbox.types import SandboxConfig, WorkspaceMode, workspace_path
 from harnessed.models import FilesystemExecution, ShellExecution
 from harnessed.shell import ProcessResult
 
@@ -85,10 +85,21 @@ class WorkerClient:
         request = Request(
             operation=Operation.IMPORT,
             text=base64.b64encode(seed).decode("ascii"),
-            max_transfer_bytes=self.config.limits.max_transfer_bytes,
+            max_transfer_bytes=self.config.limits.archive_bytes,
             timeout_seconds=self.config.startup_timeout_seconds,
         )
         await self.request(request, TypeAdapter(type(None)))
+
+    async def snapshot_bytes(self) -> bytes:
+        if self.config.workspace.mode is WorkspaceMode.MOUNT:
+            raise SandboxError("Cannot snapshot a mounted host directory")
+        maximum = self.config.limits.archive_bytes
+        request = Request(operation=Operation.SNAPSHOT, max_transfer_bytes=maximum)
+        value = await self.request(request, TypeAdapter(str))
+        data = base64.b64decode(value, validate=True)
+        if len(data) > maximum:
+            raise SandboxError("Workspace snapshot exceeds byte limit")
+        return data
 
     async def run(
         self, argv: Sequence[str], *, cwd: Path = Path(), timeout_seconds: float = 30.0

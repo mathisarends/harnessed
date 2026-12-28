@@ -1,5 +1,6 @@
 import json
 import os
+import select
 import selectors
 import signal
 import subprocess
@@ -8,10 +9,20 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
-from . import filesystem
+from . import archive, filesystem
 from .models import PROTOCOL_VERSION, CommandResult, Operation, Request, RequestDocument
+
+try:
+    import ctypes
+    import fcntl
+except ImportError:
+    ctypes = None
+    fcntl = None
+
+
+_PR_SET_CHILD_SUBREAPER = 36
 
 
 def command(request: Request) -> CommandResult:
@@ -39,8 +50,8 @@ def command(request: Request) -> CommandResult:
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ, "stdout")
             selector.register(process.stderr, selectors.EVENT_READ, "stderr")
-            while selector.get_map():
-                if time.monotonic() >= deadline:
+            while selector.get_map() or process.poll() is None:
+                if time.monotonic() >= deadline or _disconnected():
                     timed_out = True
                     _kill_group(process.pid)
                     break
@@ -63,6 +74,8 @@ def command(request: Request) -> CommandResult:
         process.wait()
         process.stdout.close()
         process.stderr.close()
+        if "--exclusive" in sys.argv:
+            _reap_descendants()
 
     def text(name: str) -> str:
         data = captures[name]
@@ -77,7 +90,9 @@ def command(request: Request) -> CommandResult:
 def main() -> None:
     if sys.version_info < (3, 12):  # noqa: UP036 -- Executed in application-supplied images.
         raise RuntimeError("Sandbox helpers require Python 3.12+")
-    if "--serve" in sys.argv:
+    if "--exclusive" in sys.argv:
+        _serve_exclusive()
+    elif "--serve" in sys.argv:
         print('{"ready":true}', flush=True)
         for line in sys.stdin:
             print(response(line), flush=True)
@@ -97,6 +112,50 @@ def response(payload: str) -> str:
     except (OSError, ValueError, UnicodeError) as error:
         response = {"value": None, "error": str(error), "error_type": type(error).__name__}
     return json.dumps(response, ensure_ascii=True, default=asdict)
+
+
+def _serve_exclusive() -> None:
+    if sys.platform != "linux" or fcntl is None or ctypes is None:
+        raise RuntimeError("Docker requires a Linux worker")
+    fd = os.open("/tmp", os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('{"busy":true}', flush=True)
+            return
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "Cannot supervise sandbox descendants")
+        _children().read_text()
+        print('{"ready":true}', flush=True)
+        for line in sys.stdin:
+            print(response(line), flush=True)
+    finally:
+        os.close(fd)
+
+
+def _reap_descendants() -> None:
+    if sys.platform != "linux":
+        return
+    while children := _children().read_text().split():
+        for child in children:
+            pid = int(child)
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+
+
+def _children() -> Path:
+    return Path(f"/proc/self/task/{os.getpid()}/children")
+
+
+def _disconnected() -> bool:
+    if sys.platform != "linux" or "--exclusive" not in sys.argv:
+        return False
+    poller = select.poll()
+    poller.register(sys.stdin, select.POLLHUP | select.POLLERR)
+    return bool(poller.poll(0))
 
 
 def _kill_group(group: int) -> None:
@@ -138,5 +197,6 @@ _HANDLERS: dict[Operation, Callable[[Request], object]] = {
     Operation.GLOB: filesystem.glob,
     Operation.GREP: filesystem.grep,
     Operation.READ_BYTES: filesystem.read_bytes,
-    Operation.IMPORT: filesystem.import_archive,
+    Operation.IMPORT: archive.import_archive,
+    Operation.SNAPSHOT: archive.snapshot,
 }

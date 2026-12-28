@@ -303,25 +303,26 @@ Tool plugins expose operations to the model. Missing services fail startup by de
 ## Sandbox integrations
 
 Import `DockerSandbox` from `harnessed.integrations.docker`, or
-`BubblewrapSandbox` from `harnessed.integrations.bubblewrap`. Both own shared
-shell/filesystem backends; compose them with `ShellTools()` and `FileTools()`.
-Docker requires an explicit `image`; Bubblewrap requires a dedicated `rootfs`.
+`BubblewrapSandbox` from `harnessed.integrations.bubblewrap`. Compose either with `ShellTools()` and
+`FileTools()`. Docker requires `image` and Bubblewrap a dedicated `rootfs`.
 
 Omit `workspace` for a fresh writable copy of the
 [plugin contributions](../guides/workspace-files.md), empty by default.
 Both accept `workspace=Workspace.copy_from(path)` or
 `Workspace.mount(path, readonly=True)`, `network=NetworkAccess.NONE`, explicit
-`env`, `SandboxLimits`, `max_output_bytes` and `startup_timeout_seconds`. No
-extra Python dependencies are required; their native runtimes must be installed
-separately. `commands=DockerCommands(...)` names the `docker` executable, an
-application-configured OCI `runtime` and the image's `python`;
-`commands=BubblewrapCommands(...)` names `bwrap`, `systemd-run`, `systemctl` and
-the rootfs `python`.
+`env`, `SandboxLimits`, `max_output_bytes` and `startup_timeout_seconds`. Install
+the native runtimes separately. `commands=DockerCommands(...)` configures
+`docker`, OCI `runtime` and image `python`. `commands=BubblewrapCommands(...)`
+configures `bwrap`, `systemd-run`, `systemctl` and rootfs `python`.
 
 `box = session.plugin(sandbox)` exposes `box.shell` and `box.filesystem`.
 `box.filesystem.grep(query, pattern="**/*", limit=100)` returns
 `SearchResult(matches, scanned_files, notes)` in one worker request.
 `await box.export(source=..., destination=...)` copies one bounded binary file to the host.
+
+See [Docker lifetimes and snapshots](../guides/sandbox-lifetimes.md) for
+`temporary()`, `create()`, `connect(ref)`, `remove(ref)`, `box.snapshot()` and
+`docker.restore(snapshot)`.
 
 `ShellTools(network_on_request=True)` adds `network` and `reason` to `run_command`.
 It requires `SupportsNetworkCommands`. See [network requests](../guides/network-requests.md).

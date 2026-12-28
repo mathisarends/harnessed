@@ -2,16 +2,36 @@ import os
 import stat
 import sys
 from contextlib import closing
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import IO
+from typing import IO, Self
 
 from harnessed.errors import ConfigError, SandboxError, WorkspaceConflict
 from harnessed.workspace import Blob, Directory, Json, JsonLines, LocalDirectory, Text
 from harnessed.workspace.encoding import json_bytes
 
+from .transport.worker.archive import entries
 from .types import BYTES_PER_MIB, SandboxLimits, Workspace
 from .workspace import MAX_ENTRIES, local_entries
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceSnapshot:
+    data: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.data, bytes):
+            raise ConfigError("Snapshot data must be bytes")
+        self._validate()
+
+    @classmethod
+    def from_bytes(cls, data: bytes) -> Self:
+        return cls(data)
+
+    def _validate(self) -> None:
+        for _ in entries(self.data):
+            pass
 
 
 def materialize(root: Directory, path: Path, limits: SandboxLimits) -> None:

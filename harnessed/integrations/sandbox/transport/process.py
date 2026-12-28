@@ -6,8 +6,11 @@ from collections.abc import Awaitable
 from dataclasses import asdict, dataclass, replace
 
 from harnessed.errors import SandboxError, SandboxTimeout
+from harnessed.integrations.sandbox.errors import SandboxBusyError
 
 from .worker import Request
+
+_DISCONNECT_SECONDS = 5.0
 
 _MIN_DEADLINE_SECONDS = 0.001
 
@@ -127,6 +130,7 @@ class WorkerProcess:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 limit=maximum,
+                creationflags=0x08000000 if os.name == "nt" else 0,
             )
         )
         try:
@@ -140,6 +144,8 @@ class WorkerProcess:
         async with asyncio.timeout(timeout_seconds):
             assert self.process.stdout is not None
             ready = await self.process.stdout.readline()
+        if ready.strip() == b'{"busy":true}':
+            raise SandboxBusyError("Sandbox already has an active connection")
         if ready.strip() != b'{"ready":true}':
             raise SandboxError("Sandbox worker did not become ready: " + self._diagnostics())
 
@@ -161,6 +167,16 @@ class WorkerProcess:
                 return await self._exchange(payload, maximum)
         finally:
             self._lock.release()
+
+    async def disconnect(self) -> None:
+        process = self.process
+        try:
+            if process is not None and process.stdin is not None and process.returncode is None:
+                process.stdin.close()
+                async with asyncio.timeout(_DISCONNECT_SECONDS):
+                    await process.wait()
+        finally:
+            await self.aclose()
 
     async def aclose(self) -> None:
         process = self.process

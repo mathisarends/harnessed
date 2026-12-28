@@ -341,7 +341,7 @@ def test_worker_ignores_a_denied_kill_of_exited_processes_only_on_macos(
         kill_group(group, signal_number)
 
     monkeypatch.setattr(worker_runtime.os, "killpg", deny_after_the_first_kill)
-    monkeypatch.setattr(worker_runtime, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(worker_runtime, "sys", SimpleNamespace(platform=platform, argv=["-c"]))
     reply = run_until_deadline()
     assert killed, "The deadline must stop the command"
     assert reply["error_type"] == error_type
