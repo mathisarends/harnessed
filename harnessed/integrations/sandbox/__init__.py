@@ -14,8 +14,9 @@ from harnessed.shell import Shell, WorkspaceExecutables
 from harnessed.workspace import Directory
 from harnessed.workspace.contribution import WorkspaceInputs
 
-from .snapshot import materialize
-from .transport import finish
+from .errors import SandboxBusyError
+from .snapshot import WorkspaceSnapshot, materialize
+from .transport import WorkerClient, finish
 from .types import (
     NetworkAccess,
     SandboxConfig,
@@ -90,18 +91,18 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
     async def _start(self, backend: SandboxRuntime, root: Directory | None) -> None:
         if root is None:
             assert self.config.workspace is not None
-            await backend.start(self._config_for(self.config.workspace))
+            await backend.start(self.config_for(self.config.workspace))
             return
         temporary = TemporaryDirectory(prefix="harnessed-")
         try:
             path = Path(temporary.name)
             await run_sync(partial(materialize, root, path, self.config.limits))
             source = Workspace.copy_from(path, exclude=())
-            await backend.start(self._config_for(source))
+            await backend.start(self.config_for(source))
         finally:
             await run_sync(temporary.cleanup)
 
-    def _config_for(self, source: Workspace) -> SandboxConfig:
+    def config_for(self, source: Workspace) -> SandboxConfig:
         return SandboxConfig(
             workspace=source,
             network=self.config.network,
@@ -111,14 +112,13 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
             startup_timeout_seconds=self.config.startup_timeout_seconds,
         )
 
+    async def snapshot(self) -> WorkspaceSnapshot:
+        return await capture_workspace(self.filesystem)
+
     async def export(self, *, source: str, destination: str | Path) -> None:
-        workspace_path(Path(source).as_posix())
-        data = await self.filesystem.read_bytes(
-            Path(source), limit=self.config.limits.max_transfer_bytes + 1
+        await export_workspace(
+            self.filesystem, self.config.limits, source=source, destination=destination
         )
-        if len(data) > self.config.limits.max_transfer_bytes:
-            raise SandboxError("Export exceeds max_transfer_bytes")
-        await run_sync(partial(export_file, Path(destination), data))
 
     def _backend(self) -> SandboxRuntime:
         if self.recipe is self:
@@ -137,13 +137,32 @@ class Sandbox(Plugin[SandboxOptions[Workspace | None]], slot="workspace"):
         )
 
 
+async def capture_workspace(files: Filesystem) -> WorkspaceSnapshot:
+    if not isinstance(files, WorkerClient):
+        raise SandboxError("This sandbox does not support workspace snapshots")
+    data = await files.snapshot_bytes()
+    return await run_sync(partial(WorkspaceSnapshot.from_bytes, data))
+
+
+async def export_workspace(
+    files: Filesystem, limits: SandboxLimits, *, source: str, destination: str | Path
+) -> None:
+    workspace_path(Path(source).as_posix())
+    data = await files.read_bytes(Path(source), limit=limits.max_transfer_bytes + 1)
+    if len(data) > limits.max_transfer_bytes:
+        raise SandboxError("Export exceeds max_transfer_bytes")
+    await run_sync(partial(export_file, Path(destination), data))
+
+
 __all__ = [
     "NetworkAccess",
     "Sandbox",
+    "SandboxBusyError",
     "SandboxConfig",
     "SandboxError",
     "SandboxLimits",
     "SandboxRuntime",
     "Workspace",
     "WorkspaceMode",
+    "WorkspaceSnapshot",
 ]

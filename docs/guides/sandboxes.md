@@ -45,7 +45,9 @@ and `filesystem` are the services that plugins reach with `needs(Shell)` and
 Python calls are application operations; model tool calls still pass through the
 tool registry and approval policy.
 
-Each mount creates a fresh container, a read-only root filesystem and bounded
+See [shared containers and workspace snapshots](sandbox-lifetimes.md).
+
+Each `DockerSandbox` mount creates a container with a read-only root and bounded
 tmpfs mounts for `/workspace` and `/tmp`. The workload runs as UID/GID 65532,
 with all Linux capabilities dropped, no new privileges, no Docker socket,
 bounded CPU/memory/process counts, and networking disabled by default. Container
@@ -57,7 +59,7 @@ host launcher, outside the workload. Images declaring automatic volumes are
 rejected, image health checks are disabled, and the engine must report Linux
 CPU, memory, swap and PID limit support.
 
-The container starts eagerly when the session opens. Each operation uses a new
+The session-owned container starts when the session opens. Each operation uses a new
 `docker exec` and Python helper; the helper source is read once per backend.
 `grep` runs discovery, metadata checks and preview reads inside a single helper
 request, so searching 1000 files needs one `docker exec`, rather than one per
@@ -187,8 +189,8 @@ the runtime boundary.
 Exports accept one regular binary file and one exact application-selected host
 destination. They never extract an untrusted archive on the host. The destination
 is replaced atomically. Export is an application operation, not an exposed model
-tool, and must happen before session close. Copied data is discarded on close;
-a reopened conversation gets a fresh sandbox from the configured source.
+tool. Export before the owning session or connection closes. A conversation
+contains no sandbox files. A session-owned copy is discarded on close.
 
 Session startup awaits the asynchronous backend `start()` before making its
 services available. A successful return guarantees the workspace and both
@@ -212,17 +214,18 @@ the agent process and are outside this isolation boundary.
 
 A command that reaches its timeout is killed with its process group and raises
 `SandboxTimeout`, whose `stdout` and `stderr` hold the output so far. The sandbox,
-its files and other calls stay available. A process that detached itself into a new
-session keeps running until the sandbox closes, within the same resource limits.
+its files and other calls stay available. In a session-owned sandbox, detached
+processes can run until the sandbox closes under the same resource limits.
 
-Cancellation and transport or protocol failures close the entire sandbox, because
+Cancellation and transport or protocol failures close a session-owned sandbox, because
 the state of the running command is unknown. This includes a worker that does not
 answer within 5 seconds after a command's timeout. Later calls fail; open a new
-session to obtain a fresh runtime.
+session to obtain a fresh runtime. With an explicit Docker connection these
+failures close the connection. Reconnect to check the outcome before retrying.
 
 File-not-found, read-only and ordinary file validation errors are returned
-without retrying the operation. Exiting a session
-removes the Docker container or kills the Bubblewrap scope. Cleanup failures are
+without retrying. Session cleanup removes a session-owned Docker container
+or kills the Bubblewrap scope. Cleanup failures are
 reported rather than falling back to local execution.
 
 ## Implement another backend

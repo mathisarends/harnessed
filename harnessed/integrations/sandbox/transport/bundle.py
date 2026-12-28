@@ -25,6 +25,6 @@ def worker_source() -> str:
     root = files("harnessed.integrations.sandbox.transport.worker")
     sources = {
         name: root.joinpath(f"{name}.py").read_text(encoding="utf-8")
-        for name in ("models", "filesystem", "runtime", "__init__", "__main__")
+        for name in ("models", "filesystem", "archive", "runtime", "__init__", "__main__")
     }
     return "_sources = " + repr(sources) + "\n" + _BOOTSTRAP

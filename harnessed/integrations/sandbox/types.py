@@ -20,6 +20,7 @@ class NetworkAccess(StrEnum):
 
 
 class WorkspaceMode(StrEnum):
+    EMPTY = "empty"
     COPY = "copy"
     MOUNT = "mount"
 
@@ -32,11 +33,15 @@ class Workspace(PluginConfig):
 
     @model_validator(mode="after")
     def validate_mode(self) -> Self:
-        if self.mode is WorkspaceMode.COPY and self.readonly:
+        if self.mode is not WorkspaceMode.MOUNT and self.readonly:
             raise ValueError("Read-only workspaces require mount mode")
         if self.mode is WorkspaceMode.MOUNT and self.exclude:
             raise ValueError("Mount mode does not support exclusions")
         return self
+
+    @classmethod
+    def empty(cls) -> Self:
+        return cls(path=Path(), mode=WorkspaceMode.EMPTY, exclude=())
 
     @classmethod
     def copy_from(
@@ -59,6 +64,10 @@ class SandboxLimits(PluginConfig):
     workspace_mb: int = Field(default=128, ge=1)
     tmp_mb: int = Field(default=64, ge=1)
     max_transfer_bytes: int = Field(default=16_777_216, ge=256)
+
+    @property
+    def archive_bytes(self) -> int:
+        return min(self.max_transfer_bytes, self.workspace_mb * BYTES_PER_MIB)
 
 
 class SandboxOptions[Source](PluginConfig):

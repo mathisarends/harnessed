@@ -5,8 +5,8 @@ from typing import assert_type, override
 from harnessed import Plugin, Session
 from harnessed.filesystem import Filesystem, SearchResult
 from harnessed.integrations.bubblewrap import BubblewrapSandbox
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import Sandbox, SandboxRuntime, Workspace
+from harnessed.integrations.docker import DockerSandbox, DockerSandboxInstance, DockerSandboxRef
+from harnessed.integrations.sandbox import Sandbox, SandboxRuntime, Workspace, WorkspaceSnapshot
 from harnessed.shell import ProcessResult, Shell
 from harnessed.workspace import Blob, Directory, Json, JsonLines, Mount, Scratch, Text
 
@@ -45,3 +45,22 @@ async def use_services(sandbox: Sandbox, session: Session) -> None:
     assert_type(await filesystem.read("file.txt"), str)
     assert_type(await filesystem.read_bytes(Path("result.bin"), limit=1024), bytes)
     assert_type(await filesystem.grep("TODO", pattern="**/*.py", limit=20), SearchResult)
+
+
+async def managed_workspace(docker: DockerSandbox, session: Session) -> None:
+    assert_type(await session.plugin(docker).snapshot(), WorkspaceSnapshot)
+    async with docker.temporary() as temporary:
+        assert_type(temporary, DockerSandboxInstance)
+    ref = await docker.create()
+    assert_type(ref, DockerSandboxRef)
+    async with docker.connect(ref) as sandbox:
+        assert_type(sandbox, DockerSandboxInstance)
+        assert_type(sandbox.ref, DockerSandboxRef)
+        assert_type(sandbox.shell, Shell)
+        assert_type(sandbox.filesystem, Filesystem)
+        snapshot = await sandbox.snapshot()
+        assert_type(snapshot, WorkspaceSnapshot)
+    await docker.remove(ref)
+    restored = await docker.restore(WorkspaceSnapshot.from_bytes(snapshot.data))
+    assert_type(restored, DockerSandboxRef)
+    await docker.remove(restored)

@@ -1,11 +1,9 @@
 import base64
 import fnmatch
-import io
 import json
 import os
 import stat
 import sys
-import tarfile
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
@@ -13,35 +11,6 @@ from pathlib import PurePosixPath
 from typing import TypedDict
 
 from .models import Operation, Request
-
-
-def import_archive(request: Request) -> None:
-    if sys.platform == "win32":
-        raise RuntimeError("The sandbox worker must execute inside a POSIX sandbox")
-    with opened(".", directory=True):
-        pass
-    data = base64.b64decode(request.text, validate=True)
-    if len(data) > request.max_transfer_bytes:
-        raise ValueError("Workspace import exceeds max_transfer_bytes")
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
-        total = 0
-        for member in archive:
-            parts(member.name)
-            if member.isdir():
-                with parent(member.name + "/.seed", create=True):
-                    pass
-                continue
-            if not member.isfile():
-                raise ValueError("Workspace archives may contain only regular files")
-            total += member.size
-            if total > request.max_transfer_bytes:
-                raise ValueError("Workspace import exceeds max_transfer_bytes")
-            stream = archive.extractfile(member)
-            assert stream is not None
-            with stream:
-                write_bytes(member.name, stream.read(), request.max_transfer_bytes)
-            with opened(member.name) as fd:
-                os.fchmod(fd, member.mode & 0o777)
 
 
 def parts(path: str) -> tuple[str, ...]:

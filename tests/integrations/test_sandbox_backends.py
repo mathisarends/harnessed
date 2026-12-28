@@ -10,6 +10,7 @@ import pytest
 from harnessed import Agent, Plugin
 from harnessed.errors import SandboxTimeout
 from harnessed.integrations import bubblewrap, docker
+from harnessed.integrations.docker import lease
 from harnessed.integrations.sandbox import (
     SandboxConfig,
     SandboxError,
@@ -32,6 +33,65 @@ ENGINE = json.dumps(
         "CpuCfsQuota": True,
     }
 ).encode()
+
+
+async def test_managed_sandbox_validates_identity_and_never_reseeds(monkeypatch, tmp_path):
+    calls = []
+    container_id = "1" * 64
+    labels = {}
+    state = {"Running": True, "StartedAt": "initial"}
+    replies = []
+    metadata = {"Id": container_id, "State": state, "Config": {"Labels": labels}}
+
+    async def run(argv, *, timeout_seconds, input=b"", **kwargs):
+        calls.append(argv[1])
+        output = b""
+        match argv[1]:
+            case "info":
+                output = ENGINE
+            case "image":
+                output = b"null"
+            case "create":
+                key, value = argv[argv.index("--label") + 1].split("=", 1)
+                labels[key] = value
+            case "exec":
+                assert json.loads(input)["operation"] == "import"
+                output = b'{"value":null,"error":null,"error_type":null}'
+            case "container":
+                output = json.dumps(metadata).encode()
+            case "rm":
+                assert argv[-1] == container_id
+        return ProcessOutput(0, output, b"")
+
+    class Channel:
+        async def start(self, argv, **kwargs):
+            assert argv[3] == container_id and "--exclusive" in argv
+            replies.append("open")
+
+        async def disconnect(self):
+            replies.append("disconnect")
+
+    monkeypatch.setattr(docker, "run_process", run)
+    monkeypatch.setattr(lease, "WorkerProcess", Channel)
+    recipe = docker.DockerSandbox(image="image", workspace=Workspace.copy_from(tmp_path))
+    ref = await recipe.create()
+    async with recipe.connect(ref) as sandbox:
+        assert sandbox.ref == ref
+    assert calls.count("create") == calls.count("exec") == 1
+    assert "rm" not in calls
+    assert replies == ["open", "disconnect"]
+    with pytest.raises(SandboxError, match="configuration"):
+        async with docker.DockerSandbox(image="different").connect(ref):
+            pytest.fail("A changed configuration must not silently reuse the container")
+    state["StartedAt"] = "restart"
+    with pytest.raises(SandboxError, match="restarted"):
+        async with recipe.connect(ref):
+            pytest.fail("A fresh tmpfs cannot stand in for the previous workspace")
+    labels.clear()
+    with pytest.raises(SandboxError, match="managed"):
+        await recipe.remove(ref)
+    assert "rm" not in calls
+    assert replies == ["open", "disconnect"]
 
 
 @pytest.mark.parametrize(

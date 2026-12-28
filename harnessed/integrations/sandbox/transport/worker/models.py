@@ -18,6 +18,7 @@ class Operation(StrEnum):
     REPLACE = "replace"
     READ_BYTES = "read_bytes"
     IMPORT = "import"
+    SNAPSHOT = "snapshot"
 
 
 @dataclass(frozen=True, slots=True)
