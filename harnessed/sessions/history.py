@@ -173,10 +173,7 @@ class WorkingHistory:
         return len(messages)
 
     def items(self) -> tuple[HistoryEntry, ...]:
-        def position(item: HistoryEntry) -> int:
-            return -1 if item.summary else item.position
-
-        return tuple(sorted(self._items.values(), key=position))
+        return tuple(sorted(self._items.values(), key=_summary_first))
 
     def snapshot(self) -> tuple[Message, ...]:
         if self._snapshot is None:
@@ -401,6 +398,10 @@ def derive_requests(events: Iterable[RecordedEvent]) -> tuple[ModelRequest, ...]
 
 def derive_messages(events: Iterable[RecordedEvent]) -> tuple[Message, ...]:
     return tuple(message for _, message in _derive_message_entries(events))
+
+
+def _summary_first(entry: HistoryEntry) -> int:
+    return -1 if entry.summary else entry.position
 
 
 def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int, Message], ...]:

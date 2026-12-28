@@ -207,29 +207,29 @@ class ModelUsage:
 
 def sum_usage(usages: Iterable[ModelUsage]) -> ModelUsage:
     values = tuple(usages)
-
-    def optional[N: (int, float)](counts: Iterable[N | None]) -> N | None:
-        values = iter(counts)
-        total = next(values, None)
-        if total is None:
-            return None
-        for value in values:
-            if value is None:
-                return None
-            total += value
-        return total
-
     input_tokens = sum(value.input_tokens for value in values)
     output_tokens = sum(value.output_tokens for value in values)
     return ModelUsage(
         input_tokens,
         output_tokens,
-        optional(value.cache_read_tokens for value in values),
-        optional(value.cache_write_tokens for value in values),
-        optional(value.reasoning_tokens for value in values),
-        optional(value.cost for value in values),
-        cache_write_1h_tokens=optional(value.cache_write_1h_tokens for value in values),
+        _sum_if_all_known(value.cache_read_tokens for value in values),
+        _sum_if_all_known(value.cache_write_tokens for value in values),
+        _sum_if_all_known(value.reasoning_tokens for value in values),
+        _sum_if_all_known(value.cost for value in values),
+        cache_write_1h_tokens=_sum_if_all_known(value.cache_write_1h_tokens for value in values),
     )
+
+
+def _sum_if_all_known[N: (int, float)](counts: Iterable[N | None]) -> N | None:
+    values = iter(counts)
+    total = next(values, None)
+    if total is None:
+        return None
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return total
 
 
 class ToolArgumentsMode(StrEnum):
