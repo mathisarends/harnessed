@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.40.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
+extensions: [.smelt/rules/*.py]
 
 project:
   root_packages: [harnessed]
@@ -281,3 +282,4 @@ rules:
   docs/excess-paragraph-words: {max: 80}
   complexity/excess-module-imports: {max: 20}
   layout/misplaced-local-helper: on
+  project/react-loop-contract: on
