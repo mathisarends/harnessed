@@ -1,6 +1,7 @@
 from functools import partial
 from itertools import islice
 from pathlib import Path, PurePath
+from stat import S_ISDIR
 from tempfile import NamedTemporaryFile
 
 from harnessed.backends.filesystem import FileStat, SearchResult
@@ -69,23 +70,28 @@ class LocalFilesystem:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    def _path(self, path: str | PurePath) -> Path:
-        resolved = (self.root / path).resolve()
+    def _path(self, path: str | PurePath, *, follow_symlinks: bool = True) -> Path:
+        entry = self.root / path
+        if follow_symlinks or entry.name == "..":
+            resolved = entry.resolve()
+        else:
+            resolved = entry.parent.resolve() / entry.name
         if not resolved.is_relative_to(self.root):
             raise ConfigError(f"Path is outside the workspace: {path}")
         return resolved
 
     def _stat(self, path: Path) -> FileStat:
-        info = path.stat()
+        info = path.lstat()
         return FileStat(
-            path.relative_to(self.root).as_posix(), info.st_size, path.is_dir(), info.st_mtime
+            path.relative_to(self.root).as_posix(),
+            info.st_size,
+            S_ISDIR(info.st_mode),
+            info.st_mtime,
         )
 
     async def list(self, path: str | PurePath = Path()) -> tuple[FileStat, ...]:
         def entries() -> tuple[FileStat, ...]:
-            return tuple(
-                self._stat(self._path(item)) for item in sorted(self._path(path).iterdir())
-            )
+            return tuple(self._stat(item) for item in sorted(self._path(path).iterdir()))
 
         return await run_sync(entries)
 
@@ -97,7 +103,10 @@ class LocalFilesystem:
 
         def matches() -> tuple[PurePath, ...]:
             items = islice(self.root.glob(pattern), limit)
-            return tuple(self._path(item).relative_to(self.root) for item in sorted(items))
+            return tuple(
+                self._path(item, follow_symlinks=False).relative_to(self.root)
+                for item in sorted(items)
+            )
 
         return await run_sync(matches)
 
@@ -108,7 +117,7 @@ class LocalFilesystem:
         return await run_sync(lambda: self._path(path).exists())
 
     async def delete(self, path: str | PurePath) -> None:
-        await run_sync(lambda: self._path(path).unlink())
+        await run_sync(lambda: self._path(path, follow_symlinks=False).unlink())
 
     async def replace(self, path: str | PurePath, old: str, new: str) -> None:
         if not old:
