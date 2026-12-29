@@ -74,6 +74,13 @@ should share a conversation. To choose another provider or set generation option
 
 ### Compose a coding agent from parts
 
+Install the `skills` extra to load skills from disk. Make sure `.agents/skills/`
+exists in your working directory.
+
+```bash
+uv add "harnessed[openai,skills]"
+```
+
 A coding agent is a list of plugins. Removing a line removes its tools, instructions
 and hooks:
 
