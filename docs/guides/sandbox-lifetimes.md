@@ -13,8 +13,7 @@ after the last one. Each run opens a separate conversation.
 
 ```python
 from harnessed import Agent
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.plugins import FileTools, ShellTools
+from harnessed.plugins import DockerSandbox, FileTools, ShellTools
 
 docker = DockerSandbox(image="python:3.12-slim")
 
@@ -33,7 +32,7 @@ conversation in your own storage. A session ID selects conversation history.
 The application selects the workspace separately.
 
 ```python
-from harnessed.integrations.docker import DockerSandboxRef
+from harnessed.backends.docker import DockerSandboxRef
 
 ref = await docker.create()
 saved_id = ref.id
@@ -88,7 +87,7 @@ container on the selected engine and uses the snapshot in place of any configure
 copy source.
 
 ```python
-from harnessed.integrations.sandbox import WorkspaceSnapshot
+from harnessed.sandbox import WorkspaceSnapshot
 
 ref = DockerSandboxRef(saved_id)
 async with docker.connect(ref) as sandbox:

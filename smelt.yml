@@ -53,8 +53,7 @@ architecture:
         - harnessed.approvals
         - harnessed.children
         - harnessed.context
-        - harnessed.filesystem
-        - harnessed.shell
+        - harnessed.backends
         - harnessed.prompts.instructions
       may_depend_on: [kernel, tracing, contracts, events, state, plugin]
       third_party: {allow: [pydantic, yaml]}
@@ -66,10 +65,18 @@ architecture:
       modules: [harnessed.runtime, harnessed.skills.tools]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks]
       third_party: {allow: [pydantic, yaml]}
+    sandbox:
+      modules: [harnessed.sandbox]
+      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features]
+      third_party: {allow: [pydantic, yaml]}
+    sandbox_backends:
+      modules: [harnessed.backends.docker, harnessed.backends.bubblewrap]
+      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, sandbox]
+      third_party: {allow: [pydantic, yaml]}
     plugins:
       modules: [harnessed.plugins]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters]
-      third_party: {allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio, pydantic_monty]}
+      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters, sandbox, sandbox_backends]
+      third_party: {allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio, pydantic_monty, opentelemetry, genai_prices]}
     experimental:
       modules: [harnessed.experimental]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
@@ -78,10 +85,10 @@ architecture:
       modules: [harnessed.models.pydantic_ai]
       may_depend_on: [kernel, contracts]
       third_party: {allow: [pydantic, pydantic_ai]}
-    integrations:
-      modules: [harnessed.integrations]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins]
-      third_party: {allow: [pydantic, yaml, opentelemetry, genai_prices, openai, websockets, PIL]}
+    openai_live:
+      modules: [harnessed.openai_live]
+      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
+      third_party: {allow: [pydantic, yaml, openai, websockets, PIL]}
     sdk:
       modules: [harnessed]
       may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters]
@@ -109,20 +116,20 @@ architecture:
       only: [harnessed.plugins.mcp.**]
       reason: The MCP plugin owns the client transport, protocol types and remote schema validation.
     opentelemetry:
-      only: [harnessed.integrations.opentelemetry]
+      only: [harnessed.plugins.opentelemetry.plugin, harnessed.plugins.opentelemetry.exporter]
       reason: Other modules report spans through harnessed.tracing.
     genai_prices:
-      only: [harnessed.integrations.pricing]
+      only: [harnessed.plugins.pricing.plugin]
       reason: Prices reach the SDK through the PriceUsage hook.
     openai-live:
       dependencies: [openai, websockets, PIL]
-      only: [harnessed.integrations.openai_live.**]
+      only: [harnessed.openai_live.**]
       reason: Voice agents use the Live API and decode delegated camera frames with Pillow.
     harnessed.runtime.session:
-      only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.integrations.**]
-      reason: Composition and integrations use the application session; hooks, features and runtime components take narrow services.
+      only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.openai_live.**]
+      reason: Composition and voice sessions use the application session; hooks, features and runtime components take narrow services.
   optional_imports:
-    default_entries: [harnessed, harnessed.plugins, harnessed.experimental, harnessed.testing]
+    default_entries: [harnessed, harnessed.backends, harnessed.sandbox, harnessed.plugins, harnessed.experimental, harnessed.testing]
     extras:
       models:
         add_entries: [harnessed.models.pydantic_ai]
@@ -139,13 +146,13 @@ architecture:
       mcp:
         imports: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
       otel:
-        add_entries: [harnessed.integrations.opentelemetry]
+        add_entries: [harnessed.plugins.opentelemetry]
         imports: [opentelemetry]
       pricing:
-        add_entries: [harnessed.integrations.pricing]
+        add_entries: [harnessed.plugins.pricing]
         imports: [genai_prices]
       openai-live:
-        add_entries: [harnessed.integrations.openai_live]
+        add_entries: [harnessed.openai_live]
         imports: [openai, websockets, PIL]
       pytest:
         entries: [harnessed.testing, harnessed.testing.contracts]
@@ -181,7 +188,7 @@ architecture:
       match: harnessed.plugins.mcp
       required: [plugin, transport]
     worker-api:
-      match: harnessed.integrations.sandbox.transport.worker
+      match: harnessed.sandbox.worker
       required: [models, filesystem, runtime, __main__]
     tool-facade:
       match: harnessed.tools
@@ -213,7 +220,7 @@ overrides:
         reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
       errors: {}
   sandbox-worker:
-    match: harnessed.integrations.sandbox.transport.worker
+    match: harnessed.sandbox.worker
     style:
       errors: {}
   testing-assertions:

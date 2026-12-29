@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path, PurePath, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from harnessed.filesystem import FileStat, Filesystem, LocalFilesystem
+from harnessed.backends import FileStat, Filesystem, LocalFilesystem
 from harnessed.kernel import run_sync
 
 from .sources import ExtensionSources, ModuleSource

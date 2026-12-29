@@ -14,6 +14,7 @@ from harnessed import (
     ToolContext,
     tool,
 )
+from harnessed.backends import ProcessResult
 from harnessed.errors import ApprovalUnavailable
 from harnessed.events import ApprovalNeededEvent, ApprovalRequestedEvent, ApprovalResolvedEvent
 from harnessed.hooks import RequestApproval, ToolPolicy
@@ -27,9 +28,16 @@ from harnessed.models import (
     ToolStatus,
     UserAuthorization,
 )
-from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace, ShellAction, ShellTools
-from harnessed.shell import ProcessResult
+from harnessed.plugins import (
+    CustomWorkspace,
+    FileTools,
+    LocalWorkspace,
+    ShellAction,
+    ShellTools,
+    SubagentAction,
+)
 from harnessed.testing import ScriptedModel, call
+from harnessed.tools.references import action_identity
 from tests._audit import roundtrip
 from tests._commits import CommitRecorder
 
@@ -55,6 +63,17 @@ class RecordingBackend:
     ) -> ProcessResult:
         self.commands.append(argv)
         return ProcessResult(0, "ok", "")
+
+
+@pytest.mark.parametrize(
+    ("action", "identity"),
+    [
+        (ShellAction.EXECUTE, "harnessed.plugins.shell:ShellAction:execute"),
+        (SubagentAction.DELEGATE, "harnessed.plugins.subagents:SubagentAction:delegate"),
+    ],
+)
+def test_moving_a_tool_preserves_its_saved_approval_identity(action, identity):
+    assert action_identity(action) == identity
 
 
 async def test_file_grant_from_before_the_action_rename_still_requires_the_same_path(tmp_path):

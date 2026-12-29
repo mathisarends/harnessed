@@ -15,7 +15,7 @@ An `agent.run()` call opens and closes its own session. Multiple turns inside
 
 ```python
 from harnessed import Agent
-from harnessed.integrations.opentelemetry import OTLPTracing
+from harnessed.plugins.opentelemetry import OTLPTracing
 
 agent = Agent(model="openai:gpt-4.1-mini", plugins=[OTLPTracing()])
 ```
@@ -26,7 +26,7 @@ With no arguments, the plugin uses standard OpenTelemetry settings such as
 for example when sending traces to a local Phoenix project:
 
 ```python
-from harnessed.integrations.opentelemetry import OTLPExport, OTLPTracing
+from harnessed.plugins.opentelemetry import OTLPExport, OTLPTracing
 
 tracing = OTLPTracing(
     export=OTLPExport(
@@ -55,7 +55,7 @@ and an OTLP/HTTP exporter; it never installs or replaces the global provider.
 import asyncio
 
 from harnessed import Agent
-from harnessed.integrations.opentelemetry import OpenTelemetryTracer, otlp_provider
+from harnessed.plugins.opentelemetry import OpenTelemetryTracer, otlp_provider
 
 
 async def main() -> None:
@@ -236,7 +236,7 @@ Register the application's text credentials directly, wherever they come from.
 ```python
 import os
 
-from harnessed.integrations.opentelemetry import ContentCapture, OpenTelemetryTracer
+from harnessed.plugins.opentelemetry import ContentCapture, OpenTelemetryTracer
 
 tracer = OpenTelemetryTracer(
     tracer_provider=provider,
@@ -429,7 +429,7 @@ created and before registered secret values are masked, JSON serialization and
 size limits. Registered values are masked in callback replacements as well.
 
 ```python
-from harnessed.integrations.opentelemetry import (
+from harnessed.plugins.opentelemetry import (
     ContentCapture,
     OpenTelemetryTracer,
     TraceContent,

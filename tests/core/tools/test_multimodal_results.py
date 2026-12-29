@@ -14,7 +14,7 @@ from harnessed.models import (
     ToolResult,
 )
 from harnessed.plugins import Rules, when
-from harnessed.plugins.spill import SpillStore, ToolOutputPreview
+from harnessed.plugins.output_preview import SpillStore, ToolOutputPreview
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit, AuditProjection, roundtrip
 

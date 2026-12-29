@@ -2,6 +2,25 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+### Breaking changes
+
+Update imports for the new package layout. The installation extras stay the same.
+
+- Import `DockerSandbox`, `BubblewrapSandbox`, `DockerSandboxInstance` and
+  `Sandbox` from `harnessed.plugins` alongside `LocalWorkspace` and `CustomWorkspace`.
+  Import workspace settings, snapshots and `SandboxRuntime` from `harnessed.sandbox`.
+- Replace `harnessed.filesystem` and `harnessed.shell` with `harnessed.backends`.
+  Import `DockerSandboxRef` and `DockerCommands` from `harnessed.backends.docker`,
+  `BubblewrapCommands` from `harnessed.backends.bubblewrap` and `SandboxError`
+  from `harnessed.errors`.
+- Replace `harnessed.integrations.opentelemetry` and `harnessed.integrations.pricing`
+  with `harnessed.plugins.opentelemetry` and `harnessed.plugins.pricing`.
+  Import the voice API from `harnessed.openai_live`.
+- Use `harnessed.plugins` for `CallEnvelope` and `ToolOutputPreview`.
+  Import `SpillStore` from `harnessed.plugins.output_preview`.
+
 ## 0.41.0 (2026-12-28)
 
 - [Docker sandboxes](docs/guides/sandbox-lifetimes.md) can outlive a session.

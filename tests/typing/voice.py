@@ -13,7 +13,7 @@ from openai.types.live import (
 )
 
 from harnessed import Agent, Session
-from harnessed.integrations.openai_live import (
+from harnessed.openai_live import (
     Announcements,
     DelegationEvent,
     DelegationVideoDeltaEvent,

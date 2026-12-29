@@ -1,15 +1,15 @@
 from pathlib import Path
 from typing import assert_type
 
-from harnessed.plugins import BackgroundCommands, ShellTools
-from harnessed.plugins.shell import CommandResult
-from harnessed.shell import (
+from harnessed.backends import (
     LocalShell,
     ProcessSnapshot,
     ProcessState,
     RunningProcess,
     SupportsBackgroundCommands,
 )
+from harnessed.plugins import BackgroundCommands, ShellTools
+from harnessed.plugins.shell import CommandResult
 
 backend: SupportsBackgroundCommands = LocalShell()
 ShellTools(background=BackgroundCommands(timeout_seconds=60, max_commands=4))

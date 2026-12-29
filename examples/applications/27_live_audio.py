@@ -4,7 +4,7 @@ import asyncio
 
 from examples.applications._simulated_openai import SimulatedOpenAI
 from harnessed import Agent
-from harnessed.integrations.openai_live import VoiceAgent
+from harnessed.openai_live import VoiceAgent
 from harnessed.testing import ScriptedModel
 
 _DEADLINE_SECONDS = 15.0

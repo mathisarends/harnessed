@@ -258,7 +258,7 @@ extra close such gaps and keep prices current:
 
 ```python
 from harnessed import Agent
-from harnessed.integrations.pricing import Pricing, live_prices
+from harnessed.plugins.pricing import Pricing, live_prices
 
 # my_model is a custom Model whose ModelInfo names a model genai-prices knows.
 agent = Agent(model=my_model, plugins=[Pricing()])

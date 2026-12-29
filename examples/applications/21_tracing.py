@@ -9,8 +9,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 
 from harnessed import Agent, Plugin, tool
-from harnessed.integrations.opentelemetry import OpenTelemetryTracer, otlp_provider
 from harnessed.models import ModelUsage
+from harnessed.plugins.opentelemetry import OpenTelemetryTracer, otlp_provider
 from harnessed.testing import ScriptedModel, call, reply
 from harnessed.tracing import record, traced
 

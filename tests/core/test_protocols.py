@@ -5,13 +5,12 @@ import pytest
 
 from harnessed import Agent as Application, Approvals, Plugin, PluginScope
 from harnessed.approvals import Approver
+from harnessed.backends import Filesystem, ProcessResult, Shell
 from harnessed.context import Summarizer, TokenCounter
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.filesystem import Filesystem
 from harnessed.models import Decision, Model, ModelChunk, ToolCall
 from harnessed.plugins import FileTools, ShellTools
-from harnessed.plugins.spill import SpillStore
-from harnessed.shell import ProcessResult, Shell
+from harnessed.plugins.output_preview import SpillStore
 from harnessed.testing import ScriptedModel
 from harnessed.tools.hooks import ToolPolicy
 

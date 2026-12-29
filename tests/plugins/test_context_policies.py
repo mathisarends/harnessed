@@ -49,7 +49,7 @@ from harnessed.models import (
     UserMessage,
 )
 from harnessed.plugins import LatestObservationOnly
-from harnessed.plugins.spill import SpillStore, ToolOutputPreview
+from harnessed.plugins.output_preview import SpillStore, ToolOutputPreview
 from harnessed.sessions.files import SessionFiles
 from harnessed.sessions.log import SessionLog
 from harnessed.testing import ExtractiveSummarizer, ScriptedModel

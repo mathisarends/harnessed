@@ -5,7 +5,7 @@ import asyncio
 from examples.applications._simulated_openai import SimulatedOpenAI
 from harnessed import Agent, ApprovalRules, Approvals, Inject, Plugin, ToolContext, tool
 from harnessed.events import ApprovalNeededEvent, ToolCallFinishedEvent, ToolProgressEvent
-from harnessed.integrations.openai_live import SpeechEvent, VoiceAgent
+from harnessed.openai_live import SpeechEvent, VoiceAgent
 from harnessed.testing import ScriptedModel, call
 
 

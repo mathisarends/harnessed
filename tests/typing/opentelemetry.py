@@ -5,7 +5,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from pydantic import JsonValue, SecretStr
 
 from harnessed import Agent
-from harnessed.integrations.opentelemetry import (
+from harnessed.plugins.opentelemetry import (
     ContentCapture,
     OpenTelemetryTracer,
     SecretText,

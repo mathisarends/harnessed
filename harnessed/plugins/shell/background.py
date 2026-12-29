@@ -4,10 +4,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+from harnessed.backends import (
+    ProcessResult,
+    ProcessState,
+    RunningProcess,
+    SupportsBackgroundCommands,
+)
 from harnessed.errors import SessionClosed
 from harnessed.models import ToolResult, ToolStatus, result_content, to_dict
 from harnessed.sessions.inbox import SessionInbox
-from harnessed.shell import ProcessResult, ProcessState, RunningProcess, SupportsBackgroundCommands
 from harnessed.tools import ToolError
 
 logger = logging.getLogger(__name__)

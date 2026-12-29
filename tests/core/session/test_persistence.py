@@ -20,7 +20,7 @@ from harnessed.events import (
 )
 from harnessed.models import ApprovalResponse, Decision, ImageReference, ToolCall, UserMessage
 from harnessed.plugins import ToolOutputPreview
-from harnessed.plugins.spill import SpillStore
+from harnessed.plugins.output_preview import SpillStore
 from harnessed.sessions import SessionCommit, SessionState
 from harnessed.sessions.control import SessionStatus
 from harnessed.sessions.values import PluginValues

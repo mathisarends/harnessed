@@ -5,10 +5,9 @@ model ask for the network for a single command, for example to install a package
 
 ```python
 from harnessed import Agent, Approvals
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import Workspace
 from harnessed.models import ApprovalResponse
-from harnessed.plugins import ShellTools
+from harnessed.plugins import DockerSandbox, ShellTools
+from harnessed.sandbox import Workspace
 
 
 def confirm(request) -> ApprovalResponse:
@@ -56,5 +55,5 @@ offline; the tool instructions tell the model that commands have no
 network.
 
 A [custom sandbox](sandboxes.md#implement-another-backend) supports requests when its
-shell implements `run_with_network()` of `SupportsNetworkCommands` from `harnessed.shell`.
+shell implements `run_with_network()` of `SupportsNetworkCommands` from `harnessed.backends`.
 It raises `NetworkUnavailable` from `harnessed.errors` when it did not start the command.

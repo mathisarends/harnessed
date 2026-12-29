@@ -133,7 +133,7 @@ are rejected.
 ## Backend extension
 
 `LocalShell` implements the optional `SupportsBackgroundCommands` protocol from
-`harnessed.shell`. Additional backends implement `start(argv, *, cwd,
+`harnessed.backends`. Additional backends implement `start(argv, *, cwd,
 timeout_seconds) -> RunningProcess` as well as the existing `run` contract. The returned
 handle supplies `snapshot()`, `wait()`, `write(text, *, eof=False)` and
 `terminate()`. It owns bounded capture, its deadline and descendant cleanup;

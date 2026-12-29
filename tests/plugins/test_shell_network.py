@@ -4,11 +4,11 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent, ApprovalRules, Approvals, Decision, Session
+from harnessed.backends import ProcessResult
 from harnessed.errors import CommandTimeout, ConfigError, NetworkUnavailable
 from harnessed.events import ApprovalRequestedEvent
 from harnessed.models import ApprovalResponse, ShellExecution, ToolResult, ToolStatus
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, ShellAction, ShellTools
-from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 from tests._audit import Audit
 

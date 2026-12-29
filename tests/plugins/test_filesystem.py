@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent, Approvals, Decision
-from harnessed.filesystem import LocalFilesystem
+from harnessed.backends import LocalFilesystem
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
 from harnessed.plugins import FileTools, LocalWorkspace
 from harnessed.testing import ScriptedModel

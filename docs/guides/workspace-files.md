@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import override
 
 from harnessed import Agent, Plugin, needs
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.plugins import FileTools, ShellTools
+from harnessed.plugins import DockerSandbox, FileTools, ShellTools
 from harnessed.testing import ScriptedModel
 from harnessed.workspace import Blob, Directory, JsonLines, Mount, Scratch
 
