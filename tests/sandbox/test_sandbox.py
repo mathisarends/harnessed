@@ -81,7 +81,8 @@ class MemoryServices:
 
     async def replace(self, path, old, new):
         text = await self.read(path)
-        if not old or text.count(old) != 1:
+        first = text.find(old)
+        if not old or first < 0 or text.find(old, first + 1) >= 0:
             raise ValueError("Expected one match")
         await self.write(path, text.replace(old, new, 1))
 

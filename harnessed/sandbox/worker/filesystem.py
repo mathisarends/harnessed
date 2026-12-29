@@ -132,9 +132,10 @@ def replace(request: Request) -> None:
     if not request.old:
         raise ValueError("The text to replace must not be empty")
     text = read(request)
-    count = text.count(request.old)
-    if count != 1:
-        raise ValueError(f"Expected one match; found {count}")
+    first = text.find(request.old)
+    if first < 0 or text.find(request.old, first + 1) >= 0:
+        found = "0" if first < 0 else "2 or more"
+        raise ValueError(f"Expected one match; found {found}")
     write(request.path, text.replace(request.old, request.new, 1), request.max_transfer_bytes)
 
 

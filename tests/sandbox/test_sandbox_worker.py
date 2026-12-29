@@ -98,6 +98,22 @@ def test_worker_rejects_the_old_timeout_protocol_before_decoding_fields():
     }
 
 
+@pytest.mark.parametrize(
+    ("old", "error"),
+    [
+        pytest.param("aa", "found 2 or more", id="overlapping"),
+        pytest.param("b", "found 0", id="missing"),
+        pytest.param("", "must not be empty", id="empty"),
+    ],
+)
+async def test_worker_rejects_invalid_edits_before_writing(tmp_path, worker_files, old, error):
+    path = tmp_path / "example.txt"
+    path.write_bytes(b"aaa")
+    with pytest.raises(ValueError, match=error):
+        await worker_files.replace(path.name, old, "-")
+    assert path.read_bytes() == b"aaa"
+
+
 async def test_local_and_remote_invalid_utf8_use_unicode_error_contract(tmp_path, worker_files):
     (tmp_path / "binary.bin").write_bytes(b"\xff")
     for files in (LocalFilesystem(tmp_path), worker_files):
