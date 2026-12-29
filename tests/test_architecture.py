@@ -15,38 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "harnessed"
 
 
-def test_event_vocabulary_does_not_depend_on_runtime():
-    live_and_catalog = {"completion.py", "live.py", "registry.py", "stream.py"}
-    paths = [
-        path for path in (PACKAGE / "events").glob("*.py") if path.name not in live_and_catalog
-    ]
-    assert paths
-    violations = []
-    for path in paths:
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom):
-                modules = [node.module or ""]
-            elif isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            else:
-                continue
-            if any(
-                module.startswith(
-                    (
-                        "harnessed.runtime",
-                        "harnessed.sessions",
-                        "harnessed.children",
-                        "harnessed.approvals",
-                        "harnessed.context",
-                        "harnessed.output",
-                    )
-                )
-                for module in modules
-            ):
-                violations.append(path.name)
-    assert violations == []
-
-
 def test_runtime_imports_between_packages_form_one_known_cycle():
     separate = (
         "events.completion",
@@ -224,20 +192,6 @@ def test_sdk_root_exports_application_and_plugin_authoring_names_only():
         "SessionStatus",
         "PluginValidation",
     }
-
-
-def test_the_built_in_loop_drives_turns_through_the_loop_contract_only():
-    tree = ast.parse((PACKAGE / "runtime" / "react_loop.py").read_text(encoding="utf-8"))
-    siblings = {
-        node.module for node in tree.body if isinstance(node, ast.ImportFrom) and node.level == 1
-    }
-    assert siblings == {"loop", "options"}
-    runtime = {
-        node.module
-        for node in tree.body
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("harnessed.runtime")
-    }
-    assert runtime == set()
 
 
 def test_the_runtime_reduces_history_through_the_context_strategy_only():

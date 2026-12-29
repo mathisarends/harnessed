@@ -308,27 +308,27 @@ class ChildExecution:
             )
             if not self.admitted.done():
                 self.admitted.set_result(RuntimeError("Child admission interrupted"))
-            if visible:
-                request = self.request
-                if request is not None and not request.completion.done():
-                    report = ChildReport(request.id, ChildReportState.UNAVAILABLE)
-                    await self._update(replace(self.runtime, report=report))
-                    request.completion.set_result(report)
-                receipt = SubagentFinishedEvent(
-                    self.started.child_session_id,
-                    status,
-                    text,
-                    self._usage(child) if child is not None else ModelUsage(0),
-                    run_id=self.started.call_id,
-                    stop_reason=self._stop_reason,
-                )
-                await self.parent.record(receipt)
-                await self.parent.flush()
-                self.completion.set_result(receipt)
-                if self._notify:
-                    await self._notify_parent("subagent.finished", to_dict(receipt))
-            else:
+            if not visible:
                 self.completion.set_result(RuntimeError("Child admission failed before start"))
+                return
+            request = self.request
+            if request is not None and not request.completion.done():
+                report = ChildReport(request.id, ChildReportState.UNAVAILABLE)
+                await self._update(replace(self.runtime, report=report))
+                request.completion.set_result(report)
+            receipt = SubagentFinishedEvent(
+                self.started.child_session_id,
+                status,
+                text,
+                self._usage(child) if child is not None else ModelUsage(0),
+                run_id=self.started.call_id,
+                stop_reason=self._stop_reason,
+            )
+            await self.parent.record(receipt)
+            await self.parent.flush()
+            self.completion.set_result(receipt)
+            if self._notify:
+                await self._notify_parent("subagent.finished", to_dict(receipt))
         except Exception as exc:  # noqa: BLE001 -- The pending submission and the parent control both receive the failure.
             if not self.completion.done():
                 self.completion.set_result(exc)

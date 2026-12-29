@@ -1,6 +1,6 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.39.0/docs/policy.md),
+Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.40.0/docs/policy.md),
 the shared settings of the maintainer's Python projects. `.smelt/base.yml` is a
 managed copy: `smelt policy sync` writes it, and nobody edits it by hand.
 `smelt.yml` holds what only this project knows: its layers, package APIs,
@@ -31,6 +31,11 @@ extra; the subprocess tests and `scripts/check_wheel.py` verify it at runtime.
 
 Every module under `harnessed.plugins` is a feature, so a plugin that imports
 another plugin fails `architecture/cross-feature-import`.
+
+The [project rule](https://github.com/mathisarends/smelt/blob/v0.40.0/docs/project-rules.md)
+`project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in
+loop to the contract custom loops use. `harnessed.runtime.react_loop` imports
+only `loop` and `options` from its own package.
 
 ### Package facades
 

@@ -100,23 +100,29 @@ class CommandPool:
             command = _Command(command_id, tuple(argv), process, notification)
             self._commands[command.id] = command
         if wait_seconds > 0:
-            try:
-                async with asyncio.timeout(wait_seconds):
-                    snapshot = await process.wait()
-            except TimeoutError:
-                pass
-            except BaseException:
-                notify.set_result(False)
-                await process.terminate()
-                self._commands.pop(command.id, None)
-                raise
-            else:
-                notify.set_result(False)
-                if snapshot.state is ProcessState.EXITED and snapshot.returncode is not None:
-                    self._commands.pop(command.id, None)
-                    return ProcessResult(snapshot.returncode, snapshot.stdout, snapshot.stderr)
-                return command.result()
+            result = await self._finish_in_foreground(command, notify, wait_seconds)
+            if result is not None:
+                return result
         notify.set_result(True)
+        return command.result()
+
+    async def _finish_in_foreground(
+        self, command: _Command, notify: asyncio.Future[bool], wait_seconds: float
+    ) -> CommandResult | ProcessResult | None:
+        try:
+            async with asyncio.timeout(wait_seconds):
+                snapshot = await command.process.wait()
+        except TimeoutError:
+            return None
+        except BaseException:
+            notify.set_result(False)
+            await command.process.terminate()
+            self._commands.pop(command.id, None)
+            raise
+        notify.set_result(False)
+        if snapshot.state is ProcessState.EXITED and snapshot.returncode is not None:
+            self._commands.pop(command.id, None)
+            return ProcessResult(snapshot.returncode, snapshot.stdout, snapshot.stderr)
         return command.result()
 
     def get(self, command_id: str) -> _Command:

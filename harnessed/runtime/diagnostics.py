@@ -34,29 +34,7 @@ class RequestDiagnostics:
             return
         match diagnostic:
             case ModelAttemptStarted():
-                if self.partial:
-                    raise RecordError(
-                        "Provider retries cannot restart after visible response parts"
-                    )
-                if diagnostic.attempt != (self.attempt or 0) + 1:
-                    raise RecordError(
-                        "Observed provider attempts must start consecutively from one"
-                    )
-                if self.open:
-                    await self.finish(ModelAttemptOutcome.RETRYING)
-                self.attempt = diagnostic.attempt
-                self.max_retries = diagnostic.max_retries
-                self.open = True
-                self._observed = True
-                self._retry_pending = False
-                await self.log.publish(
-                    ModelAttemptStartedEvent(
-                        self.request_id,
-                        self.request_id,
-                        attempt=diagnostic.attempt,
-                        max_retries=diagnostic.max_retries,
-                    )
-                )
+                await self._start_attempt(diagnostic)
             case ModelRetryScheduled():
                 if self.partial:
                     raise RecordError("Provider retries cannot replay visible response parts")
@@ -112,6 +90,27 @@ class RequestDiagnostics:
         )
         status_code = error.status_code if isinstance(error, ProviderError) else None
         await self.finish(outcome, reason=reason, status_code=status_code)
+
+    async def _start_attempt(self, diagnostic: ModelAttemptStarted) -> None:
+        if self.partial:
+            raise RecordError("Provider retries cannot restart after visible response parts")
+        if diagnostic.attempt != (self.attempt or 0) + 1:
+            raise RecordError("Observed provider attempts must start consecutively from one")
+        if self.open:
+            await self.finish(ModelAttemptOutcome.RETRYING)
+        self.attempt = diagnostic.attempt
+        self.max_retries = diagnostic.max_retries
+        self.open = True
+        self._observed = True
+        self._retry_pending = False
+        await self.log.publish(
+            ModelAttemptStartedEvent(
+                self.request_id,
+                self.request_id,
+                attempt=diagnostic.attempt,
+                max_retries=diagnostic.max_retries,
+            )
+        )
 
     async def finish(
         self,
