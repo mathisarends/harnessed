@@ -454,6 +454,45 @@ async def test_slow_run_hands_off_one_live_process_and_notifies_once(tmp_path):
         assert command_id in session.inbox.pending[0].content.text
 
 
+async def test_cancelling_a_command_during_its_initial_wait_stops_and_forgets_it(tmp_path):
+    options = BackgroundCommands(wait_seconds=30)
+    async with (
+        agent(tmp_path, background=options).session() as session,
+        watched_process() as child,
+    ):
+        await session.pause()
+        running = asyncio.create_task(
+            execute(session, "run_command", argv=[sys.executable, "-c", child.source])
+        )
+        await child.started()
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(running, timeout=5)
+        assert await child.ended()
+        listing = await execute(session, "list_commands")
+        assert json.loads(listing.text) == []
+        assert not session.inbox.pending
+
+
+async def test_a_timeout_during_the_initial_wait_keeps_the_handle_without_notifying(tmp_path):
+    async with agent(tmp_path, background=BackgroundCommands(wait_seconds=30)).session() as session:
+        await session.pause()
+        source = "import time; print('partial'); time.sleep(30)"
+        result = await execute(
+            session,
+            "run_command",
+            argv=[sys.executable, "-S", "-u", "-c", source],
+            timeout_seconds=3,
+        )
+        output = json.loads(result.text)
+        assert result.status == ToolStatus.TIMEOUT
+        assert output["state"] == "timed_out" and "partial" in output["stdout"]
+        assert (
+            await execute(session, "read_command", command_id=output["command_id"])
+        ).text == result.text
+        assert not session.inbox.pending
+
+
 async def test_foreground_timeout_keeps_stdout_and_stderr(tmp_path):
     app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(root=tmp_path), ShellTools()])
     async with app.session() as session:

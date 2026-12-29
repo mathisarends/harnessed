@@ -90,6 +90,18 @@ class SessionImages:
                     return replace(event, request=request)
         return event
 
+    async def _data_url(self, ref: AssetRef, resolved: dict[AssetRef, str]) -> str:
+        url = resolved.get(ref)
+        if url is None:
+            data = await self._store.read(ref)
+            encoded = await run_sync(partial(base64.b64encode, data))
+            url = f"data:{ref.media_type};base64,{encoded.decode('ascii')}"
+            self._remember(ref, url)
+        elif ref in self._cache:
+            self._cache.move_to_end(ref)
+        resolved[ref] = url
+        return url
+
     def _remember(self, ref: AssetRef, url: str) -> None:
         previous = self._cache.pop(ref, None)
         if previous is not None:
@@ -144,16 +156,7 @@ class SessionImages:
             changed = False
             for part in message.content:
                 if isinstance(part, ImageReference):
-                    ref = part.asset
-                    url = resolved.get(ref)
-                    if url is None:
-                        data = await self._store.read(ref)
-                        encoded = await run_sync(partial(base64.b64encode, data))
-                        url = f"data:{ref.media_type};base64,{encoded.decode('ascii')}"
-                        self._remember(ref, url)
-                    elif ref in self._cache:
-                        self._cache.move_to_end(ref)
-                    resolved[ref] = url
+                    url = await self._data_url(part.asset, resolved)
                     parts.append(ImagePart(url, part.detail))
                     changed = True
                 else:
