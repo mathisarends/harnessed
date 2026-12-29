@@ -2,7 +2,12 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## Unreleased
+## 0.42.0 (Unreleased)
+
+- In a local workspace, `delete_file` removes a symbolic link and leaves its
+  target intact. `list_dir` and `glob` preserve link names, including broken links.
+- `edit` leaves the file unchanged when matches overlap. For example, `aa`
+  matches twice in `aaa`. Include more surrounding text to select one match.
 
 ### Breaking changes
 
@@ -10,7 +15,8 @@ Update imports for the new package layout. The installation extras stay the same
 
 - Import `DockerSandbox`, `BubblewrapSandbox`, `DockerSandboxInstance` and
   `Sandbox` from `harnessed.plugins` alongside `LocalWorkspace` and `CustomWorkspace`.
-  Import workspace settings, snapshots and `SandboxRuntime` from `harnessed.sandbox`.
+  Import workspace settings, snapshots, `SandboxRuntime` and `SandboxBusyError`
+  from `harnessed.sandbox`.
 - Replace `harnessed.filesystem` and `harnessed.shell` with `harnessed.backends`.
   Import `DockerSandboxRef` and `DockerCommands` from `harnessed.backends.docker`,
   `BubblewrapCommands` from `harnessed.backends.bubblewrap` and `SandboxError`
