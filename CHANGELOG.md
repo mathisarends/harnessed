@@ -2,7 +2,7 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
-## 0.42.0 (Unreleased)
+## 0.42.0 (2026-12-29)
 
 - In a local workspace, `delete_file` removes a symbolic link and leaves its
   target intact. `list_dir` and `glob` preserve link names, including broken links.
