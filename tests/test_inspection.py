@@ -1,10 +1,10 @@
 import pytest
 
 from harnessed import Agent, Plugin, PluginScope, Service, needs, observes, tool
+from harnessed.backends import Shell
 from harnessed.kernel import Key, PluginStatus, Scope
 from harnessed.plugins import LocalWorkspace, ShellTools
 from harnessed.sessions import SessionInspection
-from harnessed.shell import Shell
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolAvailability, ToolDisabledReason, ToolRegistry
 

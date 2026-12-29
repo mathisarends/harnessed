@@ -74,9 +74,10 @@ integrations have isolated missing-extra tests.
 ## Test layout
 
 The test tree groups topics under `tests/kernel/`, `tests/core/` (including
-runtime, prompt, session and tools), `tests/plugins/`, `tests/models/` and
-`tests/testing/`. Application composition, architecture and executable-example
-checks stay at the test root; consumer typing contracts live in `tests/typing/`.
+runtime, prompt, session and tools), `tests/plugins/`, `tests/backends/`,
+`tests/sandbox/`, `tests/openai_live/`, `tests/models/` and `tests/testing/`.
+Application composition, architecture and executable-example checks stay at the
+test root. Consumer typing contracts live in `tests/typing/`.
 The `repository-contracts` hook runs the architecture and repository tests locally
 and in CI. They check the known runtime cycle, plugin independence, public exports,
 optional imports, SDK imports in examples and Python snippets, and the version

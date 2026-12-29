@@ -128,9 +128,8 @@ sandbox workspace, and `load_extension` reads the files from there:
 ```python
 from harnessed import Agent
 from harnessed.experimental import Extensions
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import Workspace
-from harnessed.plugins import FileTools
+from harnessed.plugins import DockerSandbox, FileTools
+from harnessed.sandbox import Workspace
 
 agent = Agent(
     model="deepseek:deepseek-chat",

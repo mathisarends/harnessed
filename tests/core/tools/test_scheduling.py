@@ -18,13 +18,13 @@ from harnessed import (
     hook,
     tool,
 )
+from harnessed.backends import Filesystem, LocalFilesystem
 from harnessed.events import (
     ToolCallFinishedEvent,
     ToolCallRequestedEvent,
     ToolExecutionFinishedEvent,
     ToolProgressEvent,
 )
-from harnessed.filesystem import Filesystem, LocalFilesystem
 from harnessed.models import Decision, ModelChunk, Role, ToolCall, ToolStatus
 from harnessed.plugins import FileTools
 from harnessed.runtime.handles import RunHandle

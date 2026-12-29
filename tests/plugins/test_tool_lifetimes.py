@@ -4,12 +4,11 @@ from pathlib import Path
 import pytest
 
 from harnessed import Plugin
-from harnessed.filesystem import Filesystem
+from harnessed.backends import Filesystem, ProcessResult, Shell
 from harnessed.kernel import PluginScope, PluginStatus, Scope, as_plugin_spec
 from harnessed.models import ToolCall
 from harnessed.plugins import FileTools, ShellTools
 from harnessed.runtime.services import RuntimeServices
-from harnessed.shell import ProcessResult, Shell
 from harnessed.tools import ToolRegistry
 
 

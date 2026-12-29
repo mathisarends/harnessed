@@ -117,7 +117,7 @@ middleware:
 
 ```python
 from harnessed import Inject, Plugin, ToolContext, hook, needs, tool
-from harnessed.filesystem import Filesystem
+from harnessed.backends import Filesystem
 from harnessed.hooks import Next, ReviewToolResult
 from harnessed.models import ToolResult
 
@@ -185,9 +185,8 @@ plugin adds the tools for that:
 ```python
 from harnessed import Agent
 from harnessed.experimental import Extensions
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import NetworkAccess, Workspace
-from harnessed.plugins import FileTools, ShellTools
+from harnessed.plugins import DockerSandbox, FileTools, ShellTools
+from harnessed.sandbox import NetworkAccess, Workspace
 
 agent = Agent(
     model="deepseek:deepseek-chat",

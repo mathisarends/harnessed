@@ -13,9 +13,9 @@ from harnessed import (
     hook,
     tool,
 )
+from harnessed.backends import Filesystem
 from harnessed.errors import SessionClosed
 from harnessed.events import ModelRequestedEvent, ObservationRecordedEvent
-from harnessed.filesystem import Filesystem
 from harnessed.hooks import PrepareRequest, PreStep
 from harnessed.models import (
     ImageDetail,

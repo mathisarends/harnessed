@@ -5,10 +5,10 @@ import asyncio
 from pathlib import Path
 
 from harnessed import Agent, Approvals, Decision
+from harnessed.backends import ProcessResult
 from harnessed.events import ApprovalNeededEvent, ApprovalResolvedEvent
 from harnessed.models import ApprovalSource, RiskLevel, ShellExecution
 from harnessed.plugins import CustomWorkspace, ShellTools
-from harnessed.shell import ProcessResult
 from harnessed.testing import ScriptedModel, call
 
 _APPROVAL_TIMEOUT_SECONDS = 90

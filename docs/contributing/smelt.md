@@ -25,12 +25,18 @@ boundaries but not for cycles.
 
 A layer's third-party list covers transitive use. `architecture.importers`
 therefore names the one owner of each direct dependency, and reserves
-`harnessed.runtime.session` for composition and integrations.
+`harnessed.runtime.session` for composition and OpenAI Live.
 `architecture.optional_imports` lists the entry points that import without each
 extra; the subprocess tests and `scripts/check_wheel.py` verify it at runtime.
 
-Every module under `harnessed.plugins` is a feature, so a plugin that imports
-another plugin fails `architecture/cross-feature-import`.
+Each immediate child of `harnessed.plugins` is a feature. Plugins cannot
+import another feature. The workspace plugins select backends and register
+their services. File and shell tools consume those services independently.
+
+`harnessed.backends` owns the service contracts and local implementations.
+`harnessed.sandbox` uses the contracts to run the isolated worker. The
+Docker and Bubblewrap backends depend on this shared sandbox layer. Neither
+layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
 
 The [project rule](https://github.com/mathisarends/smelt/blob/v0.40.0/docs/project-rules.md)
 `project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in

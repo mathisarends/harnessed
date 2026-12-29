@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 from typing import override
 
 from harnessed import Agent, Plugin, PluginScope, ReActLoop, needs, tool
+from harnessed.backends import Filesystem
 from harnessed.events import ToolCallFinishedEvent
-from harnessed.filesystem import Filesystem
 from harnessed.models import ModelChunk, Role, ToolCall
 from harnessed.plugins import FileTools, LocalWorkspace
 from harnessed.testing import ScriptedModel

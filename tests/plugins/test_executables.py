@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from harnessed import Agent, Approvals, Decision, Executable, Plugin
+from harnessed.backends import LocalFilesystem, ProcessResult
 from harnessed.errors import (
     DeclarationError,
     ExecutableError,
@@ -13,11 +14,9 @@ from harnessed.errors import (
     PluginDependencyError,
 )
 from harnessed.experimental import Extensions
-from harnessed.filesystem import LocalFilesystem
-from harnessed.integrations.sandbox import Sandbox, Workspace
 from harnessed.models import ModelRequest, Role
-from harnessed.plugins import CustomWorkspace, LocalWorkspace
-from harnessed.shell import ProcessResult
+from harnessed.plugins import CustomWorkspace, LocalWorkspace, Sandbox
+from harnessed.sandbox import Workspace
 from harnessed.testing import ScriptedModel, call
 
 TUBE = """from harnessed import Executable, Plugin, tool

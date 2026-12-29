@@ -1,8 +1,6 @@
 # SDK reference
 
-This page describes the application API; the topic guides explain it with
-examples. Import optional features from
-`harnessed.plugins`; model contracts and message types come from `harnessed.models`,
+Import plugins from `harnessed.plugins`, models and messages from `harnessed.models`
 and SDK errors from `harnessed.errors`. `harnessed.experimental` holds features
 outside the [compatibility policy](../releases.md#compatibility-policy):
 [`Extensions`](../guides/extensions.md) and
@@ -31,7 +29,7 @@ exceptions and cancellation and isolates concurrent or untraced session
 contexts. Explicitly recorded attributes are outside content
 filtering/redaction.
 
-`harnessed.integrations.opentelemetry.OTLPTracing(*, export=OTLPExport(), capture_content=False, max_content_length=16384, max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False, max_span_attributes=None)`
+`harnessed.plugins.opentelemetry.OTLPTracing(*, export=OTLPExport(), capture_content=False, max_content_length=16384, max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False, max_span_attributes=None)`
 fills the `tracer` slot with a session-owned batched OTLP/HTTP exporter. Each
 session closes its provider and waits for shutdown. Exporter and resource
 settings follow the precedence below.
@@ -39,7 +37,7 @@ settings follow the precedence below.
 the `otlp_provider()` settings of the same names. Span content and hook options
 match `OpenTelemetryTracer`.
 
-`harnessed.integrations.opentelemetry.otlp_provider(*, service_name=None, endpoint=None, resource_attributes={})`
+`harnessed.plugins.opentelemetry.otlp_provider(*, service_name=None, endpoint=None, resource_attributes={})`
 is an async context manager yielding an SDK `TracerProvider` with batched
 OTLP/HTTP export. It requires `harnessed[otel]`. Open once around all agents and
 sessions using the provider; exiting shuts down only that provider outside the
@@ -55,14 +53,14 @@ configuration. Headers, timeouts and sampling remain configured through standard
 OTel settings. Shutdown attempts to drain batches and does not confirm
 destination ingestion.
 
-`harnessed.integrations.pricing.Pricing()` requires `harnessed[pricing]`. It is a
+`harnessed.plugins.pricing.Pricing()` requires `harnessed[pricing]`. It is a
 `PriceUsage` plugin that sets the cost of usage without one from the current
 genai-prices data and keeps reported costs. Unknown models keep `cost=None`.
-`harnessed.integrations.pricing.live_prices()` is a context manager that refreshes
+`harnessed.plugins.pricing.live_prices()` is a context manager that refreshes
 that data hourly in a shared background thread until it exits. Neither starts a
 thread or makes a network call outside `live_prices()`.
 
-`harnessed.integrations.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None, capture_content=False, max_content_length=16384, max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False)`
+`harnessed.plugins.opentelemetry.OpenTelemetryTracer(*, tracer_provider=None, capture_content=False, max_content_length=16384, max_image_bytes=5242880, full_input_messages=False, content_filter=None, trace_hooks=False)`
 replaces the `tracer` slot and requires `harnessed[otel]`. It emits nested
 runtime spans through the application's OpenTelemetry provider, without owning
 its exporters or shutdown. Import the integration explicitly; public SDK facades
@@ -293,27 +291,29 @@ From `harnessed.plugins`, use `[LocalWorkspace(root=path), FileTools(), ShellToo
 or `[CustomWorkspace(filesystem=storage), FileTools()]`. Providers supply services.
 Tool plugins expose operations to the model. Missing services fail startup by default.
 
-- `harnessed.filesystem` exports `Filesystem`, `LocalFilesystem`, `FileStat`,
+- `harnessed.backends` exports `Filesystem`, `LocalFilesystem`, `FileStat`,
   `SearchResult` and `search_files`. With `files = needs(Filesystem)`, use
   `await files.read("notes.txt")`. Paths accept `str | PurePath`.
-- `harnessed.shell` exports `Shell`, `LocalShell` and `ProcessResult`.
+- `harnessed.backends` exports `Shell`, `LocalShell` and `ProcessResult`.
   With `shell = needs(Shell)`, `await shell.run(["git", "status"])` defaults
   to `cwd=Path(".")` (workspace root) and `timeout_seconds=30`.
 
-## Sandbox integrations
+## Sandbox plugins
 
-Import `DockerSandbox` from `harnessed.integrations.docker`, or
-`BubblewrapSandbox` from `harnessed.integrations.bubblewrap`. Compose either with `ShellTools()` and
-`FileTools()`. Docker requires `image` and Bubblewrap a dedicated `rootfs`.
+Import `Sandbox`, `DockerSandbox` and `BubblewrapSandbox` from `harnessed.plugins`.
+Compose one with `ShellTools()` and `FileTools()`. Docker requires `image`
+and Bubblewrap a dedicated `rootfs`. Import `Workspace`, `NetworkAccess`,
+`SandboxLimits` and `WorkspaceSnapshot` from `harnessed.sandbox`.
 
 Omit `workspace` for a fresh writable copy of the
 [plugin contributions](../guides/workspace-files.md), empty by default.
-Both accept `workspace=Workspace.copy_from(path)` or
+Options include `workspace=Workspace.copy_from(path)` or
 `Workspace.mount(path, readonly=True)`, `network=NetworkAccess.NONE`, explicit
 `env`, `SandboxLimits`, `max_output_bytes` and `startup_timeout_seconds`. Install
-the native runtimes separately. `commands=DockerCommands(...)` configures
-`docker`, OCI `runtime` and image `python`. `commands=BubblewrapCommands(...)`
-configures `bwrap`, `systemd-run`, `systemctl` and rootfs `python`.
+the native runtimes separately. Pass `commands=` with `DockerCommands`
+from `harnessed.backends.docker` to configure `docker`, OCI `runtime` and
+image `python`, or `BubblewrapCommands` from `harnessed.backends.bubblewrap`
+to configure `bwrap`, `systemd-run`, `systemctl` and rootfs `python`.
 
 `box = session.plugin(sandbox)` exposes `box.shell` and `box.filesystem`.
 `box.filesystem.grep(query, pattern="**/*", limit=100)` returns
@@ -342,7 +342,7 @@ requirements](../guides/sandboxes.md).
 
 ## Voice agents
 
-[`harnessed.integrations.openai_live`](../guides/voice.md) requires `harnessed[openai-live]`.
+[`harnessed.openai_live`](../guides/voice.md) requires `harnessed[openai-live]`.
 `VoiceAgent(agent, *, model=VoiceModel.GPT_LIVE_1_2,
 voice=Voice.MARIN, instructions=VoiceInstructions(), answer_instructions=...,
 announcements=Announcements(), provider_options=None, client=None)` accepts
@@ -390,7 +390,7 @@ closure; live handles are not restored or replayed. Backend capture limits and
 the 600-second maximum deadline still apply.
 
 `SupportsBackgroundCommands`, `RunningProcess`, `ProcessSnapshot` and `ProcessState` are
-exported from `harnessed.shell`; the tool results `CommandInfo` and
+exported from `harnessed.backends`; the tool results `CommandInfo` and
 `CommandResult` from `harnessed.plugins.shell`. See
 [registration, tool sequences and lifecycle](../guides/background-shell.md).
 

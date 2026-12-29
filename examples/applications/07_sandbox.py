@@ -6,11 +6,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Approvals
-from harnessed.integrations.bubblewrap import BubblewrapSandbox
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import Sandbox, Workspace
 from harnessed.models import Decision
-from harnessed.plugins import FileTools, ShellTools
+from harnessed.plugins import BubblewrapSandbox, DockerSandbox, FileTools, Sandbox, ShellTools
+from harnessed.sandbox import Workspace
 from harnessed.testing import ScriptedModel, call, reply
 
 

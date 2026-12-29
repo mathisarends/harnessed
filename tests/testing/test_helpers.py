@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent, Approvals, Decision, Instructions, SystemPrompt
-from harnessed.filesystem import Filesystem, LocalFilesystem
+from harnessed.backends import Filesystem, LocalFilesystem
 from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace, ShellTools
 from harnessed.testing import (
     FakeShell,

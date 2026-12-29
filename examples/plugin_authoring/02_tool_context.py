@@ -9,8 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from harnessed import Agent, Inject, Plugin, ToolContext, needs, tool
+from harnessed.backends import Filesystem
 from harnessed.events import ToolCallFinishedEvent, ToolProgressEvent
-from harnessed.filesystem import Filesystem
 from harnessed.plugins import LocalWorkspace
 from harnessed.testing import ScriptedModel, call
 

@@ -24,6 +24,18 @@ IMPORT_HOMES = {
         "Inject",
         "tool",
     },
+    "harnessed.backends": {"Filesystem", "Shell", "LocalFilesystem", "LocalShell", "ProcessResult"},
+    "harnessed.plugins": {
+        "BubblewrapSandbox",
+        "CustomWorkspace",
+        "DockerSandbox",
+        "DockerSandboxInstance",
+        "FileTools",
+        "LocalWorkspace",
+        "Sandbox",
+        "ShellTools",
+    },
+    "harnessed.sandbox": {"NetworkAccess", "SandboxLimits", "Workspace", "WorkspaceSnapshot"},
     "harnessed.hooks": set(hooks.__all__),
     "harnessed.kernel": {"Scope", "Key", "Waterfall", "Bail", "Emit"},
 }

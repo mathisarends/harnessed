@@ -19,9 +19,8 @@ Image pulling is never automatic. Pin an image digest for reproducible deploymen
 
 ```python
 from harnessed import Agent
-from harnessed.integrations.docker import DockerSandbox
-from harnessed.integrations.sandbox import Workspace
-from harnessed.plugins import FileTools, ShellTools
+from harnessed.plugins import DockerSandbox, FileTools, ShellTools
+from harnessed.sandbox import Workspace
 
 sandbox = DockerSandbox(
     image="python:3.12-slim",
@@ -76,8 +75,8 @@ and host configuration. See [Docker security](https://docs.docker.com/engine/sec
 ## Bubblewrap
 
 ```python
-from harnessed.integrations.bubblewrap import BubblewrapSandbox
-from harnessed.integrations.sandbox import Workspace
+from harnessed.plugins import BubblewrapSandbox
+from harnessed.sandbox import Workspace
 
 sandbox = BubblewrapSandbox(
     rootfs="/srv/agent-rootfs",
@@ -107,7 +106,7 @@ and [systemd-run](https://www.freedesktop.org/software/systemd/man/latest/system
 ## Workspaces, networking and limits
 
 ```python
-from harnessed.integrations.sandbox import NetworkAccess, SandboxLimits, Workspace
+from harnessed.sandbox import NetworkAccess, SandboxLimits, Workspace
 
 workspace = Workspace.copy_from(
     "./project",
@@ -231,7 +230,8 @@ reported rather than falling back to local execution.
 ## Implement another backend
 
 ```python
-from harnessed.integrations.sandbox import Sandbox, Workspace
+from harnessed.plugins import Sandbox
+from harnessed.sandbox import Workspace
 
 sandbox = Sandbox(
     backend=MySandboxRuntime,  # Application-provided, zero-argument constructor.
@@ -246,9 +246,8 @@ required from third-party backends:
 ```python
 from typing import Protocol
 
-from harnessed.filesystem import Filesystem
-from harnessed.integrations.sandbox import SandboxConfig
-from harnessed.shell import Shell
+from harnessed.backends import Filesystem, Shell
+from harnessed.sandbox import SandboxConfig
 
 
 class SandboxRuntime(Protocol):
@@ -282,7 +281,7 @@ provide its own `Shell` and `Filesystem` implementations.
 Filesystem implementations provide `grep()` alongside reads, writes and
 metadata. Implement it in the remote runtime to batch discovery and reads. An
 implementation that only needs a Python fallback can delegate to
-`harnessed.filesystem.search_files(self, query, pattern=pattern, limit=limit)`.
+`harnessed.backends.search_files(self, query, pattern=pattern, limit=limit)`.
 
 The fallback preserves search notes and skips `UnicodeError`; other read errors,
 including a preview that exceeds a backend's byte cap, propagate explicitly.
@@ -301,8 +300,8 @@ Unit tests use fake launchers and inspect actual resource-control files in fixtu
 Linux worker tests exercise descriptor-based file access. Runtime tests opt in:
 
 ```bash
-HARNESSED_TEST_DOCKER=1 uv run pytest tests/integrations -k live_docker
-HARNESSED_BWRAP_ROOTFS=/srv/agent-rootfs uv run pytest tests/integrations/test_sandbox_backends.py
+HARNESSED_TEST_DOCKER=1 uv run pytest tests/backends -k live_docker
+HARNESSED_BWRAP_ROOTFS=/srv/agent-rootfs uv run pytest tests/backends/test_sandbox_backends.py
 ```
 
 `HARNESSED_SANDBOX_IMAGE` overrides the Docker test image. Without these variables,

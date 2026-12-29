@@ -13,7 +13,7 @@ uv add 'harnessed[openai,openai-live]'
 
 ```python
 from harnessed import Agent
-from harnessed.integrations.openai_live import Voice, VoiceAgent
+from harnessed.openai_live import Voice, VoiceAgent
 
 agent = Agent(model="openai-responses:gpt-6.1-terra")
 voice = VoiceAgent(agent, voice=Voice.MARIN, instructions="You are Nova, friendly and brief.")
@@ -32,7 +32,7 @@ between the browser and OpenAI. Harnessed opens a server-side WebSocket
 from collections.abc import Awaitable, Callable
 
 from harnessed.events import ApprovalNeededEvent
-from harnessed.integrations.openai_live import SpeechEvent, VoiceDeliveryFailedEvent, VoiceResult
+from harnessed.openai_live import SpeechEvent, VoiceDeliveryFailedEvent, VoiceResult
 
 
 async def converse(
@@ -112,7 +112,7 @@ saved preference again when starting a new conversation. Keep transcripts, tool
 output and free-form profile data out of developer instructions.
 
 ```python
-from harnessed.integrations.openai_live import LiveCommandError, LiveControl
+from harnessed.openai_live import LiveCommandError, LiveControl
 
 
 async def change_address(live: LiveControl, *, formal: bool) -> None:
@@ -141,7 +141,7 @@ the original bytes before parsing, including replays. Both callbacks run synchro
 on the reader. Queue slow work and avoid logging sensitive media.
 
 ```python
-from harnessed.integrations.openai_live import LiveEvent
+from harnessed.openai_live import LiveEvent
 
 
 def observe(event: LiveEvent) -> None:
@@ -237,7 +237,7 @@ Override `render(tools)` for full control. `answer_instructions` guides the
 backend agent during the conversation.
 
 ```python
-from harnessed.integrations.openai_live import Announcements, VoiceInstructions
+from harnessed.openai_live import Announcements, VoiceInstructions
 
 voice = VoiceAgent(
     agent,
@@ -297,7 +297,7 @@ The application owns any supplied `client=AsyncOpenAI(...)`.
 Seed the voice with a developer message to greet the caller on startup.
 
 ```python
-from harnessed.integrations.openai_live import VoiceOptions
+from harnessed.openai_live import VoiceOptions
 
 options = VoiceOptions(
     speech_eagerness="low",

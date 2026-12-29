@@ -32,7 +32,7 @@ from harnessed.events import TextDeltaEvent, TurnOutcome
 from harnessed.events.stream import RunResultEvent
 from harnessed.plugins import Skills
 from harnessed.experimental import Extensions
-from harnessed.integrations.sandbox.transport import worker_source
+from harnessed.sandbox.bundle import worker_source
 from harnessed.prompts import Instructions, PromptFormat, SystemPromptStore
 from harnessed.runtime.composition import CompositionDescription
 from harnessed.runtime.handles import RunHandle, RunStream
@@ -74,7 +74,11 @@ assert not requirements & {
 assert not any(str(file).startswith(('docs/', 'build/')) for file in installed.files or ())
 package_files = {str(file) for file in installed.files or ()}
 assert not package_files & {'harnessed/services.py', 'harnessed/sessions.py'}
-assert not any(file.startswith('harnessed/core/') for file in package_files)
+retired = (
+    'harnessed/core/', 'harnessed/integrations/', 'harnessed/filesystem/', 'harnessed/shell/',
+)
+assert not any(file.startswith(retired) for file in package_files)
+assert 'harnessed/sandbox/worker/__main__.py' in package_files
 
 with TemporaryDirectory(prefix='harnessed-installed-worker-') as directory:
     worker = subprocess.run(

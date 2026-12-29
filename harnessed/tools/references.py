@@ -33,17 +33,18 @@ type ToolSelector = StrEnum | Callable[..., Any] | ToolReference
 
 
 class StoredAction(StrEnum):
-    stored_name: ClassVar[str]
+    stored_type: ClassVar[str]
 
-    def __init_subclass__(cls, *, stored_name: str) -> None:
+    def __init_subclass__(cls, *, stored_type: str) -> None:
         super().__init_subclass__()
-        cls.stored_name = stored_name
+        cls.stored_type = stored_type
 
 
 def action_identity(action: StrEnum) -> str:
     kind = type(action)
-    name = action.stored_name if isinstance(action, StoredAction) else kind.__qualname__
-    return f"{kind.__module__}:{name}:{action.value}"
+    if isinstance(action, StoredAction):
+        return f"{action.stored_type}:{action.value}"
+    return f"{kind.__module__}:{kind.__qualname__}:{action.value}"
 
 
 def tool_selector(value: ToolSelector) -> StrEnum | ToolReference:

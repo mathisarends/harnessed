@@ -15,7 +15,7 @@ from harnessed.events.stream import RunResultEvent
 from harnessed.kernel import PluginScope, Scope, needs
 from harnessed.models import ImageReference, UserMessage
 from harnessed.plugins import LatestObservationOnly, ToolOutputPreview
-from harnessed.plugins.spill import SpillStore
+from harnessed.plugins.output_preview import SpillStore
 from harnessed.sessions import SessionContext, SessionState
 from harnessed.sessions.log import SessionLog
 from harnessed.sessions.values import PluginValues

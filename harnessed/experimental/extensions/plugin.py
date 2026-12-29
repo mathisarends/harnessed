@@ -9,8 +9,8 @@ from typing import Annotated, override
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from harnessed.backends import Filesystem
 from harnessed.errors import ExecutableError, HarnessedError
-from harnessed.filesystem import Filesystem
 from harnessed.hooks import SessionOpened
 from harnessed.kernel import PluginScope, PluginState, hook, needs, observes, run_sync
 from harnessed.plugin import ExecutableInstaller, Plugin, PluginConfig

@@ -8,10 +8,10 @@ import pytest
 from pydantic import ValidationError
 
 from harnessed import Agent, ReActLoop
+from harnessed.backends import LocalShell, ProcessResult, Shell
 from harnessed.errors import CommandTimeout
 from harnessed.models import ToolCall
 from harnessed.plugins import CustomWorkspace, LocalWorkspace, ShellTools
-from harnessed.shell import LocalShell, ProcessResult, Shell
 from harnessed.testing import ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._processes import WatchedProcess, watched_process

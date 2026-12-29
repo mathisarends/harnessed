@@ -3,11 +3,11 @@ import sys
 import pytest
 
 from harnessed import Agent, Instructions, Plugin, PluginScope, Session, SystemPrompt, needs
+from harnessed.backends import Shell
 from harnessed.errors import PluginConflict, PluginDependencyError
 from harnessed.models import ToolCall
 from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace, ShellTools
 from harnessed.sessions import SessionContext
-from harnessed.shell import Shell
 from harnessed.testing import InMemoryFilesystem, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._skills import SKILL_TOOLS

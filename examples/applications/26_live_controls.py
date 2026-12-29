@@ -4,7 +4,7 @@ import asyncio
 
 from examples.applications._simulated_openai import SimulatedOpenAI
 from harnessed import Agent
-from harnessed.integrations.openai_live import LiveCommandError, LiveControl, LiveEvent, VoiceAgent
+from harnessed.openai_live import LiveCommandError, LiveControl, LiveEvent, VoiceAgent
 from harnessed.testing import ScriptedModel
 
 _CONFIRM_SECONDS = 3.0

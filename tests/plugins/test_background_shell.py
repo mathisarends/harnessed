@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent, Approvals, Decision
+from harnessed.backends import LocalShell, ProcessResult, ProcessState, RunningProcess, Shell
 from harnessed.errors import ConfigError
 from harnessed.events import InboxAddedEvent
 from harnessed.models import ModelChunk, ToolCall, ToolStatus
 from harnessed.plugins import BackgroundCommands, CustomWorkspace, LocalWorkspace, ShellTools
-from harnessed.shell import LocalShell, ProcessResult, ProcessState, RunningProcess, Shell
 from harnessed.testing import CallbackModel, ScriptedModel
 from harnessed.tools import ToolRegistry
 from tests._audit import Audit

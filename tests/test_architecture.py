@@ -17,6 +17,8 @@ PACKAGE = ROOT / "harnessed"
 
 def test_runtime_imports_between_packages_form_one_known_cycle():
     separate = (
+        "backends.docker",
+        "backends.bubblewrap",
         "events.completion",
         "events.live",
         "events.registry",
@@ -72,11 +74,12 @@ def test_sdk_import_keeps_optional_dependencies_unloaded():
     code = """
 import sys
 import harnessed
+import harnessed.plugins
 
 assert harnessed.events.TurnEndedEvent.__module__ == 'harnessed.events.turn'
 for package in (
     'httpx', 'httpx2', 'openai', 'opentelemetry', 'pydantic_ai', 'mcp', 'fastmcp',
-    'PIL', 'pydantic_monty', 'websockets', 'yaml',
+    'PIL', 'genai_prices', 'pydantic_monty', 'websockets', 'yaml',
 ):
     assert package not in sys.modules, package
 """
@@ -101,7 +104,14 @@ def test_pydantic_is_the_only_required_dependency():
         "harnessed.hooks",
         "harnessed.kernel",
         "harnessed.models",
+        "harnessed.backends",
+        "harnessed.backends.docker",
+        "harnessed.sandbox",
         "harnessed.plugins",
+        "harnessed.plugins.workspaces",
+        "harnessed.plugins.opentelemetry",
+        "harnessed.plugins.pricing",
+        "harnessed.openai_live",
         "harnessed.experimental",
         "harnessed.context",
         "harnessed.approvals",
@@ -273,7 +283,7 @@ def test_package_root_has_only_public_entrypoints_and_no_transition_modules():
         "tracing.py",
     }
     assert (PACKAGE / "events" / "__init__.py").is_file()
-    retired = ("core", "services", "app", "llms", "presets")
+    retired = ("core", "services", "app", "llms", "presets", "integrations", "shell", "filesystem")
     sources = [path for name in retired for path in (PACKAGE / name).rglob("*.py")]
     assert sources == []
     assert not (PACKAGE / "std").exists()

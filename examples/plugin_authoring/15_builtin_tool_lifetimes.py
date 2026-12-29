@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import override
 
 from harnessed import Agent, PluginValidation
+from harnessed.backends import ProcessResult, Shell
 from harnessed.models import ModelChunk, ToolCall
 from harnessed.plugins import CustomWorkspace, ShellTools
-from harnessed.shell import ProcessResult, Shell
 from harnessed.testing import ScriptedModel
 
 
