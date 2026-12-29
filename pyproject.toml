@@ -61,7 +61,7 @@ dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=1,<2",
     "ruff>=0.17.8,<0.18",
-    "smelt-cli==0.39.0",
+    "smelt-cli==0.40.0",
     "twine>=6.2,<8",
     "ty>=0.0.93,<1.6",
 ]
