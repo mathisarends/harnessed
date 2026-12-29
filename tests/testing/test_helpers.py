@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from harnessed import Agent, Approvals, Decision, Instructions, SystemPrompt
+from harnessed import Agent, Approvals, Decision, Instructions, SystemPrompt, ToolError
 from harnessed.backends import Filesystem, LocalFilesystem
 from harnessed.plugins import CustomWorkspace, FileTools, LocalWorkspace, ShellTools
 from harnessed.testing import (
@@ -40,6 +40,13 @@ async def test_scripted_replies_and_fake_shell_keep_process_results_and_argument
     assert result.text == "done"
     with pytest.raises(AssertionError, match="observed"):
         assert_tool_called(result, "unexpected")
+
+
+async def test_in_memory_edits_reject_overlapping_matches():
+    files = InMemoryFilesystem({"note.txt": "aaa"})
+    with pytest.raises(ToolError, match="exactly one"):
+        await files.replace("note.txt", "aa", "-")
+    assert await files.read("note.txt") == "aaa"
 
 
 @pytest.mark.parametrize("memory", [False, True])

@@ -69,5 +69,8 @@ class Filesystem(Protocol):
         ...
 
     async def replace(self, path: str | PurePath, old: str, new: str) -> None:
-        """Replace exactly one literal match in a UTF-8 file; fail on zero or multiple matches."""
+        """Replace one non-empty literal in a UTF-8 file only if its match is unique.
+
+        Overlapping matches count as separate matches.
+        """
         ...

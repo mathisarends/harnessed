@@ -55,6 +55,18 @@ async def test_ranged_reads_never_read_the_entire_file(tmp_path, monkeypatch):
     assert reads == [65_536, 34_465, 11]
 
 
+async def test_edit_rejects_overlapping_blank_lines_without_changing_the_file(tmp_path):
+    path = tmp_path / "example.txt"
+    path.write_bytes(b"head\n\n\nend")
+    app = Agent(model=ScriptedModel([]), plugins=[LocalWorkspace(tmp_path), FileTools()])
+    async with app.session() as session:
+        call = ToolCall("edit", {"path": path.name, "old": "\n\n", "new": "-"})
+        result = await session.scope[ToolRegistry].execute(call)
+    assert result.status is ToolStatus.ERROR
+    assert "found 2 or more" in result.text
+    assert path.read_bytes() == b"head\n\n\nend"
+
+
 async def test_edits_are_unambiguous_and_failed_atomic_replace_preserves_original(
     tmp_path, monkeypatch
 ):

@@ -52,7 +52,8 @@ class InMemoryFilesystem:
 
     async def replace(self, path: str | PurePath, old: str, new: str) -> None:
         text = await self.read(path)
-        if not old or text.count(old) != 1:
+        first = text.find(old)
+        if not old or first < 0 or text.find(old, first + 1) >= 0:
             raise ToolError("An edit must match exactly one non-empty text fragment")
         await self.write(path, text.replace(old, new, 1))
 

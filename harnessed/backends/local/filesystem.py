@@ -117,10 +117,11 @@ class LocalFilesystem:
         def edit() -> None:
             with self._path(path).open(encoding="utf-8", newline="") as stream:
                 text = stream.read()
-            count = text.count(old)
-            if count != 1:
+            first = text.find(old)
+            if first < 0 or text.find(old, first + 1) >= 0:
+                found = "0" if first < 0 else "2 or more"
                 raise ToolError(
-                    f"Expected one match; found {count}. Read a more specific range first."
+                    f"Expected one match; found {found}. Read a more specific range first."
                 )
             self._write(path, text.replace(old, new, 1))
 
