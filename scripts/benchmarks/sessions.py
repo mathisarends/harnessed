@@ -1,5 +1,3 @@
-"""Measure active conversation state and completed-runtime ownership without a provider."""
-
 import argparse
 import asyncio
 import gc
@@ -7,6 +5,7 @@ import json
 import tracemalloc
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, nullcontext
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from time import perf_counter
 from typing import override
@@ -52,8 +51,6 @@ class EchoStream:
 
 
 class EchoModel(Model):
-    """Keep no requests or responses outside the active call."""
-
     info = ModelInfo("benchmark")
     settings = GenerationSettings()
 
@@ -69,7 +66,34 @@ class EchoModel(Model):
         return nullcontext(EchoStream(self.text))
 
 
-async def measure(count: int, chars: int, *, one_shots: bool) -> dict[str, int | float | str]:
+@dataclass(frozen=True, slots=True)
+class SessionMeasurement:
+    case: str
+    count: int
+    elapsed_seconds: float
+    retained_bytes: int
+    peak_bytes: int
+    snapshot_bytes: int
+
+
+async def main(args: argparse.Namespace) -> None:
+    measurements: list[SessionMeasurement] = []
+    for _ in range(args.repeat):
+        for count in args.turns:
+            measurement = await measure(count, args.message_chars, one_shots=False)
+            measurements.append(measurement)
+        for count in args.one_shots:
+            measurement = await measure(count, args.message_chars, one_shots=True)
+            measurements.append(measurement)
+    rows = [asdict(measurement) for measurement in measurements]
+    payload = json.dumps(rows, indent=2)
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(payload, encoding="utf-8")
+    print(payload)
+
+
+async def measure(count: int, chars: int, *, one_shots: bool) -> SessionMeasurement:
     agent = Agent(
         model=EchoModel("answer " * max(1, chars // 7)),
         context=Context(
@@ -103,34 +127,20 @@ async def measure(count: int, chars: int, *, one_shots: bool) -> dict[str, int |
     gc.collect()
     retained, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    return {
-        "case": "one_shots" if one_shots else "compacted_conversation",
-        "count": count,
-        "elapsed_seconds": perf_counter() - started,
-        "retained_bytes": retained,
-        "peak_bytes": peak,
-        "snapshot_bytes": snapshot_bytes,
-    }
-
-
-async def main(args: argparse.Namespace) -> None:
-    rows = []
-    for _ in range(args.repeat):
-        rows.extend(
-            [await measure(count, args.message_chars, one_shots=False) for count in args.turns]
-        )
-        rows.extend(
-            [await measure(count, args.message_chars, one_shots=True) for count in args.one_shots]
-        )
-    payload = json.dumps(rows, indent=2)
-    if args.output is not None:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(payload, encoding="utf-8")
-    print(payload)
+    return SessionMeasurement(
+        case="one_shots" if one_shots else "compacted_conversation",
+        count=count,
+        elapsed_seconds=perf_counter() - started,
+        retained_bytes=retained,
+        peak_bytes=peak,
+        snapshot_bytes=snapshot_bytes,
+    )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Measure active conversation state and completed runtimes without a provider."
+    )
     parser.add_argument("--turns", type=int, nargs="+", default=[50, 100])
     parser.add_argument("--one-shots", type=int, nargs="+", default=[100, 400])
     parser.add_argument("--message-chars", type=int, default=256)

@@ -195,6 +195,3 @@ agent = Agent(
     plugins=[Extensions(".harnessed/extensions")],
 )
 ```
-
-Run `uv run python -m examples.applications.24_extensions` for an offline example
-that writes, loads, replaces and unloads an extension.

@@ -143,6 +143,3 @@ after cleanup has drained.
 The Docker and Bubblewrap workers support `ShellTools()`. Enabling background
 commands with either worker raises `ConfigError` at session startup. Commands
 never fall back to a local process.
-
-Run `uv run python -m examples.applications.06_background_shell` for an offline example showing
-registration, stdin, inspection, termination, retry and completion notifications.

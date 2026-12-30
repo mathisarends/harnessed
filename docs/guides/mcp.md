@@ -288,9 +288,7 @@ class DocsTransport:
 docs = MCP("docs", transport=DocsTransport())
 ```
 
-Run `uv run --extra mcp python -m examples.applications.09_mcp --url http://localhost:8000/mcp`
-to consume an existing read-only `search(query: str)` tool with a scripted model.
-The example requires an externally supplied MCP endpoint. See the upstream
+See the upstream
 [FastMCP client](https://gofastmcp.com/clients/client) and
 [transport documentation](https://gofastmcp.com/clients/transports) for the native
 transport and authentication APIs.

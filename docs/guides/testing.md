@@ -163,7 +163,7 @@ second `turn.end()`. On recovery, check `turn.ended` and `turn.steps` after
 
 ## Conversation-state benchmarks
 
-`uv run python -m scripts.benchmark_sessions` measures compacted conversations,
+`uv run python -m scripts.benchmarks.sessions` measures compacted conversations,
 state round trips and repeated one-shot runs without a provider or retained model
-requests. `scripts.benchmark_image_assets` measures active screenshot resources.
+requests. `scripts.benchmarks.images` measures active screenshot resources.
 See [the workload and metrics](../benchmarks/sessions.md).

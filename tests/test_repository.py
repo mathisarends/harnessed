@@ -49,8 +49,6 @@ def test_smelt_skill_matches_the_cli_pin() -> None:
 
 
 def _consumer_sources() -> Iterator[tuple[Path, ast.Module]]:
-    for path in (ROOT / "examples").rglob("*.py"):
-        yield path, ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for path in (ROOT / "README.md", *(ROOT / "docs").rglob("*.md")):
         text = path.read_text(encoding="utf-8")
         for block in PYTHON_BLOCK.finditer(text):
@@ -71,20 +69,24 @@ def _sdk_imports(tree: ast.Module) -> Iterator[tuple[str, ast.alias]]:
                     yield "", alias
 
 
+def test_the_repository_has_no_examples_directory() -> None:
+    assert not list((ROOT / "examples").rglob("*.py")), "Show usage in docs/guides instead"
+
+
 def test_consumer_imports_use_public_entry_points() -> None:
     homes = {name: module for module, names in IMPORT_HOMES.items() for name in names}
-    checked = set()
+    checked = False
     errors = []
     for path, tree in _consumer_sources():
         for module, alias in _sdk_imports(tree):
-            checked.add(path.suffix)
+            checked = True
             target = f"{module}.{alias.name}" if module else alias.name
             location = f"{path.relative_to(ROOT)}:{alias.lineno}"
             if target == "harnessed.runtime" or target.startswith("harnessed.runtime."):
                 errors.append(f"{location}: {target} is internal")
             elif alias.name in homes and module != homes[alias.name]:
                 errors.append(f"{location}: use from {homes[alias.name]} import {alias.name}")
-    assert checked == {".py", ".md"}
+    assert checked
     assert not errors, "\n".join(errors)
 
 

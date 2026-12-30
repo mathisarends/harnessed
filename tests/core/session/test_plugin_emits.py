@@ -3,11 +3,6 @@ from typing import Literal
 
 import pytest
 
-from examples.plugin_authoring.training import Training
-from examples.plugin_authoring.training.events import (
-    EpochCompletedEvent,
-    ProgressEvent as TrainingProgressEvent,
-)
 from harnessed import Agent, Inject, Plugin, ToolContext, hook, tool
 from harnessed.events import (
     ObservationPolicyAppliedEvent,
@@ -19,6 +14,11 @@ from harnessed.events.stream import RunResultEvent
 from harnessed.plugins import LatestObservationOnly, Rules, ToolOutputPreview
 from harnessed.plugins.rules import RuleTriggeredEvent
 from harnessed.testing import ScriptedModel, call
+from tests._training import (
+    EpochCompletedEvent,
+    ProgressEvent as TrainingProgressEvent,
+    Training,
+)
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,5 +1,3 @@
-"""Answer the OpenAI Live API on localhost, so a voice agent runs without audio or network."""
-
 import asyncio
 import json
 from collections.abc import AsyncGenerator
@@ -92,9 +90,29 @@ class SimulatedOpenAI:
             if command["type"] == "session.commentary.append":
                 return command["content"]
 
+    async def attach(self, connection: ServerConnection) -> None:
+        assert connection.request is not None
+        self.paths.append(connection.request.path)
+        self.connection = connection
+        self.connected.set()
+        try:
+            async for message in connection:
+                command = json.loads(message)
+                self.commands.put_nowait(command)
+                if command["type"] == "session.start":
+                    self.session = command["session"]
+                    await self.start_session()
+                elif command["type"] == "session.close":
+                    await self.end("close_requested")
+        except ConnectionClosed:
+            pass
+
     async def end(self, reason: str = "remote_hangup") -> None:
         usage = {"seconds": self.time_ms / 1_000}
         await self.send("session.closed", reason=reason, usage=usage, session={})
+
+    async def start_session(self) -> None:
+        await self.send("session.started", session={"id": "live_primary", **self.session})
 
     async def send(self, kind: str, **fields: object) -> None:
         event = {"type": kind, "event_id": f"event_{next(self._ids)}", **fields}
@@ -113,26 +131,6 @@ class SimulatedOpenAI:
         self.session = created["session"]
         transport = {"type": "webrtc", "sdp": f"answer to {created['transport']['sdp']}"}
         return httpx2.Response(200, json={"session": {"id": "live_1"}, "transport": transport})
-
-    async def attach(self, connection: ServerConnection) -> None:
-        assert connection.request is not None
-        self.paths.append(connection.request.path)
-        self.connection = connection
-        self.connected.set()
-        try:
-            async for message in connection:
-                command = json.loads(message)
-                self.commands.put_nowait(command)
-                if command["type"] == "session.start":
-                    self.session = command["session"]
-                    await self.start_session()
-                elif command["type"] == "session.close":
-                    await self.end("close_requested")
-        except ConnectionClosed:
-            pass
-
-    async def start_session(self) -> None:
-        await self.send("session.started", session={"id": "live_primary", **self.session})
 
     async def _speak(self, kind: str, text: str) -> None:
         self.time_ms += _TURN_PAUSE_MS

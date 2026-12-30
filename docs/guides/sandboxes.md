@@ -292,10 +292,6 @@ execution, configure these options on `LocalWorkspace`.
 
 ## Verification
 
-Run `uv run python -m examples.applications.07_sandbox` for an offline configuration example.
-Add `--run` to execute it against an installed Docker runtime, or
-`--run --backend bubblewrap --rootfs /srv/agent-rootfs` on a configured Linux host.
-
 Unit tests use fake launchers and inspect actual resource-control files in fixtures.
 Linux worker tests exercise descriptor-based file access. Runtime tests opt in:
 

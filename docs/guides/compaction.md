@@ -316,6 +316,3 @@ Set the class attribute `keeps_history = True` on a strategy whose requests cont
 every recorded message that compaction has not removed. Otherwise loaded skills are
 [restated](skills.md) and only the system prompt and tools are
 [cached](prompt-caching.md).
-
-Run the [offline policy comparison](examples.md) with
-`uv run python -m examples.applications.12_compaction_policies`.

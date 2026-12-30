@@ -36,8 +36,7 @@ coordination tools or instructions.
 [structured output](structured-output.md) validation and returns JSON such as
 `{"approved":false,"finding":"Missing empty-list check."}`. The result includes
 defaults and validator transformations. Failed runs, missing answers and JSON
-exceeding the tool's character limit give tool errors. Run
-`uv run python -m examples.applications.29_agent_tool` offline.
+exceeding the tool's character limit give tool errors.
 
 Pass a distinct `action=` enum member per tool to select it in
 [`ApprovalRules`](approvals.md). Child approval requests go through the parent.
@@ -74,7 +73,6 @@ coordinator = Agent(
 ```
 
 Install the appropriate [provider extra](models.md) for provider-model strings.
-The [offline example](examples.md#subagents) uses scripted models instead.
 
 Children receive only the task unless `fork=True`. Configured backends determine
 resource access. To share a service, list the same
@@ -177,8 +175,6 @@ use `session.subscribe()` to observe subsequent turns.
 session after that turn and therefore cannot keep background work alive after
 returning. Completion notices are bounded previews; use `wait` to retrieve the
 task result through normal tool result review and output limits.
-
-See the offline [background example](examples.md#background-subagents).
 
 ## Limits and concurrency
 

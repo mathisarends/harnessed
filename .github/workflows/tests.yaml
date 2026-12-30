@@ -81,7 +81,7 @@ jobs:
           cache-suffix: ${{ matrix.os }}-${{ matrix.python }}
       - name: Install locked dependencies
         run: uv sync --locked --all-extras
-      - name: Run tests and offline examples
+      - name: Run tests
         run: uv run --locked --no-sync pytest --junitxml=build/test-results.xml
       - name: Run native Docker sandbox integration
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'

@@ -3,7 +3,6 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent
 from harnessed.models import ImagePart, ImageReference, InputOrigin, TextPart, UserMessage
 from harnessed.openai_live import (
@@ -15,6 +14,7 @@ from harnessed.openai_live import (
 )
 from harnessed.testing import ScriptedModel
 from tests._clock import advancing_clock
+from tests._simulated_openai import SimulatedOpenAI, Simulation
 
 _DEADLINE_SECONDS = 20
 _PNG = (

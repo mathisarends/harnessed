@@ -10,7 +10,7 @@ uv run smelt policy check --active
 uv run ruff check --no-fix --no-fix-only
 uv run ruff format --check
 uv run smelt check
-uv run pylint harnessed examples scripts
+uv run pylint harnessed scripts
 uv run ty check --error-on-warning
 uv run pytest
 uv run prek run --all-files
@@ -33,7 +33,7 @@ update the pinned hook revisions through its `pre-commit` ecosystem.
 that `smelt.yml` extends them. Ruff runs separately. It extends `.smelt/ruff.toml`,
 which belongs to this project; `pyproject.toml` holds the additions and exceptions.
 
-Ruff requires parameter and return annotations in the SDK, examples, scripts,
+Ruff requires parameter and return annotations in the SDK, scripts,
 test support and typing contracts. Pytest modules (`test_*.py`) may infer
 signatures. The check for explicit `Any` (`ANN401`) applies throughout.
 
@@ -44,7 +44,7 @@ another object's private members (`ARG`, `FBT`, `SLF001`).
 
 Split a function that exceeds a limit into named steps instead of raising the
 limit; a necessary private access names its invariant on the line above its
-`noqa`. Ty checks production code, examples, scripts and positive/negative
+`noqa`. Ty checks production code, scripts and positive/negative
 consumer contracts. Expected failures must remain real errors; unused ignore
 comments are errors too.
 
@@ -59,7 +59,6 @@ importlib mode so modules such as `core/test_compaction.py` and
 | Quality | Smelt, Ruff, Pylint, ty and repository hooks run by prek |
 | Runtime | Linux x Python 3.12, 3.13, 3.14 and 3.15; Windows x 3.12; macOS x 3.15 |
 | Platform types | ty for Linux, Windows and macOS x every supported Python version, on one Linux host |
-| Examples | Offline scripts executed by the test suite |
 | Distribution | Build and install the wheel outside the checkout |
 
 CI runs for pull requests and for pushes to `main`. A branch without a pull request
@@ -76,11 +75,13 @@ integrations have isolated missing-extra tests.
 The test tree groups topics under `tests/kernel/`, `tests/core/` (including
 runtime, prompt, session and tools), `tests/plugins/`, `tests/backends/`,
 `tests/sandbox/`, `tests/openai_live/`, `tests/models/` and `tests/testing/`.
-Application composition, architecture and executable-example checks stay at the
-test root. Consumer typing contracts live in `tests/typing/`.
+Application composition, architecture and README checks stay at the test
+root. Consumer typing contracts live in `tests/typing/`.
+
 The `repository-contracts` hook runs the architecture and repository tests locally
 and in CI. They check the known runtime cycle, plugin independence, public exports,
-optional imports, SDK imports in examples and Python snippets, and the version
+optional imports, SDK imports in Python snippets, the absence of an
+`examples/` directory and the version
 of the bundled Smelt skill.
 
 Smelt checks strict architecture coverage, direct and transitive dependencies,
@@ -95,7 +96,7 @@ reviewed exceptions and analysis limits.
 Write guides for the current SDK. Give each task one home in
 `docs/guides/`, runtime contracts in `docs/concepts/` and API summaries in
 `docs/reference/`. Link new guides from the [documentation index](../index.md).
-Keep public documentation and examples in English. Check links and section
+Keep public documentation in English. Check links and section
 anchors when moving content. Keep version comparisons and migration steps
 in the [changelog](../../CHANGELOG.md). Leave the README unchanged unless
 the user explicitly requests an edit to it.

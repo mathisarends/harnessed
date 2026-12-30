@@ -2,7 +2,6 @@ import asyncio
 import json
 import re
 import socket
-import sys
 from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager, suppress
@@ -124,24 +123,6 @@ def serve_http():
 
 
 @asynccontextmanager
-async def running_module(module: str, *args: str) -> AsyncIterator[asyncio.subprocess.Process]:
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        module,
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        yield process
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await asyncio.wait_for(process.wait(), 5)
-
-
-@asynccontextmanager
 async def released_on_exit(
     release: asyncio.Event, *work: Coroutine[Any, Any, object]
 ) -> AsyncIterator[list[asyncio.Task[object]]]:
@@ -214,26 +195,6 @@ async def test_native_fastmcp_http_with_bearer_auth(serve_http, stateless):
     assert calls == ["FastMCP works"]
     assert result.tool_calls[0][1].text.splitlines()[0] == "FastMCP works"
     assert authorization and all(value == b"Bearer native-token" for value in authorization)
-
-
-async def test_mcp_example_consumes_an_external_server(serve_http):
-    server = FastMCPServer("example-fixture")
-    calls = []
-
-    @server.tool
-    async def search(query: str) -> str:
-        calls.append(query)
-        return "External documentation search result"
-
-    async with (
-        serve_http(server.http_app(path="/mcp")) as url,
-        running_module("examples.applications.09_mcp", "--url", url) as process,
-        asyncio.timeout(30),
-    ):
-        stdout, stderr = await process.communicate()
-    assert process.returncode == 0, stderr.decode("utf-8", errors="replace")
-    assert calls == ["MCP"]
-    assert b"External documentation search result" in stdout
 
 
 @pytest.mark.parametrize("stateless", [False, True])

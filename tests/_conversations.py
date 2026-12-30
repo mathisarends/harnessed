@@ -4,41 +4,35 @@ from dataclasses import dataclass
 from enum import StrEnum
 from threading import Lock
 
+from harnessed.events import AssistantMessageEvent, InboxAddedEvent
+from harnessed.sessions import SessionCommit, SessionStore, StoredSession
+
 
 class Speaker(StrEnum):
     CUSTOMER = "customer"
     AGENT = "agent"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MessageRow:
     key: str
     speaker: Speaker
     text: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DocumentRow:
     position: int
     body: bytes
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class StoredConversation:
     checkpoint: bytes
     documents: tuple[bytes, ...]
 
 
 class ConversationRepository:
-    """Application-owned SQLite example, independent of the SDK and its models.
-
-    ``conversations`` holds each session's latest checkpoint and ``documents``
-    its stored messages, keyed by position. ``messages`` is the application's
-    own view of the conversation. The caller owns the connection. A lock lets
-    worker threads share this demo's single connection; a backend normally
-    obtains a connection from its own pool.
-    """
-
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
         self._lock = Lock()
@@ -78,7 +72,9 @@ class ConversationRepository:
         documents: tuple[DocumentRow, ...],
         messages: tuple[MessageRow, ...],
     ) -> None:
-        await asyncio.to_thread(self._commit, key, checkpoint, documents, messages)
+        await asyncio.to_thread(
+            self._commit, key, checkpoint=checkpoint, documents=documents, messages=messages
+        )
 
     def _fetch(self, key: str) -> StoredConversation | None:
         with self._lock:
@@ -103,6 +99,7 @@ class ConversationRepository:
     def _commit(
         self,
         key: str,
+        *,
         checkpoint: bytes,
         documents: tuple[DocumentRow, ...],
         messages: tuple[MessageRow, ...],
@@ -125,4 +122,33 @@ class ConversationRepository:
                 ON CONFLICT (key) DO UPDATE SET checkpoint = excluded.checkpoint""",
                 (key, checkpoint),
             )
-        # Exiting the connection context commits every table; exceptions roll all back.
+
+
+class ConversationStore(SessionStore):
+    def __init__(self, repository: ConversationRepository) -> None:
+        self._repository = repository
+
+    async def read(self, session_id: str) -> StoredSession | None:
+        stored = await self._repository.fetch(session_id)
+        if stored is None:
+            return None
+        return StoredSession(stored.documents, stored.checkpoint)
+
+    async def write(self, commit: SessionCommit) -> None:
+        rows: list[MessageRow] = []
+        for event in commit.events:
+            match event:
+                case InboxAddedEvent(message=message):
+                    rows.append(MessageRow(message.id, Speaker.CUSTOMER, message.text))
+                case AssistantMessageEvent(message=message):
+                    rows.append(MessageRow(message.id, Speaker.AGENT, message.text))
+        documents = tuple(
+            DocumentRow(message.position, message.to_json().encode("utf-8"))
+            for message in commit.messages
+        )
+        await self._repository.commit(
+            commit.session_id,
+            checkpoint=commit.checkpoint.to_json().encode("utf-8"),
+            documents=documents,
+            messages=tuple(rows),
+        )

@@ -71,11 +71,7 @@ JSON-compatible dict, a JSON string or JSON bytes, exactly as `to_dict()` or
 `to_json()` produced it. Return every message of the session.
 
 `write` receives each `SessionCommit`. Insert its messages keyed by session and
-position, and replace the checkpoint, in one transaction. The
-[SQLite store](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_sqlite_sessions.py)
-is a complete implementation to copy. Run
-`uv run python -m examples.applications.16_session_commits` to see it reopen a
-conversation.
+position, and replace the checkpoint, in one transaction.
 
 Without a store, nothing is written and `flush()` does nothing. `state=` then
 continues a `SessionState` in memory. With a store, sessions reopen by ID:
@@ -195,21 +191,15 @@ Events include those that compaction removes from the working context. Opening a
 stored session does not hand over old events again, and importing a
 `SessionState` creates none.
 
-The executable [atomic store
-example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
-maps `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent`
+Map `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent`
 to an assistant message. `UserMessageEvent` also records an admitted input
 during execution, so treating both input events as separate domain messages
 would create duplicates. Applications choose their own projections, metadata and
 final/draft-message semantics; an assistant event can be an intermediate tool
 reply.
 
-Stable message IDs support application upserts. The
-[repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_repository.py)
-uses a real SQLite transaction for this offline example, with no SDK imports.
-Run `uv run python -m examples.applications.18_atomic_commits`. No database
-driver, Unit-of-Work abstraction or web-framework integration is added to
-Harnessed.
+Stable message IDs support application upserts. Harnessed adds no database
+driver, Unit-of-Work abstraction or web-framework integration.
 
 ### Stored documents
 
@@ -224,11 +214,7 @@ text = message.to_json()  # Or a canonical JSON string for a text column.
 `StoredMessage`, `SessionCheckpoint` and `SessionState` each have `to_dict()`,
 `from_dict()`, `to_json()` and `from_json()`. They perform no I/O and need no
 plugin catalog. Serialization is synchronous; offload messages with large images
-in async stores. The
-[typed document example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/17_typed_documents.py)
-keeps JSONB-style documents in a
-[repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_conversation_repository.py)
-free of SDK imports.
+in async stores.
 
 The documents carry no version number, and your application needs no migration
 step when Harnessed adds to them:

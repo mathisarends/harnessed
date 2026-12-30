@@ -7,7 +7,6 @@ import httpx2
 import pytest
 from openai.types.live import BuiltInVoice
 
-from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent, ApprovalRules, Approvals, Inject, Plugin, ToolContext, hook, tool
 from harnessed.errors import (
     AuthError,
@@ -50,6 +49,7 @@ from harnessed.sessions.hooks import SessionAppended
 from harnessed.testing import ScriptedModel, call
 from tests._clock import advancing_clock
 from tests._commits import CommitRecorder
+from tests._simulated_openai import SimulatedOpenAI, Simulation
 
 _DEADLINE_SECONDS = 20
 

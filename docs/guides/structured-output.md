@@ -65,9 +65,6 @@ shows. The checkpoint stores only the type's key, its module and qualified name,
 and no JSON schema. A class that was moved or renamed is therefore not found. The
 type as it is now decides the schema sent to the model and the validation.
 
-Run the offline [structured-output example](examples.md#structured-output) to see
-an invalid answer corrected through the tool fallback without provider credentials.
-
 ## Apply the contract only after work finishes
 
 A completion plugin may allow standalone progress text before an explicit
