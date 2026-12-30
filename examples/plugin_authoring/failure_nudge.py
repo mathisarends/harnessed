@@ -1,10 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.failure_nudge
-
-One plugin cooperates across two hooks: ``ReviewToolResult`` counts failed tool
-calls and annotates them, and ``PrepareRequest`` adds a reminder to the next model
-request once a configured threshold is reached.
-"""
-
 import asyncio
 from typing import override
 

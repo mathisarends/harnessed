@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.extensions"""
-
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory

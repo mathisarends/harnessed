@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.context"""
-
 import asyncio
 import base64
 from pathlib import Path

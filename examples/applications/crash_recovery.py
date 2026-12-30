@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.crash_recovery"""
-
 import asyncio
 import os
 import sqlite3
@@ -16,8 +14,6 @@ from .storage.sqlite import SQLiteSessions
 
 
 class Orders(Plugin):
-    """Two tools whose process dies in the second one when ``crash`` is set."""
-
     def __init__(self, *, crash: bool) -> None:
         super().__init__()
         self.crash = crash

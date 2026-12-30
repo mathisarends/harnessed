@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.rules (commands are simulated)."""
-
 import asyncio
 
 from harnessed import Agent, Plugin, hook, tool

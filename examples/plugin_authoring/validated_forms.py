@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.validated_forms"""
-
 import asyncio
 import json
 from enum import StrEnum

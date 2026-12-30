@@ -1,5 +1,3 @@
-"""Run with uv run --extra openai-live python -m examples.applications.live_camera"""
-
 import asyncio
 
 from harnessed import Agent

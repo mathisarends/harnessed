@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.skills"""
-
 import asyncio
 import json
 from pathlib import Path
@@ -13,8 +11,6 @@ from harnessed.testing import ScriptedModel, call
 
 
 class Hue(Plugin):
-    """Ship the procedure for scenes together with the tool it uses."""
-
     @override
     def skills(self) -> list[SkillSource]:
         return [

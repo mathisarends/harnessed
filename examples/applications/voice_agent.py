@@ -1,5 +1,3 @@
-"""Run with: uv run --extra openai-live python -m examples.applications.voice_agent"""
-
 import asyncio
 
 from harnessed import Agent, ApprovalRules, Approvals, Inject, Plugin, ToolContext, tool

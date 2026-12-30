@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.context_strategies (offline)."""
-
 import asyncio
 
 from harnessed import Agent, Compaction, Context, Plugin, hook, tool

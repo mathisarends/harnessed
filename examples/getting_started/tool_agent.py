@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.getting_started.tool_agent (offline)."""
-
 import asyncio
 
 from harnessed import Agent, Plugin, tool

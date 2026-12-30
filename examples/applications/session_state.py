@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.session_state"""
-
 import asyncio
 
 from harnessed import Agent

@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.typed_documents"""
-
 import asyncio
 
 from harnessed import Agent
@@ -11,13 +9,6 @@ from .storage.documents import DocumentRepository
 
 
 class ConversationStore(SessionStore):
-    """Application adapter; the repository and its rows do not import Harnessed.
-
-    Messages and the checkpoint travel as JSON-compatible dicts, as JSONB
-    columns would hold them. Harnessed validates them into typed values when the
-    session reopens.
-    """
-
     def __init__(self, repository: DocumentRepository) -> None:
         self._repository = repository
 

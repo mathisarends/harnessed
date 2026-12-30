@@ -5,12 +5,6 @@ from pydantic import JsonValue
 
 @dataclass(frozen=False, slots=True)
 class ConversationRow:
-    """Example application-owned record; it has no SDK dependency.
-
-    ``checkpoint`` and each message document stand in for JSONB columns, and
-    ``message_count`` for a plain integer column that queries can use.
-    """
-
     checkpoint: dict[str, JsonValue]
     messages: dict[int, dict[str, JsonValue]] = field(default_factory=dict)
 
@@ -20,8 +14,6 @@ class ConversationRow:
 
 
 class DocumentRepository:
-    """Offline stand-in for an existing repository, such as two Postgres tables."""
-
     def __init__(self) -> None:
         self._rows: dict[str, ConversationRow] = {}
 

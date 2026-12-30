@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.subagents"""
-
 import asyncio
 
 from harnessed import Agent, ApprovalRules, Approvals

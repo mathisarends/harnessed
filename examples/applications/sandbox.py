@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.sandbox"""
-
 import argparse
 import asyncio
 from pathlib import Path

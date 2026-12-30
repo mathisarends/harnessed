@@ -1,5 +1,3 @@
-"""Run offline; add --otlp to send to a configured OTLP/HTTP endpoint."""
-
 import argparse
 import asyncio
 from collections.abc import AsyncGenerator

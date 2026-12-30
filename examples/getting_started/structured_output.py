@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.getting_started.structured_output"""
-
 import asyncio
 from typing import Literal
 

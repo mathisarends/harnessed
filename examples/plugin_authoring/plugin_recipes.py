@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.plugin_recipes"""
-
 import asyncio
 from enum import StrEnum
 from typing import Protocol, override
@@ -99,7 +97,6 @@ async def main() -> None:
 
 
 def workspace(backend: Documents, files: DocumentTools) -> list[Plugin]:
-    """Share a recipe as a plain list; callers see and change every entry."""
     return [Service(Documents, backend), files]
 
 

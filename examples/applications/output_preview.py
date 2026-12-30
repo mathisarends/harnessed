@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.output_preview"""
-
 import asyncio
 
 from harnessed import Agent, Plugin, tool

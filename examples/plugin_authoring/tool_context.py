@@ -1,9 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.tool_context
-
-A tool requests a workspace backend with ``needs`` and reports progress through
-an injected ``ToolContext``. Injected parameters stay out of the model schema.
-"""
-
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory

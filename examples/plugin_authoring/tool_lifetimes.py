@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.tool_lifetimes"""
-
 import asyncio
 from pathlib import Path
 from typing import override

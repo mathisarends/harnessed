@@ -73,6 +73,8 @@ tool-call results. See [the response-contract guide](structured-output.md).
 | 29 | [Agent tool](https://github.com/mathisarends/harnessed/blob/main/examples/applications/agent_tool.py) | A named reviewer returning validated JSON |
 | 30 | [Plan and execute](https://github.com/mathisarends/harnessed/blob/main/examples/applications/plan_execute.py) | A planning model, a local tool batch and a summary from the default model |
 
+Voice and live examples need `uv run --extra openai-live`.
+
 ### UI streaming
 
 `uv run python -m examples.applications.ui_stream` shows text, reasoning, tool
@@ -117,8 +119,7 @@ network access or credentials. See [the Phoenix/Langfuse setup guide](tracing.md
 Add `--otlp` to use `otlp_provider()` with batched HTTP export instead. Configure
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and any authentication headers for your
 destination first; the model remains scripted and requires no provider credentials.
-The helper wraps all sessions and shuts down its provider on exit. The default
-console mode remains offline.
+The helper wraps all sessions and shuts down its provider on exit.
 
 ### Reviewing approvals
 

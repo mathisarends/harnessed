@@ -13,7 +13,7 @@ Every production module belongs to a layer. Strict coverage rejects code outside
 that policy. `examples` and `scripts` are composition roots: they may use every
 layer, and the package never imports them. They follow the same rules as the
 package, except that both may raise builtin exceptions and examples keep
-comments and docstrings for their readers.
+short comments for their readers.
 
 The kernel uses the standard library only. Model contracts and events sit above
 it, followed by the engine layers `state`, `plugin_api`, `features`, `hooks`,

@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.agent_tool"""
-
 import asyncio
 
 from pydantic import BaseModel

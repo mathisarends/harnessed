@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.approvals"""
-
 import asyncio
 from enum import StrEnum
 from time import perf_counter

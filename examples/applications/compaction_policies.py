@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.compaction_policies"""
-
 import asyncio
 from collections.abc import Callable
 

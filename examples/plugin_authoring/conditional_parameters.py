@@ -1,5 +1,3 @@
-"""Run offline with: uv run python -m examples.plugin_authoring.conditional_parameters"""
-
 import asyncio
 from typing import Annotated
 

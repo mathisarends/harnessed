@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.background_shell"""
-
 import asyncio
 import json
 import sys

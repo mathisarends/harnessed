@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.inbox"""
-
 import asyncio
 from collections.abc import AsyncIterator
 

@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.conditional_tools"""
-
 import asyncio
 
 from harnessed import Agent, Plugin, PluginConfig, Service, ToolError, needs, tool

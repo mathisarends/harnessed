@@ -10,12 +10,6 @@ from .repository import (
 
 
 class ConversationStore(SessionStore):
-    """Translate SDK commits to application records in one repository transaction.
-
-    The session documents and the domain message rows mapped from the commit's
-    events are written together, so both always describe the same conversation.
-    """
-
     def __init__(self, repository: ConversationRepository) -> None:
         self._repository = repository
 

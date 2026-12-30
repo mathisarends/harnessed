@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.custom_events"""
-
 import asyncio
 from typing import Annotated
 

@@ -6,12 +6,6 @@ from harnessed.sessions import SessionCommit, SessionStore, StoredSession
 
 
 class SQLiteSessions(SessionStore):
-    """A complete session store: one row per message and one checkpoint per session.
-
-    The application owns the connection. The lock lets worker threads share it;
-    a backend normally takes a connection from its own pool.
-    """
-
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
         self._lock = Lock()

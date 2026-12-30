@@ -197,10 +197,8 @@ overrides:
   examples:
     match: examples
     style:
-      # Readers learn from the examples, so they explain themselves and name the command that runs them.
+      # A short comment explains a step to readers of the example.
       comments: allow
-      docstrings: allow
-      module_docstrings: allow
       # An application defines its own exceptions.
       errors: {}
   scripts:

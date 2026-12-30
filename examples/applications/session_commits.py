@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.session_commits"""
-
 import asyncio
 import sqlite3
 from contextlib import closing

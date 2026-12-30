@@ -1,5 +1,3 @@
-"""Answer the OpenAI Live API on localhost, so a voice agent runs without audio or network."""
-
 import asyncio
 import json
 from collections.abc import AsyncGenerator

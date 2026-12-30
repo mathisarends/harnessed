@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.plan_execute"""
-
 import asyncio
 from typing import Annotated, Literal
 

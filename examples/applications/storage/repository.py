@@ -30,15 +30,6 @@ class StoredConversation:
 
 
 class ConversationRepository:
-    """Application-owned SQLite example, independent of the SDK and its models.
-
-    ``conversations`` holds each session's latest checkpoint and ``documents``
-    its stored messages, keyed by position. ``messages`` is the application's
-    own view of the conversation. The caller owns the connection. A lock lets
-    worker threads share this demo's single connection; a backend normally
-    obtains a connection from its own pool.
-    """
-
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._connection = connection
         self._lock = Lock()

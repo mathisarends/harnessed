@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.layered_sdk"""
-
 import asyncio
 from typing import override
 

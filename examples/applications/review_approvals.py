@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.review_approvals"""
-
 import argparse
 import asyncio
 from pathlib import Path
@@ -20,8 +18,6 @@ _TASK = (
 
 
 class DemoShell:
-    """Record what would run without starting any processes."""
-
     def __init__(self) -> None:
         self.commands: list[list[str]] = []
 

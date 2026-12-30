@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.models (offline Model contract)."""
-
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -43,8 +41,6 @@ class EchoStream:
 
 
 class EchoModel:
-    """Structural implementation: no Harnessed or SDK base class is required."""
-
     settings = GenerationSettings()
 
     info = ModelInfo("local-echo", context_window=4096)

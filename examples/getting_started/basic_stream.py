@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.getting_started.basic_stream"""
-
 import asyncio
 
 from harnessed import Agent

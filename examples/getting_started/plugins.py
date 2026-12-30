@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.getting_started.plugins (offline)."""
-
 import asyncio
 from typing import override
 

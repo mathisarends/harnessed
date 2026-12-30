@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.background_subagents"""
-
 import asyncio
 import json
 from collections.abc import AsyncIterator

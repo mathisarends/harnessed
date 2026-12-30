@@ -1,9 +1,3 @@
-"""Consume an existing MCP search server with a scripted agent.
-
-Run: uv run --extra mcp python -m examples.applications.mcp --url http://localhost:8000/mcp
-The server must provide a read-only search(query: str) tool.
-"""
-
 import asyncio
 from argparse import ArgumentParser
 

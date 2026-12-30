@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.parallel_tools"""
-
 import asyncio
 import os
 from pathlib import Path

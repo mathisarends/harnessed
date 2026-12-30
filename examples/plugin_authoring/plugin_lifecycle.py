@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.plugin_lifecycle"""
-
 import asyncio
 from dataclasses import dataclass
 from typing import Protocol, override

@@ -1,5 +1,3 @@
-"""Set DEEPSEEK_API_KEY; uv sync --extra openai; python -m examples.getting_started.deepseek."""
-
 import asyncio
 import os
 from pathlib import Path

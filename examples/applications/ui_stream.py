@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.applications.ui_stream"""
-
 import asyncio
 
 from pydantic import BaseModel

@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.system_prompts"""
-
 import asyncio
 from enum import StrEnum
 from typing import override

@@ -1,5 +1,3 @@
-"""Run with: uv run python -m examples.plugin_authoring.explicit_composition"""
-
 import asyncio
 from typing import override
 
@@ -45,7 +43,6 @@ async def main() -> None:
 
 
 def text_plugins(*, prefix: str = "Library", debug: bool = False) -> list[Plugin]:
-    """Share a recipe as a function returning a plain list; parameters select variants."""
     return [TextTools(prefix=prefix), *([DebugTools()] if debug else [])]
 
 
