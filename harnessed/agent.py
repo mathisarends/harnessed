@@ -11,17 +11,17 @@ from .models.pydantic_ai import PydanticAIModel
 from .output.result import RunResult
 from .plugin import Plugin, Service
 from .prompts import SystemPrompt
-from .prompts.instructions import PromptRenderer
 from .prompts.values import PromptComposition
 from .runtime.composition import CompositionDescription, PluginValidation
 from .runtime.definition import AgentDefinition, PluginEntry, SessionOpening
 from .runtime.limits import Limits
 from .runtime.loop import Loop
 from .runtime.options import RunOptions
+from .runtime.prompt import PromptRenderer
 from .runtime.react_loop import ReActLoop
 from .runtime.session import Session
+from .runtime.skill_tools import SkillTools
 from .sessions import SessionState, SessionStore
-from .skills.tools import SkillTools
 
 
 class Agent:

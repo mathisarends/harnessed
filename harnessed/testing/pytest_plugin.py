@@ -9,8 +9,8 @@ from harnessed.kernel import as_plugin_spec
 from harnessed.models import Model, ModelChunk, ModelResponse
 from harnessed.plugin import Plugin, Service
 from harnessed.prompts import SystemPrompt
-from harnessed.prompts.instructions import PromptRenderer
 from harnessed.runtime.definition import AgentDefinition, SessionOpening
+from harnessed.runtime.prompt import PromptRenderer
 from harnessed.sessions import SessionState
 
 from .models import ScriptedModel

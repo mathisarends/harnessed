@@ -4,6 +4,7 @@ import importlib.util
 import subprocess
 import sys
 import tomllib
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import pytest
@@ -15,17 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "harnessed"
 
 
-def test_runtime_imports_between_packages_form_one_known_cycle():
-    separate = (
-        "backends.docker",
-        "backends.bubblewrap",
-        "events.completion",
-        "events.live",
-        "events.registry",
-        "events.stream",
-        "prompts.instructions",
-        "skills.tools",
-    )
+def test_packages_do_not_import_each_other_in_cycles():
+    separate = ("backends.docker", "backends.bubblewrap", "events.stream")
 
     def unit(module: str) -> str:
         relative = module.removeprefix("harnessed.")
@@ -34,7 +26,7 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
             relative.split(".")[0],
         )
 
-    edges: set[tuple[str, str]] = set()
+    imports: dict[str, set[str]] = {}
     for path in PACKAGE.rglob("*.py"):
         source = ".".join(("harnessed", *path.relative_to(PACKAGE).with_suffix("").parts))
         source = source.removesuffix(".__init__")
@@ -51,23 +43,10 @@ def test_runtime_imports_between_packages_form_one_known_cycle():
                 continue
             target = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
             if target.startswith("harnessed.") and unit(target) != unit(source):
-                edges.add((unit(source), unit(target)))
+                imports.setdefault(unit(source), set()).add(unit(target))
 
-    remaining = edges
-    trimmed: set[tuple[str, str]] = set()
-    while trimmed != remaining:
-        trimmed = remaining
-        importers = {importer for importer, _ in trimmed}
-        imported = {target for _, target in trimmed}
-        remaining = {(a, b) for a, b in trimmed if a in imported and b in importers}
-
-    assert remaining == {
-        ("sessions", "events.registry"),
-        ("events.registry", "events.live"),
-        ("events.live", "events.completion"),
-        ("events.completion", "output"),
-        ("output", "sessions"),
-    }
+    order = tuple(TopologicalSorter(imports).static_order())
+    assert order.index("events") < order.index("sessions") < order.index("events.stream")
 
 
 def test_sdk_import_keeps_optional_dependencies_unloaded():

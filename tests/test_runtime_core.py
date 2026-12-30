@@ -27,7 +27,7 @@ from harnessed.context import (
 from harnessed.errors import ConfigError, PluginConflict
 from harnessed.events import ModelRequestedEvent
 from harnessed.models import ModelChunk, ModelInfo, ModelUsage, ToolStatus
-from harnessed.prompts.instructions import PromptRenderer
+from harnessed.runtime.prompt import PromptRenderer
 from harnessed.testing import ScriptedModel, call
 
 

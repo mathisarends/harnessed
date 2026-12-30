@@ -1,9 +1,8 @@
 from harnessed.errors import DeclarationError
 from harnessed.kernel import PluginScope
 from harnessed.plugin import Plugin
-
-from .system import SystemPromptStore
-from .values import PromptComposition, SystemPrompt
+from harnessed.prompts import SystemPrompt, SystemPromptStore
+from harnessed.prompts.values import PromptComposition
 
 
 class PromptRenderer(Plugin, slot="prompt", needs=(SystemPromptStore,)):

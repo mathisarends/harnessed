@@ -12,13 +12,13 @@ from harnessed.events.registry import EventRegistry
 from harnessed.kernel import Scope
 from harnessed.output.contracts import OutputTypes
 from harnessed.plugin import Plugin
-from harnessed.prompts.instructions import PromptRenderer
 from harnessed.prompts.values import PromptComposition, PromptContribution
 from harnessed.sessions import SessionState, SessionStore
 from harnessed.skills import SkillCatalog, SkillContribution, SkillRegistry, skill_prompt
 
 from .composition import PluginValidation, compose_plugins
 from .opener import open_session
+from .prompt import PromptRenderer
 from .services import RuntimeServices
 from .session import Session
 from .workspaces import workspace_specs

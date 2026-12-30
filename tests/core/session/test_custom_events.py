@@ -127,6 +127,18 @@ def test_registry_rejects_collisions_atomically():
         registry.validate(IndexProgress("not committed"))
 
 
+def test_plugins_cannot_claim_or_emit_the_terminal_stream_event():
+    @dataclass(frozen=True)
+    class Impostor(events.TransientEvent):
+        type: Literal["run.result"] = "run.result"
+
+    registry = EventRegistry()
+    with pytest.raises(ValueError, match="Duplicate"):
+        registry.register([Impostor])
+    with pytest.raises(TypeError, match="registered"):
+        registry.validate(RunResultEvent(RunResult("done", ())))
+
+
 def test_full_builtin_and_application_unions_support_schemas_and_terminal_results():
     annotation = events.LogEvent | StreamEvent[object] | ProjectIndexed
     adapter = TypeAdapter(annotation)

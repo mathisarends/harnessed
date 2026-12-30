@@ -21,29 +21,20 @@ architecture:
     contracts: [kernel]
     tracing: [kernel, contracts]
     event_types: [kernel, contracts]
-    state: [kernel, tracing, contracts, event_types]
-    plugin_api: [kernel, tracing, contracts, event_types, state]
+    state: [kernel, contracts, event_types]
+    plugin_api: [kernel, contracts, event_types, state]
     features: [kernel, tracing, contracts, event_types, state, plugin_api]
-    hooks: [kernel, tracing, contracts, event_types, state, plugin_api, features]
+    hooks: [kernel, tracing, contracts, event_types, state, features]
     runtime: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks]
     session: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
-    sandbox_api: [kernel, tracing, contracts, event_types, state, plugin_api, features]
-    sandbox_backends: [kernel, tracing, contracts, event_types, state, plugin_api, features, sandbox_api]
-    plugins: [
-      kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime,
-      model_adapters, sandbox_api, sandbox_backends,
-    ]
+    sandbox_api: [kernel, contracts, event_types, state, plugin_api, features]
+    sandbox_backends: [kernel, contracts, event_types, state, plugin_api, features, sandbox_api]
+    plugins: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, sandbox_api, sandbox_backends]
     experimental: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
     model_adapters: [kernel, contracts]
     openai_live: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session]
-    sdk: [
-      kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session,
-      plugins, model_adapters,
-    ]
-    testing: [
-      kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session,
-      plugins, model_adapters, sdk,
-    ]
+    sdk: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session, model_adapters]
+    testing: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session, model_adapters, sdk]
   # A layer named like a file of the plugins would also be found there.
   layer_modules:
     plugin_api: [harnessed.plugin]
@@ -57,38 +48,20 @@ architecture:
       - harnessed.skills
       - harnessed.tools
       - harnessed.workspace
-      - harnessed.events.completion
-      - harnessed.events.live
-      - harnessed.events.registry
+      # The stream ends with the run result, which holds the session state.
       - harnessed.events.stream
-    features:
-      - harnessed.approvals
-      - harnessed.children
-      - harnessed.context
-      - harnessed.backends
-      - harnessed.prompts.instructions
-    runtime: [harnessed.skills.tools]
+    features: [harnessed.approvals, harnessed.children, harnessed.context, harnessed.backends]
     session: [harnessed.runtime.session, harnessed.runtime.definition, harnessed.runtime.opener]
     sandbox_backends: [harnessed.backends.docker, harnessed.backends.bubblewrap]
     plugins: [harnessed.plugins]
     model_adapters: [harnessed.models.pydantic_ai]
     sdk: [harnessed]
   third_party:
-    contracts: [pydantic]
-    event_types: [pydantic]
-    state: [pydantic]
-    plugin_api: [pydantic]
-    features: [pydantic]
-    hooks: [pydantic]
-    runtime: [pydantic]
-    sandbox_api: [pydantic]
-    sandbox_backends: [pydantic]
-    plugins: [pydantic]
-    experimental: [pydantic]
-    model_adapters: [pydantic, pydantic_ai]
-    openai_live: [pydantic, openai, websockets, PIL]
-    sdk: [pydantic]
-    testing: [pydantic, pytest]
+    # project/stdlib-kernel keeps the kernel and tracing free of it.
+    everywhere: [pydantic]
+    model_adapters: [pydantic_ai]
+    openai_live: [openai, websockets, PIL]
+    testing: [pytest]
     # The adapter translates provider types and the autopilot asks decision models; the rest of the SDK uses harnessed.models.
     harnessed.experimental.autopilot.decisions: [pydantic_ai]
     # Skill front matter is the only YAML the SDK reads.
@@ -96,7 +69,7 @@ architecture:
     # One module runs scripts; the catalog and the calls do not depend on the sandbox.
     harnessed.plugins.code_mode.sandbox: [pydantic_monty]
     # The MCP plugin owns the client transport, protocol types and remote schema validation.
-    harnessed.plugins.mcp: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
+    harnessed.plugins.mcp: &mcp [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
     # Other modules report spans through harnessed.tracing.
     harnessed.plugins.opentelemetry.plugin: [opentelemetry]
     harnessed.plugins.opentelemetry.exporter: [opentelemetry]
@@ -109,32 +82,14 @@ architecture:
   optional_imports:
     default_entries: [harnessed, harnessed.backends, harnessed.sandbox, harnessed.plugins, harnessed.experimental, harnessed.testing]
     extras:
-      models:
-        add_entries: [harnessed.models.pydantic_ai]
-        imports: [pydantic_ai]
-      typesafe:
-        add_entries: [harnessed.experimental.autopilot]
-        imports: [pydantic_ai]
-      skills:
-        add_entries: [harnessed.skills.files]
-        imports: [yaml]
-      code-mode:
-        add_entries: [harnessed.plugins.code_mode]
-        imports: [pydantic_monty]
-      mcp:
-        imports: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
-      otel:
-        add_entries: [harnessed.plugins.opentelemetry]
-        imports: [opentelemetry]
-      pricing:
-        add_entries: [harnessed.plugins.pricing]
-        imports: [genai_prices]
-      openai-live:
-        add_entries: [harnessed.openai_live]
-        imports: [openai, websockets, PIL]
-      pytest:
-        entries: [harnessed.testing, harnessed.testing.contracts]
-        imports: [pytest]
+      models: {add_entries: [harnessed.models.pydantic_ai, harnessed.experimental.autopilot], imports: [pydantic_ai]}
+      skills: {add_entries: [harnessed.skills.files], imports: [yaml]}
+      code-mode: {add_entries: [harnessed.plugins.code_mode], imports: [pydantic_monty]}
+      mcp: {imports: *mcp}
+      otel: {add_entries: [harnessed.plugins.opentelemetry], imports: [opentelemetry]}
+      pricing: {add_entries: [harnessed.plugins.pricing], imports: [genai_prices]}
+      openai-live: {add_entries: [harnessed.openai_live], imports: [openai, websockets, PIL]}
+      pytest: {entries: [harnessed.testing, harnessed.testing.contracts], imports: [pytest]}
   canonical_exports:
     harnessed.models.hooks.PriceUsage: harnessed.hooks.PriceUsage
     harnessed.tools.hooks.Denial: harnessed.hooks.Denial
@@ -142,40 +97,11 @@ architecture:
     harnessed.tools.hooks.ReviewToolResult: harnessed.hooks.ReviewToolResult
     harnessed.tools.hooks.ToolPolicy: harnessed.hooks.ToolPolicy
   packages:
-    context-api:
-      match: harnessed.context
-      required: [config, meter, tokens, budget, compaction, compaction_notes, output_limit]
-    approval-api:
-      match: harnessed.approvals
-      required: [policy, responders, session, stream]
-      min_imports_to_bundle: 3
-      min_importers_to_export: 3
-    children-engine:
-      match: harnessed.children
-      required: [contracts, execution, reports, supervisor]
-    model-contracts:
-      match: harnessed.models
-      min_imports_to_bundle: 3
-      min_importers_to_export: 3
-    output-api:
-      match: harnessed.output
-      required: [contracts, handler]
-    model-adapter-api:
-      match: harnessed.models.pydantic_ai
-      required: [adapter, conversion]
-    mcp-api:
-      match: harnessed.plugins.mcp
-      required: [plugin, transport]
-    worker-api:
-      match: harnessed.sandbox.worker
-      required: [models, filesystem, runtime, __main__]
-    tool-facade:
-      match: harnessed.tools
-      min_imports_to_bundle: 3
-      min_importers_to_export: 3
-    kernel-api:
-      match: harnessed.kernel
-      public: ['.']
+    - {match: harnessed.approvals, min_imports_to_bundle: 3, min_importers_to_export: 3}
+    - {match: harnessed.context, min_imports_to_bundle: 3, min_importers_to_export: 3}
+    - {match: harnessed.models, min_imports_to_bundle: 3, min_importers_to_export: 3}
+    - {match: harnessed.tools, min_imports_to_bundle: 3, min_importers_to_export: 3}
+    - {match: harnessed.kernel, public: ['.']}
 
 style:
   discriminator_name: type
@@ -273,3 +199,5 @@ rules:
   layout/misplaced-local-helper: on
   project/no-examples: on
   project/react-loop-contract: on
+  project/stdlib-kernel: on
+  project/stdlib-tracing: on
