@@ -196,5 +196,5 @@ agent = Agent(
 )
 ```
 
-Run `uv run python -m examples.applications.24_extensions` for an offline example
+Run `uv run python -m examples.applications.extensions` for an offline example
 that writes, loads, replaces and unloads an extension.

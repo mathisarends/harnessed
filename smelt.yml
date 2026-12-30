@@ -4,17 +4,17 @@ extends: [.smelt/base.yml]
 extensions: [.smelt/rules/*.py]
 
 project:
-  root_packages: [harnessed]
+  root_packages: [harnessed, examples, scripts]
   source_roots: ['.']
   test_roots: [tests]
   exclude:
     .harnessed/**: Generated session data and test workspaces are not repository source or configuration.
     .claude/worktrees/**: Independent agent checkouts have their own policy and must not enter this checkout's inventory.
     build/**: Local generated wheel contents and maintainer scratch scripts are not source modules.
-    examples/**: Consumer examples exercise the public SDK and run in tests/test_examples.py.
-    scripts/**: Maintainer tools are checked by Ruff, ty and the wheel smoke check.
 
 architecture:
+  # Examples and maintainer scripts are applications of the SDK. Nothing in the package imports them.
+  composition_root: [examples, scripts]
   features: {root: harnessed.plugins, include_modules: true}
   layers:
     kernel: []
@@ -100,6 +100,9 @@ architecture:
     # Other modules report spans through harnessed.tracing.
     harnessed.plugins.opentelemetry.plugin: [opentelemetry]
     harnessed.plugins.opentelemetry.exporter: [opentelemetry]
+    # The simulated voice server answers over HTTP, and the tracing example configures an exporter.
+    examples.applications.simulated_openai: [httpx2]
+    examples.applications.tracing: [opentelemetry]
     # Prices reach the SDK through the PriceUsage hook.
     harnessed.plugins.pricing.plugin: [genai_prices]
   import_graph:
@@ -138,6 +141,7 @@ architecture:
   canonical_exports:
     harnessed.models.hooks.PriceUsage: harnessed.hooks.PriceUsage
     harnessed.tools.hooks.Denial: harnessed.hooks.Denial
+    harnessed.tools.hooks.ExecuteTool: harnessed.hooks.ExecuteTool
     harnessed.tools.hooks.ReviewToolResult: harnessed.hooks.ReviewToolResult
     harnessed.tools.hooks.ToolPolicy: harnessed.hooks.ToolPolicy
   packages:
@@ -190,6 +194,19 @@ style:
       - openai.resources.live.sideband.AsyncSidebandConnection
 
 overrides:
+  examples:
+    match: examples
+    style:
+      # Readers learn from the examples, so they explain themselves and name the command that runs them.
+      comments: allow
+      docstrings: allow
+      module_docstrings: allow
+      # An application defines its own exceptions.
+      errors: {}
+  scripts:
+    match: scripts
+    style:
+      errors: {}
   kernel-cooperation:
     match: harnessed.kernel
     style:

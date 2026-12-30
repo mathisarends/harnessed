@@ -318,4 +318,4 @@ every recorded message that compaction has not removed. Otherwise loaded skills 
 [cached](prompt-caching.md).
 
 Run the [offline policy comparison](examples.md) with
-`uv run python -m examples.applications.12_compaction_policies`.
+`uv run python -m examples.applications.compaction_policies`.

@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 import pytest
 from openai.types import live
 
-from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
+from examples.applications.simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent
 from harnessed.errors import ConfigError, ProviderError, ProviderUnavailable, SessionClosed
 from harnessed.openai_live import (

@@ -314,5 +314,5 @@ voice = VoiceAgent(agent, provider_options=options)
 Run [examples 25–28](examples.md#applications) offline without credentials or devices.
 
 ```bash
-uv run --extra openai-live python -m examples.applications.26_live_controls
+uv run --extra openai-live python -m examples.applications.live_controls
 ```

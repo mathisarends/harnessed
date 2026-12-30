@@ -37,7 +37,7 @@ coordination tools or instructions.
 `{"approved":false,"finding":"Missing empty-list check."}`. The result includes
 defaults and validator transformations. Failed runs, missing answers and JSON
 exceeding the tool's character limit give tool errors. Run
-`uv run python -m examples.applications.29_agent_tool` offline.
+`uv run python -m examples.applications.agent_tool` offline.
 
 Pass a distinct `action=` enum member per tool to select it in
 [`ApprovalRules`](approvals.md). Child approval requests go through the parent.

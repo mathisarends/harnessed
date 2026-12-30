@@ -89,7 +89,7 @@ for `model=`, `context=`, `instructions=`, `approvals=` and `loop=`, along with
 available tools.
 The SDK collects each plugin's instructions in list order by default.
 See [ordered instructions](context.md#plugin-instructions-are-collected-by-default)
-and run `uv run python -m examples.plugin_authoring.01_explicit_composition` for an offline example.
+and run `uv run python -m examples.plugin_authoring.explicit_composition` for an offline example.
 
 A plugin can bring task-specific procedures as skills that the model loads on
 demand. See [skills a plugin brings](skills.md#skills-a-plugin-brings).
@@ -119,7 +119,7 @@ Return `CallTools((ToolCall("stock", {"city": "Berlin"}),))` from
 [`DecideStep`](../reference/sdk.md#step-actions) to run tools before the first
 model request. Return `UseModel(planner)` to route one step, or `await next_()`
 to let other hooks decide. See
-[Plan and execute](https://github.com/mathisarends/harnessed/blob/main/examples/applications/30_plan_and_execute.py).
+[Plan and execute](https://github.com/mathisarends/harnessed/blob/main/examples/applications/plan_execute.py).
 
 ### Write your own loop
 

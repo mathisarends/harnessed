@@ -3,8 +3,8 @@ from contextlib import closing
 
 import pytest
 
-from examples.applications._atomic_commits import ConversationStore
-from examples.applications._atomic_repository import ConversationRepository, Speaker
+from examples.applications.storage.repository import ConversationRepository, Speaker
+from examples.applications.storage.store import ConversationStore
 from harnessed import Agent
 from harnessed.models import UserMessage
 from harnessed.testing import ScriptedModel

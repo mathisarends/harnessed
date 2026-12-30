@@ -72,9 +72,9 @@ JSON-compatible dict, a JSON string or JSON bytes, exactly as `to_dict()` or
 
 `write` receives each `SessionCommit`. Insert its messages keyed by session and
 position, and replace the checkpoint, in one transaction. The
-[SQLite store](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_sqlite_sessions.py)
+[SQLite store](https://github.com/mathisarends/harnessed/blob/main/examples/applications/storage/sqlite.py)
 is a complete implementation to copy. Run
-`uv run python -m examples.applications.16_session_commits` to see it reopen a
+`uv run python -m examples.applications.session_commits` to see it reopen a
 conversation.
 
 Without a store, nothing is written and `flush()` does nothing. `state=` then
@@ -196,7 +196,7 @@ stored session does not hand over old events again, and importing a
 `SessionState` creates none.
 
 The executable [atomic store
-example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_commits.py)
+example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/storage/store.py)
 maps `InboxAddedEvent` to an accepted user message and `AssistantMessageEvent`
 to an assistant message. `UserMessageEvent` also records an admitted input
 during execution, so treating both input events as separate domain messages
@@ -205,9 +205,9 @@ final/draft-message semantics; an assistant event can be an intermediate tool
 reply.
 
 Stable message IDs support application upserts. The
-[repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_atomic_repository.py)
+[repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/storage/repository.py)
 uses a real SQLite transaction for this offline example, with no SDK imports.
-Run `uv run python -m examples.applications.18_atomic_commits`. No database
+Run `uv run python -m examples.applications.atomic_commits`. No database
 driver, Unit-of-Work abstraction or web-framework integration is added to
 Harnessed.
 
@@ -225,9 +225,9 @@ text = message.to_json()  # Or a canonical JSON string for a text column.
 `from_dict()`, `to_json()` and `from_json()`. They perform no I/O and need no
 plugin catalog. Serialization is synchronous; offload messages with large images
 in async stores. The
-[typed document example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/17_typed_documents.py)
+[typed document example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/typed_documents.py)
 keeps JSONB-style documents in a
-[repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/_conversation_repository.py)
+[repository](https://github.com/mathisarends/harnessed/blob/main/examples/applications/storage/documents.py)
 free of SDK imports.
 
 The documents carry no version number, and your application needs no migration

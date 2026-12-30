@@ -1,6 +1,6 @@
 # Examples
 
-The examples form a learning path in three stages. Read each stage in numeric order:
+The examples form a learning path in three stages. Read the stages in this order:
 
 1. [`getting_started/`](getting_started): an agent, a tool and a stream.
 2. [`applications/`](applications): approvals, sessions, context, subagents and operations.
@@ -9,7 +9,7 @@ The examples form a learning path in three stages. Read each stage in numeric or
 Run one from the repository root:
 
 ```bash
-uv run python -m examples.getting_started.01_tool_agent
+uv run python -m examples.getting_started.tool_agent
 ```
 
-The [examples guide](../docs/guides/examples.md) describes every example.
+The [examples guide](../docs/guides/examples.md) lists the examples of each stage in reading order.

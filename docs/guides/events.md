@@ -388,7 +388,7 @@ of the two concrete roles.
 Import the rules plugin's `RuleTriggeredEvent` and its `RuleAction` values from
 `harnessed.plugins.rules`.
 
-Run `uv run python -m examples.plugin_authoring.12_custom_events` to stream events,
+Run `uv run python -m examples.plugin_authoring.custom_events` to stream events,
 generate a schema and round-trip a recorded event through JSON.
 
 
@@ -400,6 +400,6 @@ to the type without adding a dependency on a producer; the observer may start
 without one and receive events from multiple producers. Producers declare event
 classes, while hooks belong to individual activations. Disposal removes listeners.
 
-Run `uv run python -m examples.plugin_authoring.13_plugin_recipes` for one complete example of
+Run `uv run python -m examples.plugin_authoring.plugin_recipes` for one complete example of
 `Plugin[DocumentToolsConfig]`, explicit `config=DocumentToolsConfig(...)`, `FILE_EVENTS`,
 `ToolContext.emit(...)`, an independent observer and a composition factory.

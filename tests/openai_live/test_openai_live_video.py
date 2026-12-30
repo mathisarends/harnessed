@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
+from examples.applications.simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent
 from harnessed.models import ImagePart, ImageReference, InputOrigin, TextPart, UserMessage
 from harnessed.openai_live import (

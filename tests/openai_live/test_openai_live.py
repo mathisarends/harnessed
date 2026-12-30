@@ -7,7 +7,7 @@ import httpx2
 import pytest
 from openai.types.live import BuiltInVoice
 
-from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
+from examples.applications.simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent, ApprovalRules, Approvals, Inject, Plugin, ToolContext, hook, tool
 from harnessed.errors import (
     AuthError,

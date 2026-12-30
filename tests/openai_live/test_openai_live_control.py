@@ -6,7 +6,7 @@ from typing import override
 import pytest
 from openai.types import live
 
-from examples.applications._simulated_openai import SimulatedOpenAI, Simulation
+from examples.applications.simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent, Plugin, hook
 from harnessed.errors import ConfigError, ProviderError, SessionClosed
 from harnessed.events import SessionStatus, SessionStatusChangedEvent

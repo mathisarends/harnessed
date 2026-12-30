@@ -10,8 +10,10 @@ Ruff. `.smelt/ruff.toml` holds the Ruff base, and `pyproject.toml` extends it.
 ## Architecture policy
 
 Every production module belongs to a layer. Strict coverage rejects code outside
-that policy. Examples and maintainer scripts are excluded with a reason and stay
-covered by Ruff, ty, the example tests and the wheel check.
+that policy. `examples` and `scripts` are composition roots: they may use every
+layer, and the package never imports them. They follow the same rules as the
+package, except that both may raise builtin exceptions and examples keep
+comments and docstrings for their readers.
 
 The kernel uses the standard library only. Model contracts and events sit above
 it, followed by the engine layers `state`, `plugin_api`, `features`, `hooks`,

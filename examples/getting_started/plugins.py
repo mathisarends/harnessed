@@ -1,0 +1,34 @@
+"""Run with: uv run python -m examples.getting_started.plugins (offline)."""
+
+import asyncio
+from typing import override
+
+from harnessed import Agent, Plugin, tool
+from harnessed.models import ModelChunk, ToolCall
+from harnessed.testing import ScriptedModel
+
+
+class Arithmetic(Plugin):
+    @override
+    def instructions(self) -> str:
+        return "Use add for arithmetic."
+
+    @tool(readonly=True, description="Add two integers.")
+    async def add(self, a: int, b: int) -> int:
+        return a + b
+
+
+async def main() -> None:
+    model = ScriptedModel(
+        [
+            [ModelChunk(tool_call=ToolCall("add", {"a": 19, "b": 23}))],
+            "The result is 42.",
+        ]
+    )
+    agent = Agent(model=model, instructions="Keep answers concise.", plugins=[Arithmetic()])
+    result = await agent.run("What is 19 + 23?")
+    print(result.text)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

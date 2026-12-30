@@ -227,7 +227,7 @@ async def test_mcp_example_consumes_an_external_server(serve_http):
 
     async with (
         serve_http(server.http_app(path="/mcp")) as url,
-        running_module("examples.applications.09_mcp", "--url", url) as process,
+        running_module("examples.applications.mcp", "--url", url) as process,
         asyncio.timeout(30),
     ):
         stdout, stderr = await process.communicate()

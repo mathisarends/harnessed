@@ -3,8 +3,8 @@
 Run the offline workloads from the repository root:
 
 ```shell
-uv run python -m scripts.benchmark_sessions --turns 50 100 --one-shots 100 400 --repeat 3
-uv run python -m scripts.benchmark_image_assets --frames 25 100 --repeat 3
+uv run python -m scripts.benchmarks.sessions --turns 50 100 --one-shots 100 400 --repeat 3
+uv run python -m scripts.benchmarks.images --frames 25 100 --repeat 3
 ```
 
 Both print JSON measurements to stdout. The session benchmark accepts
