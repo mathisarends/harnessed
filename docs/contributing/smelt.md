@@ -1,6 +1,6 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.40.0/docs/policy.md),
+Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/policy.md),
 the shared settings of the maintainer's Python projects. `.smelt/base.yml` is a
 managed copy: `smelt policy sync` writes it, and nobody edits it by hand.
 `smelt.yml` holds what only this project knows: its layers, package APIs,
@@ -14,8 +14,8 @@ that policy. Examples and maintainer scripts are excluded with a reason and stay
 covered by Ruff, ty, the example tests and the wheel check.
 
 The kernel uses the standard library only. Model contracts and events sit above
-it, followed by the engine layers `state`, `plugin`, `features`, `hooks` and
-`runtime`. Production never imports testing. The most specific module prefix
+it, followed by the engine layers `state`, `plugin_api`, `features`, `hooks`,
+`runtime` and `session`. Production never imports testing. The most specific module prefix
 wins, so `harnessed.events` owns the vocabulary while its stream and registry
 modules belong to `state`.
 
@@ -23,9 +23,9 @@ Import analysis includes `TYPE_CHECKING` edges and transitive paths. Cycles are
 errors between layers and between modules; annotation-only edges count for
 boundaries but not for cycles.
 
-A layer's third-party list covers transitive use. `architecture.importers`
-therefore names the one owner of each direct dependency, and reserves
-`harnessed.runtime.session` for composition and OpenAI Live.
+`architecture.third_party` says which layer or module may import which
+library. An entry for a module reserves the library for it. The `session` layer
+keeps `harnessed.runtime.session` for composition and OpenAI Live.
 `architecture.optional_imports` lists the entry points that import without each
 extra; the subprocess tests and `scripts/check_wheel.py` verify it at runtime.
 
@@ -38,7 +38,7 @@ their services. File and shell tools consume those services independently.
 Docker and Bubblewrap backends depend on this shared sandbox layer. Neither
 layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
 
-The [project rule](https://github.com/mathisarends/smelt/blob/v0.40.0/docs/project-rules.md)
+The [project rule](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/project-rules.md)
 `project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in
 loop to the contract custom loops use. `harnessed.runtime.react_loop` imports
 only `loop` and `options` from its own package.
@@ -60,7 +60,7 @@ internal names from the canonical modules.
 
 | Setting | Project convention |
 | --- | --- |
-| `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, importers and facade thresholds bound the coupling. The session composes more services and is listed under `ignore`. |
+| `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, reserved libraries and facade thresholds bound the coupling. The session composes more services and is listed under `ignore`. |
 | `layout/misplaced-local-helper`, on instead of off | A local function that captures nothing belongs at module scope, or in a private method when it only reads `self`. |
 | Ruff `line-length`, 100 instead of 88 | The code base was written for 100 columns. |
 | Ruff `max-complexity`, 12 instead of 10 | About twenty functions lie between the two limits. |

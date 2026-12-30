@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.40.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.41.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 extensions: [.smelt/rules/*.py]
@@ -17,117 +17,95 @@ project:
 architecture:
   features: {root: harnessed.plugins, include_modules: true}
   layers:
-    kernel:
-      modules: [harnessed.kernel]
-    contracts:
-      modules: [harnessed.errors, harnessed.models]
-      may_depend_on: [kernel]
-      third_party: {allow: [pydantic]}
-    tracing:
-      modules: [harnessed.tracing]
-      may_depend_on: [kernel, contracts]
-    events:
-      modules: [harnessed.events]
-      may_depend_on: [kernel, contracts]
-      third_party: {allow: [pydantic]}
+    kernel: []
+    contracts: [kernel]
+    tracing: [kernel, contracts]
+    event_types: [kernel, contracts]
+    state: [kernel, tracing, contracts, event_types]
+    plugin_api: [kernel, tracing, contracts, event_types, state]
+    features: [kernel, tracing, contracts, event_types, state, plugin_api]
+    hooks: [kernel, tracing, contracts, event_types, state, plugin_api, features]
+    runtime: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks]
+    session: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
+    sandbox_api: [kernel, tracing, contracts, event_types, state, plugin_api, features]
+    sandbox_backends: [kernel, tracing, contracts, event_types, state, plugin_api, features, sandbox_api]
+    plugins: [
+      kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime,
+      model_adapters, sandbox_api, sandbox_backends,
+    ]
+    experimental: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
+    model_adapters: [kernel, contracts]
+    openai_live: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session]
+    sdk: [
+      kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session,
+      plugins, model_adapters,
+    ]
+    testing: [
+      kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session,
+      plugins, model_adapters, sdk,
+    ]
+  # A layer named like a file of the plugins would also be found there.
+  layer_modules:
+    plugin_api: [harnessed.plugin]
+    event_types: [harnessed.events]
+    sandbox_api: [harnessed.sandbox]
+    contracts: [harnessed.errors, harnessed.models]
     state:
-      modules:
-        - harnessed.output
-        - harnessed.prompts
-        - harnessed.sessions
-        - harnessed.skills
-        - harnessed.tools
-        - harnessed.workspace
-        - harnessed.events.completion
-        - harnessed.events.live
-        - harnessed.events.registry
-        - harnessed.events.stream
-      may_depend_on: [kernel, tracing, contracts, events]
-      third_party: {allow: [pydantic, yaml]}
-    plugin:
-      modules: [harnessed.plugin]
-      may_depend_on: [kernel, tracing, contracts, events, state]
-      third_party: {allow: [pydantic, yaml]}
+      - harnessed.output
+      - harnessed.prompts
+      - harnessed.sessions
+      - harnessed.skills
+      - harnessed.tools
+      - harnessed.workspace
+      - harnessed.events.completion
+      - harnessed.events.live
+      - harnessed.events.registry
+      - harnessed.events.stream
     features:
-      modules:
-        - harnessed.approvals
-        - harnessed.children
-        - harnessed.context
-        - harnessed.backends
-        - harnessed.prompts.instructions
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin]
-      third_party: {allow: [pydantic, yaml]}
-    hooks:
-      modules: [harnessed.hooks]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features]
-      third_party: {allow: [pydantic, yaml]}
-    runtime:
-      modules: [harnessed.runtime, harnessed.skills.tools]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks]
-      third_party: {allow: [pydantic, yaml]}
-    sandbox:
-      modules: [harnessed.sandbox]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features]
-      third_party: {allow: [pydantic, yaml]}
-    sandbox_backends:
-      modules: [harnessed.backends.docker, harnessed.backends.bubblewrap]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, sandbox]
-      third_party: {allow: [pydantic, yaml]}
-    plugins:
-      modules: [harnessed.plugins]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, model_adapters, sandbox, sandbox_backends]
-      third_party: {allow: [pydantic, yaml, pydantic_ai, fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio, pydantic_monty, opentelemetry, genai_prices]}
-    experimental:
-      modules: [harnessed.experimental]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
-      third_party: {allow: [pydantic, yaml, pydantic_ai]}
-    model_adapters:
-      modules: [harnessed.models.pydantic_ai]
-      may_depend_on: [kernel, contracts]
-      third_party: {allow: [pydantic, pydantic_ai]}
-    openai_live:
-      modules: [harnessed.openai_live]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime]
-      third_party: {allow: [pydantic, yaml, openai, websockets, PIL]}
-    sdk:
-      modules: [harnessed]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters]
-      third_party: {allow: [pydantic, yaml, pydantic_ai]}
-    testing:
-      modules: [harnessed.testing]
-      may_depend_on: [kernel, tracing, contracts, events, state, plugin, features, hooks, runtime, plugins, model_adapters, sdk]
-      third_party: {allow: [pydantic, yaml, pydantic_ai, pytest]}
+      - harnessed.approvals
+      - harnessed.children
+      - harnessed.context
+      - harnessed.backends
+      - harnessed.prompts.instructions
+    runtime: [harnessed.skills.tools]
+    session: [harnessed.runtime.session, harnessed.runtime.definition, harnessed.runtime.opener]
+    sandbox_backends: [harnessed.backends.docker, harnessed.backends.bubblewrap]
+    plugins: [harnessed.plugins]
+    model_adapters: [harnessed.models.pydantic_ai]
+    sdk: [harnessed]
+  third_party:
+    contracts: [pydantic]
+    event_types: [pydantic]
+    state: [pydantic]
+    plugin_api: [pydantic]
+    features: [pydantic]
+    hooks: [pydantic]
+    runtime: [pydantic]
+    sandbox_api: [pydantic]
+    sandbox_backends: [pydantic]
+    plugins: [pydantic]
+    experimental: [pydantic]
+    model_adapters: [pydantic, pydantic_ai]
+    openai_live: [pydantic, openai, websockets, PIL]
+    sdk: [pydantic]
+    testing: [pydantic, pytest]
+    # The adapter translates provider types and the autopilot asks decision models; the rest of the SDK uses harnessed.models.
+    harnessed.experimental.autopilot.decisions: [pydantic_ai]
+    # Skill front matter is the only YAML the SDK reads.
+    harnessed.skills.files: [yaml]
+    # One module runs scripts; the catalog and the calls do not depend on the sandbox.
+    harnessed.plugins.code_mode.sandbox: [pydantic_monty]
+    # The MCP plugin owns the client transport, protocol types and remote schema validation.
+    harnessed.plugins.mcp: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
+    # Other modules report spans through harnessed.tracing.
+    harnessed.plugins.opentelemetry.plugin: [opentelemetry]
+    harnessed.plugins.opentelemetry.exporter: [opentelemetry]
+    # Prices reach the SDK through the PriceUsage hook.
+    harnessed.plugins.pricing.plugin: [genai_prices]
   import_graph:
     transitive: true
     cycles: [layers, modules]
     type_checking_cycles: ignore
-  importers:
-    pydantic_ai:
-      only: [harnessed.models.pydantic_ai.**, harnessed.experimental.autopilot.decisions]
-      reason: The adapter translates provider types and the autopilot asks decision models; the rest of the SDK uses harnessed.models.
-    yaml:
-      only: [harnessed.skills.files]
-      reason: Skill front matter is the only YAML the SDK reads.
-    pydantic_monty:
-      only: [harnessed.plugins.code_mode.sandbox]
-      reason: One module runs scripts; the catalog and the calls do not depend on the sandbox.
-    mcp-client:
-      dependencies: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
-      only: [harnessed.plugins.mcp.**]
-      reason: The MCP plugin owns the client transport, protocol types and remote schema validation.
-    opentelemetry:
-      only: [harnessed.plugins.opentelemetry.plugin, harnessed.plugins.opentelemetry.exporter]
-      reason: Other modules report spans through harnessed.tracing.
-    genai_prices:
-      only: [harnessed.plugins.pricing.plugin]
-      reason: Prices reach the SDK through the PriceUsage hook.
-    openai-live:
-      dependencies: [openai, websockets, PIL]
-      only: [harnessed.openai_live.**]
-      reason: Voice agents use the Live API and decode delegated camera frames with Pillow.
-    harnessed.runtime.session:
-      only: [harnessed, harnessed.agent, harnessed.runtime.definition, harnessed.runtime.opener, harnessed.openai_live.**]
-      reason: Composition and voice sessions use the application session; hooks, features and runtime components take narrow services.
   optional_imports:
     default_entries: [harnessed, harnessed.backends, harnessed.sandbox, harnessed.plugins, harnessed.experimental, harnessed.testing]
     extras:
