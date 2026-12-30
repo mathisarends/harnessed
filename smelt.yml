@@ -28,8 +28,7 @@ architecture:
     runtime: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks]
     session: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
     sandbox_api: [kernel, contracts, event_types, state, plugin_api, features]
-    sandbox_backends: [kernel, contracts, event_types, state, plugin_api, features, sandbox_api]
-    plugins: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, sandbox_api, sandbox_backends]
+    plugins: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, sandbox_api]
     experimental: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
     model_adapters: [kernel, contracts]
     openai_live: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session]
@@ -52,7 +51,6 @@ architecture:
       - harnessed.events.stream
     features: [harnessed.approvals, harnessed.children, harnessed.context, harnessed.backends]
     session: [harnessed.runtime.session, harnessed.runtime.definition, harnessed.runtime.opener]
-    sandbox_backends: [harnessed.backends.docker, harnessed.backends.bubblewrap]
     plugins: [harnessed.plugins]
     model_adapters: [harnessed.models.pydantic_ai]
     sdk: [harnessed]

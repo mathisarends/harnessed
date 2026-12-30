@@ -2,7 +2,6 @@ from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from functools import partial
 
-from harnessed.backends.docker import DockerCommands, DockerRuntime, DockerSandboxRef
 from harnessed.errors import SandboxError
 from harnessed.sandbox import (
     NetworkAccess,
@@ -12,6 +11,7 @@ from harnessed.sandbox import (
     WorkspaceMode,
     WorkspaceSnapshot,
 )
+from harnessed.sandbox.docker import DockerCommands, DockerRuntime, DockerSandboxRef
 
 from .instance import DockerSandboxInstance
 from .sandbox import Sandbox

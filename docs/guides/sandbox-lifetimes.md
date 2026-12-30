@@ -32,7 +32,7 @@ conversation in your own storage. A session ID selects conversation history.
 The application selects the workspace separately.
 
 ```python
-from harnessed.backends.docker import DockerSandboxRef
+from harnessed.sandbox.docker import DockerSandboxRef
 
 ref = await docker.create()
 saved_id = ref.id

@@ -6,21 +6,21 @@ from uuid import uuid4
 
 from harnessed.errors import ConfigError, SandboxError
 from harnessed.kernel import run_sync
-from harnessed.sandbox import NetworkAccess, SandboxConfig, WorkspaceMode
-from harnessed.sandbox.bundle import worker_source
-from harnessed.sandbox.cgroup import verify_limits
-from harnessed.sandbox.client import WorkerClient
-from harnessed.sandbox.config import BYTES_PER_MIB, environment
-from harnessed.sandbox.process import (
+
+from .bundle import worker_source
+from .cgroup import verify_limits
+from .client import WorkerClient
+from .config import BYTES_PER_MIB, NetworkAccess, SandboxConfig, WorkspaceMode, environment
+from .process import (
     ProcessOutput,
     QueueTimeout,
     WorkerProcess,
     finish,
     run_process,
 )
-from harnessed.sandbox.runtime import RuntimeState, WorkerRuntime
-from harnessed.sandbox.worker import Request
-from harnessed.sandbox.workspace import seed_archive, source_root
+from .runtime import RuntimeState, WorkerRuntime
+from .worker import Request
+from .workspace import seed_archive, source_root
 
 
 @dataclass(frozen=True, slots=True)

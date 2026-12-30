@@ -17,7 +17,7 @@ PACKAGE = ROOT / "harnessed"
 
 
 def test_packages_do_not_import_each_other_in_cycles():
-    separate = ("backends.docker", "backends.bubblewrap", "events.stream")
+    separate = ("events.stream",)
 
     def unit(module: str) -> str:
         relative = module.removeprefix("harnessed.")
@@ -84,7 +84,7 @@ def test_pydantic_is_the_only_required_dependency():
         "harnessed.kernel",
         "harnessed.models",
         "harnessed.backends",
-        "harnessed.backends.docker",
+        "harnessed.sandbox.docker",
         "harnessed.sandbox",
         "harnessed.plugins",
         "harnessed.plugins.workspaces",

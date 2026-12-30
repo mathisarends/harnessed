@@ -2,8 +2,8 @@ from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
-from harnessed.backends.bubblewrap import BubblewrapCommands, BubblewrapRuntime
 from harnessed.sandbox import NetworkAccess, SandboxLimits, Workspace
+from harnessed.sandbox.bubblewrap import BubblewrapCommands, BubblewrapRuntime
 
 from .sandbox import Sandbox
 

@@ -40,9 +40,8 @@ import another feature. The workspace plugins select backends and register
 their services. File and shell tools consume those services independently.
 
 `harnessed.backends` owns the service contracts and local implementations.
-`harnessed.sandbox` uses the contracts to run the isolated worker. The
-Docker and Bubblewrap backends depend on this shared sandbox layer. Neither
-layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
+`harnessed.sandbox` uses the contracts to run the isolated worker and holds the
+Docker and Bubblewrap implementations. Neither layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
 
 The [project rule](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/project-rules.md)
 `project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in

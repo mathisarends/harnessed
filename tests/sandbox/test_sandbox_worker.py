@@ -216,7 +216,7 @@ async def test_local_and_remote_search_limits_have_same_results(tmp_path, worker
 async def test_docker_grep_for_1000_files_uses_one_exec_and_caches_worker_source(
     tmp_path, monkeypatch, worker_files
 ):
-    from harnessed.backends.docker import backend as docker
+    from harnessed.sandbox.docker import backend as docker
 
     for number in range(1000):
         (tmp_path / f"{number:04}.txt").write_text("no matches", encoding="utf-8")

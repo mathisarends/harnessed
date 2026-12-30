@@ -2,11 +2,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from harnessed.backends import Filesystem, Shell, WorkspaceExecutables
-from harnessed.backends.docker import DockerLease, DockerSandboxRef
 from harnessed.kernel import PluginScope, PluginSpec, PluginState
 from harnessed.plugin import ExecutableInstaller, Plugin
 from harnessed.sandbox import SandboxConfig, WorkspaceSnapshot
 from harnessed.sandbox.client import WorkerClient
+from harnessed.sandbox.docker import DockerLease, DockerSandboxRef
 from harnessed.sandbox.snapshot import capture_workspace
 from harnessed.sandbox.workspace import export_workspace
 
