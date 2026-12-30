@@ -1,7 +1,6 @@
 # Harnessed documentation
 
-Build an agent with the [SDK](reference/sdk.md), then run an
-[offline example](guides/examples.md). Use the guides below to configure
+Build an agent with the [SDK](reference/sdk.md). Use the guides below to configure
 a feature or inspect a running session.
 
 | I want to... | Read |
@@ -34,7 +33,6 @@ a feature or inspect a running session.
 | Talk to an agent by voice | [Voice agents](guides/voice.md) |
 | Test without network calls | [Testing](guides/testing.md) |
 | Send traces to Phoenix or Langfuse | [Tracing](guides/tracing.md) |
-| Run a complete SDK example | [Examples](guides/examples.md) |
 | Contribute or run all checks | [Development](contributing/development.md) |
 
 See [immutable values](concepts/values.md) for serialization, the

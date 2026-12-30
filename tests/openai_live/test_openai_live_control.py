@@ -6,7 +6,6 @@ from typing import override
 import pytest
 from openai.types import live
 
-from examples.applications.simulated_openai import SimulatedOpenAI, Simulation
 from harnessed import Agent, Plugin, hook
 from harnessed.errors import ConfigError, ProviderError, SessionClosed
 from harnessed.events import SessionStatus, SessionStatusChangedEvent
@@ -22,6 +21,7 @@ from harnessed.openai_live import (
     VoiceOptions,
 )
 from harnessed.testing import ScriptedModel
+from tests._simulated_openai import SimulatedOpenAI, Simulation
 
 _DEADLINE_SECONDS = 20
 _ACK_SECONDS = 3

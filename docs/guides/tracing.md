@@ -93,8 +93,7 @@ source; the caller's mapping is not changed.
 
 Content capture and size limits stay on `OpenTelemetryTracer`, independently of
 the provider. Application CLI flags and optional imports stay at the entry point;
-the helper lives in the explicitly imported optional integration. See the
-[runnable example](examples.md#tracing) for offline console and OTLP modes.
+the helper lives in the explicitly imported optional integration.
 
 ## Reuse an existing application provider
 

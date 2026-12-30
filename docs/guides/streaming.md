@@ -52,7 +52,6 @@ from harnessed.models import ToolArgumentsMode
 | Observe the session's audit events across turns | `session.subscribe()` |
 | React to recorded events | A plugin `@hook(TurnEndedEvent)`, or `@hook(RecordedEvent)` for every recorded event |
 
-Run `uv run python -m examples.getting_started.basic_stream` for the minimal offline consumer.
 The sections below add individual capabilities; the
 [event reference](../reference/events.md) lists the built-in events.
 
@@ -92,11 +91,7 @@ assistant message is stored once; deltas do not create additional history
 messages. Final-answer control tools do not produce application tool spinners.
 
 Most interfaces handle five updates first: incoming text, a tool call starting,
-its result, an approval request and the final turn result. The short
-[stream example](https://github.com/mathisarends/harnessed/blob/main/examples/getting_started/basic_stream.py)
-shows the iteration pattern, and the
-[UI example](https://github.com/mathisarends/harnessed/blob/main/examples/applications/ui_stream.py)
-handles the richer event vocabulary.
+its result, an approval request and the final turn result.
 
 ## Model and retry activity
 
@@ -325,10 +320,6 @@ work you want to observe.
 The UI stream combines selected recorded events with transient notifications.
 To keep an audit trail, save the events you need from
 [`commit.events`](sessions.md#commit-application-changes-atomically).
-
-Run `uv run python -m examples.applications.ui_stream` for the detailed offline example with
-previews, approval, progress and a typed report; `examples.plugin_authoring.custom_events` adds
-application events.
 
 ## Observe from a plugin
 

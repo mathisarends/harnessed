@@ -4,7 +4,7 @@ extends: [.smelt/base.yml]
 extensions: [.smelt/rules/*.py]
 
 project:
-  root_packages: [harnessed, examples, scripts]
+  root_packages: [harnessed, scripts]
   source_roots: ['.']
   test_roots: [tests]
   exclude:
@@ -13,8 +13,8 @@ project:
     build/**: Local generated wheel contents and maintainer scratch scripts are not source modules.
 
 architecture:
-  # Examples and maintainer scripts are applications of the SDK. Nothing in the package imports them.
-  composition_root: [examples, scripts]
+  # Maintainer scripts are applications of the SDK. Nothing in the package imports them.
+  composition_root: [scripts]
   features: {root: harnessed.plugins, include_modules: true}
   layers:
     kernel: []
@@ -100,9 +100,6 @@ architecture:
     # Other modules report spans through harnessed.tracing.
     harnessed.plugins.opentelemetry.plugin: [opentelemetry]
     harnessed.plugins.opentelemetry.exporter: [opentelemetry]
-    # The simulated voice server answers over HTTP, and the tracing example configures an exporter.
-    examples.applications.simulated_openai: [httpx2]
-    examples.applications.tracing: [opentelemetry]
     # Prices reach the SDK through the PriceUsage hook.
     harnessed.plugins.pricing.plugin: [genai_prices]
   import_graph:
@@ -194,13 +191,6 @@ style:
       - openai.resources.live.sideband.AsyncSidebandConnection
 
 overrides:
-  examples:
-    match: examples
-    style:
-      # A short comment explains a step to readers of the example.
-      comments: allow
-      # An application defines its own exceptions.
-      errors: {}
   scripts:
     match: scripts
     style:
@@ -238,7 +228,6 @@ docs:
     docs/guides/compaction.md: 2000
     docs/guides/context.md: 2100
     docs/guides/events.md: 2400
-    docs/guides/examples.md: 1500
     docs/guides/executables.md: 500
     docs/guides/extensions.md: 1200
     docs/guides/mcp.md: 1800
@@ -264,7 +253,7 @@ docs:
     docs/reference/sdk.md: 9200
 
 tests:
-  forbidden_mock_paths: [tests/test_architecture.py, tests/test_examples.py]
+  forbidden_mock_paths: [tests/test_architecture.py, tests/test_readme.py]
 
 ignore:
   - rule: layout/file-name-convention
@@ -282,4 +271,5 @@ rules:
   docs/excess-paragraph-words: {max: 80}
   complexity/excess-module-imports: {max: 20}
   layout/misplaced-local-helper: on
+  project/no-examples: on
   project/react-loop-contract: on

@@ -3,11 +3,10 @@ from contextlib import closing
 
 import pytest
 
-from examples.applications.storage.repository import ConversationRepository, Speaker
-from examples.applications.storage.store import ConversationStore
 from harnessed import Agent
 from harnessed.models import UserMessage
 from harnessed.testing import ScriptedModel
+from tests._conversations import ConversationRepository, ConversationStore, Speaker
 
 
 async def test_input_and_checkpoint_roll_back_together_before_model_execution():

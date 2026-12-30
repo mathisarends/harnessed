@@ -193,5 +193,3 @@ source has changed. A subsequent load reads the new body and replaces a restated
 Instructions are restated only while a plugin contributes a skill of that name.
 When that plugin leaves, a system message withdraws the restated instructions, so
 they do not outlive the tools they describe.
-
-Run `uv run python -m examples.applications.skills` for an offline example.

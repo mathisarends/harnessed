@@ -23,7 +23,7 @@ fields with `observes()` from `harnessed`; use `Inject` for per-call
 services. See [plugin recipes](docs/contributing/plugin-recipes.md) for ownership
 and [plugins](docs/guides/plugins.md) for the public contract.
 
-Keep documentation and examples in English. Put user explanations in topic guides,
+Keep documentation in English. Put user explanations in topic guides,
 API summaries in the reference and proposals in the roadmap. Describe current
 behavior in the guides. Keep release history and migration steps in the
 [changelog](CHANGELOG.md) and compatibility guarantees in the

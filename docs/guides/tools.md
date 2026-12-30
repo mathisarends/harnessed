@@ -244,7 +244,6 @@ cached prefix. `ToolPolicy` remains the authorization and approval mechanism. To
 let the model discover tools on demand, add [`ToolSearch()`](tool-search.md).
 Use `@tool(deferred=False)` for tools that should stay direct. To make the next step call
 one tool, see [require a tool for the next step](#require-a-tool-for-the-next-step).
-See the [offline conditional tools example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/conditional_tools.py).
 
 ## Require a tool for the next step
 
@@ -438,7 +437,6 @@ The scripted `call(Tools.method, ...)` helper validates declared value types but
 cannot evaluate conditions without a mount. For conditional tools it preserves
 the supplied wire arguments, including omitted defaults; the active registry
 enforces availability.
-See the [offline conditional parameters example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/conditional_parameters.py).
 
 ## Per-call state
 
@@ -614,8 +612,6 @@ responses discard reads. Chain breaks can skip subsequent policy hooks.
 Results commit in the model's original call order even when execution finishes
 out of order. An explicit `override=True` is required to replace an existing
 live tool name. Removing that registration restores the previous owner.
-
-See [the runnable class plugin example](https://github.com/mathisarends/harnessed/blob/main/examples/plugin_authoring/class_plugins.py).
 
 ## Application metadata and captured tool descriptions
 

@@ -2,7 +2,6 @@ import asyncio
 import hashlib
 import inspect
 import json
-import os
 import subprocess
 import sys
 from collections.abc import Generator
@@ -10,7 +9,6 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from http.client import HTTPMessage
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 from threading import Thread, get_ident
 from typing import NamedTuple
 
@@ -2047,39 +2045,3 @@ async def test_otlp_provider_rejects_empty_service_names(service_name: str) -> N
     with pytest.raises(ValueError, match="service_name must not be empty"):
         async with otlp_provider(service_name=service_name):
             pytest.fail("provider must not be yielded without a service name")
-
-
-def test_otlp_example_exports_on_exit(otlp_collector: Collector) -> None:
-    base_url, requests = otlp_collector
-    result = subprocess.run(
-        [sys.executable, "-m", "examples.applications.tracing", "--otlp"],
-        cwd=Path(__file__).resolve().parents[2],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        env={
-            **os.environ,
-            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": f"{base_url}/v1/traces",
-            "OTEL_EXPORTER_OTLP_TRACES_HEADERS": "x-test=harnessed",
-            "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT": "3",
-            "OTEL_TRACES_SAMPLER": "always_on",
-            "PYTHONUTF8": "1",
-        },
-    )
-    assert result.returncode == 0, result.stderr
-    assert "Completed tool loop" in result.stdout
-    spans = [
-        span
-        for _, _, body in requests
-        for resource in ExportTraceServiceRequest.FromString(body).resource_spans
-        for scope in resource.scope_spans
-        for span in scope.spans
-    ]
-    assert {s.name for s in spans} == {
-        "backend.request",
-        "harnessed.turn",
-        "harnessed.step",
-        "harnessed.model",
-        "harnessed.tool",
-        "__main__.Calculator.add",
-    }

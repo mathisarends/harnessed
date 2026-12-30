@@ -350,9 +350,7 @@ actions that need review each time, UI responders should approve individual
 requests. An existing remembered grant may satisfy an approval before review.
 Forwarded child requests use the parent's approval route and conversation.
 
-The [command reviewer example](examples.md#reviewing-approvals) shows this flow
-with a simulated shell backend. Backend permissions and sandbox restrictions
-still apply to approved calls.
+Backend permissions and sandbox restrictions still apply to approved calls.
 
 ## Response timeouts
 

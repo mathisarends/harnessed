@@ -10,10 +10,9 @@ Ruff. `.smelt/ruff.toml` holds the Ruff base, and `pyproject.toml` extends it.
 ## Architecture policy
 
 Every production module belongs to a layer. Strict coverage rejects code outside
-that policy. `examples` and `scripts` are composition roots: they may use every
-layer, and the package never imports them. They follow the same rules as the
-package, except that both may raise builtin exceptions and examples keep
-short comments for their readers.
+that policy. `scripts` is a composition root: it may use every layer, and the
+package never imports it. It follows the same rules as the package, except that
+it may raise builtin exceptions.
 
 The kernel uses the standard library only. Model contracts and events sit above
 it, followed by the engine layers `state`, `plugin_api`, `features`, `hooks`,
@@ -44,6 +43,11 @@ The [project rule](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/proje
 `project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in
 loop to the contract custom loops use. `harnessed.runtime.react_loop` imports
 only `loop` and `options` from its own package.
+
+The repository has no example scripts. Guides show usage in short snippets, and
+tests cover behavior. `project/no-examples` in `.smelt/rules/examples.py` rejects
+modules named after examples. Strict coverage and `tests/test_repository.py`
+reject a top-level `examples/` directory.
 
 ### Package facades
 

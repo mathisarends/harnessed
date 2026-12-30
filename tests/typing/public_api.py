@@ -2,7 +2,6 @@ from typing import assert_type
 
 from pydantic import BaseModel
 
-from examples.plugin_authoring.training.events import ProgressEvent
 from harnessed import (
     Agent as AppAgent,
     Limits,
@@ -73,6 +72,7 @@ from harnessed.runtime.handles import RunHandle, RunStream
 from harnessed.sessions import InspectionSnapshot, SessionInspection, ToolDiagnostic
 from harnessed.sessions.log import SessionLog
 from harnessed.tools import SessionTools, ToolAvailability, ToolExplanation
+from tests._training import ProgressEvent
 
 
 class EventObserver(Plugin):
