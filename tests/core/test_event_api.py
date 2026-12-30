@@ -57,9 +57,9 @@ def test_each_builtin_event_is_exported_under_its_class_name() -> None:
     assert all(getattr(events, kind.__name__) is kind for kind in expected)
 
 
-def test_registry_recognizes_every_builtin_stream_and_log_event():
+def test_registry_recognizes_every_builtin_event_a_session_publishes():
     registry = EventRegistry()
-    kinds = builtin_event_types()
+    kinds = set(builtin_event_types()) - {RunResultEvent}
     assert kinds
     for kind in kinds:
         assert registry.kind(default_tag(kind)) is kind

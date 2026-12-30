@@ -4,9 +4,9 @@ from typing import assert_type, override
 
 from harnessed import Plugin, Session
 from harnessed.backends import Filesystem, ProcessResult, SearchResult, Shell
-from harnessed.backends.docker import DockerSandboxRef
 from harnessed.plugins import BubblewrapSandbox, DockerSandbox, DockerSandboxInstance, Sandbox
 from harnessed.sandbox import SandboxRuntime, Workspace, WorkspaceSnapshot
+from harnessed.sandbox.docker import DockerSandboxRef
 from harnessed.workspace import Blob, Directory, Json, JsonLines, Mount, Scratch, Text
 
 

@@ -311,8 +311,8 @@ Options include `workspace=Workspace.copy_from(path)` or
 `Workspace.mount(path, readonly=True)`, `network=NetworkAccess.NONE`, explicit
 `env`, `SandboxLimits`, `max_output_bytes` and `startup_timeout_seconds`. Install
 the native runtimes separately. Pass `commands=` with `DockerCommands`
-from `harnessed.backends.docker` to configure `docker`, OCI `runtime` and
-image `python`, or `BubblewrapCommands` from `harnessed.backends.bubblewrap`
+from `harnessed.sandbox.docker` to configure `docker`, OCI `runtime` and
+image `python`, or `BubblewrapCommands` from `harnessed.sandbox.bubblewrap`
 to configure `bwrap`, `systemd-run`, `systemctl` and rootfs `python`.
 
 `box = session.plugin(sandbox)` exposes `box.shell` and `box.filesystem`.

@@ -3,20 +3,18 @@ from typing import get_args, get_origin
 
 from .approvals import ApprovalNeededEvent
 from .compaction import CompactionFinishedEvent, CompactionStartedEvent
-from .completion import RunResultEvent
 from .messages import ReasoningDeltaEvent, TextDeltaEvent
 from .model import ModelAttemptFinishedEvent, ModelAttemptStartedEvent, ModelRetryScheduledEvent
 from .session import SessionStatusChangedEvent
 from .tools import ToolArgumentsDeltaEvent, ToolCallGenerationStartedEvent
 
-type LiveEvent[T] = (
+type LiveEvent = (
     TextDeltaEvent
     | ReasoningDeltaEvent
     | ToolCallGenerationStartedEvent
     | ToolArgumentsDeltaEvent
     | ApprovalNeededEvent
     | SessionStatusChangedEvent
-    | RunResultEvent[T]
     | CompactionStartedEvent
     | CompactionFinishedEvent
     | ModelAttemptStartedEvent

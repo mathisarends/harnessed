@@ -10,10 +10,10 @@ import pytest
 
 from harnessed import Agent
 from harnessed.backends import ProcessResult, SupportsNetworkCommands
-from harnessed.backends.docker import backend as docker
 from harnessed.errors import NetworkUnavailable, SandboxError, SandboxTimeout
 from harnessed.plugins import DockerSandbox
 from harnessed.sandbox import NetworkAccess, SandboxConfig, Workspace
+from harnessed.sandbox.docker import backend as docker
 from harnessed.sandbox.process import ProcessOutput
 from harnessed.testing import ScriptedModel
 

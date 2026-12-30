@@ -2,6 +2,16 @@
 
 See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
+## Unreleased
+
+### Breaking changes
+
+- `RunResultEvent` only ends a UI stream. `EventRegistry` no longer lists it, and
+  `session.emit()` rejects it. Its tag `run.result` stays reserved.
+- Import `DockerSandboxRef` and `DockerCommands` from `harnessed.sandbox.docker` and
+  `BubblewrapCommands` from `harnessed.sandbox.bubblewrap` instead of `harnessed.backends`.
+- Import `SkillTools` from `harnessed`. The internal module `harnessed.skills.tools` is gone.
+
 ## 0.42.0 (2026-12-29)
 
 - In a local workspace, `delete_file` removes a symbolic link and leaves its

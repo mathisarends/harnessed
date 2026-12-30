@@ -9,6 +9,7 @@ from .base import (
     RecordedEvent,
     TransientEvent,
 )
+from .kinds import EventKind
 from .live import LIVE_EVENT_TYPES
 from .unions import SESSION_EVENT_TYPES
 
@@ -33,7 +34,7 @@ class EventRegistry:
                 continue
             if kind not in self._registrations_per_class and kind not in added:
                 tag = self._check(kind)
-                if tag in proposed:
+                if tag in proposed or tag == EventKind.RUN_RESULT:
                     raise ConfigError(f"Duplicate event tag: {tag}")
                 proposed[tag] = kind
             added[kind] += 1

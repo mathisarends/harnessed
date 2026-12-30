@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from harnessed import Agent
-from harnessed.backends.docker import DockerSandboxRef
 from harnessed.errors import SandboxError
 from harnessed.plugins import DockerSandbox, FileTools, ShellTools
 from harnessed.sandbox import SandboxBusyError, Workspace, WorkspaceSnapshot
+from harnessed.sandbox.docker import DockerSandboxRef
 from harnessed.testing import ScriptedModel, reply
 from tests._commits import CommitRecorder
 

@@ -15,11 +15,10 @@ from harnessed.prompts import SystemPromptStore
 from harnessed.sessions import SessionValue
 from harnessed.sessions.hooks import SessionAppended
 from harnessed.sessions.log import SessionLog
+from harnessed.skills import LoadedSkill, Skill, SkillCatalog, SkillDirectory, SkillEntry
+from harnessed.skills.files import read_resource, read_skill, skill_files
+from harnessed.skills.values import SkillName
 from harnessed.tools import ToolError, tool
-
-from .files import read_resource, read_skill, skill_files
-from .registry import SkillCatalog
-from .values import LoadedSkill, Skill, SkillDirectory, SkillEntry, SkillName
 
 
 class _Loaded(BaseModel):

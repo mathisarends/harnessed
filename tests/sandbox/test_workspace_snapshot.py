@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from harnessed.backends.docker import DockerCommands, DockerSandboxRef
 from harnessed.errors import SandboxError
 from harnessed.plugins import DockerSandbox
 from harnessed.sandbox import SandboxLimits, Workspace, WorkspaceSnapshot
+from harnessed.sandbox.docker import DockerCommands, DockerSandboxRef
 from harnessed.sandbox.workspace import seed_archive
 
 

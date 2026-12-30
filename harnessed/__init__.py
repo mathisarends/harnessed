@@ -26,9 +26,9 @@ from .runtime.loop import ActiveTurn, Loop
 from .runtime.options import StepSettings
 from .runtime.react_loop import ReActLoop
 from .runtime.session import RunSubmitter, Session
+from .runtime.skill_tools import SkillTools
 from .sessions.attachments import File, Image
 from .skills import Skill, SkillSource
-from .skills.tools import SkillTools
 from .tools import ToolContext, ToolError, tool
 
 logger = logging.getLogger(__name__)

@@ -17,15 +17,20 @@ it may raise builtin exceptions.
 The kernel uses the standard library only. Model contracts and events sit above
 it, followed by the engine layers `state`, `plugin_api`, `features`, `hooks`,
 `runtime` and `session`. Production never imports testing. The most specific module prefix
-wins, so `harnessed.events` owns the vocabulary while its stream and registry
-modules belong to `state`.
+wins, so `harnessed.events` owns the vocabulary and the event registry, while
+`harnessed.events.stream` belongs to `state` because it ends with the run result.
+
+Place a module in the package of its layer before adding a `layer_modules` entry.
+Plugins that `Agent` always mounts, such as `PromptRenderer` and `SkillTools`,
+live in `harnessed.runtime`.
 
 Import analysis includes `TYPE_CHECKING` edges and transitive paths. Cycles are
 errors between layers and between modules; annotation-only edges count for
 boundaries but not for cycles.
 
 `architecture.third_party` says which layer or module may import which
-library. An entry for a module reserves the library for it. The `session` layer
+library. An entry for a module reserves the library for it. Pydantic is open to
+every layer; `.smelt/rules/stdlib.py` keeps it out of the kernel and tracing. The `session` layer
 keeps `harnessed.runtime.session` for composition and OpenAI Live.
 `architecture.optional_imports` lists the entry points that import without each
 extra; the subprocess tests and `scripts/check_wheel.py` verify it at runtime.
@@ -35,9 +40,8 @@ import another feature. The workspace plugins select backends and register
 their services. File and shell tools consume those services independently.
 
 `harnessed.backends` owns the service contracts and local implementations.
-`harnessed.sandbox` uses the contracts to run the isolated worker. The
-Docker and Bubblewrap backends depend on this shared sandbox layer. Neither
-layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
+`harnessed.sandbox` uses the contracts to run the isolated worker and holds the
+Docker and Bubblewrap implementations. Neither layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
 
 The [project rule](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/project-rules.md)
 `project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in

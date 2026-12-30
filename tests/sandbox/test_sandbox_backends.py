@@ -8,13 +8,12 @@ from typing import NamedTuple
 import pytest
 
 from harnessed import Agent, Plugin
-from harnessed.backends import bubblewrap
-from harnessed.backends.docker import backend as docker, lease
 from harnessed.errors import SandboxError, SandboxTimeout
 from harnessed.models import FilesystemExecutionProvider, ShellExecutionProvider
 from harnessed.plugins import BubblewrapSandbox, DockerSandbox, FileTools, ShellTools
-from harnessed.sandbox import SandboxConfig, SandboxLimits, Workspace
+from harnessed.sandbox import SandboxConfig, SandboxLimits, Workspace, bubblewrap
 from harnessed.sandbox.cgroup import verify_limits
+from harnessed.sandbox.docker import backend as docker, lease
 from harnessed.sandbox.process import ProcessOutput
 from harnessed.testing import ScriptedModel
 from harnessed.workspace import Blob, Directory, JsonLines, Mount, Scratch

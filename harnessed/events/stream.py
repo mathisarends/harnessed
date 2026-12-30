@@ -1,10 +1,13 @@
-from typing import Annotated
+from dataclasses import dataclass, field
+from typing import Annotated, Literal, final
 
 from pydantic import Field
 
+from harnessed.output.result import RunResult
+
 from .base import RecordedEvent, TransientEvent
 from .compaction import CompactionAppliedEvent
-from .completion import RunResultEvent as RunResultEvent
+from .kinds import EventKind
 from .live import LiveEvent
 from .model import ModelRequestedEvent, ModelRequestFailedEvent
 from .observations import SpillCreatedEvent, SpillExpiredEvent
@@ -23,9 +26,19 @@ from .tools import (
     ToolProgressEvent,
 )
 
+
+@final
+@dataclass(frozen=True, slots=True)
+class RunResultEvent[T](TransientEvent[T]):
+    __hash__ = None
+    type: Literal[EventKind.RUN_RESULT] = field(default=EventKind.RUN_RESULT, kw_only=True)
+    result: RunResult[T]
+
+
 type StreamEvent[T] = Annotated[
     (
-        LiveEvent[T]
+        LiveEvent
+        | RunResultEvent[T]
         | ToolCallRequestedEvent
         | ToolExecutionStartedEvent
         | ToolProgressEvent
