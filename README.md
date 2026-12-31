@@ -9,11 +9,10 @@
 A composable Python agent SDK in which everything is a plugin.
 
 Inspired by [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness),
-the agent itself is a small loop around a model. Every capability is a plugin you
+the agent is a small loop around a model. Every capability is a plugin you
 list explicitly, and the built-in plugins use the same public API as yours.
-A plugin keeps its tools, instructions and event hooks together and reaches other
-plugins through typed services, on a dependency-injection kernel inspired by
-[Cordis](https://github.com/cordiverse/cordis).
+Plugins reach each other through typed services, on a dependency-injection kernel
+inspired by [Cordis](https://github.com/cordiverse/cordis).
 
 Python **3.12-3.15**, Pydantic v2. Optional provider integrations use PydanticAI's
 Direct API.
@@ -60,22 +59,19 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-One plugin colocates the tool, its model-facing instructions and its event hook.
-`@tool` derives the input schema from Python types and sends `description=` to
-the model. `@hook` observes the selected event type across the session.
+One plugin keeps the tool, its instructions and its event hook together. `@tool`
+derives the input schema from Python types.
 
 Tools run by default; restrict or review them with
 [approvals](https://github.com/mathisarends/harnessed/blob/main/docs/guides/approvals.md).
-`agent.run()` opens a session for one turn; use `agent.session()` when several turns
-should share a conversation. To choose another provider or set generation options, see
-[models](https://github.com/mathisarends/harnessed/blob/main/docs/guides/models.md#choose-a-model).
+Use `agent.session()` when several turns share a conversation.
 
 ## Everything is a plugin
 
 ### Compose a coding agent from parts
 
-Install the `skills` extra to load skills from disk. Make sure `.agents/skills/`
-exists in your working directory.
+The `skills` extra loads skills from disk. `.agents/skills/` must exist in your
+working directory.
 
 ```bash
 uv add "harnessed[openai,skills]"
@@ -109,18 +105,14 @@ coder = Agent(
 )
 ```
 
-[MCP servers](https://github.com/mathisarends/harnessed/blob/main/docs/guides/mcp.md) and
-[subagents](https://github.com/mathisarends/harnessed/blob/main/docs/guides/subagents.md)
-can join the same list. `coder.describe()` shows the model, loop and plugins the
-agent uses. Use `loop=` to
+`coder.describe()` shows the model, loop and plugins the agent uses. Use `loop=` to
 [run your own loop](https://github.com/mathisarends/harnessed/blob/main/docs/guides/plugins.md#write-your-own-loop).
 
 ### Write a plugin with the same seams
 
-Your plugins get the same tools as the built-in ones: `needs()` injects a service
-from another plugin, `Inject[ToolContext]` gives a tool its progress channel
-without exposing it to the model, and a hook wraps every tool result like
-middleware:
+`needs()` injects a service from another plugin, `Inject[ToolContext]` gives a tool
+its progress channel without exposing it to the model, and a hook wraps every tool
+result:
 
 ```python
 from harnessed import Inject, Plugin, ToolContext, hook, needs, tool
@@ -146,9 +138,8 @@ class LineCounter(Plugin):
         return result
 ```
 
-The model sees `count_lines(path: str)`. The plugin starts when its backend is
-available, follows a replaced backend, and releases everything it registered when
-the session closes.
+The plugin starts when its backend is available, follows a replaced backend, and
+releases everything it registered when the session closes.
 
 ### Bring command-line programs with a plugin
 
@@ -179,15 +170,14 @@ class Tube(Plugin):
         ]
 ```
 
-In a [sandbox](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md),
-Harnessed runs the install line if the command is missing, before the plugin
-starts. On your own machine it installs nothing and tells you the line to run.
-[More on command-line programs](https://github.com/mathisarends/harnessed/blob/main/docs/guides/executables.md)
+In a sandbox, Harnessed
+[runs the install line](https://github.com/mathisarends/harnessed/blob/main/docs/guides/executables.md)
+if the command is missing. On your own machine it installs nothing and tells you
+the line to run.
 
-The agent can also write such plugins itself and load them into its running
-session, without restarting the sandbox. The experimental
+With the experimental
 [`Extensions`](https://github.com/mathisarends/harnessed/blob/main/docs/guides/extensions.md)
-plugin adds the tools for that:
+plugin, the agent writes plugins and loads them into its running session:
 
 ```python
 from harnessed import Agent
@@ -217,7 +207,7 @@ Read the [documentation on GitHub](https://github.com/mathisarends/harnessed/blo
 | Task | Guide |
 | --- | --- |
 | Configure providers and generation settings | [Models](https://github.com/mathisarends/harnessed/blob/main/docs/guides/models.md) |
-| Compose plugins, inject services or mount temporary tools | [Plugins](https://github.com/mathisarends/harnessed/blob/main/docs/guides/plugins.md) |
+| Compose plugins and inject services | [Plugins](https://github.com/mathisarends/harnessed/blob/main/docs/guides/plugins.md) |
 | Define tools, deadlines and policies | [Tools](https://github.com/mathisarends/harnessed/blob/main/docs/guides/tools.md) |
 | Keep and restore conversations | [Sessions](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sessions.md) |
 | Stream events and cancel runs | [Streaming](https://github.com/mathisarends/harnessed/blob/main/docs/guides/streaming.md) |
@@ -226,7 +216,6 @@ Read the [documentation on GitHub](https://github.com/mathisarends/harnessed/blo
 | Connect MCP servers | [MCP](https://github.com/mathisarends/harnessed/blob/main/docs/guides/mcp.md) |
 | Delegate tasks | [Subagents](https://github.com/mathisarends/harnessed/blob/main/docs/guides/subagents.md) |
 | Isolate tool execution | [Sandboxes](https://github.com/mathisarends/harnessed/blob/main/docs/guides/sandboxes.md) |
-| Let an agent extend itself | [Extensions](https://github.com/mathisarends/harnessed/blob/main/docs/guides/extensions.md) |
 | Trace agent runs | [Tracing](https://github.com/mathisarends/harnessed/blob/main/docs/guides/tracing.md) |
 
 The [SDK reference](https://github.com/mathisarends/harnessed/blob/main/docs/reference/sdk.md)
@@ -236,7 +225,7 @@ loads Pydantic.
 Harnessed 0.x is alpha software. Read the
 [compatibility policy](https://github.com/mathisarends/harnessed/blob/main/docs/releases.md)
 and [changelog](https://github.com/mathisarends/harnessed/blob/main/CHANGELOG.md)
-before upgrading. For contributions and release checks, see
-[development](https://github.com/mathisarends/harnessed/blob/main/docs/contributing/development.md).
+before upgrading.
 
-Released under the [MIT License](https://github.com/mathisarends/harnessed/blob/main/LICENSE).
+[Development](https://github.com/mathisarends/harnessed/blob/main/docs/contributing/development.md) ·
+[MIT License](https://github.com/mathisarends/harnessed/blob/main/LICENSE)
