@@ -154,41 +154,41 @@ docs:
   markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
   prose_budgets:
     CONTRIBUTING.md: 200
-    docs/index.md: 400
+    docs/index.md: 300
     docs/releases.md: 200
     "docs/benchmarks/*.md": 200
     "docs/concepts/*.md": 500
     "docs/contributing/*.md": 1400
-    docs/guides/approvals.md: 2500
-    docs/guides/autopilot.md: 1500
-    docs/guides/background-shell.md: 1000
-    docs/guides/code-mode.md: 1000
-    docs/guides/compaction.md: 2000
-    docs/guides/context.md: 2100
-    docs/guides/events.md: 2400
-    docs/guides/executables.md: 500
-    docs/guides/extensions.md: 1200
-    docs/guides/mcp.md: 1800
-    docs/guides/models.md: 3000
-    docs/guides/output.md: 500
-    docs/guides/plugins.md: 5100
-    docs/guides/network-requests.md: 500
-    docs/guides/prompt-caching.md: 600
-    docs/guides/sandbox-lifetimes.md: 900
-    docs/guides/sandboxes.md: 2000
-    docs/guides/sessions.md: 4800
-    docs/guides/skills.md: 1200
-    docs/guides/streaming.md: 2300
-    docs/guides/structured-output.md: 700
-    docs/guides/subagents.md: 2500
-    docs/guides/testing.md: 1000
-    docs/guides/tool-search.md: 1300
-    docs/guides/tools.md: 6400
-    docs/guides/tracing.md: 3700
-    docs/guides/voice.md: 1500
-    docs/guides/workspace-files.md: 500
-    docs/reference/events.md: 1900
-    docs/reference/sdk.md: 9200
+    docs/guides/approvals.md: 2200
+    docs/guides/autopilot.md: 1100
+    docs/guides/background-shell.md: 900
+    docs/guides/code-mode.md: 800
+    docs/guides/compaction.md: 1900
+    docs/guides/context.md: 1800
+    docs/guides/events.md: 2100
+    docs/guides/executables.md: 300
+    docs/guides/extensions.md: 1100
+    docs/guides/mcp.md: 1700
+    docs/guides/models.md: 2600
+    docs/guides/output.md: 400
+    docs/guides/plugins.md: 4600
+    docs/guides/network-requests.md: 300
+    docs/guides/prompt-caching.md: 400
+    docs/guides/sandbox-lifetimes.md: 600
+    docs/guides/sandboxes.md: 1900
+    docs/guides/sessions.md: 4300
+    docs/guides/skills.md: 1000
+    docs/guides/streaming.md: 2100
+    docs/guides/structured-output.md: 600
+    docs/guides/subagents.md: 2300
+    docs/guides/testing.md: 800
+    docs/guides/tool-search.md: 1200
+    docs/guides/tools.md: 5500
+    docs/guides/tracing.md: 3600
+    docs/guides/voice.md: 1200
+    docs/guides/workspace-files.md: 400
+    docs/reference/events.md: 1600
+    docs/reference/sdk.md: 9000
 
 tests:
   forbidden_mock_paths: [tests/test_architecture.py, tests/test_readme.py]
