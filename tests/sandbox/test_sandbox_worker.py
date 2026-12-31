@@ -37,7 +37,7 @@ def worker_files(tmp_path, monkeypatch):
 
     monkeypatch.setattr(worker_filesystem, "opened", opened)
     monkeypatch.setattr(worker_runtime, "sys", SimpleNamespace(platform="linux"))
-    # smelt: ignore-next[tests/private-access] -- os.fwalk with dir_fd exists only on POSIX hosts.
+    # smelt: ignore[tests/private-access] -- os.fwalk with dir_fd exists only on POSIX hosts.
     monkeypatch.setattr(
         worker_filesystem,
         "_matches",

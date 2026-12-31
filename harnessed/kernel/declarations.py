@@ -239,7 +239,7 @@ class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable ker
                 await instance._teardown(scope)
 
         return PluginSpec(
-            # smelt: ignore-next[idioms/redundant-getattr] -- Subclasses may skip __init__.
+            # smelt: ignore[idioms/redundant-getattr] -- Subclasses may skip __init__.
             getattr(self, "name", type(self).__name__),
             mount,
             tuple(dict.fromkeys(needs)),
@@ -295,7 +295,7 @@ def _registration_names(
     )
 
 
-# smelt: ignore-next[typing/untyped-dict-return] -- A class namespace holds arbitrary members.
+# smelt: ignore[typing/untyped-dict-return] -- A class namespace holds arbitrary members.
 def _class_members(cls: type) -> dict[str, object]:
     members: dict[str, object] = {}
     for base in reversed(cls.__mro__):

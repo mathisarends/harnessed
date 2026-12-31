@@ -123,7 +123,7 @@ class UnknownAvailability(_Result):
     cause: Literal["unknown"] = "unknown"
 
 
-# smelt: ignore-next[modeling/discriminator-name-convention] -- Documented public result field.
+# smelt: ignore[modeling/discriminator-name-convention] -- Documented public result field.
 type ToolReport = Annotated[
     AvailableTool | DisabledTool | MissingToolServices | UnregisteredTool | UnknownAvailability,
     Field(discriminator="availability"),
