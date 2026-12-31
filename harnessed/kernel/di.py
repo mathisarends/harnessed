@@ -72,7 +72,7 @@ def _marked(annotation: object, marker: InjectMarker) -> Dependency:
 @dataclass(frozen=True, slots=True)
 class BindingPlan:
     signature: inspect.Signature
-    # smelt: ignore-next[typing/untyped-dict-field] -- Resolved annotations of any callable.
+    # smelt: ignore[typing/untyped-dict-field] -- Resolved annotations of any callable.
     hints: Mapping[str, Any]
     dependencies: Mapping[str, Dependency]
 

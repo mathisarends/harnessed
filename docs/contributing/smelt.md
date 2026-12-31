@@ -1,6 +1,6 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/policy.md),
+Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.42.0/docs/policy.md),
 the shared settings of the maintainer's Python projects. `.smelt/base.yml` is a
 managed copy: `smelt policy sync` writes it, and nobody edits it by hand.
 `smelt.yml` holds what only this project knows: its layers, package APIs,
@@ -43,7 +43,7 @@ their services. File and shell tools consume those services independently.
 `harnessed.sandbox` uses the contracts to run the isolated worker and holds the
 Docker and Bubblewrap implementations. Neither layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
 
-The [project rule](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/project-rules.md)
+The [project rule](https://github.com/mathisarends/smelt/blob/v0.42.0/docs/project-rules.md)
 `project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in
 loop to the contract custom loops use. `harnessed.runtime.react_loop` imports
 only `loop` and `options` from its own package.
@@ -71,7 +71,6 @@ internal names from the canonical modules.
 | Setting | Project convention |
 | --- | --- |
 | `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, reserved libraries and facade thresholds bound the coupling. The session composes more services and is listed under `ignore`. |
-| `layout/misplaced-local-helper`, on instead of off | A local function that captures nothing belongs at module scope, or in a private method when it only reads `self`. |
 | Ruff `line-length`, 100 instead of 88 | The code base was written for 100 columns. |
 | Ruff `max-complexity`, 12 instead of 10 | About twenty functions lie between the two limits. |
 | Ruff `ANN`, `SLF001` and `TID253` in addition | Public signatures are typed, private members stay private, and PydanticAI and YAML load only inside functions. |
@@ -128,11 +127,14 @@ a local deadline around polling. `tests/_clock.py` advances the event loop clock
 and `tests/_processes.py` signals the end of a child process.
 Move a lifecycle that several tests repeat into a fixture or context manager.
 
-## Documentation budgets
+## Documentation
 
-Every page selected by `docs.markdown` has a word budget, and a paragraph has at
-most 80 words. Split a paragraph where the topic changes. Raise a guide's budget
-only together with the content that needs it.
+`docs.allow` lists the permitted Markdown files. A new guide in `docs/guides/` is
+covered; name any other new page there.
+
+Every page selected by `docs.markdown` has a budget for its words outside code
+blocks. Raise a guide's budget only together with the content that needs it. The
+base limits README files to 400 words, `AGENTS.md` and `CLAUDE.md` to 150.
 
 ## Reviewed exceptions
 
@@ -144,8 +146,9 @@ object model decides the keys. Two discriminated unions keep their field names,
 as described under [source conventions](#source-conventions).
 
 Name one full `family/finding` rule on the reported statement and give the
-reason after `--`. When the statement has no room, `ignore-next` on the line
-above suppresses the next statement.
+reason after `--`. When the statement has no room, put the comment on its own line
+directly above it. Exceptions for up to three places belong in the code, not in
+`smelt.yml`.
 
 ```python
 class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable kernel facade name.
@@ -171,13 +174,14 @@ tool.
 
 To upgrade, raise the `smelt-cli` pin, then refresh the managed base, the
 schema line of `smelt.yml` and the bundled skill. Review the diff and delete
-settings that `policy show` marks as redundant.
+settings that `policy check --active` lists as redundant.
 
 ```bash
 uv lock
 uv sync --all-extras
 uv run smelt policy sync
-uv run smelt config migrate
+uv run smelt config migrate --write
+uv run smelt check --select meta/unused-suppression --fix
 uv run smelt skill install --force
 uv run smelt policy show
 uv run smelt policy check --active

@@ -99,6 +99,7 @@ async def test_only_the_explicit_description_reaches_the_model(description):
     class Lookups(Plugin):
         @tool(readonly=True, description=description)
         async def lookup(self, key: Annotated[str, Field(description="Exact record key")]) -> str:
+            # smelt: ignore[layout/forbidden-docstring] -- Proves that no docstring reaches the model.
             """Developer documentation: resolve the configured backend and query its cache."""
             return key
 
@@ -115,6 +116,7 @@ async def test_only_the_explicit_description_reaches_the_model(description):
 
 async def test_registry_never_reads_a_docstring_as_the_description():
     def documented() -> str:
+        # smelt: ignore[layout/forbidden-docstring] -- Proves that no docstring reaches the model.
         """Developer documentation."""
         return "value"
 
