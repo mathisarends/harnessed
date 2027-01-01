@@ -1,14 +1,12 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 extensions: [.smelt/rules/*.py]
 
 project:
   root_packages: [harnessed, scripts]
-  source_roots: ['.']
+  source_roots: [.]
   test_roots: [tests]
-  exclude:
-    .claude/worktrees/**: Independent agent checkouts have their own policy and must not enter this checkout's inventory.
 
 architecture:
   # Maintainer scripts are applications of the SDK. Nothing in the package imports them.
@@ -99,43 +97,13 @@ architecture:
     - {match: harnessed.tools, min_imports_to_bundle: 3, min_importers_to_export: 3}
     - {match: harnessed.kernel, public: ['.']}
 
-style:
-  discriminator_name: type
-  errors:
-    base: harnessed.errors.HarnessedError
-    allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
-  third_party_reexports: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
-  navigation:
-    namespace_types:
-      - asyncio.subprocess.Process
-      - fastmcp.Client
-      - openai.AsyncOpenAI
-      - openai.resources.live.sideband.AsyncSidebandConnection
-
-overrides:
-  scripts:
-    match: scripts
-    style:
-      errors: {}
-  kernel-cooperation:
-    match: harnessed.kernel
-    style:
-      private_attribute_boundary:
-        value: package
-        reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
-      errors: {}
-  sandbox-worker:
-    match: harnessed.sandbox.worker
-    style:
-      errors: {}
-  testing-assertions:
-    match: harnessed.testing
-    style:
-      errors: {base: harnessed.errors.HarnessedError, allow: [AssertionError, FileNotFoundError, IsADirectoryError, NotADirectoryError]}
-
 docs:
   allow:
-    extend:
+      - README.md
+      - AGENTS.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - .agents/skills/smelt/SKILL.md
       - docs/index.md
       - docs/releases.md
       - docs/benchmarks/sessions.md
@@ -151,8 +119,9 @@ docs:
       - docs/guides/*.md
       - docs/reference/events.md
       - docs/reference/sdk.md
-  markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
   prose_budgets:
+    README.md: 400
+    AGENTS.md: 150
     CONTRIBUTING.md: 200
     docs/index.md: 300
     docs/releases.md: 200
@@ -190,21 +159,44 @@ docs:
     docs/reference/events.md: 1600
     docs/reference/sdk.md: 9000
 
-tests:
-  forbidden_mock_paths: [tests/test_architecture.py, tests/test_readme.py]
-
-ignore:
-  - rule: layout/file-name-convention
-    paths: [.github/workflows/tests.yaml]
-    reason: The README and the descriptions of published PyPI releases link this workflow's status badge by its filename.
-  - rule: complexity/excess-module-imports
-    paths: [harnessed/runtime/session.py]
-    reason: The session composes the engine's narrow services, each imported from its canonical module.
-
 rules:
-  docs/missing-document-budget: on
-  complexity/excess-module-imports: {max: 20}
+  architecture/import-cycle: on
+  docs/excess-instruction-words: {max: 250}
   project/no-examples: on
   project/react-loop-contract: on
   project/stdlib-kernel: on
   project/stdlib-tracing: on
+  # Each public name has one import path.
+  api/foreign-reexport: on
+  # Submodules of these libraries move between releases.
+  api/prefer-facade-import:
+    third_party: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
+  complexity/excess-attribute-depth:
+    # These libraries publish their operations on nested attributes.
+    namespace_types:
+      - asyncio.subprocess.Process
+      - fastmcp.Client
+      - openai.AsyncOpenAI
+      - openai.resources.live.sideband.AsyncSidebandConnection
+  complexity/inline-constructor-receiver: on
+  modeling/discriminator-name-convention: {name: type}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception:
+    base: harnessed.errors.HarnessedError
+    # Part of the filesystem contract.
+    allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
+  typing/prefer-type-statement: on
+
+overrides:
+  # The kernel and the worker run without the SDK's errors. Nobody catches the errors of a script.
+  - match: [harnessed.kernel, harnessed.sandbox.worker, scripts]
+    rules:
+      modeling/prefer-domain-exception: off
+
+ignore:
+  - rule: layout/file-name-convention
+    paths: [.github/workflows/tests.yaml]
+    reason: The README and published PyPI releases link this workflow's status badge by its filename.
+  - rule: layout/forbidden-nested-class
+    paths: [tests/**]
+    reason: A test defines the plugin it mounts beside its assertions. Production classes stay at module scope.

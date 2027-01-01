@@ -61,7 +61,7 @@ dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=1,<2",
     "ruff>=0.17.8,<0.18",
-    "smelt-cli==0.42.0",
+    "smelt-cli==0.43.0",
     "twine>=6.2,<8",
     "ty>=0.0.93,<1.6",
 ]
@@ -98,8 +98,8 @@ ignore = ["FBT003"]
 max-complexity = 12
 
 [tool.ruff.lint.extend-per-file-ignores]
-# Classes of the standalone kernel cooperate through private state by design;
-# Smelt checks known receivers at the kernel package boundary (visibility/foreign-private-access).
+# Classes of the standalone kernel cooperate through private state by design.
+# The kernel imports only itself and the standard library, so that state stays inside it.
 "harnessed/kernel/**/*.py" = ["SLF001"]
 # Tests import optional integrations at any level and patch import failures in their own scope.
 # Smelt tests/private-access covers SLF001. Tests include intentionally ambiguous Unicode inputs.

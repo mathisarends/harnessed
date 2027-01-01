@@ -164,6 +164,7 @@ async def _wait_for_request(run: RunHandle[None], started: asyncio.Event) -> Non
         await asyncio.wait((ready, finished), return_when=asyncio.FIRST_COMPLETED)
         if finished.done():
             result = finished.result()
+            # smelt: ignore[modeling/prefer-domain-exception] -- Test runners report it as a failure.
             raise AssertionError(f"Turn ended before the model request ({result.outcome})")
     finally:
         ready.cancel()

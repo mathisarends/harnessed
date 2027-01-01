@@ -119,6 +119,7 @@ class UnregisteredTool(_Result):
 
 
 class UnknownAvailability(_Result):
+    # smelt: ignore[modeling/prefer-str-enum-discriminator] -- The registry never returns it.
     availability: Literal["unknown"] = "unknown"
     cause: Literal["unknown"] = "unknown"
 
