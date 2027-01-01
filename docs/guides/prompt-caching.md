@@ -18,6 +18,10 @@ or editing earlier messages there, makes the provider process everything behind 
 place again. A changed tool list has the same effect;
 [tool search](tool-search.md#why-the-prompt-cache-survives) keeps it stable.
 
+[Compaction](compaction.md#who-writes-the-handoff) asks for its handoff at the end of the
+same conversation, so the provider reads the history it replaces from the cache. The next
+request starts a new prefix after the system prompt.
+
 `CurrentState` and `LatestObservationOnly` drop earlier messages on purpose. They send
 less, and the provider reuses less.
 

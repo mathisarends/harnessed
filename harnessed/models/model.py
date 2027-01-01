@@ -321,6 +321,24 @@ class SupportsServerSideCompaction(Protocol):
 
 
 @runtime_checkable
+class SupportsNativeCompaction(Protocol):
+    """Optional model capability for compacting a conversation when asked to."""
+
+    @property
+    def supports_native_compaction(self) -> bool:
+        """Report support for this adapter and model without a provider request."""
+        ...
+
+    async def compact(self, request: ModelRequest) -> ModelResponse:
+        """Compact the request's messages into one assistant message that replaces them.
+
+        Its provider state holds what the provider reads back. Its content is the readable
+        summary, or a note that only this model can read the result.
+        """
+        ...
+
+
+@runtime_checkable
 class Model(Protocol):
     @property
     def info(self) -> ModelInfo:

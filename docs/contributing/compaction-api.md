@@ -18,13 +18,33 @@ for the operation. Divide the input into three parts.
 | Part | Treatment |
 | --- | --- |
 | `history_to_compact` | Replace this prefix, including any previous summary, with one complete summary. |
-| `retained_context` | Keep protected inputs, observations and the retained suffix in order. |
-| `instructions` | Keep the agent's instructions in the agent request. Supply them as reference material to the summarizer. |
+| `retained_context` | Keep protected inputs, recent user messages, observations and the retained suffix in order. |
+| `instructions` | Keep the agent's instructions in the agent request. Supply them as reference material to a separate summarizer. |
 
 Count a model response and all its parallel tool calls and results as one
 step. Keeping whole steps preserves call IDs, provider state and the context
 needed to interpret results. Never split a pair or rerun a completed tool.
 A snapshot must preserve the same boundaries after reopening.
+
+The summary stands at the compaction boundary: after the kept messages of the
+replaced prefix and before the retained suffix. Earlier user messages placed behind
+it would read like new requests.
+
+## Write the handoff
+
+A handoff covers exactly the messages before the boundary. This keeps three
+properties:
+
+- The request is a prefix of one the provider has already seen, plus one message, so
+  it is read from the prompt cache. Tools, settings and the tool choice must match the
+  ordinary request for that. Rule out tools only after the model has called one.
+- A provider's compaction item replaces everything in front of it, so it must not
+  miss a message that stands there.
+- The prefix contains no unanswered tool calls.
+
+A written handoff is a system message. A native one is an assistant message whose
+provider state the adapter replays. Its text must make sense to a model that cannot
+read that state.
 
 ## Decide whether to commit
 
@@ -32,7 +52,7 @@ Measure the entire candidate request, including instructions, tool schemas
 and output settings. Three limits answer different questions.
 
 - The input ceiling reserves space for the model's response.
-- `max_summary_tokens` limits the generated text. A truncated summary is
+- `max_summary_tokens` limits a written handoff. A truncated summary is
   invalid even if its length fits.
 - `target_tokens` or `target_ratio` describes the desired size of the whole
   input. Protected content can make this target unreachable.

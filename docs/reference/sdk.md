@@ -1130,7 +1130,8 @@ session's `TokenCounter`.
 
 `Context(compaction=...)` accepts two policies from `harnessed`:
 
-- `Compaction(...)` summarizes locally.
+- `Compaction(...)` replaces earlier history with a handoff from the session's model,
+  the provider's native compaction, another model or your own summarizer.
 - [`ServerSideCompaction(threshold_tokens=100_000)`](../guides/compaction.md#server-side-compaction-with-openai-responses)
   requests compaction during generation. The threshold is a required positive
   integer. With the default `fallback=None`, an unsupported adapter raises
@@ -1143,10 +1144,13 @@ session's `TokenCounter`.
 | Argument | Default | Contract |
 | --- | --- | --- |
 | `trigger` | `at_ratio(0.8)` | Synchronous `ContextState -> bool`. `at_ratio(at, fallback_tokens=None)` compares a ratio that includes reserved output and adds an optional absolute trigger for unknown windows; `every_turns(n)` counts turns. |
-| `model` | `None` | Harnessed `Model` or model name; omission captures the current session model. |
-| `prompt` | `None` | Complete system prompt, or sync/async `CompactionContext -> str` factory; omission uses `DEFAULT_COMPACTION_PROMPT`. |
+| `native` | `False` | Use the session model's own compaction if it implements `SupportsNativeCompaction`; otherwise a written handoff. |
+| `tool` | `False` | Offer the model `compact_context`, which compacts before its next step. |
+| `model` | `None` | Harnessed `Model` or model name that reads the history as text; omission asks the session model in its own conversation. |
+| `prompt` | `None` | Request for the handoff, or sync/async `CompactionContext -> str` factory; omission uses `DEFAULT_COMPACTION_PROMPT`. |
 | `summarizer` | `None` | Custom `Summarizer`; mutually exclusive with explicit `model` and `prompt`. |
 | `keep_last_steps` | `2` | Positive count of completed model/tool steps retained across turns. |
+| `keep_user_tokens` | `20_000` | Limit for earlier user messages kept word for word, at most a tenth of the input or target. |
 | `target_ratio` | `None` | Finite fraction in `(0, 1]` for the whole input after compaction; requires a known window. |
 | `target_tokens` | `None` | Positive absolute whole-input target; mutually exclusive with `target_ratio`. |
 | `max_summary_tokens` | `None` | Positive strict summary-text ceiling, measured by the session counter. |
@@ -1157,6 +1161,13 @@ On supporting models, `prepare_server_compaction(request, *, threshold_tokens)`
 returns a `ModelRequest` with provider settings and the effective replay window.
 The adapter owns opaque response
 state and its replay. The session keeps the original messages for recovery.
+
+Models can also implement `SupportsNativeCompaction` from `harnessed.models`.
+`supports_native_compaction` reports support without a network call.
+`await model.compact(request)` returns a `ModelResponse` whose message replaces the
+request's messages. Its `provider_state` holds what the provider reads back, and its
+content a readable summary or a note that only this model can read the result.
+`CompactionAppliedEvent.provider_state` records it.
 
 Import `CompactionPrompt`, `DEFAULT_COMPACTION_PROMPT` and `CompactionContext`
 from `harnessed.context.compaction`. Import `CompactionRequest`, `Summary` and

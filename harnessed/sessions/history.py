@@ -38,7 +38,14 @@ from harnessed.models import (
     ToolMessage,
 )
 
-from .state import HistoryEntry, HistoryStep, SessionState, resource_refs
+from .state import (
+    HistoryEntry,
+    HistoryStep,
+    SessionState,
+    conversation_order,
+    resource_refs,
+    summary_message,
+)
 from .store import StoredConversation
 
 
@@ -47,6 +54,7 @@ class WorkingHistory:
         self._items: dict[int, HistoryEntry] = {entry.position: entry for entry in state.history}
         self._system: SystemMessage | None = None
         self.next_position = state.next_position
+        self._compacted_through = state.compacted_through
         self.plugin_values: dict[str, JSONValue] = dict(state.plugin_values)
         self._snapshot: tuple[Message, ...] | None = None
         self._turn: str | None = None
@@ -61,6 +69,7 @@ class WorkingHistory:
         self._items = {entry.position: entry for entry in conversation.context}
         self._system = None
         self.next_position = checkpoint.next_position
+        self._compacted_through = checkpoint.compacted_through
         self._added.clear()
         self._snapshot = None
         self.plugin_values = dict(checkpoint.plugin_values)
@@ -150,7 +159,7 @@ class WorkingHistory:
             ):
                 continue
             match message:
-                case AssistantMessage():
+                case AssistantMessage() if not entry.summary:
                     message = replace(message, provider_state=None, reasoning="")
                 case ToolMessage():
                     message = replace(message, revealed_tools=())
@@ -173,7 +182,7 @@ class WorkingHistory:
         return len(messages)
 
     def items(self) -> tuple[HistoryEntry, ...]:
-        return tuple(sorted(self._items.values(), key=_summary_first))
+        return conversation_order(self._items.values(), compacted_through=self._compacted_through)
 
     def snapshot(self) -> tuple[Message, ...]:
         if self._snapshot is None:
@@ -230,6 +239,7 @@ class WorkingHistory:
                 self._turn = None
             case CompactionAppliedEvent():
                 self._items = {item.position: item for item in self._compacted(event)}
+                self._compacted_through = event.through
                 self._expired = {
                     path: kept
                     for path, positions in self._expired.items()
@@ -312,10 +322,7 @@ class WorkingHistory:
         position = self._allocate()
         summary = HistoryEntry(
             position,
-            SystemMessage(
-                f"Conversation summary:\n{applied.summary}",
-                id=f"compaction:{applied.id or position}",
-            ),
+            summary_message(applied, position=position),
             resources=resources,
             summary=True,
         )
@@ -398,10 +405,6 @@ def derive_requests(events: Iterable[RecordedEvent]) -> tuple[ModelRequest, ...]
 
 def derive_messages(events: Iterable[RecordedEvent]) -> tuple[Message, ...]:
     return tuple(message for _, message in _derive_message_entries(events))
-
-
-def _summary_first(entry: HistoryEntry) -> int:
-    return -1 if entry.summary else entry.position
 
 
 def _derive_message_entries(events: Iterable[RecordedEvent]) -> tuple[tuple[int, Message], ...]:
@@ -537,17 +540,8 @@ def _compact_entries(
             kept.append((offset, message))
     entries = kept
     entries.sort(key=lambda item: item[0])
-    index = 1 if entries and entries[0][0] == _SYSTEM_OFFSET else 0
-    entries.insert(
-        index,
-        (
-            position,
-            SystemMessage(
-                f"Conversation summary:\n{event.summary}",
-                id=f"compaction:{event.id or position}",
-            ),
-        ),
-    )
+    index = sum(offset < event.through for offset, _ in entries)
+    entries.insert(index, (position, summary_message(event, position=position)))
     return entries
 
 

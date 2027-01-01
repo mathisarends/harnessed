@@ -1,10 +1,9 @@
 from typing import NamedTuple
 
+from harnessed.context.tokens import TokenCounter
 from harnessed.errors import ConfigError
 from harnessed.kernel import Emit
 from harnessed.models import ModelRequest
-
-from .tokens import TokenCounter
 
 
 class _CompactionNote(NamedTuple):

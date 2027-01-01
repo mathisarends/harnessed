@@ -344,8 +344,12 @@ async def test_step_suffix_spans_turns_and_preserves_required_task_inputs():
     assert task in log.messages and active in log.messages
     assert sum(message is task for message in log.messages) == 1
     retained = [message for message in original if message in log.messages]
-    assert retained == list(log.messages[1:])
-    assert all(left is right for left, right in zip(retained, log.messages[1:], strict=True))
+    conversation = [message for message in log.messages if message.id != f"compaction:{applied.id}"]
+    assert all(left is right for left, right in zip(retained, conversation, strict=True))
+    assert [message.text for message in log.messages[:2]] == [
+        "prior task",
+        f"Conversation summary:\n{applied.summary}",
+    ]
 
 
 async def test_idle_retention_uses_persisted_step_boundaries_after_restart():

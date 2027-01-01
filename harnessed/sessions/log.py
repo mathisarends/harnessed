@@ -442,8 +442,10 @@ class SessionLog:
     def fork_conversation(self, call_id: str) -> SessionState:
         history = self._history.fork_entries(self.activity.direct_call(call_id))
         keys = {ref.path for ref in resource_refs(history)}
+        summarized = next((entry.position for entry in history if entry.summary), 0)
         return SessionState(
             history=history,
+            compacted_through=summarized,
             assets=self._assets.snapshot(image_refs(history)),
             files=self._files.snapshot(keys),
         )

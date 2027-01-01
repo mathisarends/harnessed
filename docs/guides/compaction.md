@@ -1,7 +1,7 @@
 # Compact long conversations
 
-Local compaction replaces older working history with a complete summary and retains
-the last complete model/tool steps unchanged. Exported `SessionState` values
+Compaction replaces older working history with a handoff and retains the last
+complete model/tool steps unchanged. Exported `SessionState` values
 contain this compacted conversation. Store a complete audit externally when
 historical records are needed.
 
@@ -18,11 +18,51 @@ agent = Agent(
 )
 ```
 
+After compaction the model sees, in this order:
+
+1. the system prompt,
+2. the user's recent messages and the input of the active task, word for word,
+3. the handoff,
+4. the last `keep_last_steps` steps.
+
+## Who writes the handoff
+
+By default the session's model does, as the next message of its own conversation. The
+system prompt, tools and history stay the same, so the provider reads them from its
+[prompt cache](prompt-caching.md). If the model answers with a tool call, it is asked
+once more without tools. A conversation that no longer fits the window is sent as text.
+
+`Compaction(native=True)` uses the compaction that the provider trained its model for:
+
+```python
+context = Context(compaction=Compaction(native=True))
+```
+
+| Model | Result |
+| --- | --- |
+| OpenAI Responses on OpenAI and Azure | An encrypted item that only this model can read |
+| Claude models with on-demand compaction | A signed, readable summary |
+| Any other model | The handoff described above |
+
+Triggers and events stay the same. Targets, `max_summary_tokens`, `prompt` and
+[handover notes](#add-a-plugin-handover-note) apply to written handoffs only. The
+provider reads the result in place of everything before it, including the kept user
+messages. A different model that continues after an encrypted item sees those messages,
+the retained steps and a note that the rest is unreadable.
+
+[`model=` and `summarizer=`](#prompts-and-summarization-models) hand the work to another
+model or your own code.
+
+## Let the model choose the moment
+
+A threshold can interrupt a task halfway. `Compaction(tool=True)` offers the model the
+tool `compact_context` for when a piece of work is finished. Compaction then runs before
+the next step of the same turn. The trigger stays active.
+
 ## Server-side compaction with OpenAI Responses
 
-Use `ServerSideCompaction` to ask the provider to compact during normal
-generation. Choose a threshold below the effective window with room for new
-input, tool results and output.
+`ServerSideCompaction` lets the provider compact during normal generation. Choose a
+threshold that leaves room for new input, tool results and output.
 
 ```python
 from harnessed import Agent, Context, ServerSideCompaction
@@ -34,10 +74,9 @@ agent = Agent(
 ```
 
 Without a fallback, opening the session raises `ConfigError` if the adapter
-lacks server-side compaction. OpenAI Chat Completions fails this check even
-for GPT models. The check uses the adapter and its local model profile. It
-does not contact the endpoint, so a gateway can still reject the first request.
-The strategy checks the selected model again on each step.
+lacks server-side compaction, as OpenAI Chat Completions does. The check uses the
+local model profile, so a gateway can still reject the first request. It is repeated
+for the selected model on each step.
 
 ### Allow local summaries
 
@@ -69,12 +108,10 @@ on each Responses request. OpenAI decides when to compact. Its encrypted
 item travels in the assistant's provider state, including through a session
 restart. With stateless replay the next request keeps the opening system
 instructions, the response carrying the latest item and subsequent messages.
-PydanticAI handles trimming inside that response and chaining with response
-or conversation IDs. Local token estimates cannot measure the encrypted content.
+Local token estimates cannot measure the encrypted content.
 
-Server compaction leaves the local transcript intact. It does not emit local
-summary events or run handover hooks. Retention, prompts and summary targets
-apply to local summaries.
+Server compaction leaves the local transcript intact and emits no compaction events.
+Retention, prompts, targets and handover hooks apply to local summaries.
 Choose either `ServerSideCompaction` or the raw `openai_context_management` option.
 
 ## Triggers and retention
@@ -90,12 +127,15 @@ attempt. The next eligible attempt proceeds. Forced and manual compaction
 bypass this checkpoint.
 
 `keep_last_steps` is a positive integer, defaulting to two. A step is one model
-invocation and its associated tool calls and results. Parallel tool calls count
-as one step; text-only responses also count. Retention spans turn boundaries,
-including while idle. With seven complete steps and `keep_last_steps=3`, steps
+invocation with all its tool calls and results; text-only responses also count.
+Retention spans turn boundaries. With seven complete steps and `keep_last_steps=3`, steps
 1–4 become a summary and steps 5–7 remain verbatim. An initial history seeded
 with [`SessionState.from_messages()`](sessions.md#start-from-a-message-history)
 can be summarized even before the first recorded step.
+
+Earlier messages with `InputOrigin.USER` stay as well, newest first, up to
+`keep_user_tokens` (20,000) and at most a tenth of the conversation or target. A message
+that does not fit is left to the handoff. `keep_user_tokens=0` summarizes all of them.
 
 The active task's inputs, steering and context remain protected, along with
 inputs needed to interpret retained steps from earlier turns. An unfinished
@@ -104,13 +144,12 @@ suffix. Original message identities, tool-call IDs, multimodal content and
 provider state are preserved, in order, once each. Completed tools never rerun.
 Old summaries become input to the next summary rather than accumulating.
 
-Changing retention cannot recover discarded history. Snapshots retain their
-own messages and resource bytes. Completed-step boundaries survive snapshots
-and restarts independently of execution-event buffers.
+Changing retention cannot recover discarded history. Completed-step boundaries
+survive snapshots and restarts.
 
 ## Prompts and summarization models
 
-`prompt` replaces the summarizer's entire system prompt. Omission selects the
+`prompt` replaces the request for the handoff. Omission selects the
 public `DEFAULT_COMPACTION_PROMPT`. A string or sync/async factory may be used;
 empty prompts and empty factory results are rejected. A factory is evaluated
 once per summarization attempt and receives an immutable `CompactionContext`:
@@ -121,28 +160,18 @@ once per summarization attempt and receives an immutable `CompactionContext`:
 - `state`: captured request sizes, output reserve, window and turn count.
 - `target_tokens`: resolved explicit whole-input target, or `None`.
 
-The built-in summarizer labels these as separate reference sections. Agent
-instructions and historical content remain reference data; only `prompt`
-occupies the summarizer's system role. Tools are disabled. Text and captions
-are included; images receive an omission marker and are not reanalyzed. Custom
-summarizers receive original typed content, including image references.
-
 Use `model=some_model` or `model="provider:model"` to select a separate
-summarization model. Omission uses the current session model captured for the
-request. Wrap native PydanticAI models in `PydanticAIModel` explicitly. Owned
-model resources close with the plugin.
+summarization model. Wrap native PydanticAI models in `PydanticAIModel` explicitly. Owned
+model resources close with the plugin. This model receives the history as text in
+labeled sections, with `prompt` as its system prompt and without tools. Images are
+replaced by an omission marker.
 
-The built-in path budgets its complete reference request against the selected
-model's window and output limits before transport. If a request with imported
-history exceeds the summarizer's known window, it processes the history text in
-chronological blocks and carries a handoff from one block to the next.
+If imported history or a conversation sent as text exceeds the known window, it is
+processed in chronological blocks that carry a handoff from one to the next. A block the
+provider rejects for its length is retried with less text. The history changes only
+after the final handoff fits the session's input budget.
 
-If the provider rejects a block for its length, the summarizer retries with a
-smaller block. The history changes only after the final handoff fits the
-session's input budget. The operation fails if the retained reference material
-leaves too little room for a block or if a summary call fails.
-
-Custom implementations use the public service contracts:
+Custom summarizers receive the original typed content, including image references:
 
 ```python
 from harnessed.context import CompactionRequest, Summary
@@ -158,8 +187,7 @@ Pass an implementation with `summarizer=MySummarizer()`. This is mutually
 exclusive with explicit `model` and `prompt`. `Summary(text, usage=...)` reports
 incurred `ModelUsage`, including for rejected candidates. Add `model=ModelInfo(...)`
 to attribute that usage to a model and let the `Pricing` plugin price it;
-`SummaryError` accepts the same `model` argument. A plain string is not
-a valid result. `Summarizer` is exported by `harnessed.context`.
+`SummaryError` accepts the same `model` argument.
 
 ## Budgets and targets
 
@@ -174,12 +202,11 @@ default counter as `TokenEstimates()`.
 `target_ratio` or `target_tokens` optionally sets an upper bound for the **entire
 input request after compaction**, including fixed instructions and tool/output
 schemas. They are mutually exclusive. Ratios require a known effective window
-and exclude the output reserve; the hard input ceiling separately remains
-`window - reserve`. A target of 0.4 is an application choice, not a default.
+and exclude the output reserve; the hard input ceiling remains `window - reserve`.
 
 `max_summary_tokens` is an optional positive ceiling for summary text measured
 with the session counter. Generated text is never sliced to fit. Empty output,
-tool calls and provider-truncated output cannot be committed. At most one further
+repeated tool calls and provider-truncated output cannot be committed. At most one further
 summarization call can request a tighter summary or give a truncated response
 more generation room. All incurred usage is recorded. The smallest complete,
 valid candidate is retained; an explicit text ceiling remains mandatory.
@@ -187,8 +214,7 @@ valid candidate is retained; an explicit text ceiling remains mandatory.
 Targets are best effort. Protected content alone may exceed the target; in that
 case the runtime skips a futile target retry and attempts useful compaction
 within the hard budget. A smaller candidate may be committed with
-`target_reached=False`. The normal context guard still blocks an over-budget
-ordinary provider call. Protected inputs and steps are never truncated to fit.
+`target_reached=False`. Protected inputs and steps are never truncated to fit.
 
 Automatic compaction runs after request hooks and before the provider call.
 Non-reducing attempts back off for two more closed turns or two more completed
@@ -284,10 +310,9 @@ count unless a projection was committed. Derived properties expose
 `before_ratio`, `after_ratio`, `freed_tokens` and `target_reached` wherever their
 inputs exist. Started events expose only `before_ratio`.
 
-Occupancy ratios describe input only, are not clamped at one, and remain `None`
-without a window. They are request-counter estimates, separate from billed
-summarizer usage. For example, a 200,000-token window and input counts of
-172,000 → 72,000 produce ratios of 0.86 → 0.36 and `freed_tokens=100_000`.
+Occupancy ratios are estimates of the input only and remain `None` without a window.
+With a 200,000-token window, input counts of 172,000 → 72,000 produce ratios of
+0.86 → 0.36 and `freed_tokens=100_000`.
 
 `session.stream()` forwards these events during a turn. Use
 `session.subscribe(transient=True)` for session-wide activity, including manual

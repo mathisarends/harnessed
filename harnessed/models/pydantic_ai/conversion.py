@@ -55,7 +55,7 @@ if TYPE_CHECKING:
         ToolCallPart as NativeToolCall,
         ToolDefinition as NativeToolDefinition,
     )
-    from pydantic_ai.messages import ToolSearchReturnPart as NativeSearchReturn
+    from pydantic_ai.messages import CompactionPart, ToolSearchReturnPart as NativeSearchReturn
     from pydantic_ai.models import Model as NativeModel, ModelRequestParameters
     from pydantic_ai.native_tools import AbstractNativeTool
 
@@ -63,6 +63,9 @@ if TYPE_CHECKING:
 _HISTORY_TIMESTAMP = datetime(1970, 1, 1, tzinfo=UTC)
 _SEARCH_TOOLS = "search_tools"
 _TOOL_SEARCH_KIND = "tool-search"
+_OPAQUE_COMPACTION = (
+    "The earlier conversation was compacted into a form that only the model that wrote it can read."
+)
 
 
 def history(
@@ -223,16 +226,17 @@ def model_response(
                 calls.append(tool_call(part))
             case native.NativeToolCallPart() | native.NativeToolReturnPart():
                 continue
-            case native.CompactionPart() if responses_api:
-                if not part.provider_details or not part.provider_details.get("encrypted_content"):
-                    raise ProviderError("Incomplete OpenAI Responses compaction item")
-                continue
+            case native.CompactionPart() if responses_api or len(response.parts) == 1:
+                _check_compaction(part, responses_api=responses_api)
             case _:
                 raise ProviderError(f"Unsupported response part: {type(part).__name__}")
     raw = native.ModelMessagesTypeAdapter.dump_python([response], mode="json")[0]
     if info.provider is None:
         raise ProviderError("PydanticAI responses require a provider identity")
     content = text.content()
+    compaction = _replacing_compaction(response, responses_api=responses_api)
+    if compaction is not None:
+        content = compaction.content or _OPAQUE_COMPACTION
     message = AssistantMessage(
         content,
         tuple(calls),
@@ -390,6 +394,26 @@ def _function_tool(tool: ToolDefinition) -> NativeToolDefinition:
         description=tool.description,
         parameters_json_schema=to_dict(tool.parameters),
     )
+
+
+def _replacing_compaction(
+    response: NativeResponse, *, responses_api: bool
+) -> CompactionPart | None:
+    from pydantic_ai import messages as native
+
+    requested = not responses_api or (response.provider_details or {}).get("compaction")
+    match response.parts:
+        case [native.CompactionPart() as part] if requested:
+            return part
+        case _:
+            return None
+
+
+def _check_compaction(part: CompactionPart, *, responses_api: bool) -> None:
+    details = part.provider_details or {}
+    result = details.get("encrypted_content") if responses_api else part.content
+    if not result:
+        raise ProviderError("The provider returned an incomplete compaction")
 
 
 def _replayable(state: ProviderState, info: ModelInfo) -> bool:

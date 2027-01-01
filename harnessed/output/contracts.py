@@ -2,15 +2,22 @@ import json
 from collections import Counter
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast, get_origin
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError, create_model
 
 from harnessed.errors import ConfigError, OutputValidationError
-from harnessed.models import OutputSchema, freeze, to_dict
+from harnessed.models import ModelRequest, OutputMode, OutputSchema, freeze, to_dict
 
 FINAL_ANSWER = "final_answer"
+
+
+def without_output(request: ModelRequest) -> ModelRequest:
+    tools = request.tools
+    if request.output_schema is not None and request.output_schema.mode is OutputMode.TOOL:
+        tools = tuple(tool for tool in tools if tool.name != FINAL_ANSWER)
+    return replace(request, tools=tools, output_schema=None)
 
 
 def _reject_constant(value: str) -> None:

@@ -21,6 +21,7 @@ from harnessed.models import (
     ToolMessage,
     UserMessage,
 )
+from tests._anthropic import claude
 from tests._audit import Audit, AuditProjection, roundtrip
 from tests._coordination import release_on_exit
 from tests._events import read_through_first_preview, record_events
@@ -1669,6 +1670,144 @@ async def test_responses_compaction_round_trips_in_direct_requests():
         item,
         {"role": "user", "content": "go"},
     ]
+
+
+async def test_native_compaction_sends_the_history_to_openai_and_replays_its_item():
+    pytest.importorskip("openai")
+    import httpx2
+    from pydantic_ai import (
+        ModelMessagesTypeAdapter,
+        ModelResponse as NativeResponse,
+        TextPart as NativeTextPart,
+    )
+    from pydantic_ai.models.function import FunctionModel
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    requests = []
+    item = {"type": "compaction", "id": "cmp_1", "encrypted_content": "opaque"}
+
+    def respond(request):
+        body = json.loads(request.content)
+        requests.append((request.url.path, body))
+        if request.url.path.endswith("/compact"):
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "resp_compact",
+                    "object": "response.compaction",
+                    "created_at": 1,
+                    "output": [item],
+                    "usage": {
+                        "input_tokens": 139,
+                        "input_tokens_details": {"cached_tokens": 100, "cache_write_tokens": 0},
+                        "output_tokens": 38,
+                        "output_tokens_details": {"reasoning_tokens": 8},
+                        "total_tokens": 177,
+                    },
+                },
+            )
+        return httpx2.Response(
+            200,
+            text=_responses_sse(_openai_response("reply " * 300)),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        provider = OpenAIProvider(api_key="test", http_client=client)
+        model = PydanticAIModel(OpenAIResponsesModel("gpt-6.1-terra", provider=provider))
+        assert model.supports_native_compaction
+        compaction = Compaction(trigger=lambda _: False, keep_last_steps=1, native=True)
+        agent = Agent(
+            model=model,
+            instructions="Use the calculator.",
+            context=Context(compaction=compaction),
+            plugins=[Calculator()],
+        )
+        async with agent.session() as session:
+            await session.run("first")
+            await session.run("second")
+            applied = await session.compact()
+            assert applied is not None and applied.freed_tokens > 0
+            state = SessionState.from_json(session.state().to_json())
+        async with agent.session(state=state) as session:
+            await session.run("third")
+            messages = session.messages
+
+    path, compacted = requests[2]
+    assert path.endswith("/responses/compact")
+    assert [entry["role"] for entry in compacted["input"]] == ["system", "user", "assistant"]
+    _, continued = requests[3]
+    window = continued["input"]
+    position = window.index(item)
+    assert "first" not in json.dumps(window)
+    assert [entry["role"] for entry in window[position + 1 :]] == ["user", "assistant", "user"]
+
+    def read(history, _info):
+        sent = ModelMessagesTypeAdapter.dump_json(history).decode()
+        assert "only the model that wrote it can read" in sent and "opaque" not in sent
+        return NativeResponse([NativeTextPart("ok")])
+
+    response = await PydanticAIModel(FunctionModel(read)).request(ModelRequest(messages))
+    assert response.message.text == "ok"
+
+
+async def test_native_compaction_on_claude_returns_a_summary_other_models_can_read():
+    pytest.importorskip("anthropic")
+    import httpx2
+
+    bodies = []
+    block = {"type": "compaction", "content": "The goal is X.", "signature": "signed"}
+
+    def respond(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        content = block if "compaction" in body else {"type": "text", "text": "ok"}
+        message = {
+            "id": "msg",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-opus-5-5",
+            "content": [content],
+            "stop_reason": "compaction" if "compaction" in body else "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 10, "output_tokens": 1},
+        }
+        if not body.get("stream"):
+            return httpx2.Response(200, json=message)
+        started = {**message, "content": [], "stop_reason": None}
+        ended = {"stop_reason": message["stop_reason"], "stop_sequence": None}
+        events = [
+            {"type": "message_start", "message": started},
+            {"type": "content_block_start", "index": 0, "content_block": content},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": ended, "usage": {"output_tokens": 1}},
+            {"type": "message_stop"},
+        ]
+        frames = [f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events]
+        return httpx2.Response(
+            200, text="".join(frames), headers={"content-type": "text/event-stream"}
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        model = PydanticAIModel(claude(client, "claude-opus-5-5"))
+        assert model.supports_native_compaction
+        request = ModelRequest((SystemMessage("task"), UserMessage("before")))
+        compacted = await model.compact(request)
+        assert compacted.message.text == "The goal is X."
+        conversation = request.append_message(compacted.message)
+        await model.request(conversation.append_message(UserMessage("go")))
+    assert bodies[0]["compaction"] == {"type": "summarize"}
+    replayed = json.dumps(bodies[1]["messages"])
+    assert "signed" in replayed and "The goal is X." in replayed
+    assert "before" not in replayed
+
+
+async def test_models_without_native_compaction_refuse_the_request():
+    model = PydanticAIModel("test")
+    assert not model.supports_native_compaction
+    with pytest.raises(ConfigError, match="cannot compact"):
+        await model.compact(ModelRequest((UserMessage("hi"),)))
 
 
 async def test_responses_phases_survive_request_stream_and_signed_history():

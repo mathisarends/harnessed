@@ -4,8 +4,26 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 
 ## Unreleased
 
+- [Compaction](docs/guides/compaction.md#who-writes-the-handoff) asks the session's model for
+  the handoff as the next message of its own conversation. The provider reads the history
+  from its prompt cache instead of receiving it again as text.
+- Recent user messages stay word for word. `Compaction(keep_user_tokens=...)` sets the limit.
+- `Compaction(native=True)` uses the provider's own compaction on OpenAI Responses and on
+  Claude models with on-demand compaction. Other models write a handoff.
+- `Compaction(tool=True)` gives the model the tool `compact_context` to choose the moment.
+- A summary requests at most 32,000 output tokens from a model whose output limit is unknown,
+  such as Claude. It previously requested up to the free space of the context window.
+
 ### Breaking changes
 
+- The summary stands after the kept user messages and before the retained steps, no longer
+  directly after the system prompt. A session stored by an earlier release reopens in the
+  new order.
+- A `prompt` for `Compaction` without `model=` is now a request at the end of the
+  conversation, not a system prompt. Write it so that it makes sense after the history.
+- `DEFAULT_COMPACTION_PROMPT` describes only what a handoff contains. The labels of the text
+  sections are explained next to the sections.
+- A summary in `SessionState.history` can be an `AssistantMessage` with provider state.
 - `RunResultEvent` only ends a UI stream. `EventRegistry` no longer lists it, and
   `session.emit()` rejects it. Its tag `run.result` stays reserved.
 - Import `DockerSandboxRef` and `DockerCommands` from `harnessed.sandbox.docker` and

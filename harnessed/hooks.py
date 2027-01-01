@@ -4,8 +4,7 @@ from enum import StrEnum
 from typing import Self
 
 from .approvals.hooks import RequestApproval
-from .context.compaction import DeferCompaction
-from .context.compaction_notes import PrepareCompaction
+from .context.compaction import DeferCompaction, PrepareCompaction
 from .errors import DeclarationError
 from .events import TurnOutcome, UserMessageEvent
 from .events.turn import FinalStepPolicy

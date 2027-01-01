@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from types import TracebackType
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from pydantic_ai.models import Model as NativeModel, ModelRequestParameters, StreamedResponse
     from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.native_tools import AbstractNativeTool
+
+_COMPACTING_OPENAI = frozenset({"openai", "azure"})
 
 
 class PydanticAIModel:
@@ -106,10 +108,26 @@ class PydanticAIModel:
             request = server_window(request, self.info, self._native)
         return replace(request, settings=settings)
 
+    @property
+    def supports_native_compaction(self) -> bool:
+        if self._responses_model is not None:
+            return self.supports_server_compaction and self.info.provider in _COMPACTING_OPENAI
+        return bool(self._native.profile.get("anthropic_supports_on_demand_compaction"))
+
+    async def compact(self, request: ModelRequest) -> ModelResponse:
+        if not self.supports_native_compaction:
+            raise ConfigError(f"{self.info.name!r} cannot compact a conversation on request")
+        return await self._exchange(self._compact, request)
+
     async def request(self, request: ModelRequest) -> ModelResponse:
+        return await self._exchange(self._respond, request)
+
+    async def _exchange(
+        self, send: Callable[[ModelRequest], Awaitable[NativeResponse]], request: ModelRequest
+    ) -> ModelResponse:
         try:
             async with self:
-                native = await self._respond(request)
+                native = await send(request)
                 return model_response(
                     native, self.info, responses_api=self._responses_model is not None
                 )
@@ -118,6 +136,17 @@ class PydanticAIModel:
             if mapped is not None:
                 raise mapped from error
             raise
+
+    async def _compact(self, request: ModelRequest) -> NativeResponse:
+        from pydantic_ai import ModelRequestContext
+
+        context = ModelRequestContext(
+            model=self._native,
+            messages=self._history(request),
+            model_settings=self._settings(request),
+            model_request_parameters=self._parameters(request),
+        )
+        return await self._native.compact_messages(context)
 
     async def _respond(self, request: ModelRequest) -> NativeResponse:
         from pydantic_ai import ModelAPIError, UserError

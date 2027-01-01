@@ -95,9 +95,13 @@ to guide additions to the SDK.
 
 The [compaction API design](compaction-api.md) is implemented. See the
 [compaction guide](../guides/compaction.md) for prompts, model selection, step
-retention, budgets and lifecycle measurements. Semantic triggers, token-based
-retention, background summarization and additional native compaction adapters remain future
-work. An automatic occupancy target still requires workload measurements.
+retention, budgets and lifecycle measurements. An automatic occupancy target still
+requires workload measurements. Candidates:
+
+- Compacting after a turn while the session is idle, so a long task is not interrupted.
+- Clearing old, large tool results before writing a handoff.
+- Writing the replaced history to a workspace file that the handoff names.
+- Token-based retention of recent steps.
 
 ## Instruction factory callbacks
 
