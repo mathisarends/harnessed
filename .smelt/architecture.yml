@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extensions: [.smelt/architecture.py]
+
+architecture:
+  layer_root: harnessed
+  layer_access: inherited
+  # A new package belongs to sdk until it is placed here, so nothing below can import it unnoticed.
+  layers:
+    kernel: []
+    base: [kernel]
+    domain: [base]
+    runtime: [domain]
+    plugins: [domain]
+    sdk: [runtime, plugins]
+    testing: [sdk]
+  layer_modules:
+    base: [harnessed.errors, harnessed.tracing]
+    domain: [harnessed.approvals, harnessed.backends, harnessed.children, harnessed.context,
+      harnessed.events, harnessed.hooks, harnessed.models, harnessed.output, harnessed.plugin,
+      harnessed.prompts, harnessed.sandbox, harnessed.sessions, harnessed.skills,
+      harnessed.tools, harnessed.workspace]
+    plugins: [harnessed.plugins]
+    sdk: [harnessed]
+  # Plugins are mounted one by one, so none may need another.
+  features: {root: harnessed.plugins, include_modules: true}
+  composition_root: [scripts]
+  third_party:
+    # kernel and base are missing on purpose: they import the standard library only.
+    domain: any
+    runtime: any
+    plugins: any
+    sdk: any
+    testing: any
+    # Custom models work because the rest of the SDK knows harnessed.models only.
+    harnessed.models.pydantic_ai: [pydantic_ai]
+    harnessed.experimental.autopilot.decisions: [pydantic_ai]
+  optional_imports:
+    default_entries: [harnessed, harnessed.backends, harnessed.experimental, harnessed.plugins,
+      harnessed.sandbox, harnessed.testing]
+    extras:
+      models: {imports: [pydantic_ai]}
+      skills: {imports: [yaml]}
+      code-mode: {imports: [pydantic_monty]}
+      mcp: {imports: [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]}
+      otel: {imports: [opentelemetry]}
+      pricing: {imports: [genai_prices]}
+      openai-live: {imports: [openai, websockets, PIL]}
+      pytest: {imports: [pytest]}
+  import_graph:
+    cycles: [modules]
+    type_checking_cycles: ignore
+
+rules:
+  architecture/import-cycle: on
+  meta/unused-allowance: on
+  project/react-loop-contract: on

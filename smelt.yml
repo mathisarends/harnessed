@@ -1,210 +1,44 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
-extensions: [.smelt/rules/*.py]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml, .smelt/architecture.yml, .smelt/docs.yml]
 
 project:
   root_packages: [harnessed, scripts]
-  source_roots: ['.']
+  source_roots: [.]
   test_roots: [tests]
-  exclude:
-    .claude/worktrees/**: Independent agent checkouts have their own policy and must not enter this checkout's inventory.
 
-architecture:
-  # Maintainer scripts are applications of the SDK. Nothing in the package imports them.
-  composition_root: [scripts]
-  features: {root: harnessed.plugins, include_modules: true}
-  layers:
-    kernel: []
-    contracts: [kernel]
-    tracing: [kernel, contracts]
-    event_types: [kernel, contracts]
-    state: [kernel, contracts, event_types]
-    plugin_api: [kernel, contracts, event_types, state]
-    features: [kernel, tracing, contracts, event_types, state, plugin_api]
-    hooks: [kernel, tracing, contracts, event_types, state, features]
-    runtime: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks]
-    session: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
-    sandbox_api: [kernel, contracts, event_types, state, plugin_api, features]
-    plugins: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, sandbox_api]
-    experimental: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime]
-    model_adapters: [kernel, contracts]
-    openai_live: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session]
-    sdk: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session, model_adapters]
-    testing: [kernel, tracing, contracts, event_types, state, plugin_api, features, hooks, runtime, session, model_adapters, sdk]
-  # A layer named like a file of the plugins would also be found there.
-  layer_modules:
-    plugin_api: [harnessed.plugin]
-    event_types: [harnessed.events]
-    sandbox_api: [harnessed.sandbox]
-    contracts: [harnessed.errors, harnessed.models]
-    state:
-      - harnessed.output
-      - harnessed.prompts
-      - harnessed.sessions
-      - harnessed.skills
-      - harnessed.tools
-      - harnessed.workspace
-      # The stream ends with the run result, which holds the session state.
-      - harnessed.events.stream
-    features: [harnessed.approvals, harnessed.children, harnessed.context, harnessed.backends]
-    session: [harnessed.runtime.session, harnessed.runtime.definition, harnessed.runtime.opener]
-    plugins: [harnessed.plugins]
-    model_adapters: [harnessed.models.pydantic_ai]
-    sdk: [harnessed]
-  third_party:
-    # project/stdlib-kernel keeps the kernel and tracing free of it.
-    everywhere: [pydantic]
-    model_adapters: [pydantic_ai]
-    openai_live: [openai, websockets, PIL]
-    testing: [pytest]
-    # The adapter translates provider types and the autopilot asks decision models; the rest of the SDK uses harnessed.models.
-    harnessed.experimental.autopilot.decisions: [pydantic_ai]
-    # Skill front matter is the only YAML the SDK reads.
-    harnessed.skills.files: [yaml]
-    # One module runs scripts; the catalog and the calls do not depend on the sandbox.
-    harnessed.plugins.code_mode.sandbox: [pydantic_monty]
-    # The MCP plugin owns the client transport, protocol types and remote schema validation.
-    harnessed.plugins.mcp: &mcp [fastmcp, fastmcp_tasks, mcp, jsonschema, referencing, httpx2, anyio]
-    # Other modules report spans through harnessed.tracing.
-    harnessed.plugins.opentelemetry.plugin: [opentelemetry]
-    harnessed.plugins.opentelemetry.exporter: [opentelemetry]
-    # Prices reach the SDK through the PriceUsage hook.
-    harnessed.plugins.pricing.plugin: [genai_prices]
-  import_graph:
-    transitive: true
-    cycles: [layers, modules]
-    type_checking_cycles: ignore
-  optional_imports:
-    default_entries: [harnessed, harnessed.backends, harnessed.sandbox, harnessed.plugins, harnessed.experimental, harnessed.testing]
-    extras:
-      models: {add_entries: [harnessed.models.pydantic_ai, harnessed.experimental.autopilot], imports: [pydantic_ai]}
-      skills: {add_entries: [harnessed.skills.files], imports: [yaml]}
-      code-mode: {add_entries: [harnessed.plugins.code_mode], imports: [pydantic_monty]}
-      mcp: {imports: *mcp}
-      otel: {add_entries: [harnessed.plugins.opentelemetry], imports: [opentelemetry]}
-      pricing: {add_entries: [harnessed.plugins.pricing], imports: [genai_prices]}
-      openai-live: {add_entries: [harnessed.openai_live], imports: [openai, websockets, PIL]}
-      pytest: {entries: [harnessed.testing, harnessed.testing.contracts], imports: [pytest]}
-  canonical_exports:
-    harnessed.models.hooks.PriceUsage: harnessed.hooks.PriceUsage
-    harnessed.tools.hooks.Denial: harnessed.hooks.Denial
-    harnessed.tools.hooks.ExecuteTool: harnessed.hooks.ExecuteTool
-    harnessed.tools.hooks.ReviewToolResult: harnessed.hooks.ReviewToolResult
-    harnessed.tools.hooks.ToolPolicy: harnessed.hooks.ToolPolicy
-  packages:
-    - {match: harnessed.approvals, min_imports_to_bundle: 3, min_importers_to_export: 3}
-    - {match: harnessed.context, min_imports_to_bundle: 3, min_importers_to_export: 3}
-    - {match: harnessed.models, min_imports_to_bundle: 3, min_importers_to_export: 3}
-    - {match: harnessed.tools, min_imports_to_bundle: 3, min_importers_to_export: 3}
-    - {match: harnessed.kernel, public: ['.']}
-
-style:
-  discriminator_name: type
-  errors:
-    base: harnessed.errors.HarnessedError
-    allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
-  third_party_reexports: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
-  navigation:
+rules:
+  # Each public name has one import path.
+  api/foreign-reexport: on
+  # Submodules of these libraries move between releases.
+  api/prefer-facade-import:
+    third_party: [pydantic, pydantic_ai, fastmcp, mcp, opentelemetry, httpx2, anyio, jsonschema, referencing, yaml]
+  complexity/excess-attribute-depth:
+    # These libraries publish their operations on nested attributes.
     namespace_types:
       - asyncio.subprocess.Process
       - fastmcp.Client
       - openai.AsyncOpenAI
       - openai.resources.live.sideband.AsyncSidebandConnection
+  complexity/inline-constructor-receiver: on
+  modeling/discriminator-name-convention: {name: type}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception:
+    base: harnessed.errors.HarnessedError
+    # Part of the filesystem contract.
+    allow: [FileNotFoundError, IsADirectoryError, NotADirectoryError]
+  typing/prefer-type-statement: on
 
 overrides:
-  scripts:
-    match: scripts
-    style:
-      errors: {}
-  kernel-cooperation:
-    match: harnessed.kernel
-    style:
-      private_attribute_boundary:
-        value: package
-        reason: Scope, PluginHandle, EventBus and descriptors share kernel-owned state. Higher layers use public kernel operations.
-      errors: {}
-  sandbox-worker:
-    match: harnessed.sandbox.worker
-    style:
-      errors: {}
-  testing-assertions:
-    match: harnessed.testing
-    style:
-      errors: {base: harnessed.errors.HarnessedError, allow: [AssertionError, FileNotFoundError, IsADirectoryError, NotADirectoryError]}
-
-docs:
-  allow:
-    extend:
-      - docs/index.md
-      - docs/releases.md
-      - docs/benchmarks/sessions.md
-      - docs/concepts/values.md
-      - docs/contributing/approval-timeouts.md
-      - docs/contributing/compaction-api.md
-      - docs/contributing/development.md
-      - docs/contributing/plugin-recipes.md
-      - docs/contributing/plugin-scope.md
-      - docs/contributing/roadmap.md
-      - docs/contributing/smelt.md
-      - docs/contributing/structure-target.md
-      - docs/guides/*.md
-      - docs/reference/events.md
-      - docs/reference/sdk.md
-  markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
-  prose_budgets:
-    CONTRIBUTING.md: 200
-    docs/index.md: 300
-    docs/releases.md: 200
-    "docs/benchmarks/*.md": 200
-    "docs/concepts/*.md": 500
-    "docs/contributing/*.md": 1400
-    docs/guides/approvals.md: 2200
-    docs/guides/autopilot.md: 1100
-    docs/guides/background-shell.md: 900
-    docs/guides/code-mode.md: 800
-    docs/guides/compaction.md: 1900
-    docs/guides/context.md: 1800
-    docs/guides/events.md: 2100
-    docs/guides/executables.md: 300
-    docs/guides/extensions.md: 1100
-    docs/guides/mcp.md: 1700
-    docs/guides/models.md: 2600
-    docs/guides/output.md: 400
-    docs/guides/plugins.md: 4600
-    docs/guides/network-requests.md: 300
-    docs/guides/prompt-caching.md: 400
-    docs/guides/sandbox-lifetimes.md: 600
-    docs/guides/sandboxes.md: 1900
-    docs/guides/sessions.md: 4300
-    docs/guides/skills.md: 1000
-    docs/guides/streaming.md: 2100
-    docs/guides/structured-output.md: 600
-    docs/guides/subagents.md: 2300
-    docs/guides/testing.md: 800
-    docs/guides/tool-search.md: 1200
-    docs/guides/tools.md: 5500
-    docs/guides/tracing.md: 3600
-    docs/guides/voice.md: 1200
-    docs/guides/workspace-files.md: 400
-    docs/reference/events.md: 1600
-    docs/reference/sdk.md: 9000
-
-tests:
-  forbidden_mock_paths: [tests/test_architecture.py, tests/test_readme.py]
+  # The kernel and the worker run without the SDK's errors. Nobody catches the errors of a script.
+  - match: [harnessed.kernel, harnessed.sandbox.worker, scripts]
+    rules:
+      modeling/prefer-domain-exception: off
 
 ignore:
   - rule: layout/file-name-convention
     paths: [.github/workflows/tests.yaml]
-    reason: The README and the descriptions of published PyPI releases link this workflow's status badge by its filename.
-  - rule: complexity/excess-module-imports
-    paths: [harnessed/runtime/session.py]
-    reason: The session composes the engine's narrow services, each imported from its canonical module.
-
-rules:
-  docs/missing-document-budget: on
-  complexity/excess-module-imports: {max: 20}
-  project/no-examples: on
-  project/react-loop-contract: on
-  project/stdlib-kernel: on
-  project/stdlib-tracing: on
+    reason: The README and published PyPI releases link this workflow's status badge by its filename.
+  - rule: layout/forbidden-nested-class
+    paths: [tests/**]
+    reason: A test defines the plugin it mounts beside its assertions. Production classes stay at module scope.

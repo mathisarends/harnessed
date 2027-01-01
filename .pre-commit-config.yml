@@ -60,15 +60,15 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: smelt-policy
-        name: Smelt Policy base
-        entry: uv run --locked --no-sync smelt policy check --active
+      - id: smelt-style
+        name: Smelt House Style copy
+        entry: uv run --locked --no-sync smelt style sync --check --active
         language: system
         pass_filenames: false
         always_run: true
       - id: smelt-check
         name: Smelt architecture and conventions
-        entry: uv run --locked --no-sync smelt check
+        entry: uv run --locked --no-sync smelt check --strict-coverage
         language: system
         pass_filenames: false
         always_run: true

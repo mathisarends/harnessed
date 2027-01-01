@@ -18,4 +18,5 @@ def assert_tool_called(
         ):
             return tool_call, tool_result
     observed = [(call.name, dict(call.arguments)) for call, _ in result.tool_calls]
+    # smelt: ignore[modeling/prefer-domain-exception] -- Test runners report it as a failure.
     raise AssertionError(f"Expected {name} with {arguments}; observed {observed}")

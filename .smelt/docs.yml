@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+
+docs:
+  allow: [README.md, AGENTS.md, CHANGELOG.md, CONTRIBUTING.md, .agents/skills/smelt/SKILL.md,
+    docs/*.md, docs/benchmarks/*.md, docs/concepts/*.md, docs/contributing/*.md,
+    docs/guides/*.md, docs/reference/*.md]
+  # The lowest matching limit applies. Code blocks do not count.
+  prose_budgets:
+    README.md: 400
+    AGENTS.md: 150
+    CONTRIBUTING.md: 200
+    docs/index.md: 300
+    docs/releases.md: 200
+    docs/benchmarks/*.md: 200
+    docs/concepts/*.md: 500
+    docs/contributing/*.md: 1400
+    docs/reference/events.md: 1600
+    docs/reference/sdk.md: 9000
+    docs/guides/*.md: 5500
+    docs/guides/approvals.md: 2200
+    docs/guides/autopilot.md: 1100
+    docs/guides/background-shell.md: 900
+    docs/guides/code-mode.md: 800
+    docs/guides/compaction.md: 1900
+    docs/guides/context.md: 1800
+    docs/guides/events.md: 2100
+    docs/guides/executables.md: 300
+    docs/guides/extensions.md: 1100
+    docs/guides/mcp.md: 1700
+    docs/guides/models.md: 2600
+    docs/guides/network-requests.md: 300
+    docs/guides/output.md: 400
+    docs/guides/plugins.md: 4600
+    docs/guides/prompt-caching.md: 400
+    docs/guides/sandbox-lifetimes.md: 600
+    docs/guides/sandboxes.md: 1900
+    docs/guides/sessions.md: 4300
+    docs/guides/skills.md: 1000
+    docs/guides/streaming.md: 2100
+    docs/guides/structured-output.md: 600
+    docs/guides/subagents.md: 2300
+    docs/guides/testing.md: 800
+    docs/guides/tool-search.md: 1200
+    docs/guides/tracing.md: 3600
+    docs/guides/voice.md: 1200
+    docs/guides/workspace-files.md: 400
+
+rules:
+  docs/excess-instruction-words: {max: 250}

@@ -24,8 +24,8 @@
 | `agent.py` | Resolve composition before collecting contributions and creating sessions |
 | `testing.plugins` | Model-free typed mounts with fake services and cleanup |
 
-The table runs from the lowest layer to the highest; `smelt.yml` enforces the
-order. The kernel remains standard-library-only. Higher layers use its public
+The table runs roughly from the lowest area to the highest.
+`.smelt/architecture.yml` groups these areas into layers and enforces their order. The kernel remains standard-library-only. Higher layers use its public
 facade. The execution loop and session orchestration stay internal to `runtime`.
 Applications use the SDK root.
 

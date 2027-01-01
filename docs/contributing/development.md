@@ -6,10 +6,10 @@ Python versions use managed interpreters and isolated runs instead of permanent
 
 ```bash
 uv sync --locked --all-extras
-uv run smelt policy check --active
+uv run smelt style sync --check --active
 uv run ruff check --no-fix --no-fix-only
 uv run ruff format --check
-uv run smelt check
+uv run smelt check --strict-coverage
 uv run pylint harnessed scripts
 uv run ty check --error-on-warning
 uv run pytest
@@ -22,15 +22,15 @@ uv run twine check --strict dist/*
 If `dist/` contains older builds, pass the wheel path explicitly to
 `scripts/check_wheel.py`; its default requires exactly one wheel in that directory.
 
-`uv.lock` pins development tools, including Smelt CLI 0.42.0, and optional
+`uv.lock` pins development tools, including Smelt CLI 0.43.0, and optional
 provider dependencies. Install the commit hooks with `uv run prek install`.
 Existing pre-commit users should run `uv run prek install --force` once to
 replace the installed Git hooks. The hook definitions stay in
 `.pre-commit-config.yml`, which prek reads directly; Dependabot continues to
 update the pinned hook revisions through its `pre-commit` ecosystem.
 
-`smelt policy check --active` checks the shared settings in `.smelt/base.yml` and
-that `smelt.yml` extends them. Ruff runs separately. It extends `.smelt/ruff.toml`,
+`smelt style sync --check --active` checks that `.smelt/style.yml` matches the
+installed version and that `smelt.yml` extends it. Ruff runs separately. It extends `.smelt/ruff.toml`,
 which belongs to this project; `pyproject.toml` holds the additions and exceptions.
 
 Ruff requires parameter and return annotations in the SDK, scripts,
@@ -84,9 +84,8 @@ optional imports, SDK imports in Python snippets, the absence of an
 `examples/` directory and the version
 of the bundled Smelt skill.
 
-Smelt checks strict architecture coverage, direct and transitive dependencies,
-the owners of provider SDKs and YAML, startup without optional extras, kernel
-facade imports, source conventions and test quality. Its full check runs
+Smelt checks the layers, plugin independence, the owner of PydanticAI, startup
+without optional extras, source conventions and test quality. Its full check runs
 through prek and CI; the changed check is for the edit loop. See the
 [Smelt policy and review guidance](smelt.md) for the configuration rationale,
 reviewed exceptions and analysis limits.
