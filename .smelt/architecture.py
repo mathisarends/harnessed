@@ -1,7 +1,7 @@
-from smelt.rules import imports, require
+from smelt.architecture import imports, require
 
 require(
-    "project/react-loop-contract",
+    "react-loop-contract",
     imports.from_package("harnessed.runtime.react_loop")
     .to_package("harnessed.runtime")
     .through("loop", "options"),

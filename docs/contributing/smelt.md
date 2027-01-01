@@ -1,76 +1,61 @@
 # Smelt policy and review guidance
 
-Harnessed extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.42.0/docs/policy.md),
-the shared settings of the maintainer's Python projects. `.smelt/base.yml` is a
-managed copy: `smelt policy sync` writes it, and nobody edits it by hand.
-`smelt.yml` holds what only this project knows: its layers, package APIs,
-exception base, document budgets and reasoned exceptions. Smelt does not manage
-Ruff. `.smelt/ruff.toml` holds the Ruff base, and `pyproject.toml` extends it.
+Harnessed extends the [Smelt House Style](https://github.com/mathisarends/smelt/blob/v0.43.0/docs/policy.md).
+Each file says one thing:
 
-## Architecture policy
+| File | Content |
+| --- | --- |
+| `smelt.yml` | Project roots, style choices and reasoned exceptions |
+| `.smelt/architecture.yml` | Layers and import boundaries |
+| `.smelt/architecture.py` | The one boundary that needs a [project rule](https://github.com/mathisarends/smelt/blob/v0.43.0/docs/project-rules.md) |
+| `.smelt/docs.yml` | Permitted Markdown files and their word limits |
+| `.smelt/style.yml` | Managed copy of the House Style, written by `smelt style sync` |
+| `.smelt/ruff.toml` | Ruff base of this project, extended by `pyproject.toml` |
 
-Every production module belongs to a layer. Strict coverage rejects code outside
-that policy. `scripts` is a composition root: it may use every layer, and the
-package never imports it. It follows the same rules as the package, except that
-it may raise builtin exceptions.
+## Architecture
 
-The kernel uses the standard library only. Model contracts and events sit above
-it, followed by the engine layers `state`, `plugin_api`, `features`, `hooks`,
-`runtime` and `session`. Production never imports testing. The most specific module prefix
-wins, so `harnessed.events` owns the vocabulary and the event registry, while
-`harnessed.events.stream` belongs to `state` because it ends with the run result.
+Each layer may import the layers below it:
 
-Place a module in the package of its layer before adding a `layer_modules` entry.
-Plugins that `Agent` always mounts, such as `PromptRenderer` and `SkillTools`,
-live in `harnessed.runtime`.
+| Layer | Content |
+| --- | --- |
+| `kernel` | Plugin kernel, standard library only |
+| `base` | `harnessed.errors` and `harnessed.tracing`, standard library only |
+| `domain` | Contracts and services: models, events, sessions, tools, context, hooks, backends, sandbox |
+| `runtime` and `plugins` | The engine and the bundled plugins. Neither imports the other |
+| `sdk` | `Agent`, the root package, `harnessed.openai_live` and `harnessed.experimental` |
+| `testing` | Test support, never imported by the rest of the SDK |
 
-Import analysis includes `TYPE_CHECKING` edges and transitive paths. Cycles are
-errors between layers and between modules; annotation-only edges count for
-boundaries but not for cycles.
+Each boundary protects something that a review would miss:
 
-`architecture.third_party` says which layer or module may import which
-library. An entry for a module reserves the library for it. Pydantic is open to
-every layer; `.smelt/rules/stdlib.py` keeps it out of the kernel and tracing. The `session` layer
-keeps `harnessed.runtime.session` for composition and OpenAI Live.
-`architecture.optional_imports` lists the entry points that import without each
-extra; the subprocess tests and `scripts/check_wheel.py` verify it at runtime.
+- **Kernel and base** stay usable without Pydantic and the rest of the SDK.
+- **Plugins** use only what a plugin outside this repository can use. A plugin
+  imports neither the runtime nor another plugin, so each can be mounted alone.
+- **The built-in loop** imports only `loop` and `options` from
+  `harnessed.runtime`. What it needs beyond them, custom loops lack too.
+- **PydanticAI** stays in `harnessed.models.pydantic_ai` and the autopilot's
+  decision models. The rest of the SDK works with any `Model`.
+- **Optional extras** do not load with the public packages. Tests and
+  `scripts/check_wheel.py` verify it at runtime.
+- **`scripts`** is not part of the wheel, so the package never imports it.
 
-Each immediate child of `harnessed.plugins` is a feature. Plugins cannot
-import another feature. The workspace plugins select backends and register
-their services. File and shell tools consume those services independently.
+A new package belongs to `sdk` until `layer_modules` places it. Lower layers
+cannot import it before that. Annotation-only imports count for boundaries, but
+not for cycles. Plugins that `Agent` always mounts, such as `PromptRenderer` and
+`SkillTools`, live in `harnessed.runtime`.
 
-`harnessed.backends` owns the service contracts and local implementations.
-`harnessed.sandbox` uses the contracts to run the isolated worker and holds the
-Docker and Bubblewrap implementations. Neither layer imports workspace plugins. `harnessed.openai_live` owns the voice agent.
+Before adding a boundary, name what breaks without it. Do not record today's
+imports as a rule.
 
-The [project rule](https://github.com/mathisarends/smelt/blob/v0.42.0/docs/project-rules.md)
-`project/react-loop-contract` in `.smelt/rules/runtime.py` holds the built-in
-loop to the contract custom loops use. `harnessed.runtime.react_loop` imports
-only `loop` and `options` from its own package.
+The facades of `harnessed.output` and `harnessed.runtime` are empty, and those of
+`events`, `sessions` and `prompts` are partial, because re-exporting their live
+services would close import cycles. Import internal names from the modules that
+define them. Hook points have their public home in `harnessed.hooks`.
 
-The repository has no example scripts. Guides show usage in short snippets, and
-tests cover behavior. `project/no-examples` in `.smelt/rules/examples.py` rejects
-modules named after examples. Strict coverage and `tests/test_repository.py`
-reject a top-level `examples/` directory.
-
-### Package facades
-
-Each public name has one import home. In `harnessed.models`, `harnessed.tools`,
-`harnessed.context` and `harnessed.approvals`, a name with three outside
-importers must be exported, and a module that reaches into three of the
-package's modules must use the facade. `architecture.canonical_exports` records
-hook points whose home is `harnessed.hooks`.
-
-The other facades stay partial on purpose. `harnessed.output` and
-`harnessed.runtime` have empty initializers. Re-exporting the live services of
-`events`, `sessions` and `prompts` would close import cycles. Import their
-internal names from the canonical modules.
-
-## Deviations from the base
+## Project choices
 
 | Setting | Project convention |
 | --- | --- |
-| `complexity/excess-module-imports`, limit 20 instead of 10 | Engine modules import narrow services from their canonical modules. Layers, reserved libraries and facade thresholds bound the coupling. The session composes more services and is listed under `ignore`. |
+| `layout/forbidden-nested-class`, ignored in tests | A test defines the plugin it mounts beside its assertions. |
 | Ruff `line-length`, 100 instead of 88 | The code base was written for 100 columns. |
 | Ruff `max-complexity`, 12 instead of 10 | About twenty functions lie between the two limits. |
 | Ruff `ANN`, `SLF001` and `TID253` in addition | Public signatures are typed, private members stay private, and PydanticAI and YAML load only inside functions. |
@@ -88,8 +73,8 @@ Names, types and tests carry what a comment would. Tool directives stay and give
 their reason after ` -- `. Only Protocols, abstract classes and their abstract
 methods have docstrings. Text the model reads is explicit data, such as
 `@tool(description=...)` or `Field(description=...)`. Harnessed never sends a
-docstring from this repository to a model, so `style.docstring_readers` stays
-unset. `Extensions` reads the module docstring of extension files an agent writes.
+docstring from this repository to a model, so `layout/forbidden-docstring` has no
+`readers`. `Extensions` reads the module docstring of extension files an agent writes.
 
 Production code raises subclasses of `HarnessedError`. Each class also derives
 from the builtin it refines, so `except ValueError` keeps working. Filesystem
@@ -110,13 +95,13 @@ documented public result field, and stored approvals keep the `kind` of
 `ExecutionContext`. `HistoryEntry` also reads the `role` of messages
 stored before the rename.
 
-Module names have at most two parts and share no prefix with their siblings.
+Module names share no prefix with their siblings.
 YAML files use `.yml`. `.github/workflows/tests.yaml` keeps its name because the
 README and published PyPI pages link its status badge.
 
 ## Tests
 
-`tests.layout: none` keeps topic groups and consumer typing contracts without
+`tests.layout` stays unset to keep topic groups and consumer typing contracts without
 mirrored paths. Prefer tests through public behavior and keep independent
 reference calculations in test support.
 
@@ -129,19 +114,17 @@ Move a lifecycle that several tests repeat into a fixture or context manager.
 
 ## Documentation
 
-`docs.allow` lists the permitted Markdown files. A new guide in `docs/guides/` is
-covered; name any other new page there.
-
-Every page selected by `docs.markdown` has a budget for its words outside code
-blocks. Raise a guide's budget only together with the content that needs it. The
-base limits README files to 400 words, `AGENTS.md` and `CLAUDE.md` to 150.
+`.smelt/docs.yml` lists the permitted Markdown files by folder and limits the words
+outside code blocks. The lowest matching limit applies. Give a new guide its own
+limit, and raise a limit only together with the content that needs it.
 
 ## Reviewed exceptions
 
 Exceptions in `smelt.yml` name the invariant they protect. Inline exceptions
 cover published kernel names, plugins that skip the base initializer and
 POSIX-only file walks. `SubmittedRun` learns its
-turn after construction. Reflection keeps untyped dictionaries where Python's
+turn after construction. `UnknownAvailability` keeps a literal tag, because
+`ToolAvailability` lists only what the tool registry returns. Reflection keeps untyped dictionaries where Python's
 object model decides the keys. Two discriminated unions keep their field names,
 as described under [source conventions](#source-conventions).
 
@@ -154,9 +137,6 @@ directly above it. Exceptions for up to three places belong in the code, not in
 class PluginBase:  # smelt: ignore[modeling/forbidden-class-affix] -- Stable kernel facade name.
     ...
 ```
-
-An entry with the reason "Smelt bug, fix pending" is temporary.
-`meta/unused-suppression` reports it once the fix is released.
 
 ## Working loop
 
@@ -172,20 +152,18 @@ uv run prek run --all-files
 every call site. The Git hook and CI check the whole project with the locked
 tool.
 
-To upgrade, raise the `smelt-cli` pin, then refresh the managed base, the
-schema line of `smelt.yml` and the bundled skill. Review the diff and delete
-settings that `policy check --active` lists as redundant.
+To upgrade, raise the `smelt-cli` pin, then refresh the House Style, the schema
+lines and the bundled skill. Review the diff and compare `smelt config show`
+before and after.
 
 ```bash
 uv lock
 uv sync --all-extras
-uv run smelt policy sync
 uv run smelt config migrate --write
-uv run smelt check --select meta/unused-suppression --fix
+uv run smelt style sync
 uv run smelt skill install --force
-uv run smelt policy show
-uv run smelt policy check --active
+uv run smelt style sync --check --active
+uv run smelt check --strict-coverage
 uv run ruff check --no-fix --no-fix-only
 uv run ruff format --check
-uv run smelt check
 ```
