@@ -9,7 +9,12 @@ from pydantic import Discriminator, Field, Tag, ValidationError
 from pydantic.dataclasses import dataclass
 
 from harnessed.errors import RecordError, SessionFormatError
-from harnessed.events import IncludedObservation, InstructionUpdate, MessageLifetime
+from harnessed.events import (
+    CompactionAppliedEvent,
+    IncludedObservation,
+    InstructionUpdate,
+    MessageLifetime,
+)
 from harnessed.models import (
     AssetRef,
     AssetValue,
@@ -235,8 +240,8 @@ class SessionState(StoredValue):
         summaries = [entry for entry in self.history if entry.summary]
         if len(summaries) > 1:
             raise RecordError("A conversation has at most one current summary")
-        if any(not isinstance(entry.message, SystemMessage) for entry in summaries):
-            raise RecordError("A summary must be a system message")
+        if any(not _holds_summary(entry.message) for entry in summaries):
+            raise RecordError("A summary must be a system message or a provider's compaction")
 
     def _check_resources(self) -> None:
         refs = image_refs(self.history)
@@ -254,6 +259,26 @@ class SessionState(StoredValue):
                 != resources[value.key].sha256
             ):
                 raise RecordError("Snapshot text resource integrity check failed")
+
+
+def summary_message(
+    applied: CompactionAppliedEvent, *, position: int
+) -> SystemMessage | AssistantMessage:
+    message_id = f"compaction:{applied.id or position}"
+    if applied.provider_state is not None:
+        return AssistantMessage(
+            applied.summary, id=message_id, provider_state=applied.provider_state
+        )
+    return SystemMessage(f"Conversation summary:\n{applied.summary}", id=message_id)
+
+
+def conversation_order(
+    entries: Iterable[HistoryEntry], *, compacted_through: int
+) -> tuple[HistoryEntry, ...]:
+    def place(entry: HistoryEntry) -> tuple[int, bool]:
+        return (compacted_through, False) if entry.summary else (entry.position, True)
+
+    return tuple(sorted(entries, key=place))
 
 
 def renumbered(state: SessionState) -> SessionState:
@@ -277,6 +302,12 @@ def renumbered(state: SessionState) -> SessionState:
         steps=tuple(steps),
         compacted_through=moved(state.compacted_through),
     )
+
+
+def _holds_summary(message: Message) -> bool:
+    if isinstance(message, AssistantMessage):
+        return message.provider_state is not None and not message.tool_calls
+    return isinstance(message, SystemMessage)
 
 
 def _could_be_summary(entry: HistoryEntry) -> bool:

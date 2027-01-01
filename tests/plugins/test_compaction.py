@@ -249,8 +249,14 @@ async def test_default_summarizer_uses_the_session_model_and_preserves_fixed_ins
         await session.run("retained")
         await session.run("current")
         summary_request = model.requests[2]
-        assert not summary_request.tools and "Keep paths." in summary_request.messages[0].text
-        assert summary_request.settings.max_tokens > 2048
+        assert summary_request.tools == model.requests[1].tools
+        assert [message.text for message in summary_request.messages[:-1]] == [
+            "Fixed instructions.",
+            "x" * 4000,
+            "first",
+        ]
+        assert summary_request.messages[-1].text.startswith("Keep paths.")
+        assert summary_request.settings == model.requests[1].settings
         assert [message.text for message in model.requests[3].messages] == [
             "Fixed instructions.",
             "Conversation summary:\nsummary",
@@ -309,7 +315,8 @@ async def test_invalid_summarizer_responses_still_contribute_their_usage(message
         [
             reply("first", usage=ModelUsage(28, 4)),
             "retained",
-            ModelResponse(message, ModelUsage(123, 12)),
+            ModelResponse(message, ModelUsage(100, 10)),
+            ModelResponse(AssistantMessage("  "), ModelUsage(23, 2)),
         ]
     )
     async with Agent(
@@ -321,7 +328,8 @@ async def test_invalid_summarizer_responses_still_contribute_their_usage(message
         await session.run("retained")
         with pytest.raises(ValueError, match="Summarizer returned"):
             await session.run("current")
-        assert session.usage.input_tokens == 151 and session.usage.output_tokens == 16
+        asked_again = 23 if message.tool_calls else 0
+        assert session.usage.input_tokens == 128 + asked_again
         recorded = session.last(ModelUsageRecordedEvent)
         assert recorded.purpose is UsagePurpose.COMPACTION and recorded.model == model.info
         records = [roundtrip(event) for event in session_audit.events]

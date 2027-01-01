@@ -69,17 +69,17 @@ async def _compacted_twice(
         return _conversation(session.messages), session.state()
 
 
-async def test_only_the_current_summary_leads_and_lookalike_messages_stay_ordinary():
+async def test_the_current_summary_follows_kept_messages_and_lookalikes_stay_ordinary():
     store = CommitRecorder()
     live, state = await _compacted_twice(store)
-    summaries = [entry for entry in live if _is_summary(entry)]
-    assert summaries == [live[0]]
-    lookalikes = [
-        entry for entry in live if entry[1].startswith("compaction:") and entry != live[0]
-    ]
+    (summary,) = [entry for entry in live if _is_summary(entry)]
+    position = live.index(summary)
+    assert [text for _, _, text in live[:position]] == ["Second"]
+    lookalikes = [entry for entry in live[position + 1 :] if entry[1].startswith("compaction:")]
     assert [entry[1] for entry in lookalikes] == ["compaction:later", "compaction:fifth"]
     assert all(entry[0] == UserMessage.__name__ for entry in lookalikes)
-    assert [entry.summary for entry in state.history] == [True] + [False] * (len(live) - 1)
+    flags = [entry.summary for entry in state.history]
+    assert flags == [index == position for index in range(len(live))]
 
     stored = [StoredMessage.from_json(row) for row in store.messages["case"].values()]
     flagged = [message for message in stored if message.summary]
@@ -148,7 +148,9 @@ async def test_a_fork_carries_only_the_current_summary_and_ordinary_messages():
     async with Agent(model=ScriptedModel([])).session(id=child.id, store=store) as session:
         forked = session.state()
     assert [entry.summary for entry in forked.history].count(True) == 1
-    assert forked.history[0].summary
-    ordinary = [entry.message.id for entry in forked.history[1:] if not entry.summary]
+    assert [entry.summary for entry in forked.history][:3] == [
+        entry.summary for entry in state.history
+    ][:3]
+    ordinary = [entry.message.id for entry in forked.history if not entry.summary]
     assert "compaction:later" in ordinary and "compaction:fifth" in ordinary
     assert "compaction:ask" in ordinary

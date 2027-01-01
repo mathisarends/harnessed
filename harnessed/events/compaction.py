@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, NonNegativeInt, PositiveInt
 from pydantic.dataclasses import dataclass
 
+from harnessed.models import ProviderState
 from harnessed.models.values import VALUE_CONFIG, unique
 
 from .base import Identifier, RecordedEvent, TransientEvent
@@ -43,6 +44,7 @@ class CompactionAppliedEvent(RecordedEvent):
     accepted_note_keys: Annotated[tuple[_NoteKey, ...], AfterValidator(unique)] = field(
         default=(), kw_only=True
     )
+    provider_state: ProviderState | None = field(default=None, kw_only=True)
 
     @property
     def before_ratio(self) -> float | None:

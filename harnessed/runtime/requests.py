@@ -7,11 +7,10 @@ from harnessed.models import (
     Message,
     ModelInfo,
     ModelRequest,
-    OutputMode,
     SystemMessage,
     ToolRequirement,
 )
-from harnessed.output.contracts import FINAL_ANSWER
+from harnessed.output.contracts import without_output
 from harnessed.sessions.budgets import TokenLedger, TokenReservation
 from harnessed.sessions.log import SessionLog
 
@@ -72,12 +71,7 @@ def summary_request(request: ModelRequest, *, token_summary: bool) -> ModelReque
 
 
 def summary_policy(request: ModelRequest) -> ModelRequest:
-    tools = request.tools
-    if request.output_schema is not None and request.output_schema.mode is OutputMode.TOOL:
-        tools = tuple(tool for tool in tools if tool.name != FINAL_ANSWER)
-    return replace(
-        request, tools=tools, output_schema=None, tool_requirement=ToolRequirement.no_tool()
-    )
+    return replace(without_output(request), tool_requirement=ToolRequirement.no_tool())
 
 
 def opening_length(messages: tuple[Message, ...]) -> int:

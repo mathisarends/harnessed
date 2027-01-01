@@ -14,6 +14,7 @@ from harnessed.kernel import PluginScope, hook
 from harnessed.models import VALUE_CONFIG, Model, ModelRequest, SupportsServerSideCompaction
 from harnessed.plugin import PluginConfig
 from harnessed.sessions.hooks import SessionOpened
+from harnessed.tools import ToolRegistry, ToolSpec
 
 from .budget import ContextBudget
 from .compaction import (
@@ -29,6 +30,18 @@ from .strategy import ContextStrategy
 from .tokens import TokenCounter
 
 _DEFAULT_RATIO = 0.8
+_COMPACTION_TOOL = ToolSpec(
+    name="compact_context",
+    description=(
+        "Replace the earlier conversation with a summary before your next step. Call this when "
+        "a piece of work is finished and the details that led to it are no longer needed. Your "
+        "latest steps and the user's recent messages stay as they are. Files, running commands "
+        "and other tools are not affected."
+    ),
+    readonly=True,
+    override=True,
+    deferred=False,
+)
 
 
 @dataclass(frozen=True, config=VALUE_CONFIG, slots=True)
@@ -84,7 +97,10 @@ class Compaction:
         model: Model | str | None = None,
         prompt: CompactionPrompt | None = None,
         summarizer: Summarizer | None = None,
+        native: bool = False,
+        tool: bool = False,
         keep_last_steps: int = 2,
+        keep_user_tokens: int = 20_000,
         target_ratio: float | None = None,
         target_tokens: int | None = None,
         max_summary_tokens: int | None = None,
@@ -95,6 +111,7 @@ class Compaction:
         self.config = CompactionConfig(
             trigger=trigger,
             keep_last_steps=keep_last_steps,
+            keep_user_tokens=keep_user_tokens,
             target_ratio=target_ratio,
             target_tokens=target_tokens,
             max_summary_tokens=max_summary_tokens,
@@ -102,6 +119,8 @@ class Compaction:
         self.summarizer = summarizer
         self.model = model
         self.prompt = prompt
+        self.native = native
+        self.tool = tool
 
     def with_model(self, model: Model) -> Self:
         if not isinstance(model, Model):
@@ -122,7 +141,12 @@ class Compaction:
         scope.provide(
             CompactionPolicy,
             CompactionPolicy(
-                self.config, self.config.trigger, self.summarizer, backend, self.prompt
+                self.config,
+                self.config.trigger,
+                self.summarizer,
+                backend,
+                self.prompt,
+                native=self.native,
             ),
         )
 
@@ -243,11 +267,19 @@ class Context(BudgetedContext[ContextConfig]):
 
     async def setup(self, scope: PluginScope) -> None:
         await super().setup(scope)
+        self._requested = False
         summary = self.summary_policy
         if summary is not None:
             await summary.install(scope)
+        if summary is not None and summary.tool:
+            scope[ToolRegistry].register(
+                self._request_compaction, spec=_COMPACTION_TOOL, owner=scope
+            )
 
     async def prepare(self, request: ModelRequest, *, model: Model) -> ModelRequest:
+        if self._requested:
+            self._requested = False
+            _, request = await self.scope[CompactionManager].compact(request, model=model)
         server_request = None
         if isinstance(self.compaction, ServerSideCompaction):
             adapter = self.compaction.adapter_for(model)
@@ -273,6 +305,10 @@ class Context(BudgetedContext[ContextConfig]):
             return None
         applied, _ = await self.scope[CompactionManager].compact(request, model=model)
         return applied
+
+    def _request_compaction(self) -> str:
+        self._requested = True
+        return "The earlier conversation is summarized before your next step."
 
     @hook(SessionOpened)
     def _validate_server_compaction(self, _event: SessionOpened) -> None:
