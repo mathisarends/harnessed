@@ -66,7 +66,7 @@ class MCPConfig(PluginConfig):
     skills: bool = False
     server_instructions: bool = False
     parallel: bool = False
-    deferred: bool | None = None
+    eager_tools: bool | tuple[str, ...] = False
     tool_search_description: str | None = None
 
 
@@ -82,13 +82,15 @@ class MCPTools:
     readonly: tuple[str, ...] = ()
     actions: Mapping[str, StrEnum] = field(default_factory=dict)
     parallel: bool = False
-    deferred: bool | None = None
-    search_description: str | None = None
+    eager: bool | tuple[str, ...] = False
+    tool_search_description: str | None = None
 
     def __post_init__(self) -> None:
         include = None if self.include is None else _tool_names(self.include)
         object.__setattr__(self, "include", include)
         object.__setattr__(self, "readonly", _tool_names(self.readonly))
+        if not isinstance(self.eager, bool):
+            object.__setattr__(self, "eager", _tool_names(self.eager))
         object.__setattr__(self, "actions", MappingProxyType(dict(self.actions)))
 
 
@@ -123,8 +125,8 @@ class MCP(Plugin[MCPConfig]):
             skills=skills,
             server_instructions=server_instructions,
             parallel=tools.parallel,
-            deferred=tools.deferred,
-            tool_search_description=tools.search_description,
+            eager_tools=tools.eager,
+            tool_search_description=tools.tool_search_description,
         )
         super().__init__(name=f"mcp:{name}", config=config)
         self.actions = dict(tools.actions)
@@ -221,7 +223,10 @@ class MCP(Plugin[MCPConfig]):
         catalog: Mapping[str, Tool],
     ) -> None:
         selected = self.config.include_tools
+        eager = self.config.eager_tools
+        eager_names = () if isinstance(eager, bool) else eager
         requested = set(selected or ()) | set(self.config.readonly_tools) | self.actions.keys()
+        requested |= set(eager_names)
         if missing := requested - catalog.keys():
             raise ConfigError(f"MCP server omitted configured tools: {sorted(missing)}")
         timeout_seconds = self.config.call_timeout_seconds + self.config.task_timeout_seconds
@@ -252,7 +257,7 @@ class MCP(Plugin[MCPConfig]):
                     readonly=name in self.config.readonly_tools,
                     action=self.actions.get(name),
                     presentation=_presentation(tool),
-                    deferred=self.config.deferred,
+                    eager=eager is True or name in eager_names,
                 ),
             )
 

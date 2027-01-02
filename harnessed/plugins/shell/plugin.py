@@ -199,7 +199,7 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
         return limit
 
     @tool(
-        deferred=False,
+        eager=True,
         action=ShellAction.EXECUTE,
         timeout_seconds=600,
         parameter_fields=_command_fields,
@@ -270,7 +270,7 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
             raise ToolError(str(error)) from error
 
     @tool(
-        deferred=False,
+        eager=True,
         action=ShellAction.READ_OUTPUT,
         readonly=True,
         parallel=True,
@@ -296,7 +296,7 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
         return command.result()
 
     @tool(
-        deferred=False,
+        eager=True,
         action=ShellAction.WRITE_INPUT,
         when=_runs_in_background,
         description=(
@@ -317,7 +317,7 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
         return command.result()
 
     @tool(
-        deferred=False,
+        eager=True,
         action=ShellAction.TERMINATE,
         timeout_seconds=600,
         when=_runs_in_background,
@@ -334,7 +334,7 @@ class ShellTools(Plugin[ShellToolsConfig], slot="shell"):
         return command.result()
 
     @tool(
-        deferred=False,
+        eager=True,
         action=ShellAction.LIST,
         readonly=True,
         parallel=True,

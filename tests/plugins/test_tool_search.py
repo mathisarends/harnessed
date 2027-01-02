@@ -28,7 +28,7 @@ from harnessed.plugins import (
 )
 from harnessed.plugins.tool_search.ranking import rank_tools
 from harnessed.testing import ScriptedModel, call
-from harnessed.tools import ToolRegistry, ToolSpec
+from harnessed.tools import ToolRegistry
 from tests._skills import own_tools
 
 
@@ -37,11 +37,11 @@ class Weather(Plugin):
     def weather_forecast(self, city: str) -> str:
         return f"Sunny in {city}"
 
-    @tool(deferred=True, readonly=True, description="List the tides of a harbour.")
+    @tool(readonly=True, description="List the tides of a harbour.")
     def tide_table(self, harbour: str) -> str:
         return f"High tide in {harbour}"
 
-    @tool(deferred=False, readonly=True, description="Tell the local time of a city.")
+    @tool(eager=True, readonly=True, description="Tell the local time of a city.")
     def local_time(self, city: str) -> str:
         return f"Noon in {city}"
 
@@ -389,7 +389,7 @@ async def test_mounting_search_changes_existing_and_new_tools_for_one_session():
     assert "list_events" in during.tool_search.description
 
 
-async def test_eager_selectors_override_declarations_and_exclude_tools_from_search():
+async def test_eager_selectors_exclude_tools_from_search():
     model = ScriptedModel([call("search_tools", queries=["tide"]), "done"])
     weather = Weather()
     eager = [weather.tide_table, Calendar.list_events]
@@ -519,11 +519,6 @@ def test_reveals_name_only_deferred_tools_of_the_request():
     request = search_request(result, ToolDefinition("local_time", "", {}))
 
     assert request.revealed_tools == ("weather_forecast",)
-
-
-def test_the_tool_search_tool_cannot_be_deferred():
-    with pytest.raises(ValueError, match="cannot itself be deferred"):
-        ToolSpec(deferred=True, kind=ToolKind.TOOL_SEARCH)
 
 
 async def test_tools_not_revealed_yet_come_first_within_the_result_limit():

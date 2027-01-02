@@ -12,7 +12,7 @@ Pass `name=` and typed `config=` to the SDK base constructor as needed.
   Register additional tools and hooks in `setup(scope)` so the activation owns
   their cleanup.
 - With `ToolSearch()`, ordinary `@tool` methods are deferred. Set
-  `@tool(deferred=False)` for tools that should always be directly available.
+  `@tool(eager=True)` for tools that should always be directly available.
   Set the optional class attribute `tool_search_description` to summarize the
   plugin's deferred tools in the [search directory](tool-search.md#before-the-first-search).
 - Mark implementations of `instructions()`, `skills()`, `executables()`, `workspace()`, `mcp_servers()`,

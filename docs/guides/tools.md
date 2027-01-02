@@ -242,7 +242,7 @@ class PointerTools(Plugin):
 not prevent execution, and it changes the request's `tools` and therefore its
 cached prefix. `ToolPolicy` remains the authorization and approval mechanism. To
 let the model discover tools on demand, add [`ToolSearch()`](tool-search.md).
-Use `@tool(deferred=False)` for tools that should stay direct. To make the next step call
+Use `@tool(eager=True)` for tools that should stay direct. To make the next step call
 one tool, see [require a tool for the next step](#require-a-tool-for-the-next-step).
 
 ## Require a tool for the next step

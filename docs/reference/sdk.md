@@ -140,11 +140,12 @@ string, `"oauth"` or an `httpx.Auth` instance.
 
 `MCP.stdio(name, *, command, args=(), env=None, cwd=None, ...)` connects to an
 installed stdio MCP server, managing its subprocess for the client. Both accept
-`tools=MCPTools(include=None, readonly=(), actions={}, parallel=False, deferred=None, search_description=None)`
+`tools=MCPTools(include=None, readonly=(), actions={}, parallel=False, eager=False, tool_search_description=None)`
 and
 `timeouts=MCPTimeouts(startup_seconds=10.0, call_seconds=60.0, task_seconds=600.0)`.
 With [`ToolSearch()`](../guides/tool-search.md), selected MCP tools are deferred
-by default. Set `deferred=False` to keep the server direct. The optional search
+by default. Set `eager=True` to keep the server direct or name single tools with
+`eager=("search",)`. The optional search
 description summarizes the server in the search directory.
 
 `MCP(name, *, transport: MCPTransport, ...)` accepts a custom transport recipe
@@ -906,7 +907,7 @@ Each name has one import home:
 | @tool(when=predicate) | Per-activation tool visibility and execution condition; synchronous predicates use Inject and mounted instance state |
 | ToolSearch(eager=(), search=None, max_results=5) | Opt in to [tool search](../guides/tool-search.md) from `harnessed.plugins`. `eager` skips discovery for selected tools. |
 | CodeMode(direct=()) | Call tools from [scripts](../guides/code-mode.md); in `harnessed.plugins.code_mode` |
-| @tool(deferred=None) | Plugin tools are direct without `ToolSearch` and deferred with it. `False` keeps a tool direct; `True` defers it. |
+| @tool(eager=False) | Plugin tools are direct without `ToolSearch` and deferred with it. `True` keeps a tool direct. |
 | Annotated[T, ToolParameter(when=predicate)] | Per-activation parameter visibility and acceptance; requires a default, supports signature-derived arguments |
 | @tool(metadata=(value, ...)) | Immutable application annotations keyed by exact type; no automatic model or persistence effect |
 | @tool(chain=ToolChain.STOP_AFTER) | Run this tool, then skip remaining calls from the same model response; default CONTINUE |

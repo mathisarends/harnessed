@@ -13,6 +13,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - `Compaction(tool=True)` gives the model the tool `compact_context` to choose the moment.
 - A summary requests at most 32,000 output tokens from a model whose output limit is unknown,
   such as Claude. It previously requested up to the free space of the context window.
+- `MCPTools(eager=("search",))` keeps single tools of an MCP server
+  [eager](docs/guides/tool-search.md#choosing-eager-tools) when the agent uses tool search.
 - The `pricing` extra accepts every genai-prices release below 1.0, so a new minor version
   no longer needs a Harnessed release.
 - [Tool search](docs/guides/tool-search.md) loads exactly the tools whose names the model
@@ -34,6 +36,11 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - Import `DockerSandboxRef` and `DockerCommands` from `harnessed.sandbox.docker` and
   `BubblewrapCommands` from `harnessed.sandbox.bubblewrap` instead of `harnessed.backends`.
 - Import `SkillTools` from `harnessed`. The internal module `harnessed.skills.tools` is gone.
+- `@tool(eager=True)`, `ToolSpec(eager=True)` and `MCPTools(eager=True)` replace
+  `deferred=False`. Remove `deferred=True`, which had the effect of the default.
+  `ToolDefinition.deferred` and `session.tools[name].deferred` keep their name.
+- `MCPTools(tool_search_description=...)` replaces `search_description=`, and
+  `MCPConfig.eager_tools` replaces `MCPConfig.deferred`.
 
 ## 0.42.0 (2026-12-29)
 

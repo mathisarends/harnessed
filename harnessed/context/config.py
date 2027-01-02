@@ -40,7 +40,7 @@ _COMPACTION_TOOL = ToolSpec(
     ),
     readonly=True,
     override=True,
-    deferred=False,
+    eager=True,
 )
 
 

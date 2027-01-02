@@ -124,7 +124,7 @@ class ToolSpec:
     chain: ToolChain = ToolChain.CONTINUE
     presentation: ToolPresentation = ToolPresentation()
     envelope: tuple[type[BaseModel], ...] = ()
-    deferred: bool | None = None
+    eager: bool = False
     kind: ToolKind = ToolKind.FUNCTION
 
     def __post_init__(self) -> None:
@@ -145,8 +145,6 @@ class ToolSpec:
             raise DeclarationError("Tool presentation must be a ToolPresentation")
 
     def _require_consistent_options(self) -> None:
-        if self.deferred and self.kind is ToolKind.TOOL_SEARCH:
-            raise ConfigError("The tool search tool cannot itself be deferred")
         if self.parallel and self.chain is ToolChain.STOP_AFTER:
             raise ConfigError("STOP_AFTER tools must run sequentially")
         if not isinstance(self.description, str):
@@ -451,7 +449,7 @@ class ToolRegistry:
             envelopes=envelopes,
             skip_conflicts=True,
         )
-        if search is not None and tool.spec.deferred is not False:
+        if search is not None and not tool.spec.eager:
             info = _tool_info(tool.spec, layout, callback=tool.callback)
             if search.defers(info):
                 layout = replace(layout, definition=replace(layout.definition, deferred=True))
@@ -504,7 +502,7 @@ class ToolRegistry:
         metadata: tuple[object, ...] = (),
         chain: ToolChain = ToolChain.CONTINUE,
         envelope: tuple[type[BaseModel], ...] = (),
-        deferred: bool | None = None,
+        eager: bool = False,
     ) -> Callable[[F], F]: ...
 
     def tool(
@@ -529,7 +527,7 @@ class ToolRegistry:
         metadata: tuple[object, ...] = (),
         chain: ToolChain = ToolChain.CONTINUE,
         envelope: tuple[type[BaseModel], ...] = (),
-        deferred: bool | None = None,
+        eager: bool = False,
     ):
         def register[C: Callable[..., object]](callback: C) -> C:
             self.register(
@@ -551,7 +549,7 @@ class ToolRegistry:
                 metadata=metadata,
                 chain=chain,
                 envelope=envelope,
-                deferred=deferred,
+                eager=eager,
             )
             return callback
 
@@ -580,7 +578,7 @@ class ToolRegistry:
         metadata: tuple[object, ...] = (),
         chain: ToolChain = ToolChain.CONTINUE,
         envelope: tuple[type[BaseModel], ...] = (),
-        deferred: bool | None = None,
+        eager: bool = False,
     ) -> Disposer:
         spec = spec or ToolSpec(
             name=name,
@@ -599,7 +597,7 @@ class ToolRegistry:
             metadata=metadata,
             chain=chain,
             envelope=envelope,
-            deferred=deferred,
+            eager=eager,
         )
         parallel = spec.parallel
         resources, readonly, override = spec.resources, spec.readonly, spec.override

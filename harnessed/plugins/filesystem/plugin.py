@@ -53,7 +53,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         return _INSTRUCTIONS
 
     @tool(
-        deferred=False,
+        eager=True,
         action=FileAction.READ,
         readonly=True,
         parallel=True,
@@ -76,7 +76,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         return content
 
     @tool(
-        deferred=False,
+        eager=True,
         action=FileAction.WRITE,
         description="Atomically replace a UTF-8 file, creating parent directories if needed.",
     )
@@ -85,7 +85,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         return f"Wrote {path}"
 
     @tool(
-        deferred=False,
+        eager=True,
         action=FileAction.LIST,
         readonly=True,
         parallel=True,
@@ -95,7 +95,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         return await self.files.list(Path(path))
 
     @tool(
-        deferred=False,
+        eager=True,
         action=FileAction.SEARCH,
         readonly=True,
         parallel=True,
@@ -110,7 +110,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         return PathMatches(tuple(path.as_posix() for path in paths[:limit]), len(paths) > limit)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=FileAction.SEARCH,
         readonly=True,
         parallel=True,
@@ -127,7 +127,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         return await self.files.grep(query, pattern=pattern, limit=limit)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=FileAction.EDIT,
         description="Replace exactly one matching text fragment; ambiguous edits fail.",
     )
@@ -140,7 +140,7 @@ class FileTools(Plugin[PluginConfig], slot="filesystem"):
         await self.files.replace(Path(path), old, new)
         return f"Edited {path}"
 
-    @tool(deferred=False, action=FileAction.DELETE, description="Delete one workspace file.")
+    @tool(eager=True, action=FileAction.DELETE, description="Delete one workspace file.")
     async def delete_file(self, path: str) -> str:
         await self.files.delete(Path(path))
         return f"Deleted {path}"
