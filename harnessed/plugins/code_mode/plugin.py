@@ -94,7 +94,7 @@ class CodeMode(Plugin[CodeModeConfig], slot="code_mode"):
     @declare_tool(
         ToolSpec(
             kind=ToolKind.DISPATCH,
-            deferred=False,
+            eager=True,
             description=_DESCRIPTION,
             timeout_seconds=lambda self: self.config.timeout_seconds + _STARTUP_ALLOWANCE_SECONDS,
         )

@@ -47,7 +47,7 @@ class AgentTool(Plugin[AgentToolConfig]):
             action=action,
             parallel=True,
             timeout_seconds=3600.0,
-            deferred=False,
+            eager=True,
         )
 
     async def setup(self, scope: PluginScope) -> None:

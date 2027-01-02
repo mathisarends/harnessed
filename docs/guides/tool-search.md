@@ -65,7 +65,7 @@ for example `"Im Kalender Termine und freie Zeiten prüfen."`. The model can
 then connect “Habe ich morgen Nachmittag noch was frei?” to the search term
 `list_events`. The summary only guides discovery. The search still ranks
 the original tool definitions, so keep a useful `description` on each tool.
-For MCP, pass `tools=MCPTools(search_description=...)` to
+For MCP, pass `tools=MCPTools(tool_search_description=...)` to
 `MCP`, `MCP.http` or `MCP.stdio` to describe a server's selected tools.
 
 Only deferred tools present after session and request filtering contribute
@@ -92,19 +92,21 @@ agent = Agent(
 `eager` accepts the same [typed selectors](tools.md#select-tools-without-repeating-names)
 as approvals. Use a method on a class for all its instances, a bound method
 for one plugin recipe or an action enum member for tools sharing that action.
-An application can keep a tool eager even if its author sets `deferred=True`.
+
+A plugin author keeps a tool eager in every application with `@tool(eager=True)`.
 
 | Declaration | Without `ToolSearch()` | With `ToolSearch()` |
 | --- | --- | --- |
 | `@tool`, `ToolSpec()` or `MCP(...)` | Eager | Deferred |
-| `deferred=False` | Eager | Eager |
-| `deferred=True` | Eager | Deferred |
-| Selected by `eager` | Eager | Eager |
+| `@tool(eager=True)` or `ToolSpec(eager=True)` | Eager | Eager |
+| `MCPTools(eager=True)` or named in `MCPTools(eager=(...))` | Eager | Eager |
+| Selected by `ToolSearch(eager=[...])` | Eager | Eager |
 
 Filesystem, shell, skill loading, subagent control, child status replies and
-reading stored tool output declare `deferred=False`. Diagnostic tools from
-`Introspection` follow the ordinary plugin default. For MCP, the setting on
-`MCP`, `MCP.http` or `MCP.stdio` applies to every selected tool of that server.
+reading stored tool output declare `eager=True`. Diagnostic tools from
+`Introspection` follow the ordinary plugin default. For MCP,
+`MCPTools(eager=True)` keeps every selected tool of a server eager and
+`MCPTools(eager=("search",))` keeps the named ones.
 
 Inspect `session.tools["weather_forecast"].deferred` to see the session's
 effective setting. It follows mounts and unmounts. A request that

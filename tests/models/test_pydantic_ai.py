@@ -1195,11 +1195,11 @@ async def test_tool_status_is_not_lost_in_native_model_history(status, exit_code
 
 
 class Weather(Plugin):
-    @tool(deferred=False, readonly=True)
+    @tool(eager=True, readonly=True)
     def local_time(self, city: str) -> str:
         return "noon"
 
-    @tool(deferred=True, readonly=True)
+    @tool(readonly=True)
     def tide_table(self, harbour: str) -> str:
         return "high"
 

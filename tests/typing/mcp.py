@@ -9,7 +9,7 @@ def configure(transport: MCPTransport) -> list[MCP]:
         "docs",
         url="https://example.com/mcp",
         tools=MCPTools(
-            include=("search",), deferred=True, search_description="Find documentation."
+            include=("search",), eager=("search",), tool_search_description="Find documentation."
         ),
     )
     stdio = MCP.stdio(

@@ -545,11 +545,11 @@ async def test_a_crash_before_any_effect_runs_the_script_again():
 
 
 class Archive(Plugin):
-    @tool(deferred=True, readonly=True, description="Find invoices in the archive.")
+    @tool(readonly=True, description="Find invoices in the archive.")
     def find_invoices(self, year: int) -> list[int]:
         return [year, year + 1]
 
-    @tool(deferred=True, description="Delete an archived invoice.")
+    @tool(description="Delete an archived invoice.")
     def delete_invoice(self, number: int) -> str:
         return f"deleted {number}"
 

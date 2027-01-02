@@ -109,7 +109,7 @@ class Subagents(Plugin[SubagentsConfig]):
         )
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.DELEGATE,
         timeout_seconds=3600.0,
         parallel=True,
@@ -132,7 +132,7 @@ class Subagents(Plugin[SubagentsConfig]):
         return await self._supervisor.delegate(agent, request)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.SPAWN,
         parallel=True,
         description=(
@@ -154,7 +154,7 @@ class Subagents(Plugin[SubagentsConfig]):
         return await self._supervisor.spawn(agent, request)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.FOLLOWUP,
         parallel=True,
         description="Start another run in a finished child's conversation and return both IDs.",
@@ -171,7 +171,7 @@ class Subagents(Plugin[SubagentsConfig]):
         return await self._supervisor.followup(child_id, request)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.STATUS,
         timeout_seconds=3600.0,
         parallel=True,
@@ -184,7 +184,7 @@ class Subagents(Plugin[SubagentsConfig]):
         return await self._supervisor.status(child_id, timeout_seconds)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.SEND,
         parallel=True,
         description=(
@@ -197,7 +197,7 @@ class Subagents(Plugin[SubagentsConfig]):
         return await self._supervisor.send(child_id, message)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.WAIT,
         timeout_seconds=3600.0,
         parallel=True,
@@ -210,7 +210,7 @@ class Subagents(Plugin[SubagentsConfig]):
         return await self._supervisor.wait(child_id, timeout_seconds, run_id=run_id)
 
     @tool(
-        deferred=False,
+        eager=True,
         action=SubagentAction.CANCEL,
         timeout_seconds=3600.0,
         parallel=True,

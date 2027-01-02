@@ -36,7 +36,7 @@ from mcp.types import (
 
 import harnessed.plugins.mcp.transport as mcp_transport
 from harnessed import Agent, ApprovalRules, Approvals, Plugin, tool
-from harnessed.errors import ToolNameConflict
+from harnessed.errors import DeclarationError, ToolNameConflict
 from harnessed.events import ApprovalRequestedEvent, ToolProgressEvent
 from harnessed.models import ExternalExecution, ModelChunk, ToolCall, ToolStatus, to_dict
 from harnessed.plugins import ToolSearch
@@ -242,14 +242,14 @@ async def test_a_script_reads_the_fields_of_a_declared_output():
     assert "async def docs__read_page() -> str" in prompt
 
 
-async def test_deferred_server_without_search_exposes_all_schemas():
+async def test_server_without_search_exposes_all_schemas():
     transport = MemoryTransport(
         [
             Tool(name="search", description="Search docs", input_schema=SCHEMA),
             Tool(name="other", input_schema={"type": "object"}),
         ]
     )
-    result, model = await run_tool(transport, tools=MCPTools(deferred=True))
+    result, model = await run_tool(transport)
 
     assert result.tool_calls[0][1].text == "hello"
     tools = own_tools(model.requests[0].tools)
@@ -272,7 +272,7 @@ async def test_search_defers_mcp_by_default_with_server_and_action_exceptions():
             MCP(
                 "docs", transport=transport, tools=MCPTools(actions={"search": RemoteAction.SEARCH})
             ),
-            MCP("calendar", transport=MemoryTransport(), tools=MCPTools(deferred=False)),
+            MCP("calendar", transport=MemoryTransport(), tools=MCPTools(eager=True)),
             ToolSearch(eager=[RemoteAction.SEARCH]),
         ],
     )
@@ -284,6 +284,24 @@ async def test_search_defers_mcp_by_default_with_server_and_action_exceptions():
     assert "calendar" not in request.tool_search.description
 
 
+async def test_named_mcp_tools_stay_eager_with_search():
+    model = ScriptedModel(["done"])
+    transport = MemoryTransport(
+        [Tool(name="search", input_schema=SCHEMA), Tool(name="other", input_schema=SCHEMA)]
+    )
+    docs = MCP("docs", transport=transport, tools=MCPTools(eager=("search",)))
+    await Agent(model=model, plugins=[docs, ToolSearch()]).run("Docs?")
+
+    (request,) = model.requests
+    assert {tool.name for tool in request.tools if tool.deferred} == {"docs__other"}
+    assert "docs__search" not in request.tool_search.description
+
+
+def test_eager_mcp_tools_are_named_in_a_collection():
+    with pytest.raises(DeclarationError, match="collections of names"):
+        MCPTools(eager="search")
+
+
 async def test_contributed_servers_have_independent_filtered_search_descriptions():
     docs = MCP(
         "docs",
@@ -293,7 +311,7 @@ async def test_contributed_servers_have_independent_filtered_search_descriptions
                 Tool(name="delete", description="Erase documents", input_schema=SCHEMA),
             ]
         ),
-        tools=MCPTools(include=("search",), search_description="Find reference material."),
+        tools=MCPTools(include=("search",), tool_search_description="Find reference material."),
     )
     calendar = MCP(
         "calendar",
@@ -306,7 +324,6 @@ async def test_contributed_servers_have_independent_filtered_search_descriptions
                 ),
             ]
         ),
-        tools=MCPTools(deferred=True),
     )
     model = ScriptedModel(["done"])
     await Agent(model=model, plugins=[Docs(docs, calendar), ToolSearch()]).run("Meetings?")
@@ -428,6 +445,7 @@ async def test_policy_denial_happens_before_remote_execution():
     [
         pytest.param({"tools": MCPTools(include=("missing",))}, id="included"),
         pytest.param({"tools": MCPTools(readonly=("missing",))}, id="readonly"),
+        pytest.param({"tools": MCPTools(eager=("missing",))}, id="eager"),
     ],
 )
 async def test_missing_tools_fail_startup_and_release_connection(options):
@@ -886,9 +904,9 @@ def guard(event, args):
 sys.addaudithook(guard)
 from harnessed.plugins.mcp import MCP, MCPTimeouts, MCPTools
 
-read = MCPTools(search_description='Read')
+read = MCPTools(tool_search_description='Read')
 http = MCP.http('docs', url='https://example.com/mcp', skills=True, tools=read)
-stdio = MCP.stdio('local', command='unavailable-server', tools=MCPTools(search_description='Edit'))
+stdio = MCP.stdio('local', command='unavailable-server', tools=MCPTools(tool_search_description='Edit'))
 assert http.config.skills and http.config.tool_search_description == 'Read'
 assert stdio.config.server_name == 'local' and stdio.config.tool_search_description == 'Edit'
 """

@@ -59,7 +59,7 @@ class SkillTools(Plugin, slot="skill_tools"):
             await self._retained.set(dict(self._loaded))
 
     @tool(
-        deferred=False,
+        eager=True,
         readonly=True,
         output_limit=None,
         description="Load a skill's complete instructions, directory and resource file names.",
@@ -85,7 +85,7 @@ class SkillTools(Plugin, slot="skill_tools"):
             raise ToolError(str(error)) from error
 
     @tool(
-        deferred=False,
+        eager=True,
         readonly=True,
         output_limit=None,
         description="Read a complete UTF-8 resource inside the named skill; never execute it.",
