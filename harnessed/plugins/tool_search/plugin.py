@@ -23,9 +23,10 @@ type SearchQueries = Annotated[
     Field(
         min_length=1,
         description=(
-            "Words likely to appear in the names, descriptions or parameters of the tools "
-            "you need, such as 'weather forecast'. "
-            "Each query is matched on its own and the matches are combined."
+            "One exact tool name per query to load exactly those tools, such as "
+            "'weather_forecast'. If you do not know the name, words likely to appear in the "
+            "names, descriptions or parameters of the tools you need, such as "
+            "'weather forecast'. Each query is matched on its own and the matches are combined."
         ),
     ),
 ]
@@ -74,15 +75,14 @@ class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
             raise ToolError("Provide at least one non-empty search query")
         tools = self.registry.definitions
         corpus = {tool.name: tool for tool in tools if tool.deferred}
-        result = self.search(queries, tuple(corpus.values()))
-        found = await result if inspect.isawaitable(result) else result
-        if isinstance(found, str):
-            raise DeclarationError("A tool search function must return a sequence of tool names")
-        matches = dict.fromkeys(name for name in found if name in corpus)
+        named = dict.fromkeys(query.strip() for query in queries if query.strip() in corpus)
+        keywords = [query for query in queries if query.strip() not in corpus]
+        found = await self._ranked(keywords, tuple(corpus.values())) if keywords else ()
+        matches = dict.fromkeys(name for name in found if name in corpus and name not in named)
         history = ModelRequest(self.context.messages, tools)
         revealed = set(history.revealed_tools)
-        names = tuple(sorted(matches, key=lambda name: name in revealed))
-        names = names[: self.config.max_results]
+        ranked = sorted(matches, key=lambda name: name in revealed)
+        names = (*named, *ranked[: self.config.max_results])
         if not names:
             return ToolResult("No matching tools found.")
         lines = "\n".join(f"- {name}: {corpus[name].description}" for name in names)
@@ -90,3 +90,12 @@ class ToolSearch(Plugin[ToolSearchConfig], slot="tool_search"):
             f"Found {len(names)} tools. You can call them from the next step on:\n{lines}",
             revealed_tools=names,
         )
+
+    async def _ranked(
+        self, queries: Sequence[str], tools: Sequence[ToolDefinition]
+    ) -> Sequence[str]:
+        result = self.search(queries, tools)
+        found = await result if inspect.isawaitable(result) else result
+        if isinstance(found, str):
+            raise DeclarationError("A tool search function must return a sequence of tool names")
+        return found

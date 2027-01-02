@@ -311,6 +311,40 @@ async def test_a_custom_search_function_ranks_and_the_result_limit_applies():
     assert tool_results(model.requests[-1])[-1].revealed_tools == ("tide_table",)
 
 
+async def test_exact_names_reveal_only_those_tools_beyond_the_result_limit():
+    searched: list[list[str]] = []
+
+    def search(queries: Sequence[str], tools: Sequence[ToolDefinition]) -> list[str]:
+        searched.append(list(queries))
+        return [definition.name for definition in tools]
+
+    model = ScriptedModel(
+        [call("search_tools", queries=["tide_table", " weather_forecast ", "tide_table"]), "done"]
+    )
+    plugins = [Weather(), Calendar(), ToolSearch(search=search, max_results=1)]
+    await Agent(model=model, plugins=plugins).run("?")
+
+    (result,) = tool_results(model.requests[-1])
+    assert result.revealed_tools == ("tide_table", "weather_forecast")
+    assert searched == []
+
+
+async def test_exact_names_come_before_ranked_matches_and_do_not_use_up_the_limit():
+    model = ScriptedModel([call("search_tools", queries=["weather", "tide_table"]), "done"])
+    plugins = [Weather(), Calendar(), ToolSearch(max_results=1)]
+    await Agent(model=model, plugins=plugins).run("?")
+
+    (result,) = tool_results(model.requests[-1])
+    assert result.revealed_tools == ("tide_table", "weather_forecast")
+
+
+async def test_the_exact_name_of_an_eager_tool_is_not_revealed():
+    model = ScriptedModel([call("search_tools", queries=["local_time"]), "done"])
+    await Agent(model=model, plugins=[Weather(), ToolSearch()]).run("?")
+
+    assert "local_time" not in tool_results(model.requests[-1])[-1].revealed_tools
+
+
 async def test_deferral_only_hides_the_schema_and_does_not_gate_execution():
     model = ScriptedModel([call("weather_forecast", city="Kiel"), "done"])
     await Agent(model=model, plugins=[Weather(), ToolSearch()]).run("Weather?")
