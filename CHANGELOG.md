@@ -13,6 +13,8 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
 - `Compaction(tool=True)` gives the model the tool `compact_context` to choose the moment.
 - A summary requests at most 32,000 output tokens from a model whose output limit is unknown,
   such as Claude. It previously requested up to the free space of the context window.
+- The `pricing` extra accepts every genai-prices release below 1.0, so a new minor version
+  no longer needs a Harnessed release.
 
 ### Breaking changes
 

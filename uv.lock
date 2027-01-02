@@ -789,7 +789,7 @@ dev = [
 requires-dist = [
     { name = "fastmcp-slim", extras = ["client"], marker = "extra == 'mcp'", specifier = ">=4.1.2,<5" },
     { name = "fastmcp-tasks", marker = "extra == 'mcp'", specifier = ">=4.1.6,<5" },
-    { name = "genai-prices", marker = "extra == 'pricing'", specifier = ">=0.1.13,<0.5" },
+    { name = "genai-prices", marker = "extra == 'pricing'", specifier = ">=0.1.13,<1" },
     { name = "jsonschema", marker = "extra == 'mcp'", specifier = ">=4.26,<5" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
     { name = "openai", marker = "extra == 'openai-live'", specifier = ">=3.40,<4" },

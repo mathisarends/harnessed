@@ -913,12 +913,27 @@ def _modern_endpoint(dispatch, *, skills=False):
 
 
 @pytest.mark.parametrize(
-    "finish,expected_status,final_method",
-    [(True, ToolStatus.OK, "tasks/get"), (False, ToolStatus.TIMEOUT, "tasks/cancel")],
-    ids=["complete", "timeout"],
+    "finish,timeouts,poll_interval_ms,expected_status,final_method",
+    [
+        (
+            True,
+            MCPTimeouts(call_seconds=2.0, task_seconds=30.0),
+            2_100,
+            ToolStatus.OK,
+            "tasks/get",
+        ),
+        (
+            False,
+            MCPTimeouts(call_seconds=30.0, task_seconds=2.0),
+            60_000,
+            ToolStatus.TIMEOUT,
+            "tasks/cancel",
+        ),
+    ],
+    ids=["completes-after-call-deadline", "task-deadline"],
 )
 async def test_task_progress_deadline_and_cancellation(
-    serve_http, finish, expected_status, final_method
+    serve_http, finish, timeouts, poll_interval_ms, expected_status, final_method
 ):
     methods = []
     fields = {
@@ -946,7 +961,7 @@ async def test_task_progress_deadline_and_cancellation(
         return {
             **fields,
             "resultType": "complete",
-            "pollIntervalMs": 350,
+            "pollIntervalMs": poll_interval_ms,
             "statusMessage": "In progress",
         }
 
@@ -958,7 +973,7 @@ async def test_task_progress_deadline_and_cancellation(
                 MCP.http(
                     "docs",
                     url=url,
-                    timeouts=MCPTimeouts(call_seconds=0.25, task_seconds=3.0 if finish else 0.2),
+                    timeouts=timeouts,
                 ),
             ],
         )
