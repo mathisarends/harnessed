@@ -15,6 +15,9 @@ See the [compatibility policy](docs/releases.md) for API and storage guarantees.
   such as Claude. It previously requested up to the free space of the context window.
 - The `pricing` extra accepts every genai-prices release below 1.0, so a new minor version
   no longer needs a Harnessed release.
+- [Tool search](docs/guides/tool-search.md) loads exactly the tools whose names the model
+  passes to `search_tools`, without similar matches and beyond `max_results`. A custom
+  `search` function receives only the remaining queries.
 
 ### Breaking changes
 

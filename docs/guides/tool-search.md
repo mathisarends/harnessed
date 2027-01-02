@@ -19,6 +19,10 @@ agent = Agent(model=model, plugins=[Weather(), ToolSearch()])
 
 The model calls `search_tools` with a list of queries. It receives matching
 names and descriptions and can call those tools from the next step on.
+A query that is the exact name of a deferred tool, such as `weather_forecast`,
+loads only that tool. Other queries are
+[ranked by keyword](#replacing-the-search). One call can mix both.
+
 When there is nothing to discover, Harnessed omits the search tool from an
 ordinary model request.
 
@@ -151,7 +155,8 @@ result.
 
 The per-query rankings are interleaved, so every query contributes its best match
 before any query its second best. Tools that are not revealed yet come before
-revealed ones, and at most `max_results=5` names are returned.
+revealed ones, and at most `max_results=5` names are returned. Tools requested
+by their exact name skip the ranking and do not count towards this limit.
 
 The ranking is lexical: it finds `weather_forecast` for "forecast" but not for
 "will it rain". Pass `search=` to use your own ranking, for example embeddings:
@@ -170,10 +175,11 @@ async def rank(queries: Sequence[str], tools: Sequence[ToolDefinition]) -> list[
 ToolSearch(search=rank, max_results=10)
 ```
 
-The function receives the queries and the deferred definitions visible to the
-session. It may be synchronous or asynchronous; a synchronous function runs on
-the event loop. Names that are not deferred tools of the session are ignored,
-and at most `max_results` names are revealed.
+The function receives the queries that are not exact tool names and the deferred
+definitions visible to the session. It may be synchronous or asynchronous; a
+synchronous function runs on the event loop. Names that are not deferred tools of the session are ignored,
+and at most `max_results` of its names are revealed. It is not called when every
+query is an exact tool name.
 
 `search_tools` is an ordinary readonly tool in the registry, so hooks, approvals,
 events and tracing see its calls like any other.
