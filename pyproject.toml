@@ -39,7 +39,7 @@ typesafe = ["pydantic-ai-slim[typesafe]>=2.63,<3"]
 openai-live = ["openai>=3.40,<4", "websockets>=14", "pillow>=12,<14"]
 code-mode = ["pydantic-monty>=1.7,<2"]
 skills = ["pyyaml>=6.0.3,<7"]
-pricing = ["genai-prices>=0.1.13,<0.5"]
+pricing = ["genai-prices>=0.1.13,<1"]
 mcp = [
     "mcp>=2.3,<3",
     "jsonschema>=4.26,<5",
